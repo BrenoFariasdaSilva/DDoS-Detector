@@ -8,6 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -56,7 +57,12 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(index["selected"], ["A", self.name])
         self.assertEqual(len(index["excluded"]), 8)
         self.assertEqual((index["level"], index["threads"]), (3, 1))
-        self.assertNotEqual(first, second)
+        self.assertLess(first.name, second.name)
+        for folder in (first, second):
+            metadata = json.loads((folder / "manifest.json").read_text())
+            prepared = datetime.fromisoformat(metadata["prepared_utc"])
+            self.assertEqual(prepared.tzinfo, timezone.utc)
+            self.assertEqual(folder.name, f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{index['sha256'][:16]}")
         self.assertEqual((first / bundle.ARCHIVE).read_bytes(), (second / bundle.ARCHIVE).read_bytes())
         dest = self.base / "restore"
         bundle.restore(first, dest)
@@ -72,6 +78,32 @@ class BundleTests(unittest.TestCase):
         self.assertFalse((first / "dashboard" / checkpoint.relative_to(self.root)).exists())
         with self.assertRaises(FileExistsError):
             bundle.restore(first, dest)
+
+    def test_snapshot_collision(self):
+        with patch.object(bundle, "datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 20, 17, 40, 35, 123456, tzinfo=timezone.utc)
+            first = self.pack()
+            self.assertTrue(first.name.startswith("2026-12-20T174035.123456Z-"))
+            manifest = (first / "manifest.json").read_bytes()
+            with self.assertRaisesRegex(FileExistsError, "Snapshot already exists"):
+                self.pack()
+            self.assertEqual(list(self.out.iterdir()), [first])
+            self.assertEqual((first / "manifest.json").read_bytes(), manifest)
+
+    def test_terminal_colors(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as out, patch.dict(os.environ, NO_COLOR=""):
+            with patch.object(out, "isatty", return_value=True):
+                self.pack()
+                with patch.dict(os.environ, NO_COLOR="1"):
+                    bundle.log("plain")
+            text = out.getvalue()
+            self.assertIn("\033[96m\nInventory\033[0m", text)
+            self.assertIn("\033[93m  Excluded files:", text)
+            self.assertIn("\033[92m\nVerified bundle\033[0m", text)
+            self.assertTrue(text.endswith("\nplain\n"))
+            with patch("sys.stderr", new_callable=io.StringIO) as err, patch.object(err, "isatty", return_value=True):
+                bundle.log("failure", bundle.BackgroundColors.RED, error=True)
+                self.assertEqual(err.getvalue(), "\033[91mfailure\033[0m\n")
 
     def test_producer_policy(self):
         for name in (
@@ -212,6 +244,7 @@ class BundleTests(unittest.TestCase):
 
         single = make("dataset", "DATASET=" + self.name)
         self.assertEqual(single.returncode, 0, single.stderr)
+        self.assertNotIn("\033[", single.stdout)
         self.assertIn("Size increase", single.stdout)
         self.assertIn("Output: Bundle/", single.stdout)
         self.assertFalse((self.base / ".local").exists())

@@ -3,7 +3,10 @@
 Run at the checkout root with Git, Make, Python 3.12, lsof and the free
 Zstandard CLI (1.5.x or later 1.x). On macOS install with `brew install zstd`
 (lsof ships with macOS). On Ubuntu 24.04 use `sudo apt install zstd lsof`.
-Check `zstd --version`. Restore needs Python and zstd only, from this checkout.
+Check `zstd --version`. Install the project color dependency with
+`python3 -m pip install -c requirements.txt colorama`. Terminal output uses
+cyan for progress, green for success, yellow for warnings and red for errors.
+Redirected output stays plain. Set `NO_COLOR=1` to disable terminal colors.
 
 ```sh
 make zenodo-bundle-dataset DATASET="CICDDoS2019"
@@ -13,7 +16,12 @@ make zenodo-bundle-all DASHBOARD=1 ZSTD_LEVEL=3
 ```
 
 Each invocation prepares one private local snapshot in the Git-ignored repository directory
-`Bundle/<archive SHA-256 prefix>-<unique suffix>/`.
+`Bundle/<UTC date and time>-<first 16 archive SHA-256 digits>/`.
+For example, `Bundle/2026-12-20T174035.123456Z-b8374a73153e668e/` sorts by
+the manifest's `prepared_utc` time, including microseconds. Repeated builds
+keep the same hash for identical archive bytes. Existing folders keep their
+names and remain restorable. An exact name collision stops the build.
+
 Sizes use decimal units (1 GB = 1,000 MB). Space saved compares the full sizes of included files with the compressed archive across all parts. It excludes the manifest and optional dashboard copy.
 
 The two targets select one exact name or all visible, ordinary immediate
