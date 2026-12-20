@@ -1,0 +1,107 @@
+# Local Zenodo result bundles
+
+Run at the checkout root with Git, Make, Python 3.12, lsof and the free
+Zstandard CLI (1.5.x or later 1.x). On macOS install with `brew install zstd`
+(lsof ships with macOS). On Ubuntu 24.04 use `sudo apt install zstd lsof`.
+Check `zstd --version`. Restore needs Python and zstd only, from this checkout.
+
+```sh
+make zenodo-bundle-dataset DATASET="CICDDoS2019"
+make zenodo-bundle-dataset DATASET="LATAM DDoS IoT"
+make zenodo-bundle-all
+make zenodo-bundle-all DASHBOARD=1 ZSTD_LEVEL=3
+```
+
+Each invocation prepares one private local snapshot under
+`~/.local/share/ddos-zenodo/<archive SHA-256 prefix>-<unique suffix>/`.
+The two targets select one exact name or all visible, ordinary immediate
+subdirectories of Datasets, including incomplete and empty ones. Names must
+be portable POSIX paths without backslashes or colons. Make variables are
+trusted command input. Use one DATASET assignment. No training, upload,
+deployment or record creation takes place.
+
+## What to review
+
+* `manifest.json` is the single index. Inspect selected scopes, paths, sizes,
+  hashes, exclusions and reasons before sharing anything. The Git revision
+  identifies the checkout used to package results. It cannot establish which
+  revision produced them. The hash prefix identifies identical archive bytes
+  across reruns even when preparation times differ.
+* `results.tar.zst` contains complete eligible files relative to Datasets.
+  The packer preserves numbered Stacking caches, producer directories, nested
+  dates and result metadata. It uses dashboard classification and result
+  names/directories for CSV, PNG, JSON, report images and model artifacts.
+  Statistics/Manifest.csv requires complete, matching snapshot IDs, all
+  referenced files, hashes and CSV row counts. A broken dependency fails the build.
+* Model and checkpoint PT, PKL and joblib files, including GA progress, are
+  opaque bytes. Never load untrusted models. Stable GA fitness SQLite files
+  are copied without opening a database. Journal, WAL or SHM files block the
+  snapshot. Other databases require review.
+* Treat raw, converted and generated traffic, split caches and GA worker
+  arrays as inputs pending rights review. Keep sample quality and provenance
+  sidecars. Exclude logs, hidden files, backups, locks, links, configuration
+  and unclassified artifacts. A text scan flags common credential and machine
+  path markers. **Everything remains private pending human review**, including
+  names in the index, images, opaque binaries, metadata and classifier matches.
+  Heuristics cannot prove absence of sensitive data or establish licenses.
+  Resolve flagged omissions and verify permissions before publication.
+* With DASHBOARD=1, `dashboard/` holds additional byte-for-byte copies of
+  eligible dashboard sources and Statistics dependencies. Their hashes are
+  checked against the full inventory. Point `make dashboards DASHBOARD_RESULTS_ROOT="/absolute/path/to/dashboard"`
+  at this tree. Existing [reader limits](../DASHBOARDS.md#files-and-limits)
+  still apply. Converted traffic inventory and private diagnostics are absent.
+  A future app can ship this directory separately without fetching the archive.
+
+## Snapshot and compression
+
+Use a quiet local filesystem with reliable inode and nanosecond change metadata.
+The packer checks visible writers with lsof before and after, compares sorted
+inventories (mode, device, inode, size, modification and change times), and
+verifies every archived byte against preflight SHA-256. This detects concurrent
+changes within the observed scope. It cannot establish experiment completion
+or detect invisible writers reliably on remote filesystems. Wait for a quiet
+interval if it fails. It never stops or locks a producer. Temporary directories
+are private and removed on handled failure. A hard interruption can leave
+a hidden .preparing- directory. Only a verified snapshot gets a final name.
+
+Python streams normalized PAX TAR to one zstd thread with fixed level 3
+(allowed 1–9). No intermediate TAR. Budget for input bytes plus 2%, 32 KiB
+per entry, 16 MiB reserve and the optional companion. A macOS zstd 1.6.0
+sample of 56,006,599 bytes used up to 512 KiB from each of the 32 largest
+non-traffic files per format (CSV, JSON, PT, PKL, joblib, PNG). Wall time
+includes pipe I/O. RSS is the compressor peak from /usr/bin/time -l.
+
+| Level | Input / output | Seconds | RSS MiB |
+| --- | ---: | ---: | ---: |
+| 1 | 2.73 | 0.37 | 3.52 |
+| 3 | 3.40 | 0.41 | 5.72 |
+| 6 | 3.65 | 0.59 | 7.52 |
+
+Level 3 captured most of the measured savings at lower cost than 6.
+Actual archive size depends on the full inputs.
+
+## Restore and quota
+
+Keep the index and all parts together. Authenticate the index independently
+before trusting its hashes. Choose a new destination outside Datasets with
+space for the uncompressed results. Its parent must exist.
+
+```sh
+python3 -m Scripts.zenodo_bundle restore "$HOME/.local/share/ddos-zenodo/<snapshot>" "$HOME/restored-results"
+```
+
+Above 50,000,000,000 compressed bytes the archive is split at that byte
+boundary into .part001, .part002 and so on. Restore checks each ordered
+part first, streams their concatenation through SHA-256 and zstd, rejects
+unexpected members, unsafe paths and links, then checks sizes and file
+hashes before exposing the restored tree. The same checks run during packaging.
+
+[Zenodo file rules](https://help.zenodo.org/docs/deposit/manage-files/)
+allow 50 GB uploads and 100 files, with 50 GB total by default. Count the
+index too. The printed overage is for the index plus archive only. Check
+[available quota](https://help.zenodo.org/docs/deposit/manage-quota/) and
+allocate any extra bytes before attempting a deposit. Up to 150 GB extra
+can be shared across records. Splitting does not increase the record quota.
+If insufficient, resolve capacity with Zenodo before proceeding.
+
+Run fixtures with `python3 -W error -m unittest discover -s tests -p test_zenodo_bundle.py`.

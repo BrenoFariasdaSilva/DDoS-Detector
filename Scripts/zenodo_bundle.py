@@ -1,0 +1,436 @@
+"""Prepare or restore local results. See docs/zenodo.md."""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from Dashboards.catalog import classify
+
+LIMIT = 50_000_000_000
+BLOCK = 1024 * 1024
+PRIVATE = re.compile(
+    rb"/Users/|/home/|[A-Z]:[\\/]Users[\\/]|password|api[_-]?key|access_token|hostname|machine_id|BEGIN [A-Z"
+    rb" ]{0,40}PRIVATE KEY",
+    re.I | re.ASCII,
+)
+ARCHIVE = "results.tar.zst"
+
+
+def safe(name):
+    path = Path(name)
+    if not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or str(path) != name:
+        raise ValueError(f"Unsafe path {name!r}")
+    return path
+
+
+def discover(root, dataset):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Datasets must be an ordinary directory")
+    names = sorted(p.name for p in root.iterdir() if not p.is_symlink() and p.is_dir() and not p.name.startswith("."))
+    print("Discovered", names, flush=True)
+    if not names:
+        raise ValueError("No eligible datasets")
+    if dataset is not None and dataset not in names:
+        raise ValueError("Set DATASET to exactly one discovered directory name")
+    selected = names if dataset is None else [dataset]
+    print("Selected", selected, flush=True)
+    return selected
+
+
+def inventory(root, names):
+    entries = {}
+    for name in names:
+        base = root / safe(name)
+        if base.is_symlink() or not base.is_dir():
+            raise ValueError(f"Dataset changed: {name}")
+        writers = subprocess.run(["lsof", "-nP", "-Fa", "+D", str(base)], capture_output=True, text=True)
+        if writers.returncode not in (0, 1) or writers.stderr or {"aw", "au"}.intersection(writers.stdout.splitlines()):
+            raise ValueError(f"Active writer or incomplete lsof scan in {name}: {writers.stderr}")
+
+        def visit(folder):
+            for p in sorted(folder.iterdir()):
+                s = p.lstat()
+                relative = str(p.relative_to(root))
+                entries[relative] = (s.st_mode, s.st_size, s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns)
+                if stat.S_ISDIR(s.st_mode):
+                    visit(p)
+
+        visit(base)
+    return entries
+
+
+def exclusion(p, mode):
+    dirs = {d.lower() for d in p.parts[1:-1]}
+    name = p.name.lower()
+    ext = p.suffix.lower()
+    if not stat.S_ISREG(mode):
+        return "link or special file"
+    if name.endswith(("-wal", "-shm", "-journal")):
+        raise ValueError(f"Possible active SQLite journal: {p}")
+    if (
+        any(d.startswith(".") for d in p.parts)
+        or ext in {".lock", ".log", ".bak", ".tmp"}
+        or dirs & {"logs", "memory_watch"}
+    ):
+        return "transient, backup or private"
+    if re.search("credential|secret|token|password|private|config", name):
+        return "private configuration candidate"
+    if "samples" in dirs and name.endswith((".quality.json", ".provenance.json", ".validation_utility.json")):
+        return None
+    if (
+        dirs & {"samples", "raw", "traffic", "generated"}
+        or (
+            ext == ".csv"
+            and (
+                name.endswith("_data_augmented.csv")
+                or name.startswith(("raw.", "raw_", "traffic.", "traffic_", "converted_", "dataset.csv"))
+            )
+        )
+        or "_cache_test" in name
+        or any(d.startswith("ga-worker-") for d in dirs)
+    ):
+        return "traffic or worker input; review redistribution rights"
+    kind = classify(str(p))
+    if kind and kind[-1] != "inventory":
+        return None
+    if ext in {".pt", ".pkl", ".joblib"} and (
+        dirs & {"models", "checkpoints", "ga_progress"} or name.endswith(("-model.joblib", "-scaler.joblib"))
+    ):
+        return None
+    if ext in {".json", ".csv", ".png"} and (
+        dirs
+        & {
+            "statistics",
+            "results",
+            "metrics",
+            "feature_analysis",
+            "stacking",
+            "hyperparameter_optimization",
+            "data_augmentation",
+        }
+        or re.search(r"(results?|metrics|summary|scores?)\b", p.stem.lower())
+    ):
+        return None
+    return "unclassified or converted input; review provenance and rights"
+
+
+def digest(path, screen=False):
+    h = hashlib.sha256()
+    tail = b""
+    with path.open("rb") as f:
+        while chunk := f.read(BLOCK):
+            if screen and PRIVATE.search(tail + chunk):
+                return None
+            tail = chunk[-128:]
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def statistics(root, name, included):
+    members = set()
+    timestamps = set()
+    with (root / name).open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f, strict=True):
+            path = str(Path(name).parent / safe(row.get("file") or ""))
+            timestamps.add(row.get("snapshot_started_utc"))
+            if (
+                row.get("status") != "complete"
+                or not all(timestamps)
+                or len(timestamps) != 1
+                or path in members
+                or path not in included
+                or included[path]["sha256"] != row.get("sha256")
+            ):
+                raise ValueError(f"Invalid Statistics member: {path}")
+            if path.lower().endswith(".csv"):
+                with (root / path).open(encoding="utf-8-sig", newline="") as source:
+                    rows = csv.reader(source, strict=True)
+                    header = next(rows, None)
+                    count = 0
+                    for record in rows:
+                        if not header or len(record) != len(header):
+                            raise ValueError(f"Malformed Statistics CSV: {path}")
+                        count += 1
+                    if not header or str(count) != row.get("rows"):
+                        raise ValueError(f"Statistics row mismatch: {path}")
+            members.add(path)
+    if not members:
+        raise ValueError(f"Empty Statistics manifest: {name}")
+    return members
+
+
+def plan(root, names):
+    state = inventory(root, names)
+    included, excluded, dashboard = {}, {}, set()
+    for name, (mode, size, *_) in state.items():
+        if stat.S_ISDIR(mode):
+            continue
+        p = Path(name)
+        reason = exclusion(p, mode)
+        if not reason:
+            safe(name)
+            sha = digest(root / name, p.suffix.lower() in {".csv", ".json"})
+            if not sha:
+                reason = "possible credential or machine identifier; review privately"
+        if reason:
+            excluded[name] = dict(size=size, reason=reason)
+        else:
+            included[name] = dict(size=size, sha256=sha)
+            if classify(name):
+                dashboard.add(name)
+    for name in state:
+        if Path(name).parts[-2:] == ("Statistics", "Manifest.csv"):
+            if name not in included:
+                raise ValueError(f"Excluded Statistics manifest: {name}")
+            dashboard.add(name)
+            dashboard.update(statistics(root, name, included))
+    print("No open writers detected. Included formats", dict(Counter(Path(k).suffix for k in included)))
+    print("Exclusions", dict(Counter(v["reason"] for v in excluded.values())))
+    return state, included, excluded, sorted(dashboard)
+
+
+def split(stream, folder, limit):
+    archive = hashlib.sha256()
+    parts: list[dict] = []
+    while first := stream.read(min(BLOCK, limit)):
+        path = folder / f"{ARCHIVE}.part{len(parts)+1:03}"
+        h = hashlib.sha256()
+        with path.open("xb") as out:
+            chunk = first
+            while chunk:
+                out.write(chunk)
+                archive.update(chunk)
+                h.update(chunk)
+                chunk = stream.read(min(BLOCK, limit - out.tell()))
+            parts.append(dict(name=path.name, size=out.tell(), sha256=h.hexdigest()))
+    if not parts:
+        raise ValueError("Empty compressor output")
+    if len(parts) == 1:
+        (folder / parts[0]["name"]).rename(folder / ARCHIVE)
+        parts[0]["name"] = ARCHIVE
+    return parts, archive.hexdigest()
+
+
+def pipeline(options, feed, consume):
+    with subprocess.Popen(["zstd", "-q", "-c", *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        assert proc.stdin and proc.stdout
+
+        def write():
+            assert proc.stdin
+            with proc.stdin as pipe:
+                feed(pipe)
+
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(write)
+            try:
+                result = consume(proc.stdout)
+                future.result()
+                if proc.wait():
+                    raise ValueError("zstd failed")
+                return result
+            finally:
+                proc.kill()
+
+
+def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
+    if not 1 <= level <= 9:
+        raise ValueError("ZSTD_LEVEL must be 1 through 9")
+    started = datetime.now(timezone.utc).isoformat()
+    names = discover(root, dataset)
+    version = subprocess.check_output(["zstd", "--version"], text=True).strip()
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if not re.search(r"v1\.(?:[5-9]|[1-9][0-9]+)\.", version):
+        raise ValueError("Require Zstandard CLI 1.5.x or newer 1.x")
+    state, included, excluded, dashboard = plan(root, names)
+    if not companion:
+        dashboard = []
+    if output.resolve().is_relative_to(root.resolve()) or output.resolve().is_relative_to(
+        Path(__file__).resolve().parents[1]
+    ):
+        raise ValueError("Choose an output directory outside the repository and Datasets")
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    total = sum(v["size"] for v in included.values())
+    bound = (
+        total
+        + total // 50
+        + sum(included[k]["size"] for k in dashboard)
+        + 32768 * (len(state) + len(names) + 1)
+        + 16 * BLOCK
+    )
+    free = shutil.disk_usage(output).free
+    print(f"{total} result bytes, conservative estimate {bound}, free {free}", flush=True)
+    if free < bound:
+        raise ValueError("Insufficient disk space")
+
+    def write_tar(pipe):
+        with tarfile.open(fileobj=pipe, mode="w|", bufsize=BLOCK) as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                tar.addfile(info)
+            for name, meta in included.items():
+                info = tarfile.TarInfo(name)
+                info.size = meta["size"]
+                with (root / name).open("rb") as source:
+                    tar.addfile(info, source)
+
+    with tempfile.TemporaryDirectory(dir=output, prefix=".preparing-") as tmp:
+        folder = Path(tmp)
+        parts, checksum = pipeline(
+            ["--single-thread", f"-{level}"], write_tar, lambda stream: split(stream, folder, limit)
+        )
+        for name in dashboard:
+            dest = folder / "dashboard" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / name, dest)
+            if digest(dest) != included[name]["sha256"]:
+                raise ValueError(f"Dashboard copy changed: {name}")
+        if inventory(root, names) != state or discover(root, dataset) != names:
+            raise ValueError("Results changed during packaging")
+        index = dict(
+            selected=names,
+            included=included,
+            excluded=excluded,
+            dashboard=dashboard,
+            archive=ARCHIVE,
+            sha256=checksum,
+            parts=parts,
+            format="tar.zst",
+            level=level,
+            threads=1,
+            zstd=version,
+            revision=revision,
+            started_utc=started,
+            prepared_utc=datetime.now(timezone.utc).isoformat(),
+            scope="Selected dataset trees, pre/post inventory and file hashes; private review required",
+        )
+        manifest = folder / "manifest.json"
+        manifest.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+        size = manifest.stat().st_size + sum(part["size"] for part in parts)
+        print(f"Record bytes {size}, additional allowance required {max(0,size-LIMIT)}, files {len(parts)+1}/100")
+        if len(parts) >= 100 or manifest.stat().st_size > LIMIT:
+            raise ValueError("Zenodo record file limits exceeded")
+        restore(folder, None)
+        final = output / f"{checksum[:16]}-{folder.name.split('-',1)[1]}"
+        folder.rename(final)
+        print("Verified", final)
+        return final
+
+
+def restore(folder, destination):
+    index = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    parts = index["parts"]
+    if not parts or len(parts) >= 100:
+        raise ValueError("Invalid number of parts")
+    paths = []
+    for i, part in enumerate(parts, 1):
+        expected = ARCHIVE if len(parts) == 1 else f"{ARCHIVE}.part{i:03}"
+        path = folder / expected
+        if (
+            part["name"] != expected
+            or not stat.S_ISREG(path.lstat().st_mode)
+            or path.stat().st_size != part["size"]
+            or digest(path) != part["sha256"]
+        ):
+            raise ValueError(f"Invalid part: {expected}")
+        paths.append(path)
+
+    def join(pipe):
+        h = hashlib.sha256()
+        for path in paths:
+            with path.open("rb") as source:
+                while chunk := source.read(BLOCK):
+                    h.update(chunk)
+                    pipe.write(chunk)
+        if h.hexdigest() != index["sha256"]:
+            raise ValueError("Archive checksum mismatch")
+
+    def unpack(stream):
+        files = index["included"].copy()
+        directories = set(index["selected"])
+        with tarfile.open(fileobj=stream, mode="r|", bufsize=BLOCK) as tar:
+            for member in tar:
+                name = member.name
+                p = safe(name)
+                if member.isdir() and name in directories and len(p.parts) == 1:
+                    directories.remove(name)
+                    if destination:
+                        (stage / p).mkdir()
+                    continue
+                meta = files.pop(name, None)
+                if (
+                    not member.isfile()
+                    or not meta
+                    or p.parts[0] not in index["selected"]
+                    or member.size != meta["size"]
+                ):
+                    raise ValueError(f"Unexpected archive member: {name}")
+                source = tar.extractfile(member)
+                assert source
+                h = hashlib.sha256()
+                if destination:
+                    (stage / p).parent.mkdir(parents=True, exist_ok=True)
+                with source, (stage / p).open("xb") if destination else open(os.devnull, "wb") as target:
+                    while chunk := source.read(BLOCK):
+                        h.update(chunk)
+                        target.write(chunk)
+                if h.hexdigest() != meta["sha256"]:
+                    raise ValueError(f"Member checksum mismatch: {name}")
+        if files or directories:
+            raise ValueError("Missing archive members")
+        while chunk := stream.read(BLOCK):
+            if chunk.strip(b"\0"):
+                raise ValueError("Unexpected trailing archive data")
+
+    if destination is None:
+        pipeline(["-d"], join, unpack)
+    else:
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            stage = Path(temp)
+            pipeline(["-d"], join, unpack)
+            stage.rename(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("all")
+    commands.add_parser("dataset")
+    command = commands.add_parser("restore")
+    command.add_argument("folder", type=Path)
+    command.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    if args.command == "restore":
+        if args.destination.resolve().is_relative_to(Path("Datasets").resolve()):
+            raise ValueError("Restore outside Datasets")
+        restore(args.folder, args.destination)
+    else:
+        pack(
+            Path("Datasets"),
+            Path.home() / ".local/share/ddos-zenodo",
+            None if args.command == "all" else os.getenv("DATASET", ""),
+            int(os.getenv("ZSTD_LEVEL", "3")),
+            os.getenv("DASHBOARD") == "1",
+        )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError, KeyError) as error:
+        raise SystemExit(f"Bundle failed: {error}") from error

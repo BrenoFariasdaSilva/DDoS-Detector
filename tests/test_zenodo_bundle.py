@@ -1,0 +1,206 @@
+"""Small local fixtures. No experiment dependencies or network."""
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from Scripts import zenodo_bundle as bundle
+from Dashboards.catalog import discover
+
+
+class BundleTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.root = self.base / "Datasets"
+        self.out = self.base / "out"
+        self.name = "São Paulo IoT"
+        self.dataset = self.root / self.name
+        self.dataset.mkdir(parents=True)
+        self.cache = self.dataset / "01-12/Stacking/Cache_Results/Cache-Test-Stacking_Classifiers_Results_Run_1.csv"
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_bytes(b"accuracy,experiment_run\n0.8,1\n")
+
+    def pack(self, **kwargs):
+        return bundle.pack(self.root, self.out, None, **kwargs)
+
+    def test_selection(self):
+        (self.root / "link").symlink_to(self.dataset)
+        for bad in ("", "link", ".", "..", "/x", "x/y", "x\\y", "missing", self.name + ",link"):
+            with self.assertRaises(ValueError):
+                bundle.discover(self.root, bad)
+        self.assertEqual(bundle.discover(self.root, self.name), [self.name])
+        self.dataset.rename(self.base / "removed")
+        with self.assertRaises(ValueError):
+            bundle.discover(self.root, None)
+
+    def test_roundtrip_and_repeat(self):
+        (self.root / "A").mkdir()
+        checkpoint = self.dataset / "03-11/Data_Augmentation/Checkpoints/model.pt"
+        checkpoint.parent.mkdir(parents=True)
+        checkpoint.write_bytes(os.urandom(5000))
+        for file in ("run.log", "raw.csv", "key.lock", ".DS_Store", "run.csv.bak", "unknown.xyz", "results.csv"):
+            (self.dataset / file).write_bytes(b"/Users/example/private")
+        (self.dataset / "link").symlink_to(self.cache)
+        first = self.pack(companion=True)
+        second = self.pack()
+        index = json.loads((first / "manifest.json").read_text())
+        self.assertEqual(index["selected"], ["A", self.name])
+        self.assertEqual(len(index["excluded"]), 8)
+        self.assertEqual((index["level"], index["threads"]), (3, 1))
+        self.assertNotEqual(first, second)
+        self.assertEqual((first / bundle.ARCHIVE).read_bytes(), (second / bundle.ARCHIVE).read_bytes())
+        dest = self.base / "restore"
+        bundle.restore(first, dest)
+        self.assertTrue((dest / "A").is_dir())
+        for path in (self.cache, checkpoint):
+            rel = path.relative_to(self.root)
+            self.assertEqual((dest / rel).read_bytes(), path.read_bytes())
+            self.assertEqual(index["included"][str(rel)]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(
+            (first / "dashboard" / self.cache.relative_to(self.root)).read_bytes(), self.cache.read_bytes()
+        )
+        self.assertTrue(discover(first / "dashboard").artifacts)
+        self.assertFalse((first / "dashboard" / checkpoint.relative_to(self.root)).exists())
+        with self.assertRaises(FileExistsError):
+            bundle.restore(first, dest)
+
+    def test_producer_policy(self):
+        for name in (
+            "Feature_Analysis/RFE/ModelsRFE-model.joblib",
+            "Feature_Analysis/GA/ga_progress/id_gen.pkl",
+            "Data_Augmentation/Samples/run.quality.json",
+        ):
+            self.assertIsNone(bundle.exclusion(Path("Test") / name, 0o100600))
+        for name in ("Converted/input.csv", "Data_Augmentation/Samples/run.csv", "Stacking/raw.csv"):
+            self.assertTrue(bundle.exclusion(Path("Test") / name, 0o100600))
+        with self.cache.open("ab"), self.assertRaisesRegex(ValueError, "writer"):
+            self.pack()
+
+    def test_parts(self):
+        parts, _ = bundle.split(io.BytesIO(b"abcdefgh"), self.base, 4)
+        self.assertEqual([p["size"] for p in parts], [4, 4])
+        folder = self.pack(limit=61)
+        manifest = folder / "manifest.json"
+        index = json.loads(manifest.read_text())
+        bundle.restore(folder, self.base / "restored")
+        index["sha256"] = "0" * 64
+        manifest.write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, "Archive checksum"):
+            bundle.restore(folder, self.base / "bad")
+        self.assertFalse((self.base / "bad").exists())
+        first = folder / index["parts"][0]["name"]
+        first.write_bytes(b"!" * 61)
+        with self.assertRaisesRegex(ValueError, "Invalid part"):
+            bundle.restore(folder, None)
+        first.unlink()
+        with self.assertRaises(FileNotFoundError):
+            bundle.restore(folder, None)
+
+    def test_manifest(self):
+        stats = self.dataset / "Stacking/Statistics"
+        stats.mkdir(parents=True)
+        manifest = stats / "Manifest.csv"
+        content = b"accuracy\n1\n"
+        manifest.write_text(
+            "file,sha256,status,rows,snapshot_started_utc\nWithin_Runs/Observations.csv,"
+            + hashlib.sha256(content).hexdigest()
+            + ",complete,1,2026-01-01T00:00:00Z\n"
+        )
+        with self.assertRaises((OSError, ValueError)):
+            self.pack()
+        member = stats / "Within_Runs/Observations.csv"
+        member.parent.mkdir()
+        member.write_bytes(content)
+        folder = self.pack(companion=True)
+        for p in (manifest, member):
+            self.assertEqual((folder / "dashboard" / p.relative_to(self.root)).read_bytes(), p.read_bytes())
+        member.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.pack()
+
+    def test_failure_cleanup(self):
+        with patch.object(bundle.shutil, "disk_usage") as usage:
+            usage.return_value.free = 0
+            with self.assertRaisesRegex(ValueError, "disk space"):
+                self.pack()
+        original = bundle.split
+
+        def change(*args):
+            result = original(*args)
+            self.cache.write_bytes(b"changed")
+            return result
+
+        with patch.object(bundle, "split", change):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.pack()
+        self.assertFalse(list(self.out.iterdir()))
+        (self.dataset / "active.sqlite3-wal").touch()
+        with self.assertRaisesRegex(ValueError, "journal"):
+            self.pack()
+
+    def test_unsafe_tar(self):
+        for name, kind in [
+            ("../outside", tarfile.REGTYPE),
+            ("/absolute", tarfile.REGTYPE),
+            ("link", tarfile.SYMTYPE),
+            ("link", tarfile.LNKTYPE),
+        ]:
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as archive:
+                entry = tarfile.TarInfo(name)
+                entry.type = kind
+                entry.linkname = "../outside"
+                archive.addfile(entry)
+            data = subprocess.check_output(["zstd", "-qc"], input=buf.getvalue())
+            sha = hashlib.sha256(data).hexdigest()
+            (self.base / bundle.ARCHIVE).write_bytes(data)
+            (self.base / "manifest.json").write_text(
+                json.dumps(
+                    dict(
+                        included={},
+                        selected=[],
+                        sha256=sha,
+                        parts=[dict(name=bundle.ARCHIVE, size=len(data), sha256=sha)],
+                    )
+                )
+            )
+            with self.assertRaises(ValueError):
+                bundle.restore(self.base, self.base / "new")
+            self.assertFalse((self.base / "new").exists())
+
+    def test_make(self):
+        repo = Path(__file__).resolve().parents[1]
+        env = dict(
+            os.environ,
+            HOME=str(self.base),
+            PYTHONPATH=str(repo),
+            GIT_DIR=str(subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], text=True).strip()),
+        )
+        env.pop("DATASET", None)
+
+        def make(target, *args):
+            return subprocess.run(
+                ["make", "-f", str(repo / "Makefile"), "zenodo-bundle-" + target, *args],
+                env=env,
+                cwd=self.base,
+                capture_output=True,
+                text=True,
+            )
+
+        single = make("dataset", "DATASET=" + self.name)
+        self.assertEqual(single.returncode, 0, single.stderr)
+        self.assertNotEqual(make("dataset").returncode, 0)
+        self.root.rename(self.base / "gone")
+        for mode in ("dataset", "all"):
+            failure = make(mode)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn("Datasets", failure.stderr)

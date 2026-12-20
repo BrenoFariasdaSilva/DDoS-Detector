@@ -382,3 +382,5 @@ The [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-
 | Final classifier evaluation | No Stacking grid result in the supplied LATAM artifacts. | Pending |
 
 The WGAN-GP result records 86,646 s of training and 794 s of generation. The reported quality checks do not prove downstream utility or that the generator had access only to a training partition. Source artifacts: dataset-local `Feature_Analysis/` selector CSVs and GA histories, `Hyperparameter_Optimization/Cache_HPO_v1/` (trial records and grid identity), and `Data_Augmentation/data_augmentation_results.csv` with the generated-sample quality/provenance JSON files.
+
+See [Local Zenodo result bundles](docs/zenodo.md) for packaging and verified restoration.
