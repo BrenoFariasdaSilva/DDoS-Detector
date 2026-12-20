@@ -218,6 +218,25 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pack()
 
+    def test_full_only_statistics_member_cannot_enter_companion(self):
+        stats = self.dataset / "Stacking/Statistics"
+        stats.mkdir(parents=True)
+        model = stats / "model.pt"
+        model.write_bytes(b"weights")
+        (stats / "Manifest.csv").write_text(
+            "file,sha256,status,rows,snapshot_started_utc\nmodel.pt,"
+            + hashlib.sha256(model.read_bytes()).hexdigest()
+            + ",complete,,2026-01-01T00:00:00Z\n"
+        )
+        with self.assertRaisesRegex(ValueError, "dashboard.*model.pt"):
+            self.pack(content="full", companion=True)
+        with self.assertRaisesRegex(ValueError, "Invalid Statistics member"):
+            self.pack(content="results-only")
+        folder = self.pack(content="full")
+        index = json.loads((folder / "manifest.json").read_text())
+        self.assertIn(str(model.relative_to(self.root)), index["included"])
+        self.assertEqual(index["dashboard"], [])
+
     def test_platform_metadata_excluded_from_archive_and_dashboard(self):
         for directory in ("__MACOSX", "System Volume Information", "$RECYCLE.BIN", "lost+found"):
             (self.root / directory).mkdir()

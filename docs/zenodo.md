@@ -77,7 +77,9 @@ deployment or record creation takes place.
   Resolve flagged omissions and verify permissions before publication.
 * With DASHBOARD=1, `dashboard/` holds additional byte-for-byte copies of
   eligible results-only dashboard sources and Statistics dependencies.
-  Full mode keeps traffic and model binaries out of the companion. Its hashes are
+  If a Statistics report requires full-only content, the companion request
+  fails with the member path. Use full mode without `DASHBOARD=1` to keep
+  that report intact. Companion hashes are
   checked against the full inventory. Point `make dashboards DASHBOARD_RESULTS_ROOT="/absolute/path/to/dashboard"`
   at this tree. Existing [reader limits](../DASHBOARDS.md#files-and-limits)
   still apply. Converted traffic inventory and private diagnostics are absent.

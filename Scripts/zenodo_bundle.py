@@ -338,7 +338,7 @@ def statistics(root, name, included):
     return members
 
 
-def plan(root, names, content):
+def plan(root, names, content, companion):
     state = inventory(root, names)
     included, excluded, dashboard = {}, {}, set()
     for name, (mode, size, *_) in state.items():
@@ -356,14 +356,19 @@ def plan(root, names, content):
             excluded[name] = dict(size=size, reason=reason)
         else:
             included[name] = dict(size=size, sha256=sha)
-            if classify(name) and (content == "results-only" or not exclusion(p, mode, "results-only")):
+            if companion and classify(name) and (content == "results-only" or not exclusion(p, mode, "results-only")):
                 dashboard.add(name)
     for name in state:
         if Path(name).parts[-2:] == ("Statistics", "Manifest.csv") and not system_metadata(Path(name), state[name][0]):
             if name not in included:
                 raise ValueError(f"Excluded Statistics manifest: {name}")
-            dashboard.add(name)
-            dashboard.update(statistics(root, name, included))
+            members = statistics(root, name, included)
+            if companion:
+                for member in members:
+                    if exclusion(Path(member), state[member][0], "results-only"):
+                        raise ValueError(f"Full-only Statistics dependency cannot enter dashboard: {member}")
+                dashboard.add(name)
+                dashboard.update(members)
     log("\nInventory", BackgroundColors.BOLD + BackgroundColors.CYAN)
     log("  No active result writers detected", BackgroundColors.GREEN)
     log(f"  Included files: {len(included):,}", BackgroundColors.GREEN)
@@ -438,9 +443,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             BackgroundColors.YELLOW,
         )
     log("Checking file hashes and screening for private data...")
-    state, included, excluded, dashboard = plan(root, names, content)
-    if not companion:
-        dashboard = []
+    state, included, excluded, dashboard = plan(root, names, content, companion)
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     total = sum(v["size"] for v in included.values())
     bound = (
