@@ -170,7 +170,10 @@ class TableImagesTests(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_cli_install_commands_use_active_interpreter(self):
-        with patch.object(images, '_run') as run:
+        with (
+            patch.object(images, '_run') as run,
+            patch.object(images.platform, 'freedesktop_os_release', return_value={}),
+        ):
             images._install_chromium()
             self.assertEqual(run.call_args.args[0], [sys.executable, '-m', 'playwright', 'install', 'chromium'])
         with (
@@ -181,6 +184,23 @@ class TableImagesTests(unittest.TestCase):
             images._ensure_package()
             self.assertEqual(run.call_args.args[0][:5], [sys.executable, '-m', 'pip', 'install', '--no-user'])
             self.assertIn(images._package_requirement(), run.call_args.args[0])
+
+    def test_unsupported_download_uses_verified_system_browser(self):
+        release = {'ID': 'ubuntu', 'VERSION_ID': '26.04'}
+        with (
+            patch.object(images, 'browser_directory', return_value=self.directory),
+            patch.object(images, '_ensure_package'),
+            patch.object(sys, 'platform', 'linux'),
+            patch.object(images.platform, 'freedesktop_os_release', return_value=release),
+            patch('importlib.metadata.version', return_value='1.58.0'),
+            patch.object(images, '_run') as command,
+            patch.object(images, '_system_backends', return_value=iter(['channel:chrome'])),
+            patch.object(images, '_browser_subprocess') as render,
+        ):
+            self.assertEqual(images._prepare_browser(), 'channel:chrome')
+            command.assert_not_called()
+            render.assert_called_once()
+            self.assertEqual(render.call_args.args[-1], 'channel:chrome')
 
     def test_dependency_setup_wired_to_every_exporter(self):
         for name in EXPORTERS:
