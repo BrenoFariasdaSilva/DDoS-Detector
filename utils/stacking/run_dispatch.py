@@ -26,6 +26,7 @@ from utils.stacking.run_resources import (
     bind_resources,
     ensemble_group,
     preflight,
+    sequence_groups,
     storage_paths,
 )
 from utils.stacking.runtime_planning import add_explicit_metadata
@@ -585,19 +586,14 @@ class Scope:
         planners = {}
         tails: dict[int, list] = {}
 
-        def needs_metadata(keys):
-            return any(
-                item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in keys
-            )
-
         def planner_for(run, work):
             # Match the exact inputs RunView and CombinedRunSplits open for
             # this assignment, including a cache refresh or narrowed retry.
             inputs = self.dimensions if any(item[2] is not None for item in work.pending) else original_dimensions
-            metadata = needs_metadata(work.pending)
-            key = (run, inputs, metadata)
+            groups = sequence_groups(work.pending)
+            key = (run, inputs, groups)
             if key not in planners:
-                planners[key] = Reservations(self.grids[run], inputs, metadata)
+                planners[key] = Reservations(self.grids[run], inputs, bool(groups), groups=groups)
             return planners[key]
 
         def build(run, work):
@@ -700,7 +696,7 @@ class Scope:
                 end = next((i for i, key in enumerate(ordered) if key[:3] != group), len(ordered))
                 head, tail = ordered[:end], ordered[end:]
                 if (group[2] is None and any(k[2] is not None for k in tail)) or (
-                    not needs_metadata(head) and needs_metadata(tail)
+                    not sequence_groups(head) and sequence_groups(tail)
                 ):
                     tails[run] = tail
                     ordered = head

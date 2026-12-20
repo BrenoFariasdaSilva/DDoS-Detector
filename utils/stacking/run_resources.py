@@ -155,19 +155,19 @@ class Dimensions:
 
 def sequence_groups(plan):
     """Identify the groups that can construct row-aligned provenance."""
-    return {key[:3] for key in plan if key[3] in ("LSTM", "StackingClassifier")}
+    return frozenset(key[:3] for key in plan if key[3] in ("LSTM", "StackingClassifier"))
 
 
 class Reservations:
     """Own pending estimates in the coordinator. Workers send keys and scalar observations."""
 
-    def __init__(self, grid, dimensions, include_metadata):
+    def __init__(self, grid, dimensions, include_metadata, *, groups=None):
         """Index the bound estimator parameters by the original grid keys."""
         self.tasks = dict(zip(grid.selection.plan, grid.tasks, strict=True))
         self.grid = grid
         self.dimensions = dimensions
         self.include_metadata = include_metadata
-        self.sequence_groups = sequence_groups(self.tasks) if include_metadata else set()
+        self.sequence_groups = sequence_groups(self.tasks) if groups is None else groups
 
     def estimate(self, key, train_rows=None, test_rows=None, dtype=None) -> FitDemand:
         """Refine a single grant after the production splitter and augmentation sampler."""
@@ -181,7 +181,7 @@ class Reservations:
             width=len(self.grid.features),
             config=self.grid.config,
             include_metadata=self.include_metadata,
-            sequence_group=key[:3] in self.sequence_groups,
+            sequence_group=self.include_metadata and key[:3] in self.sequence_groups,
             synthetic_quota=quota,
             train_rows=train_rows,
             test_rows=test_rows,

@@ -550,10 +550,16 @@ def test_sequence_group_charges_synthetic_source_strings_through_fit():
     ]
     grid = SimpleNamespace(selection=SimpleNamespace(plan=keys), tasks=tasks, features=range(68), config={})
     dims = Dimensions(ORIGINAL, "float64", 13, 8_084_179_416, LOADED, disk_backed=True)
+    from utils.stacking.run_resources import sequence_groups
+
     grouped = Reservations(grid, dims, True).estimate(keys[0])
+    pending = [keys[0], ("RFE Features", False, 0.5, "LSTM")]
+    narrowed = Reservations(grid, dims, True, groups=sequence_groups(pending)).estimate(keys[0])
+    assert narrowed.details["synthetic_source_bytes"] == 0
     grid.selection.plan = keys[:1]
     grid.tasks = tasks[:1]
     alone = Reservations(grid, dims, True).estimate(keys[0])
+    assert narrowed == alone
     extra = grouped.fit_bytes - alone.fit_bytes
     assert extra >= (TRAIN // 2) * sys.getsizeof("synthetic:10")
     assert grouped.details["synthetic_source_bytes"] == extra
