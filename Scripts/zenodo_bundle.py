@@ -28,12 +28,39 @@ else:
 
 LIMIT = 50_000_000_000
 BLOCK = 1024 * 1024
-PRIVATE = re.compile(
-    rb"/Users/|/home/|[A-Z]:[\\/]Users[\\/]|password|api[_-]?key|access_token|hostname|machine_id|BEGIN [A-Z"
-    rb" ]{0,40}PRIVATE KEY",
-    re.I | re.ASCII,
+PRIVATE_MARKERS = (
+    b"/users/",
+    b"/home/",
+    b":\\users\\",
+    b"password",
+    b"apikey",
+    b"api_key",
+    b"api-key",
+    b"access_token",
+    b"hostname",
+    b"machine_id",
+    b"private key",
 )
 ARCHIVE = "results.tar.zst"
+MODEL_SUFFIXES = {
+    ".pt",
+    ".pth",
+    ".ckpt",
+    ".pkl",
+    ".plk",
+    ".pickle",
+    ".joblib",
+    ".model",
+    ".onnx",
+    ".safetensors",
+    ".keras",
+    ".h5",
+    ".hdf5",
+    ".weights",
+    ".bin",
+    ".npy",
+    ".npz",
+}
 
 
 class BackgroundColors:
@@ -189,7 +216,7 @@ def verify_inventory(before, after):
         raise ValueError(f"Results changed during packaging ({action}): {name}")
 
 
-def exclusion(p, mode):
+def exclusion(p, mode, content="results-only"):
     dirs = {d.lower() for d in p.parts[1:-1]}
     name = p.name.lower()
     ext = p.suffix.lower()
@@ -199,14 +226,36 @@ def exclusion(p, mode):
         return "operating system metadata"
     if name.endswith(("-wal", "-shm", "-journal")):
         raise ValueError(f"Possible active SQLite journal: {p}")
-    if (
-        any(d.startswith(".") for d in p.parts)
-        or ext in {".lock", ".log", ".bak", ".tmp"}
-        or dirs & {"logs", "memory_watch"}
-    ):
+    if any(d.startswith(".") for d in p.parts) or ext in {".lock", ".log", ".tmp"} or dirs & {"logs", "memory_watch"}:
         return "transient, backup or private"
-    if re.search("credential|secret|token|password|private|config", name):
+    if ext in {".key", ".pem", ".pfx", ".p12", ".env"} or re.search(
+        r"credential|secret|token|password|private|config|id_(rsa|ed25519|ecdsa|dsa)", "/".join(p.parts[1:]).lower()
+    ):
         return "private configuration candidate"
+    if (
+        "stacking" in dirs
+        and ("cache_results" in dirs or "results" in name or name.startswith("cache-"))
+        and re.search(r"(?:^|[-_])run[-_]?\d+\.csv(?:\.bak)?$", name)
+    ):
+        return None
+    if ext == ".bak":
+        return "unrelated backup"
+    if content == "full":
+        return None
+    if MODEL_SUFFIXES.intersection(Path(name).suffixes):
+        return "model or training artifact"
+    if "feature_analysis" in dirs and name.endswith(("-features.json", "-params.json")):
+        return None
+    if dirs & {
+        "model",
+        "models",
+        "saved_models",
+        "weights",
+        "scalers",
+    }:
+        return "model or training artifact"
+    if dirs & {"checkpoint", "checkpoints"} and not name.endswith("_metrics_history.json"):
+        return "training checkpoint"
     if "samples" in dirs and name.endswith((".quality.json", ".provenance.json", ".validation_utility.json")):
         return None
     if (
@@ -224,10 +273,6 @@ def exclusion(p, mode):
         return "traffic or worker input; review redistribution rights"
     kind = classify(str(p))
     if kind and kind[-1] != "inventory":
-        return None
-    if ext in {".pt", ".pkl", ".joblib"} and (
-        dirs & {"models", "checkpoints", "ga_progress"} or name.endswith(("-model.joblib", "-scaler.joblib"))
-    ):
         return None
     if ext in {".json", ".csv", ".png"} and (
         dirs
@@ -251,8 +296,10 @@ def digest(path, screen=False):
     tail = b""
     with path.open("rb") as f:
         while chunk := f.read(BLOCK):
-            if screen and PRIVATE.search(tail + chunk):
-                return None
+            if screen:
+                lower = (tail + chunk).lower()
+                if any(marker in lower for marker in PRIVATE_MARKERS):
+                    return None
             tail = chunk[-128:]
             h.update(chunk)
     return h.hexdigest()
@@ -291,31 +338,37 @@ def statistics(root, name, included):
     return members
 
 
-def plan(root, names):
+def plan(root, names, content, companion):
     state = inventory(root, names)
     included, excluded, dashboard = {}, {}, set()
     for name, (mode, size, *_) in state.items():
         if stat.S_ISDIR(mode):
             continue
         p = Path(name)
-        reason = exclusion(p, mode)
+        reason = exclusion(p, mode, content)
         if not reason:
             safe(name)
-            sha = digest(root / name, p.suffix.lower() in {".csv", ".json"})
+            opaque = p.suffix.lower() in MODEL_SUFFIXES or p.suffix.lower() in {".png", ".jpg", ".jpeg", ".sqlite3"}
+            sha = digest(root / name, screen=not opaque)
             if not sha:
                 reason = "possible credential or machine identifier; review privately"
         if reason:
             excluded[name] = dict(size=size, reason=reason)
         else:
             included[name] = dict(size=size, sha256=sha)
-            if classify(name):
+            if companion and classify(name) and (content == "results-only" or not exclusion(p, mode, "results-only")):
                 dashboard.add(name)
     for name in state:
         if Path(name).parts[-2:] == ("Statistics", "Manifest.csv") and not system_metadata(Path(name), state[name][0]):
             if name not in included:
                 raise ValueError(f"Excluded Statistics manifest: {name}")
-            dashboard.add(name)
-            dashboard.update(statistics(root, name, included))
+            members = statistics(root, name, included)
+            if companion:
+                for member in members:
+                    if exclusion(Path(member), state[member][0], "results-only"):
+                        raise ValueError(f"Full-only Statistics dependency cannot enter dashboard: {member}")
+                dashboard.add(name)
+                dashboard.update(members)
     log("\nInventory", BackgroundColors.BOLD + BackgroundColors.CYAN)
     log("  No active result writers detected", BackgroundColors.GREEN)
     log(f"  Included files: {len(included):,}", BackgroundColors.GREEN)
@@ -370,7 +423,9 @@ def pipeline(options, feed, consume):
                 proc.kill()
 
 
-def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
+def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="results-only"):
+    if content not in {"full", "results-only"}:
+        raise ValueError("MODE must be full or results-only")
     if not 1 <= level <= 9:
         raise ValueError("ZSTD_LEVEL must be 1 through 9")
     if output.is_symlink() or output.resolve().is_relative_to(root.resolve()):
@@ -381,9 +436,14 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if not re.search(r"v1\.(?:[5-9]|[1-9][0-9]+)\.", version):
         raise ValueError("Require Zstandard CLI 1.5.x or newer 1.x")
-    state, included, excluded, dashboard = plan(root, names)
-    if not companion:
-        dashboard = []
+    log(f"  Content: {content}", BackgroundColors.GREEN)
+    if content == "full":
+        log(
+            "  Private snapshot. Review traffic, models and redistribution rights before sharing.",
+            BackgroundColors.YELLOW,
+        )
+    log("Checking file hashes and screening for private data...")
+    state, included, excluded, dashboard = plan(root, names, content, companion)
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     total = sum(v["size"] for v in included.values())
     bound = (
@@ -395,7 +455,10 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
     )
     free = shutil.disk_usage(output).free
     log("\nDisk space", BackgroundColors.BOLD + BackgroundColors.CYAN)
-    log(f"  Selected results    {format_size(total)}")
+    excluded_size = sum(v["size"] for v in excluded.values())
+    log(f"  Inventory total     {format_size(total + excluded_size)}")
+    log(f"  Excluded files      {format_size(excluded_size)}")
+    log(f"  Selected files      {format_size(total)}")
     log(f"  Estimated maximum   {format_size(bound)}")
     log(f"  Available           {format_size(free)}")
     if free < bound:
@@ -433,6 +496,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         prepared = datetime.now(timezone.utc)
         index = dict(
             selected=names,
+            mode=content,
             included=included,
             excluded=excluded,
             dashboard=dashboard,
@@ -456,7 +520,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
             raise ValueError("Zenodo record file limits exceeded")
         log("Verifying archive and file checksums...")
         restore(folder, None)
-        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{checksum[:16]}"
+        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{content}-{checksum[:16]}"
         if os.path.lexists(final):
             raise FileExistsError(f"Snapshot already exists: {final}")
         folder.rename(final)
@@ -578,6 +642,7 @@ def main():
             None if args.command == "all" else os.getenv("DATASET", ""),
             int(os.getenv("ZSTD_LEVEL", "3")),
             os.getenv("DASHBOARD") == "1",
+            content=os.getenv("MODE", "results-only"),
         )
 
 

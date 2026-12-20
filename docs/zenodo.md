@@ -9,15 +9,35 @@ cyan for progress, green for success, yellow for warnings and red for errors.
 Redirected output stays plain. Set `NO_COLOR=1` to disable terminal colors.
 
 ```sh
-make zenodo-bundle-dataset DATASET="CICDDoS2019"
-make zenodo-bundle-dataset DATASET="LATAM DDoS IoT"
-make zenodo-bundle-all
-make zenodo-bundle-all DASHBOARD=1 ZSTD_LEVEL=3
+make zenodo-bundle-dataset DATASET="CICDDoS2019" MODE=results-only
+make zenodo-bundle-dataset DATASET="LATAM DDoS IoT" MODE=full
+make zenodo-bundle-all MODE=results-only
+make zenodo-bundle-all MODE=full
 ```
 
+## Choose the content
+
+Both targets default to `MODE=results-only` and reject unknown modes. Add
+`DASHBOARD=1` or `ZSTD_LEVEL=3` to either command. Check the console and
+the manifest's `mode` field to identify the selected policy.
+
+| Content | `results-only` | `full` |
+| --- | --- | --- |
+| Reports, figures, verified Statistics sets and stable GA fitness results | Yes | Yes |
+| Stacking run CSVs, numbered CSV backups and Run_Metrics.csv | Yes | Yes |
+| Feature and parameter report JSONs and training metric histories | Yes | Yes |
+| Models, scalers, serialized checkpoints, split caches and worker arrays | No | Yes |
+| Raw, converted and generated traffic, including augmented sample CSVs | No | Yes |
+| System metadata, links, locks, logs, unrelated backups and suspected private files | No | No |
+
+**Full mode is for private local storage.** It includes other regular files
+even when their format is unfamiliar. Check redistribution rights for traffic
+and review opaque files and the manifest before sharing. An archive that
+passes integrity checks still needs publication review.
+
 Each invocation prepares one private local snapshot in the Git-ignored repository directory
-`Bundle/<UTC date and time>-<first 16 archive SHA-256 digits>/`.
-For example, `Bundle/2026-12-20T174035.123456Z-b8374a73153e668e/` sorts by
+`Bundle/<UTC date and time>-<mode>-<first 16 archive SHA-256 digits>/`.
+For example, `Bundle/2026-12-20T174035.123456Z-results-only-b8374a73153e668e/` sorts by
 the manifest's `prepared_utc` time, including microseconds. Repeated builds
 keep the same hash for identical archive bytes. Existing folders keep their
 names and remain restorable. An exact name collision stops the build.
@@ -38,25 +58,28 @@ deployment or record creation takes place.
   revision produced them. The hash prefix identifies identical archive bytes
   across reruns even when preparation times differ.
 * `results.tar.zst` contains complete eligible files relative to Datasets.
-  The packer preserves numbered Stacking caches, producer directories, nested
-  dates and result metadata. It uses dashboard classification and result
-  names/directories for CSV, PNG, JSON, report images and model artifacts.
+  Both modes keep Stacking run identities and paths, including
+  `Stacking/Cache_Results/*_Run_1.csv` and its `.csv.bak` copy when present.
+  A backup without a primary retains its original name. No run is combined,
+  deduplicated or promoted from a backup.
   Statistics/Manifest.csv requires complete, matching snapshot IDs, all
   referenced files, hashes and CSV row counts. A broken dependency fails the build.
-* Model and checkpoint PT, PKL and joblib files, including GA progress, are
-  opaque bytes. Never load untrusted models. Stable GA fitness SQLite files
+* Results-only excludes model artifacts such as PT, PKL, PLK, pickle, joblib
+  and ONNX. Full mode copies them as opaque bytes. Never load untrusted models.
+  Stable GA fitness SQLite files
   are copied without opening a database. Journal, WAL or SHM files block the
   snapshot. Other databases require review.
-* Treat raw, converted and generated traffic, split caches and GA worker
-  arrays as inputs pending rights review. Keep sample quality and provenance
-  sidecars. Exclude logs, hidden files, backups, locks, links, configuration
-  and unclassified artifacts. A text scan flags common credential and machine
+* Both modes exclude hidden files and suspected private configuration.
+  A text scan flags common credential and machine
   path markers. **Everything remains private pending human review**, including
   names in the index, images, opaque binaries, metadata and classifier matches.
   Heuristics cannot prove absence of sensitive data or establish licenses.
   Resolve flagged omissions and verify permissions before publication.
 * With DASHBOARD=1, `dashboard/` holds additional byte-for-byte copies of
-  eligible dashboard sources and Statistics dependencies. Their hashes are
+  eligible results-only dashboard sources and Statistics dependencies.
+  If a Statistics report requires full-only content, the companion request
+  fails with the member path. Use full mode without `DASHBOARD=1` to keep
+  that report intact. Companion hashes are
   checked against the full inventory. Point `make dashboards DASHBOARD_RESULTS_ROOT="/absolute/path/to/dashboard"`
   at this tree. Existing [reader limits](../DASHBOARDS.md#files-and-limits)
   still apply. Converted traffic inventory and private diagnostics are absent.

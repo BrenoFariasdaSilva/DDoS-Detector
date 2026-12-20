@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "307bef4345e9517151d54080c985734f5057d2c3"
+      "revision": "6e46e35f6b5067b9d05aa44d2789ebbab61c6d25"
     }
   },
   "layout": {
@@ -391,8 +391,8 @@
       "id": "bundle",
       "type": "backend",
       "label": "Local result bundles",
-      "sublabel": "Bundle/ \u00b7 TAR + Zstandard",
-      "detail": "The Make targets select one dataset or all eligible datasets, skipping system metadata directories. Only verified archives become dated snapshots under Bundle/. Restore checks hashes before exposing a fresh tree.",
+      "sublabel": "Results only \u00b7 Full content",
+      "detail": "Both Make targets default to results-only. MODE=full adds traffic, models and training inputs to a private local snapshot. The manifest records the mode. Verified folders under Bundle/ use the UTC timestamp, mode and archive SHA-256 prefix.",
       "sources": [
         {
           "path": "Makefile",
@@ -401,13 +401,13 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 450,
-          "end_line": 462
+          "line": 496,
+          "end_line": 526
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 550,
-          "end_line": 581
+          "line": 625,
+          "end_line": 646
         }
       ]
     }
@@ -821,42 +821,42 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 91,
-          "end_line": 128
+          "line": 219,
+          "end_line": 278
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 141,
-          "end_line": 201
+          "line": 341,
+          "end_line": 371
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 423,
-          "end_line": 432
+          "line": 486,
+          "end_line": 495
         }
       ],
       "from": "reports",
-      "detail": "Exclude operating system metadata. Ignore changes to those files and associated parent timestamps and sizes. Active result writers, changed results, broken reports or a changed selection stop packaging."
+      "detail": "Preserve numbered Stacking run CSVs and backups in both modes. Results-only omits serialized models and traffic. Screen private data and skip system metadata. Changed inputs or broken reports stop packaging."
     },
     {
       "to": "dashboard",
       "label": "Optional verified copies",
-      "detail": "DASHBOARD=1 also copies eligible reader inputs. The viewer must be pointed at the companion directory separately.",
+      "detail": "DASHBOARD=1 copies verified results-only sources. A Statistics report with a full-only dependency blocks the companion request. Full packaging without the companion preserves the complete report.",
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 294,
-          "end_line": 318
+          "line": 354,
+          "end_line": 371
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 423,
-          "end_line": 428
+          "line": 486,
+          "end_line": 491
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 575,
-          "end_line": 581
+          "line": 638,
+          "end_line": 646
         }
       ],
       "from": "bundle"
