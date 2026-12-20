@@ -1,12 +1,13 @@
 # Repository instructions
 
-Do not commit changes without the user's explicit authorization. Ask for clarification before making uncertain changes.
+The repository owner gives standing authorization for the full workflow below on every requested repository change. Do not ask for routine commit, push, PR, merge or cleanup confirmation. Follow explicit task-specific limits, including requests for read-only work or an open PR without merging. Ask for clarification before making uncertain changes.
 
 ## Mandatory task branch workflow
 
 - Never work directly on `main`. Before the first edit, inspect the working tree and worktrees, then create or switch to a dedicated task branch. Verify the active branch before editing, staging or committing. This applies to documentation and configuration changes too.
 - Use `<type>/<short-kebab-case-description>` for task branches, such as `fix/bundle-output`, `feat/result-export` or `docs/branch-workflow`. Use Conventional Commits style for commit subjects and issue and PR titles. Never include AI or assistant branding in branch names, commits, issues or PRs.
-- Integrate changes into `main` only through an authorized pull request. Never commit or push directly to `main`. These rules do not grant permission to commit, publish or merge.
+- Commit the requested changes on the task branch, push it and open a PR linked to the task issue. Create the issue if missing. Assign both to `BrenoFariasdaSilva` only.
+- Review the diff and run applicable local checks and CI on the final PR head. Once all required checks pass and actionable findings are resolved, merge through the PR and complete the cleanup below. Never commit or push directly to `main` or bypass protections. If blocked, keep the PR open and report the blocker.
 
 ### Mandatory cleanup after every task PR merge
 
