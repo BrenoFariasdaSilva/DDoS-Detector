@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pickle
+import sys
 from unittest.mock import patch
 
 import numpy as np
@@ -24,7 +25,9 @@ def capture_lifecycle(monkeypatch):
 
     def capture(event):
         render(event)
-        print("TEST_EVENT " + json.dumps(event))
+        # A worker can write to the same descriptor between print's text and newline.
+        sys.stdout.write("TEST_EVENT " + json.dumps(event) + "\n")
+        sys.stdout.flush()
 
     monkeypatch.setattr(run_dispatch, "write_event", capture)
     monkeypatch.setattr(run_scheduler, "write_event", capture)
