@@ -68,11 +68,19 @@ Use a quiet local filesystem with reliable inode and nanosecond change metadata.
 The packer checks visible writers with lsof before and after, compares sorted
 inventories (mode, device, inode, size, modification and change times), and
 verifies every archived byte against preflight SHA-256. The manifest lists
-exclusions as observed at preflight. A regular Finder `.DS_Store` file can
-appear, change or disappear during packaging. Only its own changes and the
-associated parent directory size and timestamp changes are ignored. The
-parent mode, device, inode and all other entries are still checked.
-On a mismatch the error identifies a changed relative path. This detects concurrent
+exclusions as observed at preflight. The archive and dashboard omit known
+operating system metadata, including Finder `.DS_Store`, `Icon` (with or
+without a trailing carriage return), AppleDouble `._*`, Windows `Thumbs.db`
+and `desktop.ini`, and Linux `.directory` files. System directories such as
+`__MACOSX`, `$RECYCLE.BIN`, `System Volume Information`, `.Trash-1000` and
+`.thumbnails` are excluded from dataset discovery and result selection.
+
+Metadata can appear, change or disappear between scans. The comparison
+ignores its changes and associated parent directory size and timestamps.
+Parent mode, device and inode remain checked. Only writable descriptors
+matched by device and inode to single-link metadata files are exempt.
+Other writers still block packaging. On an inventory mismatch the error
+identifies a changed relative path. This detects concurrent
 changes within the observed scope. It cannot establish experiment completion
 or detect invisible writers reliably on remote filesystems. Wait for a quiet
 interval if it fails. It never stops or locks a producer. Temporary directories

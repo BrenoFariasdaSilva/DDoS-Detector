@@ -69,10 +69,60 @@ def format_size(size: int) -> str:
     return f"{value:,.2f} {unit}"
 
 
+def metadata_directory(name):
+    name = name.casefold()
+    return name in {
+        "__macosx",
+        ".spotlight-v100",
+        ".trashes",
+        ".fseventsd",
+        ".temporaryitems",
+        ".appledouble",
+        ".documentrevisions-v100",
+        "$recycle.bin",
+        "system volume information",
+        ".trash",
+        ".thumbnails",
+        ".gvfs",
+        "lost+found",
+    } or bool(re.fullmatch(r"\.trash-\d+", name))
+
+
+def system_metadata(path, mode):
+    if stat.S_ISLNK(mode):
+        return False
+    if any(metadata_directory(part) for part in path.parts[1:-1]):
+        return True
+    if stat.S_ISDIR(mode):
+        return metadata_directory(path.name)
+    name = path.name.casefold()
+    return stat.S_ISREG(mode) and (
+        name
+        in {
+            ".ds_store",
+            "icon",
+            "icon\r",
+            "thumbs.db",
+            "ehthumbs.db",
+            "ehthumbs_vista.db",
+            "desktop.ini",
+            ".directory",
+            ".hidden",
+            ".localized",
+            ".volumeicon.icns",
+        }
+        or name.startswith("._")
+    )
+
+
 def discover(root, dataset, *, report=True):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Datasets must be an ordinary directory")
-    names = sorted(p.name for p in root.iterdir() if not p.is_symlink() and p.is_dir() and not p.name.startswith("."))
+    names = sorted(
+        p.name
+        for p in root.iterdir()
+        if not p.is_symlink() and p.is_dir() and not p.name.startswith(".") and not metadata_directory(p.name)
+    )
     if report:
         log(f"\nDatasets ({len(names)} discovered)", BackgroundColors.BOLD + BackgroundColors.CYAN)
         for name in names:
@@ -94,29 +144,37 @@ def inventory(root, names):
         base = root / safe(name)
         if base.is_symlink() or not base.is_dir():
             raise ValueError(f"Dataset changed: {name}")
-        writers = subprocess.run(["lsof", "-nP", "-Fa", "+D", str(base)], capture_output=True, text=True)
-        if writers.returncode not in (0, 1) or writers.stderr or {"aw", "au"}.intersection(writers.stdout.splitlines()):
-            raise ValueError(f"Active writer or incomplete lsof scan in {name}: {writers.stderr}")
+        writers = subprocess.run(["lsof", "-nP", "-FaiD0", "+D", str(base)], capture_output=True, text=True)
+        if writers.returncode not in (0, 1) or writers.stderr:
+            raise ValueError(f"Incomplete lsof scan in {name}: {writers.stderr}")
+        metadata_ids = set()
 
         def visit(folder):
             for p in sorted(folder.iterdir()):
                 s = p.lstat()
                 relative = str(p.relative_to(root))
                 entries[relative] = (s.st_mode, s.st_size, s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns)
+                if s.st_nlink == 1 and system_metadata(Path(relative), s.st_mode):
+                    metadata_ids.add((s.st_dev, s.st_ino))
                 if stat.S_ISDIR(s.st_mode):
                     visit(p)
 
         visit(base)
+        # Match each writable descriptor by device and inode, even for names containing control characters.
+        for record in writers.stdout.split("\0\n"):
+            fields = {field[0]: field[1:] for field in record.split("\0") if field}
+            if fields.get("a") in {"w", "u"}:
+                identity = (int(fields.get("D", "-1"), 16), int(fields.get("i", "-1")))
+                if identity not in metadata_ids:
+                    raise ValueError(f"Active writer in {name}")
     return entries
 
 
 def verify_inventory(before, after):
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-    # Finder can rewrite its excluded metadata and update the parent directory during compression.
+    # Metadata churn can also change the parent directory size and timestamps.
     for name in sorted(changed):
-        if not name.endswith("/.DS_Store") or not all(
-            stat.S_ISREG(state[name][0]) for state in (before, after) if name in state
-        ):
+        if not all(system_metadata(Path(name), state[name][0]) for state in (before, after) if name in state):
             continue
         changed.remove(name)
         parent = str(Path(name).parent)
@@ -137,6 +195,8 @@ def exclusion(p, mode):
     ext = p.suffix.lower()
     if not stat.S_ISREG(mode):
         return "link or special file"
+    if system_metadata(p, mode):
+        return "operating system metadata"
     if name.endswith(("-wal", "-shm", "-journal")):
         raise ValueError(f"Possible active SQLite journal: {p}")
     if (
@@ -251,13 +311,13 @@ def plan(root, names):
             if classify(name):
                 dashboard.add(name)
     for name in state:
-        if Path(name).parts[-2:] == ("Statistics", "Manifest.csv"):
+        if Path(name).parts[-2:] == ("Statistics", "Manifest.csv") and not system_metadata(Path(name), state[name][0]):
             if name not in included:
                 raise ValueError(f"Excluded Statistics manifest: {name}")
             dashboard.add(name)
             dashboard.update(statistics(root, name, included))
     log("\nInventory", BackgroundColors.BOLD + BackgroundColors.CYAN)
-    log("  No open writers detected", BackgroundColors.GREEN)
+    log("  No active result writers detected", BackgroundColors.GREEN)
     log(f"  Included files: {len(included):,}", BackgroundColors.GREEN)
     for ext, count in sorted(Counter(Path(k).suffix for k in included).items()):
         log(f"    {count:>7,}  {ext}")
@@ -366,10 +426,10 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
             shutil.copyfile(root / name, dest)
             if digest(dest) != included[name]["sha256"]:
                 raise ValueError(f"Dashboard copy changed: {name}")
+        verify_inventory(state, inventory(root, names))
         current = discover(root, dataset, report=False)
         if current != names:
             raise ValueError(f"Dataset selection changed during packaging: {sorted(set(current) ^ set(names))}")
-        verify_inventory(state, inventory(root, names))
         prepared = datetime.now(timezone.utc)
         index = dict(
             selected=names,
