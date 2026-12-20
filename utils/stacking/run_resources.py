@@ -153,6 +153,11 @@ class Dimensions:
         return replace(self, synthetic_rows=len(source), synthetic_dtype=frame_dtype(source))
 
 
+def sequence_groups(plan):
+    """Identify the groups that can construct row-aligned provenance."""
+    return {key[:3] for key in plan if key[3] in ("LSTM", "StackingClassifier")}
+
+
 class Reservations:
     """Own pending estimates in the coordinator. Workers send keys and scalar observations."""
 
@@ -162,6 +167,7 @@ class Reservations:
         self.grid = grid
         self.dimensions = dimensions
         self.include_metadata = include_metadata
+        self.sequence_groups = sequence_groups(self.tasks) if include_metadata else set()
 
     def estimate(self, key, train_rows=None, test_rows=None, dtype=None) -> FitDemand:
         """Refine a single grant after the production splitter and augmentation sampler."""
@@ -175,6 +181,7 @@ class Reservations:
             width=len(self.grid.features),
             config=self.grid.config,
             include_metadata=self.include_metadata,
+            sequence_group=key[:3] in self.sequence_groups,
             synthetic_quota=quota,
             train_rows=train_rows,
             test_rows=test_rows,
@@ -223,6 +230,8 @@ class Reservations:
                     **(previous.details if previous else demand.details),
                     "output_bytes": 0,
                     "phase": "prepare",
+                    "selected_width": limiting.details["selected_width"],
+                    "selected_matrix_bytes": limiting.details["selected_matrix_bytes"],
                     "phase_bytes": limiting.details["phase_bytes"],
                     "preparation_peak_phase": limiting.details["preparation_peak_phase"],
                     "peak_phase": limiting.details["preparation_peak_phase"],

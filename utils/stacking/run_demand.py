@@ -420,6 +420,7 @@ def estimate_fit(
     mapped_splits: bool = False,
     candidate_metadata_bytes: int | None = None,
     candidate_row_bytes: int = 0,
+    sequence_group: bool = False,
 ) -> FitDemand:
     """Plan one pending tuple; exact train_rows includes synthetic_quota.
 
@@ -503,7 +504,13 @@ def estimate_fit(
     split_fixed = metadata + original_sidecar + 8 * rows
     sidecar = 16 * count if include_metadata else 0
     labels = 8 * count
-    fixed = metadata + sidecar + labels
+    # The augmented sequence sidecar keeps one formatted string per selected row.
+    # Disk sources use signed int32 codes. Dense sources prefix the original path.
+    synthetic_source = 0
+    if sequence_group and quota:
+        source_size = sys.getsizeof("synthetic:-2147483648") if disk_backed else max(72, candidate_row_bytes) + 10
+        synthetic_source = quota * source_size
+    fixed = metadata + sidecar + labels + synthetic_source
     # The reader retains one promoted train/test pair even if dirty mapped
     # pages are reclaimable. Confirm the column layout before eliminating
     # the second full-width matrix. Stratification precedes either gather.
@@ -673,6 +680,7 @@ def estimate_fit(
         "column_gather": column_gather,
         "gather_workspace_bytes": gather_workspace,
         "metadata_bytes": metadata,
+        "synthetic_source_bytes": synthetic_source,
         "metadata_source": metadata_source,
         "full_matrix_bytes": full,
         "selected_matrix_bytes": selected_bytes,

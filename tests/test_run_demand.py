@@ -535,3 +535,26 @@ def test_group_reports_largest_preparation_not_last_sibling(widths):
     assert work.details["classifier"] == "XGBoost"
     assert work.details["peak_phase"] == "subset"
     assert work.details["phase_bytes"]["subset"] == work.private_bytes
+    assert work.details["selected_width"] == 68
+    assert work.details["selected_matrix_bytes"] == ORIGINAL * 68 * 8
+
+
+def test_sequence_group_charges_synthetic_source_strings_through_fit():
+    """A sibling shares the augmented sidecar even if it is not itself an LSTM."""
+    from types import SimpleNamespace
+    from utils.stacking.run_resources import Dimensions, Reservations
+
+    keys = [("GA Features", False, 0.5, name) for name in ("KNN", "LSTM")]
+    tasks = [
+        dict(classifier_name=key[3], feature_set=key[0], augmentation_ratio=0.5, expected_n_features=20) for key in keys
+    ]
+    grid = SimpleNamespace(selection=SimpleNamespace(plan=keys), tasks=tasks, features=range(68), config={})
+    dims = Dimensions(ORIGINAL, "float64", 13, 8_084_179_416, LOADED, disk_backed=True)
+    grouped = Reservations(grid, dims, True).estimate(keys[0])
+    grid.selection.plan = keys[:1]
+    grid.tasks = tasks[:1]
+    alone = Reservations(grid, dims, True).estimate(keys[0])
+    extra = grouped.fit_bytes - alone.fit_bytes
+    assert extra >= (TRAIN // 2) * sys.getsizeof("synthetic:10")
+    assert grouped.details["synthetic_source_bytes"] == extra
+    assert grouped.details["phase_bytes"]["chunked_merge"] >= alone.details["phase_bytes"]["chunked_merge"] + extra

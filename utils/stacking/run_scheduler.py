@@ -558,7 +558,13 @@ def execute_runs(
                     key: value for key, value in resources.items() if key not in ('details', 'evidence', 'memory')
                 },
             )
-            components = ('metadata_bytes', 'full_matrix_bytes', 'selected_matrix_bytes', 'phase_bytes')
+            components = (
+                'metadata_bytes',
+                'synthetic_source_bytes',
+                'full_matrix_bytes',
+                'selected_matrix_bytes',
+                'phase_bytes',
+            )
             details['resources']['details'] = {key: candidate.get(key) for key in (*fields, *components)}
             details['resources']['evidence'] = {
                 key: resources['evidence'].get(key)
