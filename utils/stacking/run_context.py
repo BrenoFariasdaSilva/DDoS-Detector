@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
+from utils.runtime_timing import calculate_execution_time
 from utils.stacking.process_titles import base_title, process_title
 
 DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES = 15.0
@@ -215,11 +216,12 @@ def lifecycle_message(event: dict) -> str:
         if shared := event.get("shared_input_bytes"):
             parts.append(f"Reused {_capacity(shared)}")
     if elapsed := event.get("elapsed_seconds"):
-        minutes, seconds = divmod(int(elapsed), 60)
-        if minutes:
-            parts.append(f"Elapsed {minutes}m" + (f" {seconds}s" if seconds else ""))
+        if elapsed >= 60:
+            units = calculate_execution_time(elapsed).split()
+            duration = " ".join(unit for unit in units if unit not in ("0h", "0m", "0s"))
         else:
-            parts.append(f"Elapsed {elapsed:.3g}s")
+            duration = f"{elapsed:.3g}s"
+        parts.append(f"Elapsed {duration}")
     if state == "heartbeat":
         parts.append("Row progress unavailable")
     if state == "waiting":

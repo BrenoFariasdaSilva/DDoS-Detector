@@ -605,3 +605,24 @@ def test_human_lifecycle(capsys):
     assert waiting.startswith('[RUN 2][WAITING] XGBoost | GA Features | 0% | Scaling')
     assert 'Need 145.167 GiB | Available 107.938 GiB | Short 37.229 GiB' in waiting
     assert committed == '[RUN 1][COMMITTED] Committed 1'
+
+
+def test_elapsed_duration_units(capsys):
+    """Waiting and prediction use the same compact elapsed units."""
+    for seconds, expected in (
+        (0.125, '0.125s'),
+        (59, '59s'),
+        (60, '1m'),
+        (3599, '59m 59s'),
+        (3600, '1h'),
+        (600 * 60, '10h'),
+        (661 * 60 + 6, '11h 1m 6s'),
+        (86399, '23h 59m 59s'),
+        (86400, '1d'),
+        (2 * 86400 + 3723, '2d 1h 2m 3s'),
+    ):
+        scheduler.emit('private', 2, 'waiting', elapsed_seconds=seconds, retry='two seconds')
+        scheduler.emit('private', 1, 'heartbeat', phase='prediction', elapsed_seconds=seconds)
+        waiting, prediction = capsys.readouterr().out.splitlines()
+        assert waiting.endswith(f'Elapsed {expected} | Retry on two seconds')
+        assert prediction.endswith(f'Elapsed {expected} | Row progress unavailable')
