@@ -1,6 +1,8 @@
 """Regression coverage for shared browser provisioning and atomic PNG output."""
 
 import ast
+from contextlib import redirect_stdout
+from io import StringIO
 import os
 from pathlib import Path
 import shutil
@@ -93,11 +95,20 @@ class TableImagesTests(unittest.TestCase):
         with (
             patch.object(images, 'browser_directory', return_value=self.directory),
             patch.object(images, '_prepare_browser', side_effect=RuntimeError('no privileges')) as setup,
+            redirect_stdout(StringIO()) as output,
         ):
             self.assertEqual(images.ensure_table_images(), 'native')
             self.assertEqual(images.ensure_table_images(), 'native')
             setup.assert_called_once()
             self.assertEqual(images.render_table_image(self.styled, self.output), 'native')
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                '[TABLE IMAGES] Browser setup unavailable: no privileges',
+                '[TABLE IMAGES] WARNING: using verified browser-free PNG rendering; CSS styling may differ',
+                f'[TABLE IMAGES] Saved {self.output} (native)',
+            ],
+        )
         with Image.open(self.output) as img:
             self.assertEqual(img.format, 'PNG')
             self.assertGreater(img.width, 100)
@@ -107,8 +118,19 @@ class TableImagesTests(unittest.TestCase):
         with (
             patch.object(images, 'ensure_table_images', return_value='managed'),
             patch.object(images, '_browser_subprocess', side_effect=RuntimeError('browser removed')),
+            redirect_stdout(StringIO()) as output,
         ):
             self.assertEqual(images.render_table_image(self.styled, self.output), 'native')
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                (
+                    '[TABLE IMAGES] WARNING: Chromium export failed for result.png; using browser-free renderer:'
+                    ' browser removed'
+                ),
+                f'[TABLE IMAGES] Saved {self.output} (native)',
+            ],
+        )
         images._verify_png(self.output)
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
 
