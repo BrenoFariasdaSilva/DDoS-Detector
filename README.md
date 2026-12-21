@@ -6,11 +6,11 @@
 
 <div align="center">
 
-**An End-to-End Machine Learning Framework for DDoS Attack Detection and Reproducible Research**
+**End-to-End Machine Learning Framework for Large-Scale, Reproducible, and Cross-Domain Research**
 
-**DDoS-Detector** is an open-source, end-to-end machine learning framework implemented in Python for large-scale DDoS attack detection, multi-class network attack classification, and reproducible scientific research, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
+DDoS-Detector is an open-source, end-to-end machine learning framework for large-scale, reproducible, and cross-domain research, originally developed and experimentally evaluated for DDoS detection.
 
-It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 16 supported individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
+The name reflects the original DDoS research at the Federal University of Technology – Paraná (UTFPR). Researchers can reuse the tabular classification pipeline for compatible datasets. Start with the [format and schema guide](docs/dataset-compatibility.md) or run the [synthetic sensor example](docs/sensor-example.md).
 
 Designed for computationally demanding research, the framework incorporates adaptive parallel execution, CPU/GPU resource management, disk-backed data processing, memory-efficient training, persistent caching, checkpoint recovery, configurable experiments, statistical reporting across repeated runs, real-time progress monitoring, ETA estimation, and Telegram notifications.
 
@@ -34,7 +34,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 ![GitHub Forks](https://img.shields.io/github/forks/BrenoFariasdaSilva/DDoS-Detector)
 ![GitHub Language Count](https://img.shields.io/github/languages/count/BrenoFariasdaSilva/DDoS-Detector)
 ![GitHub License](https://img.shields.io/github/license/BrenoFariasdaSilva/DDoS-Detector)
-![GitHub Stars](https://img.shields.io/github/stars/BrenoFariasdaSilva/DDoS-Detector)
+[![GitHub Stars](https://img.shields.io/github/stars/BrenoFariasdaSilva/DDoS-Detector)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/stargazers)
 ![GitHub Contributors](https://img.shields.io/github/contributors/BrenoFariasdaSilva/DDoS-Detector)
 ![GitHub Created At](https://img.shields.io/github/created-at/BrenoFariasdaSilva/DDoS-Detector)
 [![Latest Release](https://img.shields.io/github/v/release/BrenoFariasdaSilva/DDoS-Detector)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/releases/latest)
@@ -46,10 +46,11 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 [![Monthly Commits](https://img.shields.io/github/commit-activity/m/BrenoFariasdaSilva/DDoS-Detector/main)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/commits)
 [![Merged PRs](https://img.shields.io/github/issues-search/BrenoFariasdaSilva/DDoS-Detector?query=is%3Apr%20is%3Amerged&label=merged%20PRs&color=blue)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/pulls?q=is%3Apr+is%3Amerged)
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
-![Domain](https://img.shields.io/badge/Domain-DDoS%20Detection-b21d41)
+![Evaluated domain](https://img.shields.io/badge/Evaluated%20domain-DDoS%20Detection-b21d41)
+![Data](https://img.shields.io/badge/Data-Tabular%20classification-2563EB)
 <a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="Architecture diagram" height="20"></a>
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
-![Classifiers](https://img.shields.io/badge/Classifiers-16%20Individual%20%2B%20Stacking-0984e3)
+![Classifiers](https://img.shields.io/badge/Catalog-16%20Individual%20%2B%20Stacking-0984e3)
 ![AutoML](https://img.shields.io/badge/AutoML-Optuna-e67e22)
 ![Augmentation](https://img.shields.io/badge/Augmentation-WGAN--GP-6c5ce7)
 ![Explainability](https://img.shields.io/badge/Explainability-SHAP%20%7C%20LIME-8e44ad)
@@ -110,11 +111,15 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ## Introduction
 
-DDoS-Detector is a modular, end-to-end machine learning research framework for evaluating DDoS detection and network traffic classification on flow-based datasets such as CICDDoS2019 and CIC-IDS-2017. It integrates dataset preparation, feature engineering, synthetic data generation, model optimization, training, evaluation, explainability, and statistical analysis in a configurable experimental environment. CSV outputs include metrics, feature-set identity, runtime fields, and hardware metadata where supported by the executing module.
+The framework separates dataset conversion, feature studies, generation, tuning, classification and reporting. Researchers can extend the [classifier catalog](classifiers/catalog.py), configure runs in [YAML](config.yaml.example) and compare repeated evaluations using a shared result schema. Disk-backed arrays and resource-aware worker scheduling support large workloads. [Measured performance](docs/performance.md) covers one reporting stage on a CPU.
 
-End-to-end refers to the experimental research lifecycle, not a claim of production-ready real-time detection or deployment. Supported capabilities are distinct from completed or independently validated experiments.
+| Evidence | Scope |
+|---|---|
+| Recorded experiments | [CICDDoS2019 results](RESULTS.md) cover an incomplete network classification grid. The LATAM DDoS IoT section describes preparation. |
+| Tested example | [Synthetic industrial monitoring](docs/sensor-example.md) exercises numeric sensor classification and a held-out evaluation. |
+| Prospective research | Healthcare outcome classification, finance and fraud detection, telecommunications fault diagnosis and environmental sciences require appropriate labels, domain validation and suitable group or time splits. |
 
-Configuration is centralized in `config.yaml`, with script defaults and CLI flags as fallbacks or overrides. `config.yaml.example` mirrors the same structure for portable setup.
+The lifecycle supports research experiments. It provides no evidence of real-time deployment readiness. Share the exact revision, environment, configuration, input identities and run coverage with results so others can reproduce the comparison. The live stars and forks badges indicate community interest only.
 
 ## End-to-End Machine Learning Lifecycle
 
@@ -128,7 +133,7 @@ flowchart TD
     D --> E["05 · Model Optimization<br/>HPO · Optuna AutoML"]
     E --> F["06 · Model Training<br/>16 Supported ML/DL Classifiers · Stacking"]
     F --> G["07 · Model Evaluation<br/>Metrics · Confusion Matrices"]
-    G --> H["08 · Explainable AI<br/>SHAP · LIME"]
+    G --> H["08 · Model Explainability<br/>SHAP · LIME"]
     H --> I["09 · Scientific Analysis and Reporting<br/>Repeated-run Statistics · Dashboards · Publication Exports"]
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
@@ -339,7 +344,7 @@ flowchart TD
     MODELS --> EVAL["Held-Out Evaluation"]
     TF --> EVAL
     EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
-    EVAL -.-> XAI["Optional Explainable AI"]
+    EVAL -.-> XAI["Optional Model Explainability"]
     METRICS --> STATS["Repeated-Run Statistical Analysis"]
     STATS --> REPORT["Scientific Reporting"]
     XAI -.-> REPORT
@@ -357,15 +362,15 @@ This is a conceptual design, not proof of a fully nested or leakage-free selecti
 
 ## Features/Capabilities
 
-- **Dataset engineering:** Convert ARFF, CSV, Parquet, TXT, PCAP and stats inputs; generate dataset profiles, class distributions, feature statistics, t-SNE plots and compatibility reports.
+- **Dataset engineering** includes tabular conversion, optional PCAP and STATS ingestion, dataset profiles, t-SNE plots and compatibility reports. [Check the four output formats and reader limitations](docs/dataset-compatibility.md).
 - **Feature selection:** Full features, PCA, RFE, Genetic Algorithm (GA), Extra Trees and explicit feature lists.
 - **Hyperparameter optimization (HPO):** Feature-set-aware grid search and default-versus-optimized classifier evaluation. See [HPO configuration](config.yaml.example).
 - **AutoML and stacking:** Optuna-based model and ensemble search; out-of-fold stacking with a default Random Forest meta-estimator and SVM excluded from base estimators.
-- **Data augmentation:** Conditional WGAN-GP generation, checkpoint recovery and optional augmented-test evaluation. [Experimental performance modes](utils/wgangp_experimental.py) are isolated from production.
+- **Data augmentation** includes conditional WGAN-GP generation and checkpoint recovery. Stacking can supplement training while retaining original test rows. [Oversampling and weighting](utils/augmentation_baselines.py), [SMOTE](utils/interpolation_baselines.py) and [CTGAN or TVAE](utils/generative_baselines.py) are separate programmatic controls with their own dependencies and validation requirements.
 - **Experiment execution:** `separate_files`, `combined_files` and `both` execution modes; repeated runs, configurable experiment filters, historical runtime sorting and parallel worker controls.
 - **Performance and memory:** CPU/GPU resource management, disk-backed arrays, execution-local dataset reuse, low-memory mode and automatic OOM recovery.
 - **Caching and recovery:** Persistent experiment results, checkpoint-based GA recovery, parallel feature-mask evaluation and opt-in hybrid CPU scheduling; the remainder-aware GA candidate requires validation before production use.
-- **Explainable AI (XAI):** SHAP, LIME, permutation and feature importance, PDP, ICE and surrogate models.
+- **Model explainability** covers [SHAP, LIME, permutation and model-specific importance](utils/stacking/explainability_pipeline.py). Available outputs depend on the estimator and configuration.
 - **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [durable local and cross-host Telegram delivery](docs/telegram-delivery.md) and [HPO notification policy](utils/hpo_notifications.py).
 - **Statistical reporting:** Cache-wide experiment comparisons, across-run statistics and a report-only CLI. See [stacking cache statistics](utils/stacking/statistics_analysis.py).
 - **Dashboards:** Independent, read-only Streamlit interface for exploring experiment artifacts without starting training or inference. See [dashboard entry point](Dashboards/app.py).
@@ -378,7 +383,9 @@ This is a conceptual design, not proof of a fully nested or leakage-free selecti
 | Neural/deep learning (6) | MLP, FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM |
 | Ensemble | scikit-learn `StackingClassifier` |
 
-All 16 base classifiers are shared by stacking and HPO through `classifiers/`. HPO defaults to nine classifiers; the other seven are opt-in. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration](config.yaml.example) and [LSTM sequence protocol](utils/lstm_sequences.py).
+The [shared catalog](classifiers/catalog.py) registers 16 individual families. The checked-in [configuration](config.yaml) lists 14 for Stacking, with Extra Trees and Decision Tree available on request. [Manual search](hyperparameters_optimization.py) starts with nine and has [seven opt-in families](classifiers/hpo_catalog.py). The AutoML constructor accepts 15 names, excluding Nearest Centroid. Its actual search space depends on the study. [The separate baseline](main.py) builds nine models. See the [LSTM sequence protocol](utils/lstm_sequences.py) before comparing sample counts.
+
+These counts describe implementations. The [December snapshot](RESULTS.md) contains individual evaluations and has no SVM, meta-classifier or AutoML rows.
 
 For guarded KNN inference tuning and target-workload validation, see [exact KNN inference implementation](classifiers/_knn_prediction.py) and [benchmark](Scripts/benchmark_knn_exact.py).
 
