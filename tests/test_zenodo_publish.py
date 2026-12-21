@@ -201,13 +201,16 @@ class PublisherTests(unittest.TestCase):
             state="PUBLISHED",
             caida_report=dict(form=cli.citations.FORM, status="Thank You", confirmation_utc="2026-12-21T22:13:03Z"),
         )
-        (self.local / "publication-verification.json").write_text(json.dumps(dict(records=[receipt])))
         metadata = dict(
             title="Test",
             creators=[dict(person_or_org=dict(name="Example"))],
             publication_date="2026-12-21",
             references=[dict(reference=cli.citations.CAIDA)],
         )
+        cli.citations.track(self.local, doi, metadata, [cli.citations.CAIDA])
+        pending = json.loads((self.local / "caida-reports.json").read_text())["reports"]
+        self.assertIsNone(pending[doi]["confirmed_at"])
+        (self.local / "publication-verification.json").write_text(json.dumps(dict(records=[receipt])))
         for version in (doi, "10.5281/zenodo.22"):
             cli.citations.track(self.local, version, metadata, [cli.citations.CAIDA])
         reports = json.loads((self.local / "caida-reports.json").read_text())["reports"]

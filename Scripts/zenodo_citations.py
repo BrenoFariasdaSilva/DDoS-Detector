@@ -52,7 +52,7 @@ def track(local, doi, metadata, expected):
         return
     with journal(local, "caida-reports") as (state, save):
         reports = state.setdefault("reports", {})
-        if doi not in reports:
+        if not reports.get(doi, {}).get("confirmed_at"):
             authors = [c.get("person_or_org", c)["name"] for c in metadata["creators"]]
             reports[doi] = dict(
                 form=FORM,
