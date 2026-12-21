@@ -74,3 +74,22 @@ later build time when it is finalized at its stable path.
    After the Pages workflow succeeds, open the
    [deployed diagram](https://brenofariasdasilva.github.io/DDoS-Detector/)
    and verify the viewer and its pinned source links.
+
+## Check the GitDiagram overview
+
+[GitDiagram](https://gitdiagram.com/brenofariasdasilva/ddos-detector) generates
+its own overview from the public repository. The Pages deployment above
+updates only the reviewed Archify viewer.
+
+After a release workflow change lands on `main`, use **Regenerate** and
+**Regenerate now** on GitDiagram. Each refresh uses a generation run.
+Reopen the public URL and check for these links before claiming coverage.
+
+- [Offline bundling](../../Scripts/zenodo_bundle.py) reads experiment outputs and creates a local snapshot.
+- [Publisher](../../Scripts/zenodo_publish.py) restores and verifies new or existing snapshots.
+- [Deposit client](../../Scripts/zenodo_deposit.py) handles drafts, community review and public verification.
+- [Citations](../../Scripts/zenodo_citations.py) prepares CAIDA reports and tracks receipts locally.
+
+If the hosted overview omits a component, record the omission in the issue
+and link the [reviewed diagram](https://brenofariasdasilva.github.io/DDoS-Detector/).
+Keep tokens, local reports and private bundles out of diagram services.
