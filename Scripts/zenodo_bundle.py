@@ -72,11 +72,11 @@ class BackgroundColors:
     BOLD = "\033[1m"
 
 
-def log(message, color=BackgroundColors.CYAN, *, error=False):
+def log(message, color=BackgroundColors.CYAN, *, error=False, end="\n"):
     stream = sys.stderr if error else sys.stdout
     if RESET and stream.isatty() and not os.getenv("NO_COLOR"):
         message = f"{color}{message}{RESET}"
-    print(message, file=stream, flush=True)
+    print(message, file=stream, flush=True, end=end)
 
 
 def safe(name):

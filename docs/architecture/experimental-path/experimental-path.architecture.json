@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "35c0559a054a05e2787357bb9ff84d5609198967"
+      "revision": "5820f9bfb3f9e2e529268cbf3809e1b0553d8d19"
     }
   },
   "layout": {
@@ -416,12 +416,12 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run make zenodo-publish or invoke the Python module directly. The Make target forwards explicit ARGS. Noninteractive runs require a source and an action. Verify a selected or newly generated snapshot, screen reconstructed files and check quota. Full archives stay local. A locked journal records draft progress and published versions.",
+      "detail": "Run make zenodo-publish or the Python module. Choose one combined bundle (--all) or one per dataset (--separate). Generation finishes before the first upload decision. Verify quota and review each snapshot separately. Each series shares a journal across versions. Full archives stay local.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 210,
-          "end_line": 268
+          "line": 226,
+          "end_line": 260
         },
         {
           "path": "Makefile",
@@ -429,9 +429,9 @@
           "end_line": 404
         },
         {
-          "path": "Scripts/zenodo_deposit.py",
-          "line": 32,
-          "end_line": 53
+          "path": "Scripts/zenodo_publish.py",
+          "line": 263,
+          "end_line": 311
         }
       ]
     },
@@ -444,18 +444,18 @@
       "sources": [
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 110,
-          "end_line": 121
+          "line": 112,
+          "end_line": 123
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 236,
-          "end_line": 267
+          "line": 238,
+          "end_line": 270
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 268,
-          "end_line": 288
+          "line": 271,
+          "end_line": 291
         }
       ]
     }
@@ -911,23 +911,23 @@
     },
     {
       "to": "publisher",
-      "label": "Select or build",
-      "detail": "Generate through Make or select the exact snapshot. Reconstruct the archive and recheck hashes before preview.",
+      "label": "Select or build bundles",
+      "detail": "Select an existing snapshot or choose a layout before the content mode for all datasets. Make builds one combined archive or separate archives in the same mode. Reconstruct and screen each before preview.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 33,
-          "end_line": 56
+          "line": 34,
+          "end_line": 59
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 136,
-          "end_line": 162
+          "line": 145,
+          "end_line": 178
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 91,
-          "end_line": 124
+          "line": 94,
+          "end_line": 127
         }
       ],
       "from": "bundle"
@@ -935,22 +935,22 @@
     {
       "to": "zenodo",
       "label": "Upload after checks",
-      "detail": "Authenticate only for deposits. Resume the draft or request a new version from the prior record. Identical published results are verified again. Release requires approved metadata and an explicit publish choice.",
+      "detail": "In the menu, decide separately for each snapshot. Skip one or cancel remaining uploads. Batch flags apply the same action to all. Resume a draft, verify an identical publication or start a new version. Publication requires approved metadata.",
       "citations": [
         {
-          "path": "Scripts/zenodo_deposit.py",
-          "line": 131,
-          "end_line": 152
+          "path": "Scripts/zenodo_publish.py",
+          "line": 288,
+          "end_line": 312
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 204,
+          "line": 133,
+          "end_line": 154
+        },
+        {
+          "path": "Scripts/zenodo_deposit.py",
+          "line": 206,
           "end_line": 237
-        },
-        {
-          "path": "Scripts/zenodo_deposit.py",
-          "line": 250,
-          "end_line": 288
         }
       ],
       "from": "publisher"

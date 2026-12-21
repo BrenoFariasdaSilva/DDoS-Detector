@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from Scripts import zenodo_bundle as bundle
+from Scripts.zenodo_bundle import BackgroundColors, log
 from Scripts.zenodo_deposit import Blocked, deposit, journal, require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,7 @@ def generate(dataset, mode):
         for k, v in os.environ.items()
         if k not in (TOKEN, "MAKEFLAGS", "GNUMAKEFLAGS", "MAKEFILES", "DATASET", "DASHBOARD")
     }
+    log(f"Generating {mode} bundle for {dataset or 'all datasets'}…")
     result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True)
     matches = re.findall(r"^Output: (.+)$", result.stdout, re.M)
     require(
@@ -53,6 +55,7 @@ def generate(dataset, mode):
     (manifest,) = folder.glob("DDoS-Detector-*.json")
     result_index = json.loads(manifest.read_text())
     require(result_index["selected"] == expected and result_index["mode"] == mode, "Make selection or mode mismatch")
+    log(f"Generated {folder}", BackgroundColors.GREEN)
     return folder
 
 
@@ -124,24 +127,37 @@ def verify(folder):
     return index, files
 
 
+def ask(prompt):
+    log(prompt, BackgroundColors.BOLD + BackgroundColors.CYAN, end="")
+    return input().strip()
+
+
 def choose(prompt, items, default=None):
     for i, item in enumerate(items, 1):
-        print(f"{i}. {item}")
+        log(f"{i}. {item}")
     while True:
-        value = input(prompt).strip() or default
+        value = ask(prompt) or default
         if value in [str(i) for i in range(1, len(items) + 1)]:
             return int(value) - 1
+        log(f"Enter a number from 1 to {len(items)}.", BackgroundColors.YELLOW)
 
 
 def menu():
     action = choose("Choice > ", ["Generate a new bundle", "Use an existing bundle", "Exit"])
     if action == 2:
-        return None
+        return []
     if action == 0:
         names = bundle.discover(ROOT / "Datasets", None, report=False)
         dataset = (names + [None])[choose("Dataset > ", names + ["All datasets"])]
+        selections = [dataset]
+        if dataset is None:
+            layout = choose("Bundle layout > ", ["One combined bundle", "One bundle per dataset", "Cancel"])
+            if layout == 2:
+                return []
+            if layout == 1:
+                selections = names
         mode = choose("Mode [1] > ", ["results-only", "full (private/local only)"], "1")
-        return generate(dataset, ("results-only", "full")[mode])
+        return [generate(name, ("results-only", "full")[mode]) for name in selections]
     labels = []
     paths = []
     for folder in sorted((ROOT / "Bundle").glob("*")):
@@ -155,11 +171,11 @@ def menu():
                 )
                 paths.append(folder)
             except Exception:
-                print("Skipped unverified snapshot")
+                log("Skipped unverified snapshot", BackgroundColors.YELLOW)
     choice = choose("Snapshot > ", labels + ["Enter local path", "Cancel"])
     if choice == len(paths) + 1:
-        return None
-    return paths[choice] if choice < len(paths) else Path(input("Snapshot directory > ")).expanduser()
+        return []
+    return [paths[choice] if choice < len(paths) else Path(ask("Snapshot directory > ")).expanduser()]
 
 
 def proposal(index, files, local):
@@ -212,7 +228,8 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--bundle", type=Path)
     source.add_argument("--dataset")
-    source.add_argument("--all", action="store_true")
+    source.add_argument("--all", action="store_true", help="Generate one combined bundle")
+    source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
     action = parser.add_mutually_exclusive_group()
     for flag in ("--draft-only", "--publish", "--dry-run"):
         action.add_argument(flag, action="store_true")
@@ -220,42 +237,69 @@ def main(argv=None):
     interactive = sys.stdin.isatty()
     if not interactive and not (args.dry_run or args.draft_only or args.publish):
         parser.error("Specify --dry-run, --draft-only or --publish")
-    folder = args.bundle
-    if args.dataset is not None or args.all:
-        folder = generate(args.dataset, "results-only")
-    if folder is None:
-        if not interactive:
-            parser.error("Specify --bundle, --dataset or --all")
-        folder = menu()
-        if folder is None:
-            return
+    if args.bundle is not None:
+        folders = [args.bundle]
+    elif args.dataset is not None or args.all:
+        folders = [generate(args.dataset, "results-only")]
+    elif args.separate:
+        names = bundle.discover(ROOT / "Datasets", None, report=False)
+        folders = [generate(name, "results-only") for name in names]
+    elif interactive:
+        folders = menu()
+    else:
+        parser.error("Specify --bundle, --dataset, --all or --separate")
+
+    status = 0
+    for number, folder in enumerate(folders, 1):
+        log(f"Verifying bundle {number} of {len(folders)}: {folder}")
+        result = process_bundle(folder, args, more=number < len(folders))
+        if result == "cancel":
+            break
+        if result:
+            status = 1
+    return status
+
+
+def process_bundle(folder, args, *, more):
     index, files = verify(folder)
-    print("VERIFIED", folder, index["prepared_utc"], index["selected"], index["mode"])
+    log(f"VERIFIED {folder} {index['prepared_utc']} {index['selected']} {index['mode']}", BackgroundColors.GREEN)
     for field in ("included", "excluded"):
-        print(field, len(index[field]), "files", sum(f["size"] for f in index[field].values()), "bytes")
+        size = sum(f["size"] for f in index[field].values())
+        log(
+            f"{field} {len(index[field])} files {size} bytes",
+            BackgroundColors.YELLOW if field == "excluded" else BackgroundColors.CYAN,
+        )
     for name, item in files.items():
-        print(name, item["size"], item["sha256"])
+        log(f"{name} {item['size']} {item['sha256']}")
     total = sum(item["size"] for item in files.values())
-    print(f"Quota {total}/{bundle.LIMIT} bytes, {len(files)}/100 files")
+    log(f"Quota {total}/{bundle.LIMIT} bytes, {len(files)}/100 files")
     if index["mode"] == "full":
-        print("Private local bundle. Upload disabled.")
+        log("Private local bundle. Upload disabled.", BackgroundColors.YELLOW)
         return 1 if args.publish or args.draft_only else 0
     local = ROOT / ".zenodo-local"
     key, metadata, blockers, path = proposal(index, files, local)
-    print("Proposed metadata for public release after review", json.dumps(metadata, ensure_ascii=False))
-    print("Rights and review", path, blockers or "approved")
+    log("Proposed metadata for public release after review " + json.dumps(metadata, ensure_ascii=False))
+    log(
+        f"Rights and review {path} {blockers or 'approved'}",
+        BackgroundColors.YELLOW if blockers else BackgroundColors.GREEN,
+    )
     require(
         total <= bundle.LIMIT and len(files) <= 100 and all(f["size"] <= bundle.LIMIT for f in files.values()),
         f"Default free quota exceeded by {max(0,total-bundle.LIMIT)} bytes or file limit exceeded",
     )
     with journal(local, key) as (state, save):
-        print("Series", state.get("concept", "new"), "draft", state.get("draft"), "previous", state.get("latest"))
+        log(f"Series {state.get('concept', 'new')} draft {state.get('draft')} previous {state.get('latest')}")
         if args.dry_run:
             return
         publish = args.publish
         if not (publish or args.draft_only):
-            choice = choose("Action > ", ["Save draft", "Publish verified draft", "Cancel"])
+            actions = ["Save draft", "Publish verified draft", "Cancel remaining uploads" if more else "Cancel"]
+            if more:
+                actions.append("Skip this bundle")
+            choice = choose("Action > ", actions)
             if choice == 2:
+                return "cancel"
+            if choice == 3:
                 return
             publish = choice == 1
         credential = token()
@@ -272,9 +316,13 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Blocked as exc:
-        sys.exit(f"BLOCKED {exc}")
+        log(f"BLOCKED {exc}", BackgroundColors.RED, error=True)
+        sys.exit(1)
     except (Exception, KeyboardInterrupt):
-        sys.exit(
+        log(
             "BLOCKED Invalid snapshot, configuration or interrupted operation. Check local files and reconcile before"
-            " retrying."
+            " retrying.",
+            BackgroundColors.RED,
+            error=True,
         )
+        sys.exit(1)

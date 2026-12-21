@@ -186,14 +186,28 @@ is needed for those commands or the publisher's dry run.
 python3 -m Scripts.zenodo_publish
 python3 -m Scripts.zenodo_publish --dataset 'LATAM DDoS IoT' --dry-run
 python3 -m Scripts.zenodo_publish --all --dry-run
+python3 -m Scripts.zenodo_publish --separate --dry-run
 python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --dry-run
 python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --draft-only
 python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --publish
 ```
 
-With a terminal, choose a new or existing snapshot or exit. Generating
-invokes Make. Existing selection never rebuilds. Choose save draft, publish
-or cancel after preview. Noninteractive runs require one source and one
+When generating, choose **All datasets** to see the layout menu before
+choosing the content mode. **One combined bundle** (`--all`) invokes
+`zenodo-bundle-all` once. **One bundle per dataset** (`--separate`) runs
+`zenodo-bundle-dataset` for each discovered name in order. The selected
+mode applies to every bundle. Cancel at the layout menu to generate nothing.
+
+Generation finishes before upload decisions begin. Each separate snapshot
+has its own verification, preview and review file. Each dataset series
+shares a journal across its snapshots. Choose save
+draft or publish for each, skip the current snapshot, or cancel all remaining
+uploads. Cancellation keeps generated files and any earlier deposits.
+An error stops the run. Use the printed snapshot paths to resume individually.
+Existing selection never rebuilds. Terminal colors follow the bundler and
+are disabled by redirection or `NO_COLOR=1`.
+
+Noninteractive runs require one source and one
 action. Generation flags create new results-only files even on a dry run.
 Use the exact same directory for review, retry and release. Full archives
 can only be generated or checked locally. Allow temporary disk space for

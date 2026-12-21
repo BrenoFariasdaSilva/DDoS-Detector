@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from http.client import HTTPSConnection
 from urllib.parse import quote
 
+from Scripts.zenodo_bundle import BackgroundColors, log
+
 BASE = "/api/deposit/depositions"
 HOST = "zenodo.org"
 
@@ -213,7 +215,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         rid = identifier(old["id"])
         owned(call("GET", f"{BASE}/{rid}"), owner, state["concept"])
         doi = public(rid, state["concept"], old["files"], identity)
-        print("NO CHANGE", f"https://{HOST}/records/{rid}", doi)
+        log(f"NO CHANGE https://{HOST}/records/{rid} {doi}", BackgroundColors.GREEN)
         return
     require(not (state.get("latest") and blockers), "Review required before replacing inherited version files")
     manifest_hash = next(iter(files.values()))["sha256"]
@@ -232,7 +234,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         return draft
 
     draft = fetch()
-    print(f"Zenodo account {owner}, deposit https://{HOST}/uploads/{rid}")
+    log(f"Zenodo account {owner}, deposit https://{HOST}/uploads/{rid}")
     if not draft["submitted"]:
         require(state["phase"] != "publishing", "Publish pending or ambiguous. Check Zenodo before retrying.")
         bucket = draft["links"]["bucket"]
@@ -253,13 +255,14 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         save()
         for name in files:
             if name not in remote:
+                log(f"Uploading {name}")
                 with verified_upload(folder / name, files[name]) as source:
                     call("PUT", bucket.removeprefix("https://zenodo.org") + "/" + quote(name, safe=""), source)
                 state["completed"].append(name)
                 save()
         compare(inventory(fetch()), files)
         if blockers:
-            print("DRAFT. Missing review:", ", ".join(blockers))
+            log("DRAFT. Missing review: " + ", ".join(blockers), BackgroundColors.YELLOW)
             return 1 if publish else 0
         call("PUT", path, {"metadata": metadata})
         draft = fetch()
@@ -269,7 +272,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
             "Review server-normalized metadata",
         )
         if not publish:
-            print("DRAFT")
+            log("DRAFT", BackgroundColors.GREEN)
             return
         state["phase"] = "publishing"
         save()
@@ -285,4 +288,4 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
     state["published"][identity] = {"id": rid, "doi": doi, "files": files}
     state.update(latest=rid, draft=None, phase="published")
     save()
-    print("PUBLISHED", f"https://{HOST}/records/{rid}", doi)
+    log(f"PUBLISHED https://{HOST}/records/{rid} {doi}", BackgroundColors.GREEN)
