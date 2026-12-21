@@ -205,6 +205,27 @@ class BundleTests(unittest.TestCase):
                 manifest.write_text(json.dumps(index))
                 bundle.restore(folder, None)
 
+    def test_individual_filenames_and_restore(self):
+        for mode, limit in (("results-only", 61), ("full", bundle.LIMIT)):
+            with self.subTest(mode=mode):
+                folder = bundle.pack(self.root, self.out, self.name, content=mode, limit=limit)
+                stem = f"DDoS-Detector-{self.name}-{folder.name}"
+                manifest = folder / f"{stem}.json"
+                index = json.loads(manifest.read_text())
+                self.assertEqual(index["archive"], f"{stem}.tar.zst")
+                parts = index["parts"]
+                self.assertEqual(len(parts) > 1, limit == 61)
+                for i, part in enumerate(parts, 1):
+                    suffix = f".part{i:03}" if len(parts) > 1 else ""
+                    self.assertEqual(part["name"], f"{stem}.tar.zst{suffix}")
+                target = self.base / mode
+                bundle.restore(folder, target)
+                self.assertEqual((target / self.cache.relative_to(self.root)).read_bytes(), self.cache.read_bytes())
+                for selected in (["Wrong"], [self.name, "Other"]):
+                    manifest.write_text(json.dumps({**index, "selected": selected}))
+                    with self.assertRaisesRegex(ValueError, "Invalid manifest name"):
+                        bundle.restore(folder, None)
+
     def test_manifest_discovery(self):
         folder = self.pack(limit=61)
         stem = f"DDoS-Detector-{folder.name}"

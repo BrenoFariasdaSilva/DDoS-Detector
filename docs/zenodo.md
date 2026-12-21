@@ -52,8 +52,18 @@ deployment or record creation takes place.
 
 ## What to review
 
-The two files share the project prefix, folder name and archive SHA-256 prefix.
-For example, a results-only bundle contains
+An individual bundle includes the exact dataset name after `DDoS-Detector-`.
+This applies to both modes, whether you select one dataset or choose
+**One bundle per dataset**. For example, a CAIDA 2007 download contains
+
+```text
+DDoS-Detector-CAIDA 2007-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.json
+DDoS-Detector-CAIDA 2007-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst
+```
+
+The snapshot directory stays unchanged. Existing downloads still restore
+without renaming. Combined bundles keep the original filenames, even when
+only one dataset is available.
 
 ```text
 DDoS-Detector-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.json
