@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use DDoS-Detector in a paper, please cite the software and identify the release or commit you used."
+type: software
+title: "DDoS-Detector: An End-to-End Machine Learning Framework for DDoS Attack Detection and Reproducible Research"
+authors:
+  - family-names: da Silva
+    given-names: Breno Farias
+repository-code: https://github.com/BrenoFariasdaSilva/DDoS-Detector
+license: Apache-2.0
