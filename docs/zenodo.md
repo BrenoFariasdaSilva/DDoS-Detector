@@ -57,7 +57,11 @@ deployment or record creation takes place.
   identifies the checkout used to package results. It cannot establish which
   revision produced them. The hash prefix identifies identical archive bytes
   across reruns even when preparation times differ.
-* `results.tar.zst` contains complete eligible files relative to Datasets.
+* The archive uses the folder name followed by `.tar.zst`, for example
+  `2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst`.
+  Split archives append `.part001`, `.part002` and so on to that filename.
+  Restore also accepts older `results.tar.zst` archives and their parts.
+  The archive contains complete eligible files relative to Datasets.
   Both modes keep Stacking run identities and paths, including
   `Stacking/Cache_Results/*_Run_1.csv` and its `.csv.bak` copy when present.
   A backup without a primary retains its original name. No run is combined,

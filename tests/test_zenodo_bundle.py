@@ -66,7 +66,9 @@ class BundleTests(unittest.TestCase):
             prepared = datetime.fromisoformat(metadata["prepared_utc"])
             self.assertEqual(prepared.tzinfo, timezone.utc)
             self.assertEqual(folder.name, f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-full-{index['sha256'][:16]}")
-        self.assertEqual((first / bundle.ARCHIVE).read_bytes(), (second / bundle.ARCHIVE).read_bytes())
+        self.assertEqual(
+            (first / f"{first.name}.tar.zst").read_bytes(), (second / f"{second.name}.tar.zst").read_bytes()
+        )
         dest = self.base / "restore"
         bundle.restore(first, dest)
         self.assertTrue((dest / "A").is_dir())
@@ -84,6 +86,7 @@ class BundleTests(unittest.TestCase):
 
     def test_snapshot_collision(self):
         with patch.object(bundle, "datetime") as clock:
+            clock.fromisoformat.side_effect = datetime.fromisoformat
             clock.now.return_value = datetime(2026, 12, 20, 17, 40, 35, 123456, tzinfo=timezone.utc)
             first = self.pack()
             self.assertTrue(first.name.startswith("2026-12-20T174035.123456Z-"))
@@ -164,6 +167,8 @@ class BundleTests(unittest.TestCase):
             folder = self.pack(content=content, companion=True)
             index = json.loads((folder / "manifest.json").read_text())
             self.assertEqual(index["mode"], content)
+            self.assertEqual(index["archive"], f"{folder.name}.tar.zst")
+            self.assertEqual(index["parts"][0]["name"], index["archive"])
             self.assertTrue(folder.name.endswith(f"Z-{content}-{index['sha256'][:16]}"))
             expected = {str(p.relative_to(self.root)) for p in runs}
             if content == "full":
@@ -177,6 +182,27 @@ class BundleTests(unittest.TestCase):
             for name in expected:
                 self.assertEqual((restored / name).read_bytes(), (self.root / name).read_bytes())
 
+    def test_archive_names_and_legacy_restore(self):
+        for limit in (61, bundle.LIMIT):
+            folder = self.pack(limit=limit)
+            manifest = folder / "manifest.json"
+            index = json.loads(manifest.read_text())
+            parts = index["parts"]
+            self.assertEqual(len(parts) > 1, limit == 61)
+            index["archive"] = "../outside.tar.zst"
+            manifest.write_text(json.dumps(index))
+            with self.assertRaisesRegex(ValueError, "Invalid archive"):
+                bundle.restore(folder, None)
+            index["archive"] = "results.tar.zst"
+            for i, part in enumerate(parts, 1):
+                suffix = f".part{i:03}" if len(parts) > 1 else ""
+                self.assertEqual(part["name"], f"{folder.name}.tar.zst{suffix}")
+                legacy = "results.tar.zst" + suffix
+                (folder / part["name"]).rename(folder / legacy)
+                part["name"] = legacy
+            manifest.write_text(json.dumps(index))
+            bundle.restore(folder, None)
+
     def test_parts(self):
         parts, _ = bundle.split(io.BytesIO(b"abcdefgh"), self.base, 4)
         self.assertEqual([p["size"] for p in parts], [4, 4])
@@ -184,7 +210,7 @@ class BundleTests(unittest.TestCase):
         manifest = folder / "manifest.json"
         index = json.loads(manifest.read_text())
         bundle.restore(folder, self.base / "restored")
-        index["sha256"] = "0" * 64
+        index["sha256"] = index["sha256"][:16] + "0" * 48
         manifest.write_text(json.dumps(index))
         with self.assertRaisesRegex(ValueError, "Archive checksum"):
             bundle.restore(folder, self.base / "bad")
@@ -453,7 +479,7 @@ class BundleTests(unittest.TestCase):
             self.assertIn(f"\n\n{section}\n", result.stdout)
         folder = self.base / result.stdout.split("Output: ")[1].strip()
         self.assertEqual(folder.parent, self.base / "Bundle")
-        ratio = 1 - (folder / bundle.ARCHIVE).stat().st_size / self.cache.stat().st_size
+        ratio = 1 - (folder / f"{folder.name}.tar.zst").stat().st_size / self.cache.stat().st_size
         self.assertIn(f"({ratio:.2%})", result.stdout)
         self.assertIn("Space saved", result.stdout)
         self.assertIn("40.01 kB", result.stdout)

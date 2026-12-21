@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6e46e35f6b5067b9d05aa44d2789ebbab61c6d25"
+      "revision": "836c9d8abf26be19a23cbaf34373e177d0c12e3f"
     }
   },
   "layout": {
@@ -392,22 +392,22 @@
       "type": "backend",
       "label": "Local result bundles",
       "sublabel": "Results only \u00b7 Full content",
-      "detail": "Both Make targets default to results-only. MODE=full adds traffic, models and training inputs to a private local snapshot. The manifest records the mode. Verified folders under Bundle/ use the UTC timestamp, mode and archive SHA-256 prefix.",
+      "detail": "Both targets default to results-only. MODE=full adds traffic, models and training inputs. The folder and .tar.zst share a UTC timestamp, mode and SHA-256 prefix. Restore also accepts legacy results.tar.zst files.",
       "sources": [
         {
-          "path": "Makefile",
-          "line": 395,
-          "end_line": 398
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 503,
+          "end_line": 538
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 496,
-          "end_line": 526
+          "line": 561,
+          "end_line": 582
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 625,
-          "end_line": 646
+          "line": 643,
+          "end_line": 664
         }
       ]
     }
@@ -831,8 +831,8 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 486,
-          "end_line": 495
+          "line": 493,
+          "end_line": 502
         }
       ],
       "from": "reports",
@@ -850,13 +850,13 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 486,
-          "end_line": 491
+          "line": 493,
+          "end_line": 498
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 638,
-          "end_line": 646
+          "line": 656,
+          "end_line": 664
         }
       ],
       "from": "bundle"
