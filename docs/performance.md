@@ -196,6 +196,14 @@ no estimate for total runtime on the [historical grid](../RESULTS.md).
 | Which data paths transfer? | The [compatibility matrix](dataset-compatibility.md) distinguishes six converter inputs from four outputs and four Stacking formats. A synthetic, numeric, last-column CSV completed one held-out logistic regression run. Packet extraction still needs domain-specific features and labels. Check ARFF field types, null handling and Parquet stream lifetime. |
 | Which results are comparable? | The December 14, 2026 snapshot reports 484 individual observations across five incomplete runs. Only Run 1 contains the 79 augmented-training rows. The best weighted F1 (0.898812) and best accuracy (0.910113) come from different runs and training conditions. Their difference cannot estimate the effect of augmentation. |
 
+Record the commit used to run an experiment separately from the commit that
+documents it. For example, the [December snapshot](https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/82fabf92bf419af9ff6b432b599c278436e55dae/RESULTS.md)
+reports the 484 observations. The [v3.35.0 release](https://github.com/BrenoFariasdaSilva/DDoS-Detector/releases/tag/v3.35.0)
+was published on December 18, 2026, but its tag resolved to
+[an earlier results file](https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/c024f230c924f6ef902ae60d3de3e9a16a73927d/RESULTS.md)
+at the time of this check. Neither reference identifies the training revision
+for an individual row. Preserve run manifests with the primary observations.
+
 The [setup and verification commands](../README.md#dependenciesrequirements)
 cover the build and tests. Run the [dashboard checks](../DASHBOARDS.md#validation) in
 their own environment. Inspect skipped tests by platform and available device.
