@@ -198,11 +198,19 @@ choosing the content mode. **One combined bundle** (`--all`) invokes
 `zenodo-bundle-dataset` for each discovered name in order. The selected
 mode applies to every bundle. Cancel at the layout menu to generate nothing.
 
-Generation finishes before upload decisions begin. Each separate snapshot
-has its own verification, preview and review file. Each dataset series
-shares a journal across its snapshots. Choose save
-draft or publish for each, skip the current snapshot, or cancel all remaining
-uploads. Cancellation keeps generated files and any earlier deposits.
+Choose the action **before generation**. Save a draft, request publication
+after verification, generate locally only, or cancel without creating any
+files. For separate bundles, choose once for the whole batch or assign each
+dataset an action up front. Cancel during planning to stop the entire run.
+Once generation starts there are no more prompts. Full mode only offers
+local generation or cancellation.
+
+The publisher still verifies each snapshot and shows its preview. A new
+manifest needs its own approval before public release. Without that review,
+a first upload stays in draft and version replacement is blocked. Select
+the existing snapshot after review to publish it without rebuilding.
+Existing snapshots retain the action menu after preview unless you specify
+an action flag. Each dataset series shares a journal across its snapshots.
 An error stops the run. Use the printed snapshot paths to resume individually.
 Existing selection never rebuilds. Terminal colors follow the bundler and
 are disabled by redirection or `NO_COLOR=1`.
@@ -243,10 +251,9 @@ make zenodo-publish ARGS="--check-config"
 
 The check runs offline and prints no credential. Zenodo validates the
 token, account and permissions during authenticated requests. An empty
-account may require a blank draft before owner verification. Explicit
-generation with `--publish` or `--draft-only` checks local settings before
-building. The interactive menu checks them when you choose an upload
-action. Local generation and dry runs need no credentials. Never put the
+account may require a blank draft before owner verification. If any
+planned action requires an upload, the publisher checks local settings
+before generating the first bundle. Local generation and dry runs need no credentials. Never put the
 token in command arguments, examples, reviews, issues, dashboards or CI.
 
 ### Review and release

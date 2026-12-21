@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "d92e199b79c2bc5877a9a4cceec7d4e120f6335e"
+      "revision": "761c9623edc81cd6273f494f1e9cd28923be7bf1"
     }
   },
   "layout": {
@@ -416,12 +416,12 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run make zenodo-publish or the Python module. Use --check-config for an offline token and owner check. The process variable takes precedence over the checkout's .env. Explicit batch uploads check settings before generation. Dry runs need no credentials.",
+      "detail": "Run make zenodo-publish or the Python module. Choose actions before generating. Use --check-config for an offline token and owner check. The process variable takes precedence over the checkout's .env. Local generation needs no credentials.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 251,
-          "end_line": 294
+          "line": 290,
+          "end_line": 326
         },
         {
           "path": "Makefile",
@@ -911,23 +911,23 @@
     },
     {
       "to": "publisher",
-      "label": "Select or build bundles",
-      "detail": "Select an existing snapshot, one combined bundle (--all) or one per dataset (--separate). Generate through Make without exporting the file token. Reconstruct and screen each snapshot before preview.",
+      "label": "Plan before generation",
+      "detail": "Choose one combined bundle or one per dataset. Set a batch action or choose each action up front. Cancellation or missing upload settings stop the run before Make builds anything. Generated bundles require no further prompts.",
       "citations": [
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 170,
+          "end_line": 205
+        },
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 208,
+          "end_line": 242
+        },
         {
           "path": "Scripts/zenodo_publish.py",
           "line": 59,
           "end_line": 84
-        },
-        {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 170,
-          "end_line": 203
-        },
-        {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 119,
-          "end_line": 152
         }
       ],
       "from": "bundle"
@@ -935,22 +935,22 @@
     {
       "to": "zenodo",
       "label": "Upload after checks",
-      "detail": "Full archives stay local. In the menu, choose actions separately. Only upload actions require the token and expected owner ID. Resume a draft, verify an identical publication or start a new version. Publication requires approved metadata.",
+      "detail": "Verify and preview each snapshot. Generated snapshots use the planned action. Existing snapshots prompt after preview unless a flag supplies the action. Full archives stay local. Publication requires approved metadata.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 297,
-          "end_line": 340
+          "line": 119,
+          "end_line": 152
+        },
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 329,
+          "end_line": 367
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 133,
-          "end_line": 154
-        },
-        {
-          "path": "Scripts/zenodo_deposit.py",
-          "line": 206,
-          "end_line": 237
+          "line": 263,
+          "end_line": 291
         }
       ],
       "from": "publisher"
