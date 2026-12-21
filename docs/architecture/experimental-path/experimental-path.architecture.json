@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0468db133a6a3f70d35994b7d1e699edc247bab0"
+      "revision": "87b55eea8039060c4208feb848bd0ce3cd58a52d"
     }
   },
   "layout": {
@@ -421,7 +421,7 @@
         {
           "path": "Scripts/zenodo_publish.py",
           "line": 292,
-          "end_line": 350
+          "end_line": 353
         },
         {
           "path": "Makefile",
@@ -440,22 +440,22 @@
       "type": "external",
       "label": "Zenodo",
       "sublabel": "Draft or verified public DOI",
-      "detail": "Read back the requested draft and check its owner before uploading. Compare files before release. Missing review keeps the first deposit private. Verify the public record, DOI and files anonymously before recording success.",
+      "detail": "Results must appear in the Breno Farias da Silva community. Verify its slug and ID, select the draft receiver and submit only approved results. Confirm public membership, DOI, version and files anonymously before reporting success.",
       "sources": [
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 147,
-          "end_line": 158
+          "line": 154,
+          "end_line": 188
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 283,
-          "end_line": 320
+          "line": 191,
+          "end_line": 207
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 337,
-          "end_line": 372
+          "line": 396,
+          "end_line": 432
         }
       ]
     }
@@ -912,7 +912,7 @@
     {
       "to": "publisher",
       "label": "Plan before generation",
-      "detail": "Choose one combined bundle or one per dataset. Set actions up front. Upload plans check the authenticated account before generation. A conflicting owner stops the run. Local-only plans skip this network check.",
+      "detail": "Choose one combined bundle or one per dataset. Plan actions before generation. Upload plans verify the account and community. Offline work skips these checks.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
@@ -926,8 +926,8 @@
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 168,
-          "end_line": 210
+          "line": 217,
+          "end_line": 260
         }
       ],
       "from": "bundle"
@@ -935,22 +935,22 @@
     {
       "to": "zenodo",
       "label": "Verify owner and upload",
-      "detail": "Retry transient reads twice. Never replay an uncertain write automatically. Reconcile draft creation against the saved deposit list. Check ownership before upload. Full archives stay local and public release requires review.",
+      "detail": "Full archives stay local. Check ownership and the community receiver before upload. Stop on a conflicting review. A later version can inherit community membership. Keep pending submissions in the journal and never resubmit automatically.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 353,
-          "end_line": 393
+          "line": 356,
+          "end_line": 397
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 60,
-          "end_line": 117
+          "line": 333,
+          "end_line": 379
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 238,
-          "end_line": 265
+          "line": 399,
+          "end_line": 432
         }
       ],
       "from": "publisher"
