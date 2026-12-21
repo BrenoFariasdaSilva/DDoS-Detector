@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "f489dfc4ee459ac0f73b014b8d96ea06e116772a"
+      "revision": "0468db133a6a3f70d35994b7d1e699edc247bab0"
     }
   },
   "layout": {
@@ -392,22 +392,22 @@
       "type": "backend",
       "label": "Local result bundles",
       "sublabel": "Results only \u00b7 Full content",
-      "detail": "Both targets default to results-only. MODE=full adds traffic, models and training inputs. The JSON and archive share DDoS-Detector-, UTC time, mode and SHA-256 prefix. Restore requires one manifest and accepts legacy names.",
+      "detail": "Individual JSON manifests, archives and split parts include the dataset name after DDoS-Detector-. Combined files go straight to the UTC timestamp, mode and hash. Restore accepts earlier names and checks each part.",
       "sources": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 504,
-          "end_line": 540
+          "line": 403,
+          "end_line": 418
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 563,
-          "end_line": 592
+          "line": 512,
+          "end_line": 548
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 653,
-          "end_line": 674
+          "line": 571,
+          "end_line": 605
         }
       ]
     },
@@ -879,8 +879,8 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 494,
-          "end_line": 503
+          "line": 502,
+          "end_line": 511
         }
       ],
       "from": "reports",
@@ -898,13 +898,13 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 494,
-          "end_line": 499
+          "line": 502,
+          "end_line": 507
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 666,
-          "end_line": 674
+          "line": 679,
+          "end_line": 687
         }
       ],
       "from": "bundle"
