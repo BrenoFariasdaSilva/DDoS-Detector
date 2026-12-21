@@ -195,14 +195,81 @@ class PublisherTests(unittest.TestCase):
         self.assertNotIn("fixture", result.stdout + result.stderr)
         (self.local / "owner").unlink()
         result = subprocess.run(command, **options)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Token found", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Owner will be discovered", result.stdout)
         self.assertNotIn("fixture", result.stdout + result.stderr)
         env.write_text("ZENODO_ACCESS_TOKEN='fixture")
         result = subprocess.run(command, **options)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Malformed", result.stderr)
         self.assertNotIn("fixture", result.stdout + result.stderr)
+
+    def test_authenticated_owner_discovery_before_generation(self):
+        owner = self.local / "owner"
+        owner.unlink()
+        (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
+        self.records = {"11": {"id": 11, "owner": 17}, "12": {"id": 12, "owner": "17"}}
+        with patch.object(cli, "generate") as generate:
+
+            def build(name, mode):
+                self.assertEqual(owner.read_text().strip(), "17")
+                return self.root / "snapshot"
+
+            generate.side_effect = build
+            with (
+                patch.object(cli, "process_bundle", return_value=0),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("builtins.input", side_effect=["1", "1", "2", "1", "2"]),
+            ):
+                self.assertEqual(cli.main([]), 0)
+            generate.assert_called_once_with("With spaces", "results-only")
+        self.assertTrue(self.requests)
+        self.assertTrue(all(method == "GET" for method, _ in self.requests))
+
+    def test_owner_check_preserves_pin_and_rejects_ambiguity(self):
+        owner = self.local / "owner"
+        os.environ[cli.TOKEN] = "fixture"
+        self.records = {"11": {"id": 11, "owner": 18}}
+        with self.assertRaisesRegex(api.Blocked, "mismatch"), patch.object(cli, "generate") as generate:
+            cli.main(["--all", "--draft-only"])
+        generate.assert_not_called()
+        self.assertEqual(owner.read_text(), "17")
+        owner.unlink()
+        self.records["12"] = {"id": 12, "owner": 19}
+        with self.assertRaisesRegex(api.Blocked, "Conflicting"):
+            cli.main(["--check-account"])
+        self.assertFalse(owner.exists())
+        self.assertTrue(all(method == "GET" for method, _ in self.requests))
+
+    def test_empty_account_pins_only_the_requested_draft(self):
+        owner = self.local / "owner"
+        owner.unlink()
+        os.environ[cli.TOKEN] = "fixture"
+        self.assertEqual(cli.main(["--check-account"]), 0)
+        self.assertFalse(owner.exists())
+        self.assertTrue(all(method == "GET" for method, _ in self.requests))
+        self.assertEqual(cli.main(["--bundle", str(self.pack()), "--draft-only"]), 0)
+        self.assertEqual(owner.read_text(), "17\n")
+        self.assertEqual(self.requests.count(("POST", api.BASE)), 1)
+        self.assertLess(
+            self.requests.index(("GET", api.BASE + "/21")),
+            next(i for i, (method, _) in enumerate(self.requests) if method == "PUT"),
+        )
+
+    def test_first_draft_owner_must_match_before_upload(self):
+        (self.local / "owner").unlink()
+        os.environ[cli.TOKEN] = "fixture"
+
+        def changed_owner(token, method, path, body=None):
+            result = self.server(token, method, path, body)
+            if method == "GET" and path.endswith("/21"):
+                return {**result, "owner": 18}
+            return result
+
+        with patch.object(api, "request", changed_owner), self.assertRaisesRegex(api.Blocked, "mismatch"):
+            cli.main(["--bundle", str(self.pack()), "--draft-only"])
+        self.assertFalse((self.local / "owner").exists())
+        self.assertFalse(any(method == "PUT" for method, _ in self.requests))
 
     def test_make_publisher(self):
         folder = self.pack().rename(self.root / "snapshot with spaces")
@@ -342,7 +409,7 @@ class PublisherTests(unittest.TestCase):
             ):
                 cli.main([])
             (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
-            (self.local / "owner").unlink()
+            (self.local / "owner").write_text("invalid")
             with (
                 patch("builtins.input", side_effect=["1", "1", "2", "", "1"]),
                 self.assertRaisesRegex(api.Blocked, "owner"),

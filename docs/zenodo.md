@@ -240,21 +240,30 @@ does not expand variables, execute shell code or export file contents.
 An existing process variable takes precedence. If it is empty or stale,
 run `unset ZENODO_ACCESS_TOKEN` in your shell to use the file.
 
-Set your expected numeric Zenodo user ID and check both settings locally
-using zsh. Only the numeric ID belongs in the owner file.
+The publisher discovers your numeric Zenodo owner ID automatically.
+Check local settings offline or verify the authenticated account with a
+read-only request before launching the menu.
 
-```zsh
-mkdir -p .zenodo-local
-read 'owner?Zenodo user ID: ' && printf '%s\n' "$owner" > .zenodo-local/owner
+```sh
 make zenodo-publish ARGS="--check-config"
+make zenodo-publish ARGS="--check-account"
 ```
 
-The check runs offline and prints no credential. Zenodo validates the
-token, account and permissions during authenticated requests. An empty
-account may require a blank draft before owner verification. If any
-planned action requires an upload, the publisher checks local settings
-before generating the first bundle. Local generation and dry runs need no credentials. Never put the
-token in command arguments, examples, reviews, issues, dashboards or CI.
+The online check reads your [authenticated deposit list](https://developers.zenodo.org/#list-all-depositions).
+When all deposits have the same owner, it saves that ID in the ignored
+`.zenodo-local/owner` file. The publisher never replaces an existing ID.
+You can set that file yourself before first use to require a specific account.
+A conflicting ID stops the run. Check the selected token and account before
+changing any local settings.
+
+Neither check creates a draft or uploads files. If you have no deposits,
+the first requested draft supplies the owner ID. The publisher fetches
+that draft again and checks its owner before saving the ID or uploading
+any files. Access to the list alone cannot confirm publish permissions.
+
+Upload plans check the account before generating bundles. Local generation
+and dry runs need no credentials. Never put the token in command arguments,
+examples, reviews, issues, dashboards or CI.
 
 ### Review and release
 
