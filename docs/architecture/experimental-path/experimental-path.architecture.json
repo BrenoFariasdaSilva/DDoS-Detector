@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "756c4774ce0be37ab11ff428211f07ee94d123eb"
+      "revision": "68605c996cffd86fdf783838c9bfc827c8dfdcf3"
     }
   },
   "layout": {
@@ -32,7 +32,7 @@
       "id": "converter",
       "type": "backend",
       "label": "Dataset converter",
-      "sublabel": "Independent CLI \u00b7 optional",
+      "sublabel": "Independent CLI · optional",
       "detail": "dataset_converter.py has its own CLI and converts supported inputs into dataset files; stacking reads configured dataset paths independently.",
       "sources": [
         {
@@ -64,7 +64,7 @@
       "id": "featurescripts",
       "type": "backend",
       "label": "Feature analysis CLIs",
-      "sublabel": "GA \u00b7 PCA \u00b7 RFE \u00b7 Extra Trees",
+      "sublabel": "GA · PCA · RFE · Extra Trees",
       "detail": "Independent feature analysis entry points produce artifacts that stacking may load when configured and present.",
       "sources": [
         {
@@ -103,7 +103,7 @@
       "id": "wgan",
       "type": "backend",
       "label": "WGAN-GP CLI",
-      "sublabel": "Independent \u00b7 optional producer",
+      "sublabel": "Independent · optional producer",
       "sources": [
         {
           "path": "wgangp.py",
@@ -163,7 +163,7 @@
       "id": "preprocess",
       "type": "backend",
       "label": "Preprocess and split",
-      "sublabel": "Clean \u00b7 encode \u00b7 scale",
+      "sublabel": "Clean · encode · scale",
       "detail": "Split original rows before fitting the scaler. On wide, contiguous mapped splits, each fit uses up to eight columns and every training row in order. The complete scaler transforms both partitions before training augmentation.",
       "sources": [
         {
@@ -187,7 +187,7 @@
       "id": "plan",
       "type": "backend",
       "label": "Feature and model plan",
-      "sublabel": "Modes \u00b7 subsets \u00b7 hyperparameters",
+      "sublabel": "Modes · subsets · hyperparameters",
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
@@ -242,7 +242,7 @@
       "id": "eval",
       "type": "backend",
       "label": "Evaluation",
-      "sublabel": "Original holdout \u00b7 metrics",
+      "sublabel": "Original holdout · metrics",
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
@@ -260,7 +260,7 @@
       "id": "xai",
       "type": "backend",
       "label": "Explainability",
-      "sublabel": "Optional SHAP \u00b7 LIME \u00b7 importance",
+      "sublabel": "Optional SHAP · LIME · importance",
       "detail": "Enabled by explainability.enabled. Jobs are dispatched for completed original-only classifier results, not augmented experiments; the runner waits for pending jobs before final reporting.",
       "sources": [
         {
@@ -284,7 +284,7 @@
       "id": "cache",
       "type": "database",
       "label": "Result and model cache",
-      "sublabel": "Resume rows \u00b7 fitted artifacts",
+      "sublabel": "Resume rows · fitted artifacts",
       "detail": "Completed classifier results are persisted into primary and backup cache files; fitted PCA/model artifacts have separate compatibility and recovery checks.",
       "sources": [
         {
@@ -308,7 +308,7 @@
       "id": "resource",
       "type": "security",
       "label": "Resource admission",
-      "sublabel": "CPU \u00b7 memory \u00b7 scratch budgets",
+      "sublabel": "CPU · memory · scratch budgets",
       "detail": "Admission checks shared inputs, private memory, CPU, devices and storage. A memory wait can allow one smaller assignment in the same run. The coordinator restores the pending queue after that evaluator exits. Unresolved work can leave a partial run.",
       "sources": [
         {
@@ -332,7 +332,7 @@
       "id": "reports",
       "type": "database",
       "label": "Experiment outputs",
-      "sublabel": "CSV \u00b7 plots \u00b7 XAI artifacts",
+      "sublabel": "CSV · plots · XAI artifacts",
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
@@ -390,8 +390,8 @@
     {
       "id": "bundle",
       "type": "backend",
-      "label": "Local result bundles",
-      "sublabel": "Results only \u00b7 Full content",
+      "label": "Zenodo bundler",
+      "sublabel": "Offline · Manifest and parts",
       "detail": "Individual JSON manifests, archives and split parts include the dataset name after DDoS-Detector-. Combined files go straight to the UTC timestamp, mode and hash. Restore accepts earlier names and checks each part.",
       "sources": [
         {
@@ -415,31 +415,31 @@
       "id": "publisher",
       "type": "backend",
       "label": "Zenodo publisher",
-      "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Use make zenodo-publish or the Python module. Process credentials override .env. Check offline with --check-config or online with --check-account. Repeat --bundle with one action to resume existing snapshots in order.",
+      "sublabel": "Full or dry run stays local",
+      "detail": "Run make zenodo-publish independently. Plan actions before generating combined or separate bundles, or select an existing snapshot. Restore the archive and verify checksums. Screen results before upload. Full bundles and dry runs stop locally.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 292,
-          "end_line": 353
+          "line": 172,
+          "end_line": 244
+        },
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 356,
+          "end_line": 397
         },
         {
           "path": "Makefile",
           "line": 401,
           "end_line": 404
-        },
-        {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 23,
-          "end_line": 58
         }
       ]
     },
     {
       "id": "zenodo",
       "type": "external",
-      "label": "Zenodo",
-      "sublabel": "Draft or verified public DOI",
+      "label": "Zenodo community",
+      "sublabel": "Review → Verified public DOI",
       "detail": "Results must appear in the Breno Farias da Silva community. Verify its slug and ID, select the draft receiver and submit only approved results. Confirm public membership, DOI, version and files anonymously before reporting success.",
       "sources": [
         {
@@ -722,7 +722,7 @@
           "end_line": 691
         }
       ],
-      "detail": "After a worker exits, reconcile changed results against the run\u2019s pending identities. Keep the original order for remaining work and reject lost commit evidence."
+      "detail": "After a worker exits, reconcile changed results against the run’s pending identities. Keep the original order for remaining work and reject lost commit evidence."
     },
     {
       "from": "eval",
@@ -911,30 +911,30 @@
     },
     {
       "to": "publisher",
-      "label": "Plan before generation",
-      "detail": "Choose one combined bundle or one per dataset. Plan actions before generation. Upload plans verify the account and community. Offline work skips these checks.",
+      "label": "Verify new or existing",
+      "detail": "Read the exact snapshot from the Make output or the selected directory. Verify the manifest and reconstruct the parts. Stop on corruption. Only results-only snapshots can reach a draft.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 172,
-          "end_line": 207
+          "line": 61,
+          "end_line": 86
+        },
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 121,
+          "end_line": 154
         },
         {
           "path": "Scripts/zenodo_publish.py",
           "line": 210,
           "end_line": 244
-        },
-        {
-          "path": "Scripts/zenodo_deposit.py",
-          "line": 217,
-          "end_line": 260
         }
       ],
       "from": "bundle"
     },
     {
       "to": "zenodo",
-      "label": "Verify owner and upload",
+      "label": "Results only → Draft",
       "detail": "Full archives stay local. Verify ownership and the receiver before upload. Recheck the destination before reporting a draft or submitting. A later version can inherit community membership. Keep pending submissions in the journal and never resubmit automatically.",
       "citations": [
         {
