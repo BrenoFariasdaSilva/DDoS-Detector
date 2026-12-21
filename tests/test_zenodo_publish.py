@@ -154,17 +154,95 @@ class PublisherTests(unittest.TestCase):
 
     def test_menu(self):
         with (
-            patch("builtins.input", side_effect=["1", "1", "", "1", "2", "2", "3"]),
+            patch("builtins.input", side_effect=["1", "1", "", "1", "2", "1", "2", "3"]),
             patch.object(cli, "generate") as generate,
         ):
             cli.menu()
             generate.assert_called_once_with("With spaces", "results-only")
             cli.menu()
             generate.assert_called_with(None, "full")
-            self.assertIsNone(cli.menu())
+            self.assertEqual(cli.menu(), [])
         folder = self.pack()
         with patch("builtins.input", side_effect=["2", "1"]):
-            self.assertEqual(cli.menu(), folder)
+            self.assertEqual(cli.menu(), [folder])
+
+    def test_all_layouts_through_make(self):
+        repo = Path(__file__).resolve().parents[1]
+        (self.root / "Makefile").symlink_to(repo / "Makefile")
+        os.environ.update(
+            PYTHONPATH=str(repo),
+            GIT_DIR=subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], text=True).strip(),
+        )
+        other = self.dataset.parent / "Second"
+        other.mkdir()
+        (other / "results.csv").write_text("score\n42\n")
+        with (
+            patch("sys.stdin.isatty", return_value=True),
+            patch("builtins.input", side_effect=["1", "3", "2", "", "4", "3"]),
+        ):
+            self.assertEqual(cli.main([]), 0)
+
+        def selections():
+            return sorted(json.loads(path.read_text())["selected"] for path in (self.root / "Bundle").glob("*/*.json"))
+
+        self.assertEqual(selections(), [["Second"], ["With spaces"]])
+        self.assertEqual(self.output.getvalue().count("Action > "), 2)
+        with patch("sys.stdin.isatty", return_value=False), patch("builtins.input", side_effect=AssertionError):
+            self.assertEqual(cli.main(["--all", "--dry-run"]), 0)
+            self.assertEqual(cli.main(["--separate", "--dry-run"]), 0)
+        self.assertEqual(
+            selections(), [["Second"], ["Second"], ["Second", "With spaces"], ["With spaces"], ["With spaces"]]
+        )
+        self.assertFalse(self.requests)
+
+    def test_layout_cancel_and_private_mode(self):
+        (self.dataset.parent / "Another").mkdir()
+        with patch("builtins.input", side_effect=["1", "3", "3"]), patch.object(cli, "generate") as generate:
+            self.assertEqual(cli.menu(), [])
+            generate.assert_not_called()
+        with patch("builtins.input", side_effect=["1", "3", "2", "2"]), patch.object(cli, "generate") as generate:
+            cli.menu()
+            self.assertEqual(
+                [call.args for call in generate.call_args_list], [("Another", "full"), ("With spaces", "full")]
+            )
+
+    def test_per_bundle_actions(self):
+        first = self.pack()
+        self.file.write_text("different")
+        second = self.pack()
+        os.environ[cli.TOKEN] = "fixture"
+        with (
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(cli, "menu", return_value=[first, second]),
+            patch.object(cli, "deposit", return_value=0) as deposit,
+        ):
+            with patch("builtins.input", side_effect=["1", "2"]):
+                self.assertEqual(cli.main([]), 0)
+            self.assertEqual(
+                [(call.args[2], call.args[6]) for call in deposit.call_args_list], [(first, False), (second, True)]
+            )
+            deposit.reset_mock()
+            with patch("builtins.input", side_effect=["3"]):
+                self.assertEqual(cli.main([]), 0)
+            deposit.assert_not_called()
+
+    def test_publisher_colors(self):
+        folder = self.pack()
+        self.assertNotIn("\033[", self.output.getvalue())
+        with patch.object(self.output, "isatty", return_value=True), patch.dict(os.environ, NO_COLOR=""):
+            with patch("builtins.input", side_effect=["1", "2", "invalid", "3"]):
+                cli.menu()
+            cli.main(["--bundle", str(folder), "--dry-run"])
+            text = self.output.getvalue()
+            self.assertIn("\033[96m2. One bundle per dataset\033[0m", text)
+            self.assertIn("\033[1m\033[96mBundle layout > \033[0m", text)
+            self.assertIn("\033[93mEnter a number", text)
+            self.assertIn("\033[92mVERIFIED", text)
+            self.output.seek(0)
+            self.output.truncate()
+            with patch.dict(os.environ, NO_COLOR="1"), patch("builtins.input", return_value="3"):
+                cli.menu()
+            self.assertNotIn("\033[", self.output.getvalue())
 
     def test_dry_run_full_and_integrity(self):
         folder = self.pack()
