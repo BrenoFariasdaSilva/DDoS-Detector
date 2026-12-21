@@ -1,6 +1,9 @@
 """Zenodo deposition protocol. Persist intent before non-idempotent operations."""
 
 import fcntl
+import hashlib
+import stat
+import tempfile
 import json
 import os
 import re
@@ -183,6 +186,21 @@ def create(call, state, save, owner, metadata):
     save()
 
 
+@contextmanager
+def verified_upload(path, expected):
+    """Freeze exactly the reviewed bytes, even if local producers change files during PUT."""
+    digest = hashlib.sha256()
+    with tempfile.TemporaryFile() as staged:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+            require(stat.S_ISREG(os.fstat(source.fileno()).st_mode), "Expected regular file")
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                staged.write(chunk)
+        require(staged.tell() == expected["size"] and digest.hexdigest() == expected["sha256"], "Changed upload source")
+        staged.seek(0)
+        yield staged
+
+
 def deposit(token, owner, folder, files, metadata, blockers, publish, state, save):
     def call(method, path, body=None):
         return request(token, method, path, body)
@@ -197,6 +215,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         doi = public(rid, state["concept"], old["files"], identity)
         print("NO CHANGE", f"https://{HOST}/records/{rid}", doi)
         return
+    require(not (state.get("latest") and blockers), "Review required before replacing inherited version files")
     manifest_hash = next(iter(files.values()))["sha256"]
     if state.get("draft"):
         require(state.get("manifest") == manifest_hash, "Resume using the original manifest")
@@ -219,12 +238,14 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         bucket = draft["links"]["bucket"]
         require(re.fullmatch(r"https://zenodo\.org/api/files/[a-zA-Z0-9-]+", bucket), "Invalid bucket")
         remote = inventory(draft)
-        for name in state.get("inherited", []):
-            if name in remote:
-                file = remote.pop(name)
-                old = next(v for v in state["published"].values() if v["id"] == state["latest"])
-                compare({name: file}, {name: old["files"][name]})
+        if state.get("inherited"):
+            old = next(v for v in state["published"].values() if v["id"] == state["latest"])
+            require(remote.keys() <= set(state["inherited"]), "Unexpected files in version draft")
+            compare(remote, {name: old["files"][name] for name in remote})
+            call("PUT", path, {"metadata": metadata})
+            for file in remote.values():
                 call("DELETE", path + "/files/" + quote(str(file["id"]), safe=""))
+            remote = inventory(fetch())
         state["inherited"] = []
         require(remote.keys() <= files.keys(), "Unrecognized draft files")
         compare(remote, {name: files[name] for name in remote})
@@ -232,13 +253,12 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         save()
         for name in files:
             if name not in remote:
-                with (folder / name).open("rb") as source:
+                with verified_upload(folder / name, files[name]) as source:
                     call("PUT", bucket.removeprefix("https://zenodo.org") + "/" + quote(name, safe=""), source)
                 state["completed"].append(name)
                 save()
         compare(inventory(fetch()), files)
         if blockers:
-            # An inherited version must not suggest the old study describes new files.
             print("DRAFT. Missing review:", ", ".join(blockers))
             return 1 if publish else 0
         call("PUT", path, {"metadata": metadata})

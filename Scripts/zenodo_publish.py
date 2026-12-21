@@ -31,6 +31,7 @@ def token():
 
 
 def generate(dataset, mode):
+    expected = bundle.discover(ROOT / "Datasets", dataset, report=False)
     target = "zenodo-bundle-all" if dataset is None else "zenodo-bundle-dataset"
     args = ["make", target, f"MODE={mode}"]
     if dataset is not None:
@@ -49,6 +50,9 @@ def generate(dataset, mode):
     )
     folder = ROOT / matches[0]
     require(folder.parent == ROOT / "Bundle", "Unexpected Make output")
+    (manifest,) = folder.glob("DDoS-Detector-*.json")
+    result_index = json.loads(manifest.read_text())
+    require(result_index["selected"] == expected and result_index["mode"] == mode, "Make selection or mode mismatch")
     return folder
 
 
@@ -97,6 +101,7 @@ def verify(folder):
         and all(len(bundle.safe(n).parts) == 1 and n.isprintable() for n in names),
         "Invalid selection",
     )
+    require(index["included"].keys().isdisjoint(index["excluded"]), "Contradictory inventory")
     require(index["mode"] in ("results-only", "full"), "Unknown policy")
     bundle.safe(index.get("archive", bundle.ARCHIVE))
     for part in index["parts"]:

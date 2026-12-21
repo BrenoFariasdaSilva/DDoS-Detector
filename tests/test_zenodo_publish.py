@@ -1,5 +1,6 @@
 """Offline protocol fixtures for Zenodo publication."""
 
+import hashlib
 import io
 import json
 import os
@@ -61,14 +62,15 @@ class PublisherTests(unittest.TestCase):
         if path.startswith("/api/files/"):
             name = unquote(path.split("/")[-1])
             self.assertFalse(isinstance(body, bytes))
-            size = len(body.read())
+            data = body.read()
+            size = len(data)
             record = list(self.records.values())[-1]
             record["files"].append(
                 dict(
                     filename=name,
                     id=len(record["files"]),
                     filesize=size,
-                    checksum=cli.fingerprints(Path(body.name))["md5"],
+                    checksum=hashlib.md5(data, usedforsecurity=False).hexdigest(),
                 )
             )
             if self.interrupt == "upload":
@@ -123,6 +125,19 @@ class PublisherTests(unittest.TestCase):
             cli.main([])
         self.assertFalse(self.requests)
 
+    def test_capture_make_output(self):
+        folder = self.pack()
+        with patch.object(cli.subprocess, "run") as run:
+            run.return_value.stdout = f"Output: Bundle/{folder.name}\n"
+            run.return_value.returncode = 0
+            self.assertEqual(cli.generate("With spaces", "results-only"), folder)
+            self.assertIn("DATASET=With spaces", run.call_args.args[0])
+            with self.assertRaises(api.Blocked):
+                cli.generate(None, "full")
+            (self.dataset.parent / "Other").mkdir()
+            with self.assertRaises(api.Blocked):
+                cli.generate("Other", "results-only")
+
     def test_menu(self):
         with (
             patch("builtins.input", side_effect=["1", "1", "", "1", "2", "2", "3"]),
@@ -172,10 +187,23 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(sum(p.endswith("/publish") for _, p in self.requests), 1)
         old = deepcopy(self.records["21"]["files"])
         self.file.write_text("changed")
-        cli.main(self.approve(self.pack()) + ["--publish"])
+        changed = self.pack()
+        with self.assertRaises(api.Blocked):
+            cli.main(["--bundle", str(changed), "--publish"])
+        self.assertNotIn("22", self.records)
+        cli.main(self.approve(changed) + ["--publish"])
         self.assertEqual(self.records["21"]["files"], old)
         self.assertTrue(self.records["22"]["submitted"])
         self.assertNotIn("fixture", "".join(p.read_text() for p in self.local.glob("*.json")))
+
+    def test_changed_source(self):
+        digest = cli.fingerprints(self.file)
+        self.file.write_text("different")
+        with self.assertRaises(api.Blocked), api.verified_upload(self.file, digest):
+            self.fail()
+        with api.verified_upload(self.file, cli.fingerprints(self.file)) as upload:
+            self.file.write_text("changed again")
+            self.assertEqual(upload.read(), b"different")
 
     def test_interruption_and_remote_corruption(self):
         args = self.approve(self.pack()) + ["--draft-only"]
