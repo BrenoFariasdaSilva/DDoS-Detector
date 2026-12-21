@@ -391,11 +391,11 @@ For guarded KNN inference tuning and target-workload validation, see [exact KNN 
 
 ## Setup
 
-This section provides instructions for installing Git, Python, Pip, Make, then to clone the repository (if not done yet) and all required project dependencies. 
+For a first run, [classify a synthetic CSV and verify recovery](docs/reproduce.md). The walkthrough uses an isolated environment, one estimator and a disposable workspace. The Make setup below also configures supported services.
 
 ### Git
 
-`git` is a distributed version control system that is widely used for tracking changes in source code during software development. In this project, `git` is used to download and manage the analyzed repositories, as well as to clone the project and its submodules. To install `git`, follow the instructions below based on your operating system:
+Install Git to clone the source and record the revision used for your experiments.
 
 #### Linux
 
@@ -425,24 +425,10 @@ On Windows, you can download `git` from the official website [here](https://git-
 
 ### Clone the Repository
 
-Now that git is installed, it's time to clone this repository with all required submodules, use:
-
-``` bash
-git clone --recurse-submodules https://github.com/BrenoFariasdaSilva/DDoS-Detector.git
-```
-
-If you clone without submodules (not recommended):
-
-``` bash
-git clone https://github.com/BrenoFariasdaSilva/DDoS-Detector
-cd DDoS-Detector
-```
-
-To initialize submodules manually:
-
-``` bash
-git submodule init
-git submodule update
+```bash
+git clone "https://github.com/BrenoFariasdaSilva/DDoS-Detector.git"
+cd "DDoS-Detector"
+git rev-parse HEAD
 ```
 
 ### Python, Pip and Venv
@@ -521,7 +507,7 @@ make check-build
 venv/bin/python -m pytest -ra -W error
 ```
 
-`check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, Mypy and `pip check`. Before changing any file, `make fix-style` checks whether formatting would modify `genetic_algorithm.py`, `utils/ga_execution.py` or `utils/ga_performance.py`; their source bytes participate in GA cache/checkpoint identities, so such changes require a cache migration and the target refuses to proceed. When that preflight passes, it formats the same tracked files and applies only import splitting and whitespace fixes; other diagnostics require review. It propagates failures and does not expand tabs inside strings. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
+`check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, mypy and `pip check`. The separate `make fix-style` command **edits tracked Python files** with Black and Ruff whitespace fixes (W291, W292 and W293). Review the diff before committing. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
 
 The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`. Run `make dashboards` to prepare its runtime requirements and launch Streamlit. See the [illustrated dashboard guide](DASHBOARDS.md#find-a-dashboard) for setup, controls and worked examples.
 
@@ -547,13 +533,13 @@ The constraints keep shared scientific and rendering dependencies on the reposit
 
 To inspect existing experiment results in the browser without copying them, run `python -m Dashboards.browser_check --results-root Datasets --output <temporary-directory-outside-repository>`. Browser screenshots and logs contain result metadata; keep the output outside the repository.
 
-Download supported benchmark datasets:
+The optional downloader uses HTTP links. Check availability, data terms and independent integrity evidence before using downloaded files. See the [CICDDoS2019 provider](https://www.unb.ca/cic/datasets/ddos-2019.html) for dataset attribution.
 
 ```bash
 make download_datasets
 ```
 
-`download_datasets.sh` currently downloads CICDDoS2019 (`CSV-01-12.zip`, `CSV-03-11.zip`) into `Datasets/CICDDoS2019` and CIC-IDS-2017 labelled flows into `Datasets/CICIDS2017`, using `wget` and `unzip`.
+`download_datasets.sh` targets CICDDoS2019 (`CSV-01-12.zip`, `CSV-03-11.zip`) into `Datasets/CICDDoS2019` and CIC-IDS-2017 labelled flows into `Datasets/CICIDS2017`, using `wget` and `unzip`.
 
 Manual dataset layout example:
 
@@ -568,7 +554,7 @@ Datasets/
 
 ## Usage
 
-Make targets verified against the current `Makefile`:
+For a bounded example, [run and verify one classification experiment](docs/reproduce.md). The following [Make targets](Makefile) are independent examples. Several use configured dataset directories and can launch substantial workloads. Inspect `make -n stacking` and `venv/bin/python stacking.py --help` first. The `stacking-full` preset requests combined files, training augmentation comparisons, feature selection and hyperparameters while disabling ensemble stacking and AutoML.
 
 ```bash
 make dataset_converter
@@ -1452,7 +1438,7 @@ If you use DDoS-Detector in your research, cite:
 }
 ```
 
-`main.bib` also contains a BibTeX entry for this project.
+The [BibTeX file](main.bib) contains the same software citation. Report the exact release or commit, environment and configuration separately. Cite the data provider and any verified result record by version. [Result provenance](RESULTS.md) and [packaging instructions](docs/zenodo.md) describe different evidence.
 
 ## Contributing
 
@@ -1489,4 +1475,4 @@ The comparison evidence control separates strict, metadata-limited historical, a
 
 ### Apache License 2.0
 
-This project is licensed under the [Apache License 2.0](LICENSE). This license permits use, modification, distribution, and sublicense of the code for both private and commercial purposes, provided that the original copyright notice and a disclaimer of warranty are included in all copies or substantial portions of the software. It also requires a clear attribution back to the original author(s) of the repository. For more details, see the [LICENSE](LICENSE) file in this repository.
+The source is distributed under the [Apache License 2.0](LICENSE). Review section 4 for redistribution conditions, including the license copy, changes and applicable notices. Check third-party software, data and research artifact terms separately.
