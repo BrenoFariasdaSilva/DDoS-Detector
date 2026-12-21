@@ -1,6 +1,7 @@
 """Guard the outer holdout, actual meta-training folds and exact report values."""
 
 import copy
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -20,13 +21,13 @@ def test_observed_folds_and_holdout(monkeypatch):
     calls = []
 
     class TracedTree(DecisionTreeClassifier):
-        def fit(self, X, y, **kwargs):
+        def fit(self, X, y, *args, **kwargs):
             self.seen = tuple(X[:, 0])
-            return super().fit(X, y, **kwargs)
+            return super().fit(X, y, *args, **kwargs)
 
-        def predict_proba(self, X, **kwargs):
+        def predict_proba(self, X, *args, **kwargs):
             calls.append((self.seen, tuple(X[:, 0])))
-            return super().predict_proba(X, **kwargs)
+            return super().predict_proba(X, *args, **kwargs)
 
     monkeypatch.setattr(stacking, "write_memory_phase_event", lambda *a, **kw: None)
     monkeypatch.setattr(stacking, "verbose_output", lambda *a, **kw: None)
@@ -55,7 +56,7 @@ def test_observed_folds_and_holdout(monkeypatch):
         cv=cv,
         n_jobs=1,
     )
-    assert actual.final_estimator.get_params() == reference.final_estimator.get_params()
+    assert actual.final_estimator.get_params() == reference.get_params()["final_estimator"].get_params()
     actual.fit(a, y)
     assert calls == [(tuple(a[fit, 0]), tuple(a[valid, 0])) for fit, valid in cv.split(a, y)]
     reference.fit(a, y)
@@ -71,7 +72,7 @@ def test_sparse_statistics_and_controlled_mismatch():
         1: {"accuracy": 0.5, "f1_score": 0.5},
         2: {"accuracy": 0.25, "f1_score": 0.75},
     }
-    group = {"runs": list(rows), "run_rows": rows, "representative": {"dataset": "fixture"}}
+    group: dict[str, Any] = {"runs": list(rows), "run_rows": rows, "representative": {"dataset": "fixture"}}
     data = {("fixture",): group}
     baseline = build_summary_rows(data)
     row = baseline[0]
