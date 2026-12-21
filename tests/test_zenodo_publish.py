@@ -596,6 +596,21 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.requests.count(("POST", "/api/records/21/draft/actions/submit-review")), 1)
         self.assertNotIn("PUBLISHED", self.output.getvalue())
 
+    def test_lost_community_during_unapproved_upload_blocks_draft_success(self):
+        os.environ[cli.TOKEN] = "fixture"
+        folder = self.pack()
+
+        def dropped(token, method, path, body=None):
+            result = self.server(token, method, path, body)
+            if path.startswith("/api/files/"):
+                self.records["21"]["parent"].pop("review", None)
+            return result
+
+        with patch.object(api, "request", dropped), self.assertRaisesRegex(api.Blocked, "community missing"):
+            cli.main(["--bundle", str(folder), "--draft-only"])
+        self.assertNotIn("DRAFT.", self.output.getvalue())
+        self.assertFalse(self.records["21"]["submitted"])
+
     def test_lost_community_before_submission_blocks(self):
         args = self.approve(self.pack())
 

@@ -397,6 +397,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
                 save()
         compare(inventory(fetch()), files)
         if blockers:
+            community_route(call, rid, owner, state["concept"], select=False)
             log("DRAFT. Missing review: " + ", ".join(blockers), BackgroundColors.YELLOW)
             return 1 if publish else 0
         call("PUT", path, {"metadata": metadata})
