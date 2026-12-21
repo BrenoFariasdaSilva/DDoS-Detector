@@ -211,7 +211,19 @@ a first upload stays in draft and version replacement is blocked. Select
 the existing snapshot after review to publish it without rebuilding.
 Existing snapshots retain the action menu after preview unless you specify
 an action flag. Each dataset series shares a journal across its snapshots.
-An error stops the run. Use the printed snapshot paths to resume individually.
+The publisher retries interrupted reads and transient HTTP errors such as 504
+up to twice, with a fresh connection each time. It never automatically retries
+a write in the HTTP client. After an uncertain write, check Zenodo and keep
+the journal. An ambiguous draft creation requires manual reconciliation.
+
+A blocking error stops the batch. The printed resume command starts with the
+failed snapshot and includes consecutive remaining snapshots with the same
+action. Resume later groups separately. Repeat `--bundle` with an explicit
+action to reuse snapshots in order without generating new manifests.
+
+```sh
+python3 -m Scripts.zenodo_publish --draft-only --bundle 'Bundle/<first>' --bundle 'Bundle/<second>'
+```
 Existing selection never rebuilds. Terminal colors follow the bundler and
 are disabled by redirection or `NO_COLOR=1`.
 

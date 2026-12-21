@@ -4,12 +4,13 @@ import fcntl
 import hashlib
 import stat
 import tempfile
+import time
 import json
 import os
 import re
 from contextlib import contextmanager
 from functools import partial
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, IncompleteRead
 from urllib.parse import quote
 
 from Scripts.zenodo_bundle import BackgroundColors, log
@@ -57,6 +58,35 @@ def journal(local, key):
 
 
 def request(token, method, path, body=None):
+    operation = (
+        "deposit listing"
+        if path.startswith(BASE + "?")
+        else {
+            "GET": "record lookup",
+            "PUT": "file upload" if path.startswith("/api/files/") else "metadata update",
+            "DELETE": "file removal",
+            "POST": (
+                "draft creation" if path == BASE else "publication" if path.endswith("/publish") else "version creation"
+            ),
+        }[method]
+    )
+    for attempt in range(1, 4):
+        try:
+            return _request_once(token, method, path, body)
+        except Transient as exc:
+            if method != "GET":
+                raise Blocked(f"Zenodo {operation}: {exc}. Write uncertain. Reconcile before retrying.") from None
+            if attempt == 3:
+                raise Blocked(f"Zenodo {operation}: {exc} after 3 attempts. Resume later.") from None
+            log(f"Zenodo {operation}: {exc}. Retrying read in {attempt}s.", BackgroundColors.YELLOW)
+            time.sleep(attempt)
+
+
+class Transient(Blocked):
+    """An interrupted request that is safe to repeat only for reads."""
+
+
+def _request_once(token, method, path, body):
     headers = {"User-Agent": "DDoS-Detector/1.0 (+https://github.com/BrenoFariasdaSilva/DDoS-Detector)"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -72,9 +102,13 @@ def request(token, method, path, body=None):
         response = conn.getresponse()
         if response.status in (401, 403):
             raise Unauthorized("Check account and deposit:write / deposit:actions permissions")
+        if response.status in (408, 500, 502, 503, 504):
+            raise Transient(f"HTTP {response.status}")
         require(200 <= response.status < 300, f"Zenodo HTTP {response.status}. Reconcile before retrying.")
         data = response.read()
         return json.loads(data) if data else {}
+    except (TimeoutError, ConnectionError, IncompleteRead):
+        raise Transient("connection interrupted") from None
     except Blocked:
         raise
     except Exception:

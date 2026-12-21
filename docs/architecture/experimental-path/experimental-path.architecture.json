@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "512bf70fe85c0cb5466160b33742bdc51e672ee1"
+      "revision": "f489dfc4ee459ac0f73b014b8d96ea06e116772a"
     }
   },
   "layout": {
@@ -416,12 +416,12 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run make zenodo-publish or the Python module. Use --check-config offline or --check-account to read the authenticated deposit list without uploading. The process token takes precedence over .env. Local generation needs no credentials.",
+      "detail": "Use make zenodo-publish or the Python module. Process credentials override .env. Check offline with --check-config or online with --check-account. Repeat --bundle with one action to resume existing snapshots in order.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 291,
-          "end_line": 335
+          "line": 292,
+          "end_line": 350
         },
         {
           "path": "Makefile",
@@ -430,8 +430,8 @@
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 22,
-          "end_line": 57
+          "line": 23,
+          "end_line": 58
         }
       ]
     },
@@ -444,18 +444,18 @@
       "sources": [
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 113,
-          "end_line": 124
+          "line": 147,
+          "end_line": 158
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 249,
-          "end_line": 286
+          "line": 283,
+          "end_line": 320
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 303,
-          "end_line": 338
+          "line": 337,
+          "end_line": 372
         }
       ]
     }
@@ -916,18 +916,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 171,
-          "end_line": 206
+          "line": 172,
+          "end_line": 207
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 209,
-          "end_line": 243
+          "line": 210,
+          "end_line": 244
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 134,
-          "end_line": 176
+          "line": 168,
+          "end_line": 210
         }
       ],
       "from": "bundle"
@@ -935,22 +935,22 @@
     {
       "to": "zenodo",
       "label": "Verify owner and upload",
-      "detail": "Save a single owner from the authenticated deposit list. For an empty account, confirm the owner from the first requested draft. Never replace a saved ID. Full archives stay local. Publication requires approved metadata.",
+      "detail": "Retry transient reads twice. Never replay an uncertain write automatically. Reconcile draft creation against the saved deposit list. Check ownership before upload. Full archives stay local and public release requires review.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 338,
-          "end_line": 378
+          "line": 353,
+          "end_line": 393
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 156,
-          "end_line": 176
+          "line": 60,
+          "end_line": 117
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 204,
-          "end_line": 231
+          "line": 238,
+          "end_line": 265
         }
       ],
       "from": "publisher"

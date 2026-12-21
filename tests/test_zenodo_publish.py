@@ -455,6 +455,40 @@ class PublisherTests(unittest.TestCase):
             cli.verify(folder)
         self.assertFalse(self.requests)
 
+    @patch.object(api.time, "sleep")
+    @patch.object(api, "HTTPSConnection")
+    def test_gateway_retries_only_reads(self, conn, sleep):
+        response = conn.return_value.getresponse.return_value
+        response.status = 504
+        with self.assertRaisesRegex(api.Blocked, "deposit listing: HTTP 504 after 3 attempts"):
+            ORIGINAL("fixture", "GET", api.BASE + "?page=1")
+        self.assertEqual(conn.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        for method in ("POST", "PUT", "DELETE"):
+            conn.reset_mock()
+            with self.assertRaisesRegex(api.Blocked, "Write uncertain"):
+                ORIGINAL("fixture", method, api.BASE)
+            conn.assert_called_once()
+        response.status = 200
+        response.read.return_value = b"[]"
+        conn.return_value.getresponse.side_effect = [TimeoutError("fixture"), response]
+        self.assertEqual(ORIGINAL("fixture", "GET", api.BASE), [])
+        self.assertNotIn("fixture", self.output.getvalue())
+
+    def test_resume_batch_after_gateway_failure(self):
+        args = ["--bundle", "first", "--bundle", "second snapshot", "--bundle", "third", "--draft-only"]
+        with (
+            patch.object(cli.sys.stdin, "isatty", return_value=False),
+            patch.object(cli, "process_bundle", side_effect=[0, api.Blocked("HTTP 504")]) as process,
+        ):
+            with self.assertRaisesRegex(api.Blocked, "504"):
+                cli.main(args)
+            self.assertEqual(process.call_count, 2)
+            self.assertEqual(process.call_args.args, (Path("second snapshot"), "draft-only"))
+        command = self.output.getvalue().split("Resume this action after resolving the blocker: ")[-1]
+        self.assertIn("--draft-only '--bundle=second snapshot' --bundle=third", command)
+        self.assertNotIn("first", command)
+
     def test_authentication(self):
         with patch.object(api, "HTTPSConnection") as conn:
             conn.return_value.getresponse.return_value.status = 403

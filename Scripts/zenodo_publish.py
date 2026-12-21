@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -291,7 +292,9 @@ def proposal(index, files, local):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--bundle", type=Path)
+    source.add_argument(
+        "--bundle", type=Path, action="append", help="Existing snapshot directory (repeat with an explicit action)"
+    )
     source.add_argument("--dataset")
     source.add_argument("--all", action="store_true", help="Generate one combined bundle")
     source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
@@ -318,7 +321,9 @@ def main(argv=None):
     if not interactive and not args.action:
         parser.error("Specify --dry-run, --draft-only or --publish")
     if args.bundle is not None:
-        jobs = [(args.bundle, args.action)]
+        if len(args.bundle) > 1 and not args.action:
+            parser.error("Multiple bundles require --dry-run, --draft-only or --publish")
+        jobs = [(folder, args.action) for folder in args.bundle]
     elif args.dataset is not None or args.all or args.separate:
         selections = bundle.discover(ROOT / "Datasets", None, report=False) if args.separate else [args.dataset]
         jobs = generate_bundles(selections, "results-only", args.action)
@@ -330,8 +335,18 @@ def main(argv=None):
     status = 0
     for number, (folder, action_name) in enumerate(jobs, 1):
         log(f"Verifying bundle {number} of {len(jobs)}: {folder}")
-        if process_bundle(folder, action_name):
-            status = 1
+        try:
+            if process_bundle(folder, action_name):
+                status = 1
+        except Blocked:
+            if action_name and len(jobs) > 1:
+                command = ["python3", "-m", "Scripts.zenodo_publish", "--" + action_name]
+                for pending, planned in jobs[number - 1 :]:
+                    if planned != action_name:
+                        break
+                    command.append(f"--bundle={pending}")
+                log("Resume this action after resolving the blocker: " + shlex.join(command), BackgroundColors.YELLOW)
+            raise
     return status
 
 
