@@ -1,8 +1,10 @@
-# Where experimental time goes
+# Performance and compatibility report
 
-This audit uses source `697996c75dfad36259c4bc13a4b1fe38c7d17322`.
+The initial audit used source `697996c75dfad36259c4bc13a4b1fe38c7d17322`.
 The timing below covers **building summary rows in memory**. No training, plotting,
 disk cache validation or publication is included.
+
+[Jump to the integrated findings](#what-the-integrated-changes-establish) for validation and limitations.
 
 ## Trace a run
 
@@ -177,3 +179,33 @@ corresponding base observation and peak RSS grew by less than 1% in each case
 where it increased. These timings support reuse **only for summary computation**.
 A real report also validates caches, constructs comparisons and writes plots.
 No training or complete report speedup was measured.
+
+## What the integrated changes establish
+
+The [quantile change](https://github.com/BrenoFariasdaSilva/DDoS-Detector/pull/126)
+reduced median elapsed time for CPU summary construction by about **41–54 ms per 128 groups** in the
+four measured cases. Its scope begins after observations have been read and
+grouped. The measured improvement justifies caching that scalar. It provides
+no estimate for total runtime on the [historical grid](../RESULTS.md).
+
+| Question | Evidence and limits |
+|---|---|
+| Did the calculation change? | [Exact comparisons](../tests/test_summary_quantiles.py) cover finite counts, eviction and concurrent calls. A [controlled mutation](../tests/test_experimental_equivalence.py) of one cell causes the report comparison to fail. No tolerance or precision change was needed. |
+| Is the holdout isolated? | The fold test in the same module traces 150 row identities, a stratified 120/30 split, training-fitted scaling and labels, ten out-of-fold base fits and predictions, then exact held-out probabilities and predictions. It verifies the outer boundary and base-estimator folds. The scaler is fit before those folds. Upstream selectors and generators need separate provenance. |
+| Can a result be resumed? | The [worked example](reproduce.md) checks the fixed 40-column row, backup and recovery totals. [Recovery tests](../tests/test_stacking_cache_recovery.py) exercise the existing matcher. The quantile cache stores no model, observation or run state. No cache migration is needed. Keep enrolled jobs on their original source and dependency versions. |
+| Which data paths transfer? | The [compatibility matrix](dataset-compatibility.md) distinguishes six converter inputs from four outputs and four Stacking formats. A synthetic, numeric, last-column CSV completed one held-out logistic regression run. Packet extraction still needs domain-specific features and labels. Check ARFF field types, null handling and Parquet stream lifetime. |
+| Which results are comparable? | The December 14, 2026 snapshot reports 484 individual observations across five incomplete runs. Only Run 1 contains the 79 augmented-training rows. The best weighted F1 (0.898812) and best accuracy (0.910113) come from different runs and training conditions. Their difference cannot estimate the effect of augmentation. |
+
+The [setup and verification commands](../README.md#dependenciesrequirements)
+cover the build and tests. Run the [dashboard checks](../DASHBOARDS.md#validation) in
+their own environment. Inspect skipped tests by platform and available device.
+A CPU run leaves accelerator utilization, device memory and multi-device
+behavior unresolved. Keep those cases separate from CPU results.
+
+For the next measurement, time parsing, preparation, fitting, prediction and
+report export separately on an authorized representative copy. Count live
+array bytes and disk operations alongside wall time. For dashboards compare
+a cold scan and refresh after replacing a file, checking inventory contents
+as well as latency. Preserve the exact trial budget, feature order, class
+quotas, split identities and result coverage. Any change to target selection,
+pre-split filtering or validation policy needs its own scientific comparison.
