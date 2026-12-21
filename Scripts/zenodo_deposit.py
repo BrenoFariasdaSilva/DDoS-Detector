@@ -1,0 +1,268 @@
+"""Zenodo deposition protocol. Persist intent before non-idempotent operations."""
+
+import fcntl
+import json
+import os
+import re
+from contextlib import contextmanager
+from http.client import HTTPSConnection
+from urllib.parse import quote
+
+BASE = "/api/deposit/depositions"
+HOST = "zenodo.org"
+
+
+class Blocked(Exception):
+    """Only fixed diagnostics, never raw server responses or request headers."""
+
+
+class Unauthorized(Blocked):
+    """A definite authentication or authorization rejection."""
+
+
+def require(condition, message):
+    if not condition:
+        raise Blocked(message)
+
+
+@contextmanager
+def journal(local, key):
+    local.mkdir(mode=0o700, exist_ok=True)
+    require(not local.is_symlink(), "Unsafe journal directory")
+    path = local / f"{key}.json"
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = json.loads(path.read_text()) if path.exists() else {"published": {}}
+
+        def save():
+            tmp = path.with_suffix(".tmp")
+            with tmp.open("w") as handle:
+                json.dump(state, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            tmp.replace(path)
+            fd = os.open(local, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+        yield state, save
+
+
+def request(token, method, path, body=None):
+    headers = {"User-Agent": "DDoS-Detector/1.0 (+https://github.com/BrenoFariasdaSilva/DDoS-Detector)"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if isinstance(body, dict):
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(body).encode()
+    elif body is not None:
+        headers["Content-Length"] = str(os.fstat(body.fileno()).st_size)
+        headers["Content-Type"] = "application/octet-stream"
+    conn = HTTPSConnection(HOST, timeout=180, blocksize=1024 * 1024)
+    try:
+        conn.request(method, path, body, headers)
+        response = conn.getresponse()
+        if response.status in (401, 403):
+            raise Unauthorized("Check account and deposit:write / deposit:actions permissions")
+        require(200 <= response.status < 300, f"Zenodo HTTP {response.status}. Reconcile before retrying.")
+        data = response.read()
+        return json.loads(data) if data else {}
+    except Blocked:
+        raise
+    except Exception:
+        raise Blocked("Zenodo response uncertain. Rerun to reconcile.") from None
+    finally:
+        conn.close()
+
+
+def identifier(value):
+    require(re.fullmatch("[1-9][0-9]*", str(value)), "Missing Zenodo identifier")
+    return str(value)
+
+
+def inventory(record):
+    result = {}
+    for file in record["files"]:
+        name = file.get("filename", file.get("key"))
+        require(name and name not in result, "Duplicate or missing remote filename")
+        result[name] = file
+    return result
+
+
+def compare(remote, files):
+    require(remote.keys() == files.keys(), "Remote file list differs")
+    for name, item in remote.items():
+        algorithm, sep, value = item["checksum"].rpartition(":")
+        algorithm = algorithm if sep else "md5"
+        require(
+            algorithm in ("md5", "sha256")
+            and files[name][algorithm] == value
+            and item.get("filesize", item.get("size")) == files[name]["size"],
+            "Remote checksum or size differs",
+        )
+
+
+def public(record_id, concept, files, identity):
+    record = request(None, "GET", f"/api/records/{record_id}")
+    require(
+        identifier(record["id"]) == record_id
+        and identifier(record["conceptrecid"]) == concept
+        and record["metadata"]["access_right"] == "open"
+        and record["metadata"]["version"] == identity
+        and record["doi"] == f"10.5281/zenodo.{record_id}",
+        "Public DOI, version, visibility or series unverified",
+    )
+    compare(inventory(record), files)
+    return record["doi"]
+
+
+def owned(record, owner, concept=None):
+    require(str(record["owner"]) == owner, "Zenodo account mismatch")
+    if concept:
+        require(identifier(record["conceptrecid"]) == concept, "Wrong version series")
+    return identifier(record["id"])
+
+
+def create(call, state, save, owner, metadata):
+    previous = state.get("latest")
+    if previous:
+        parent = call("GET", f"{BASE}/{previous}")
+        require(owned(parent, owner, state["concept"]) == previous and parent["submitted"], "Invalid previous version")
+        compare(inventory(parent), state["published"][parent["metadata"]["version"]]["files"])
+        prior_draft = parent["links"].get("latest_draft", "").rstrip("/").split("/")[-1]
+        if state.get("phase") != "versioning":
+            require(prior_draft in ("", previous), "A separate version draft already exists")
+            state.update(phase="versioning", identity=metadata["version"])
+            save()
+        require(state["identity"] == metadata["version"], "Another version is in progress")
+        response = parent
+        if prior_draft in ("", previous):
+            response = call("POST", f"{BASE}/{previous}/actions/newversion")
+        link = response["links"]["latest_draft"]
+        require(link.startswith(f"https://{HOST}{BASE}/"), "Unexpected version endpoint")
+        draft_id = identifier(link.split("/")[-1])
+        require(draft_id != previous, "Missing new version")
+        draft = call("GET", f"{BASE}/{draft_id}")
+        require(owned(draft, owner, state["concept"]) == draft_id and not draft["submitted"], "Invalid version draft")
+        require(draft["metadata"]["version"] == parent["metadata"]["version"], "Existing draft needs review")
+        compare(inventory(draft), state["published"][parent["metadata"]["version"]]["files"])
+        state["inherited"] = list(inventory(draft))
+    else:
+        # A lost POST response must never trigger another blind creation.
+        deposits = []
+        page = 1
+        while True:
+            batch = call("GET", f"{BASE}?size=100&all_versions=true&page={page}")
+            deposits.extend(batch)
+            if len(batch) < 100:
+                break
+            page += 1
+        for entry in deposits:
+            owned(entry, owner)
+            if metadata["keywords"][0] in entry["metadata"].get("keywords", []):
+                raise Blocked("Existing Zenodo series found. Restore the original journal.")
+        if state.get("phase") == "creating":
+            candidates = [
+                owned(d, owner) for d in deposits if not d["submitted"] and str(d["id"]) not in state["before"]
+            ]
+            raise Blocked(f"Ambiguous creation. Inspect new drafts {candidates} and recover the journal.")
+        state.update(phase="creating", before=[str(d["id"]) for d in deposits])
+        save()
+        try:
+            draft = call("POST", BASE, {})
+        except Unauthorized:
+            state["phase"] = "unauthorized"
+            save()
+            raise
+        draft_id = owned(draft, owner)
+        require(not draft["submitted"] and not inventory(draft), "Unexpected new deposit")
+        state["concept"] = identifier(draft["conceptrecid"])
+    state.update(draft=draft_id, phase="draft", identity=metadata["version"], completed=[])
+    save()
+
+
+def deposit(token, owner, folder, files, metadata, blockers, publish, state, save):
+    def call(method, path, body=None):
+        return request(token, method, path, body)
+
+    identity = metadata["version"]
+    require(state.get("owner", owner) == owner, "Journal belongs to another account")
+    state["owner"] = owner
+    if identity in state["published"]:
+        old = state["published"][identity]
+        rid = identifier(old["id"])
+        owned(call("GET", f"{BASE}/{rid}"), owner, state["concept"])
+        doi = public(rid, state["concept"], old["files"], identity)
+        print("NO CHANGE", f"https://{HOST}/records/{rid}", doi)
+        return
+    manifest_hash = next(iter(files.values()))["sha256"]
+    if state.get("draft"):
+        require(state.get("manifest") == manifest_hash, "Resume using the original manifest")
+    else:
+        state["manifest"] = manifest_hash
+        create(call, state, save, owner, metadata)
+    rid = identifier(state["draft"])
+    path = f"{BASE}/{rid}"
+    require(identity == state["identity"], "Another snapshot has an unfinished draft")
+
+    def fetch():
+        draft = call("GET", path)
+        require(owned(draft, owner, state["concept"]) == rid, "Draft ID mismatch")
+        return draft
+
+    draft = fetch()
+    print(f"Zenodo account {owner}, deposit https://{HOST}/uploads/{rid}")
+    if not draft["submitted"]:
+        require(state["phase"] != "publishing", "Publish pending or ambiguous. Check Zenodo before retrying.")
+        bucket = draft["links"]["bucket"]
+        require(re.fullmatch(r"https://zenodo\.org/api/files/[a-zA-Z0-9-]+", bucket), "Invalid bucket")
+        remote = inventory(draft)
+        for name in state.get("inherited", []):
+            if name in remote:
+                file = remote.pop(name)
+                old = next(v for v in state["published"].values() if v["id"] == state["latest"])
+                compare({name: file}, {name: old["files"][name]})
+                call("DELETE", path + "/files/" + quote(str(file["id"]), safe=""))
+        state["inherited"] = []
+        require(remote.keys() <= files.keys(), "Unrecognized draft files")
+        compare(remote, {name: files[name] for name in remote})
+        state["completed"] = list(remote)
+        save()
+        for name in files:
+            if name not in remote:
+                with (folder / name).open("rb") as source:
+                    call("PUT", bucket.removeprefix("https://zenodo.org") + "/" + quote(name, safe=""), source)
+                state["completed"].append(name)
+                save()
+        compare(inventory(fetch()), files)
+        if blockers:
+            # An inherited version must not suggest the old study describes new files.
+            print("DRAFT. Missing review:", ", ".join(blockers))
+            return 1 if publish else 0
+        call("PUT", path, {"metadata": metadata})
+        draft = fetch()
+        compare(inventory(draft), files)
+        require(
+            all(draft["metadata"].get(k, [] if k == "contributors" else None) == v for k, v in metadata.items()),
+            "Review server-normalized metadata",
+        )
+        if not publish:
+            print("DRAFT")
+            return
+        state["phase"] = "publishing"
+        save()
+        try:
+            call("POST", path + "/actions/publish")
+        except Unauthorized:
+            state["phase"] = "draft"
+            save()
+            raise
+        draft = fetch()
+    require(draft["submitted"] and identifier(draft["record_id"]) == rid, "Awaiting submitted record")
+    doi = public(rid, state["concept"], files, identity)
+    state["published"][identity] = {"id": rid, "doi": doi, "files": files}
+    state.update(latest=rid, draft=None, phase="published")
+    save()
+    print("PUBLISHED", f"https://{HOST}/records/{rid}", doi)
