@@ -82,6 +82,7 @@ pyzmq==27.1.0
 referencing==0.37.0
 requests==2.32.4
 rpds-py==0.30.0
+scapy==2.7.0
 scikit-image==0.25.2
 scikit-learn==1.7.0
 scipy==1.15.3
@@ -96,7 +97,7 @@ soupsieve==2.8.3
 SQLAlchemy==2.0.46
 sympy==1.14.0
 threadpoolctl==3.6.0
-thundersvm==0.3.12
+thundersvm==0.3.12; sys_platform != "darwin" or platform_machine != "arm64"
 tifffile==2025.6.11
 tinycss2==1.4.0
 torch==2.9.1
