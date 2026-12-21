@@ -20,15 +20,40 @@ TOKEN = "ZENODO_ACCESS_TOKEN"
 
 
 def token():
+    """Read a literal bearer token without sourcing the file or exporting any values."""
     if TOKEN in os.environ:
-        return os.environ[TOKEN].strip()
-    env = ROOT / ".env"
-    if env.is_file() and not env.is_symlink():
-        for line in env.read_text().splitlines():
-            match = re.fullmatch(r"\s*(?:export\s+)?ZENODO_ACCESS_TOKEN\s*=\s*(\S*)\s*", line)
-            if match:
-                return match[1].strip("'\"")
-    return ""
+        value = os.environ[TOKEN].strip()
+        require(value, "ZENODO_ACCESS_TOKEN is empty in the process. Unset it to use the repository .env.")
+    else:
+        env = ROOT / ".env"
+        require(not env.is_symlink(), "The repository .env must be a regular file, not a symlink.")
+        require(env.exists(), "Missing .env at the repository root. Set ZENODO_ACCESS_TOKEN there.")
+        require(env.is_file(), "Expected a regular .env file at the repository root.")
+        try:
+            lines = env.read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeError):
+            raise Blocked("Cannot read the repository .env as UTF-8.") from None
+        entries = [line for line in lines if re.match(rf"^\s*(?:export\s+)?{TOKEN}\b", line)]
+        require(entries, "Missing ZENODO_ACCESS_TOKEN in the repository .env.")
+        require(len(entries) == 1, "Keep only one ZENODO_ACCESS_TOKEN assignment in the repository .env.")
+        match = re.fullmatch(
+            rf"""\s*(?:export\s+)?{TOKEN}\s*=\s*(?P<quote>["']?)(?P<value>[^\s"'#]*)(?P=quote)\s*(?:#.*)?""",
+            entries[0],
+        )
+        if match is None:
+            raise Blocked("Malformed ZENODO_ACCESS_TOKEN assignment in the repository .env.")
+        value = match["value"]
+        require(value, "ZENODO_ACCESS_TOKEN is empty in the repository .env.")
+    require(re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value), "Invalid ZENODO_ACCESS_TOKEN format. Use a literal token.")
+    return value
+
+
+def credentials():
+    credential = token()
+    account = ROOT / ".zenodo-local" / "owner"
+    owner = account.read_text().strip() if account.is_file() else ""
+    require(owner.isdigit(), "Token found. Set expected numeric Zenodo account ID in .zenodo-local/owner")
+    return credential, owner
 
 
 def generate(dataset, mode):
@@ -230,13 +255,22 @@ def main(argv=None):
     source.add_argument("--dataset")
     source.add_argument("--all", action="store_true", help="Generate one combined bundle")
     source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
+    source.add_argument("--check-config", action="store_true", help="Check local token and owner settings offline")
     action = parser.add_mutually_exclusive_group()
     for flag in ("--draft-only", "--publish", "--dry-run"):
         action.add_argument(flag, action="store_true")
     args = parser.parse_args(argv)
+    if args.check_config:
+        if args.dry_run or args.draft_only or args.publish:
+            parser.error("--check-config runs alone")
+        credentials()
+        log("Token and owner settings found. No network request made.", BackgroundColors.GREEN)
+        return 0
     interactive = sys.stdin.isatty()
     if not interactive and not (args.dry_run or args.draft_only or args.publish):
         parser.error("Specify --dry-run, --draft-only or --publish")
+    if (args.publish or args.draft_only) and (args.dataset is not None or args.all or args.separate):
+        credentials()  # Fail before generating a batch when a remote action is explicit.
     if args.bundle is not None:
         folders = [args.bundle]
     elif args.dataset is not None or args.all:
@@ -302,14 +336,8 @@ def process_bundle(folder, args, *, more):
             if choice == 3:
                 return
             publish = choice == 1
-        credential = token()
-        require(credential, "Set ZENODO_ACCESS_TOKEN privately")
-        account = local / "owner"
-        require(
-            account.is_file() and account.read_text().strip().isdigit(),
-            "Set expected numeric Zenodo account ID in .zenodo-local/owner",
-        )
-        return deposit(credential, account.read_text().strip(), folder, files, metadata, blockers, publish, state, save)
+        credential, owner = credentials()
+        return deposit(credential, owner, folder, files, metadata, blockers, publish, state, save)
 
 
 if __name__ == "__main__":

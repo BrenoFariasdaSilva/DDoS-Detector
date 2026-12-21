@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -113,7 +114,8 @@ class PublisherTests(unittest.TestCase):
         return ["--bundle", str(folder)]
 
     def test_env_and_noninteractive(self):
-        self.assertFalse(cli.token())
+        with self.assertRaisesRegex(api.Blocked, "Missing .env"):
+            cli.token()
         (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN='file'\n")
         self.assertEqual(cli.token(), "file")
         os.environ[cli.TOKEN] = "fixture"
@@ -125,6 +127,82 @@ class PublisherTests(unittest.TestCase):
         ):
             cli.main([])
         self.assertFalse(self.requests)
+
+    def test_dotenv_draft_without_export(self):
+        folder = self.pack()
+        env = self.root / ".env"
+        content = b'\xef\xbb\xbfexport ZENODO_ACCESS_TOKEN = "fixture"  # private\r\nUNRELATED_SETTING=ignored\r\n'
+        env.write_bytes(content)
+        self.assertEqual(cli.main(["--bundle", str(folder), "--draft-only"]), 0)
+        self.assertIn("21", self.records)
+        self.assertFalse(cli.TOKEN in os.environ)
+        self.assertFalse("UNRELATED_SETTING" in os.environ)
+        self.assertEqual(env.read_bytes(), content)
+        self.assertNotIn("fixture", self.output.getvalue())
+        self.assertNotIn("fixture", "".join(p.read_text() for p in self.local.glob("*.json")))
+
+    def test_dotenv_errors_and_precedence(self):
+        env = self.root / ".env"
+        for content, reason in (
+            ("# ZENODO_ACCESS_TOKEN=fixture", "Missing ZENODO_ACCESS_TOKEN"),
+            ("ZENODO_ACCESS_TOKEN= # private", "empty"),
+            ("ZENODO_ACCESS_TOKEN='fixture", "Malformed"),
+            ("ZENODO_ACCESS_TOKEN=fixture\nZENODO_ACCESS_TOKEN=other", "only one"),
+            ("ZENODO_ACCESS_TOKEN=${OTHER}", "Invalid"),
+        ):
+            with self.subTest(reason=reason):
+                env.write_text(content)
+                with self.assertRaisesRegex(api.Blocked, reason) as error:
+                    cli.token()
+                self.assertNotIn("fixture", str(error.exception))
+        env.write_text("ZENODO_ACCESS_TOKEN=fixture # private")
+        self.assertEqual(cli.token(), "fixture")
+        os.environ[cli.TOKEN] = ""
+        with self.assertRaisesRegex(api.Blocked, "empty in the process"):
+            cli.token()
+        os.environ[cli.TOKEN] = "override"
+        self.assertEqual(cli.token(), "override")
+
+    def test_preflight_before_explicit_generation(self):
+        with patch.object(cli, "generate") as generate:
+            for source in (["--dataset", "With spaces"], ["--all"], ["--separate"]):
+                with self.assertRaisesRegex(api.Blocked, "Missing .env"):
+                    cli.main(source + ["--publish"])
+            generate.assert_not_called()
+        self.assertFalse(self.requests)
+
+    def test_make_check_config(self):
+        repo = Path(__file__).resolve().parents[1]
+        shutil.copy(repo / "Makefile", self.root)
+        scripts = self.root / "Scripts"
+        scripts.mkdir()
+        (scripts / "__init__.py").touch()
+        for script in (repo / "Scripts").glob("zenodo_*.py"):
+            shutil.copy(script, scripts)
+        env = self.root / ".env"
+        command = ["make", "zenodo-publish", "ARGS=--check-config"]
+        options = dict(
+            cwd=self.root,
+            env={**os.environ, "PYTHONPATH": str(repo)},
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+        env.write_text("ZENODO_ACCESS_TOKEN=fixture")
+        result = subprocess.run(command, **options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Token and owner settings found", result.stdout)
+        self.assertNotIn("fixture", result.stdout + result.stderr)
+        (self.local / "owner").unlink()
+        result = subprocess.run(command, **options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Token found", result.stderr)
+        self.assertNotIn("fixture", result.stdout + result.stderr)
+        env.write_text("ZENODO_ACCESS_TOKEN='fixture")
+        result = subprocess.run(command, **options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Malformed", result.stderr)
+        self.assertNotIn("fixture", result.stdout + result.stderr)
 
     def test_make_publisher(self):
         folder = self.pack().rename(self.root / "snapshot with spaces")
