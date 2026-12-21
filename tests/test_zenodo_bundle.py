@@ -54,7 +54,7 @@ class BundleTests(unittest.TestCase):
         (self.dataset / "link").symlink_to(self.cache)
         first = self.pack(companion=True, content="full")
         second = self.pack(content="full")
-        index = json.loads((first / "manifest.json").read_text())
+        index = json.loads((first / f"DDoS-Detector-{first.name}.json").read_text())
         self.assertEqual(index["selected"], ["A", self.name])
         self.assertEqual(len(index["excluded"]), 8)
         self.assertIn(f"{self.name}/unknown.xyz", index["excluded"])
@@ -62,12 +62,13 @@ class BundleTests(unittest.TestCase):
         self.assertEqual((index["level"], index["threads"]), (3, 1))
         self.assertLess(first.name, second.name)
         for folder in (first, second):
-            metadata = json.loads((folder / "manifest.json").read_text())
+            metadata = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
             prepared = datetime.fromisoformat(metadata["prepared_utc"])
             self.assertEqual(prepared.tzinfo, timezone.utc)
             self.assertEqual(folder.name, f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-full-{index['sha256'][:16]}")
         self.assertEqual(
-            (first / f"{first.name}.tar.zst").read_bytes(), (second / f"{second.name}.tar.zst").read_bytes()
+            (first / f"DDoS-Detector-{first.name}.tar.zst").read_bytes(),
+            (second / f"DDoS-Detector-{second.name}.tar.zst").read_bytes(),
         )
         dest = self.base / "restore"
         bundle.restore(first, dest)
@@ -90,11 +91,11 @@ class BundleTests(unittest.TestCase):
             clock.now.return_value = datetime(2026, 12, 20, 17, 40, 35, 123456, tzinfo=timezone.utc)
             first = self.pack()
             self.assertTrue(first.name.startswith("2026-12-20T174035.123456Z-"))
-            manifest = (first / "manifest.json").read_bytes()
+            manifest = (first / f"DDoS-Detector-{first.name}.json").read_bytes()
             with self.assertRaisesRegex(FileExistsError, "Snapshot already exists"):
                 self.pack()
             self.assertEqual(list(self.out.iterdir()), [first])
-            self.assertEqual((first / "manifest.json").read_bytes(), manifest)
+            self.assertEqual((first / f"DDoS-Detector-{first.name}.json").read_bytes(), manifest)
 
     def test_terminal_colors(self):
         with patch("sys.stdout", new_callable=io.StringIO) as out, patch.dict(os.environ, NO_COLOR=""):
@@ -165,9 +166,9 @@ class BundleTests(unittest.TestCase):
         (self.dataset / ".DS_Store").touch()
         for content in ("results-only", "full"):
             folder = self.pack(content=content, companion=True)
-            index = json.loads((folder / "manifest.json").read_text())
+            index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
             self.assertEqual(index["mode"], content)
-            self.assertEqual(index["archive"], f"{folder.name}.tar.zst")
+            self.assertEqual(index["archive"], f"DDoS-Detector-{folder.name}.tar.zst")
             self.assertEqual(index["parts"][0]["name"], index["archive"])
             self.assertTrue(folder.name.endswith(f"Z-{content}-{index['sha256'][:16]}"))
             expected = {str(p.relative_to(self.root)) for p in runs}
@@ -185,7 +186,7 @@ class BundleTests(unittest.TestCase):
     def test_archive_names_and_legacy_restore(self):
         for limit in (61, bundle.LIMIT):
             folder = self.pack(limit=limit)
-            manifest = folder / "manifest.json"
+            manifest = folder / f"DDoS-Detector-{folder.name}.json"
             index = json.loads(manifest.read_text())
             parts = index["parts"]
             self.assertEqual(len(parts) > 1, limit == 61)
@@ -193,21 +194,46 @@ class BundleTests(unittest.TestCase):
             manifest.write_text(json.dumps(index))
             with self.assertRaisesRegex(ValueError, "Invalid archive"):
                 bundle.restore(folder, None)
-            index["archive"] = "results.tar.zst"
-            for i, part in enumerate(parts, 1):
-                suffix = f".part{i:03}" if len(parts) > 1 else ""
-                self.assertEqual(part["name"], f"{folder.name}.tar.zst{suffix}")
-                legacy = "results.tar.zst" + suffix
-                (folder / part["name"]).rename(folder / legacy)
-                part["name"] = legacy
-            manifest.write_text(json.dumps(index))
+            manifest = manifest.rename(folder / "manifest.json")
+            for archive in (f"{folder.name}.tar.zst", "results.tar.zst"):
+                index["archive"] = archive
+                for i, part in enumerate(parts, 1):
+                    suffix = f".part{i:03}" if len(parts) > 1 else ""
+                    legacy = archive + suffix
+                    (folder / part["name"]).rename(folder / legacy)
+                    part["name"] = legacy
+                manifest.write_text(json.dumps(index))
+                bundle.restore(folder, None)
+
+    def test_manifest_discovery(self):
+        folder = self.pack(limit=61)
+        stem = f"DDoS-Detector-{folder.name}"
+        folder = folder.rename(self.base / "download")
+        manifest = folder / f"{stem}.json"
+        index = json.loads(manifest.read_text())
+        for i, part in enumerate(index["parts"], 1):
+            self.assertEqual(part["name"], f"{stem}.tar.zst.part{i:03}")
+        bundle.restore(folder, None)
+        extra = folder / "manifest.json"
+        extra.write_bytes(manifest.read_bytes())
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            bundle.restore(folder, None)
+        extra.unlink()
+        wrong = manifest.rename(folder / "DDoS-Detector-other.json")
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            bundle.restore(folder, None)
+        manifest.symlink_to(wrong.rename(folder / "other.json"))
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            bundle.restore(folder, None)
+        manifest.unlink()
+        with self.assertRaisesRegex(ValueError, "manifest"):
             bundle.restore(folder, None)
 
     def test_parts(self):
         parts, _ = bundle.split(io.BytesIO(b"abcdefgh"), self.base, 4)
         self.assertEqual([p["size"] for p in parts], [4, 4])
         folder = self.pack(limit=61)
-        manifest = folder / "manifest.json"
+        manifest = folder / f"DDoS-Detector-{folder.name}.json"
         index = json.loads(manifest.read_text())
         bundle.restore(folder, self.base / "restored")
         index["sha256"] = index["sha256"][:16] + "0" * 48
@@ -260,7 +286,7 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid Statistics member"):
             self.pack(content="results-only")
         folder = self.pack(content="full")
-        index = json.loads((folder / "manifest.json").read_text())
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
         self.assertIn(str(model.relative_to(self.root)), index["included"])
         self.assertEqual(index["dashboard"], [])
 
@@ -288,7 +314,7 @@ class BundleTests(unittest.TestCase):
         icon_plot = self.cache.parent / "Icon.png"
         icon_plot.write_bytes(b"plot")
         folder = self.pack(companion=True)
-        index = json.loads((folder / "manifest.json").read_text())
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
         self.assertEqual(index["selected"], [self.name])
         expected = {str(p.relative_to(self.root)) for p in (self.cache, icon_plot)}
         self.assertEqual(set(index["included"]), expected)
@@ -325,7 +351,7 @@ class BundleTests(unittest.TestCase):
         with patch.object(bundle, "split", change):
             for existed in (False, True, True):
                 folder = self.pack()
-                index = json.loads((folder / "manifest.json").read_text())
+                index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
                 self.assertEqual(str(finder.relative_to(self.root)) in index["excluded"], existed)
                 self.assertEqual(list(index["included"]), [str(self.cache.relative_to(self.root))])
         self.assertFalse(finder.exists())
@@ -479,7 +505,7 @@ class BundleTests(unittest.TestCase):
             self.assertIn(f"\n\n{section}\n", result.stdout)
         folder = self.base / result.stdout.split("Output: ")[1].strip()
         self.assertEqual(folder.parent, self.base / "Bundle")
-        ratio = 1 - (folder / f"{folder.name}.tar.zst").stat().st_size / self.cache.stat().st_size
+        ratio = 1 - (folder / f"DDoS-Detector-{folder.name}.tar.zst").stat().st_size / self.cache.stat().st_size
         self.assertIn(f"({ratio:.2%})", result.stdout)
         self.assertIn("Space saved", result.stdout)
         self.assertIn("40.01 kB", result.stdout)
