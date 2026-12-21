@@ -298,3 +298,6 @@ __marimo__/
 
 # Local Zenodo snapshots and temporary archives
 /Bundle/
+
+# Local Zenodo deposit journal and publication reviews
+/.zenodo-local/

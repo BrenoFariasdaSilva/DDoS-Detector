@@ -1,0 +1,280 @@
+"""Select and verify local snapshots and optionally deposit them on Zenodo."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from Scripts import zenodo_bundle as bundle
+from Scripts.zenodo_deposit import Blocked, deposit, journal, require
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "ZENODO_ACCESS_TOKEN"
+
+
+def token():
+    if TOKEN in os.environ:
+        return os.environ[TOKEN].strip()
+    env = ROOT / ".env"
+    if env.is_file() and not env.is_symlink():
+        for line in env.read_text().splitlines():
+            match = re.fullmatch(r"\s*(?:export\s+)?ZENODO_ACCESS_TOKEN\s*=\s*(\S*)\s*", line)
+            if match:
+                return match[1].strip("'\"")
+    return ""
+
+
+def generate(dataset, mode):
+    expected = bundle.discover(ROOT / "Datasets", dataset, report=False)
+    target = "zenodo-bundle-all" if dataset is None else "zenodo-bundle-dataset"
+    args = ["make", target, f"MODE={mode}"]
+    if dataset is not None:
+        require("$" not in dataset and dataset.isprintable(), "Unsafe Make variable")
+        args.append(f"DATASET={dataset}")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in (TOKEN, "MAKEFLAGS", "GNUMAKEFLAGS", "MAKEFILES", "DATASET", "DASHBOARD")
+    }
+    result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True)
+    matches = re.findall(r"^Output: (.+)$", result.stdout, re.M)
+    require(
+        result.returncode == 0 and len(matches) == 1,
+        "Bundle generation failed. Check local Make prerequisites and active writers.",
+    )
+    folder = ROOT / matches[0]
+    require(folder.parent == ROOT / "Bundle", "Unexpected Make output")
+    (manifest,) = folder.glob("DDoS-Detector-*.json")
+    result_index = json.loads(manifest.read_text())
+    require(result_index["selected"] == expected and result_index["mode"] == mode, "Make selection or mode mismatch")
+    return folder
+
+
+def fingerprints(path):
+    sha = hashlib.sha256()
+    md5 = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as source:
+        while block := source.read(bundle.BLOCK):
+            sha.update(block)
+            md5.update(block)
+    return {"sha256": sha.hexdigest(), "md5": md5.hexdigest(), "size": path.stat().st_size}
+
+
+def screen(path):
+    markers = (
+        *bundle.PRIVATE_MARKERS,
+        b"bearer ",
+        b"ghp_",
+        b"github_pat_",
+        b"telegram_api",
+        b"secret_key",
+        b"/private/var/",
+        b"/root/",
+        b"file://",
+    )
+    tail = b""
+    with path.open("rb") as source:
+        while block := source.read(bundle.BLOCK):
+            data = (tail + block).lower()
+            require(
+                not any(marker in data for marker in markers), "Possible credential or host path. Review privately."
+            )
+            tail = data[-128:]
+
+
+def verify(folder):
+    require(folder.is_dir() and not folder.is_symlink(), "Expected ordinary snapshot directory")
+    (manifest,) = [p for p in folder.iterdir() if p.name == "manifest.json" or p.match("DDoS-Detector-*.json")]
+    require(not manifest.is_symlink() and manifest.is_file(), "Invalid manifest")
+    files = {manifest.name: fingerprints(manifest)}
+    index = json.loads(manifest.read_text())
+    names = index["selected"]
+    require(
+        names
+        and names == sorted(set(names))
+        and all(len(bundle.safe(n).parts) == 1 and n.isprintable() for n in names),
+        "Invalid selection",
+    )
+    require(index["included"].keys().isdisjoint(index["excluded"]), "Contradictory inventory")
+    require(index["mode"] in ("results-only", "full"), "Unknown policy")
+    bundle.safe(index.get("archive", bundle.ARCHIVE))
+    for part in index["parts"]:
+        require(len(bundle.safe(part["name"]).parts) == 1, "Unsafe part")
+    if index["mode"] == "full":
+        bundle.restore(folder, None)
+    else:
+        screen(manifest)
+        with tempfile.TemporaryDirectory() as temp:
+            tree = Path(temp) / "results"
+            bundle.restore(folder, tree)
+            for name in index["included"]:
+                require(not bundle.exclusion(bundle.safe(name), stat.S_IFREG), "Non-result or private member")
+                screen(tree / name)
+    for part in index["parts"]:
+        digest = fingerprints(folder / part["name"])
+        require(digest["sha256"] == part["sha256"] and digest["size"] == part["size"], "Part changed")
+        files[part["name"]] = digest
+    require(files[manifest.name] == fingerprints(manifest), "Manifest changed")
+    return index, files
+
+
+def choose(prompt, items, default=None):
+    for i, item in enumerate(items, 1):
+        print(f"{i}. {item}")
+    while True:
+        value = input(prompt).strip() or default
+        if value in [str(i) for i in range(1, len(items) + 1)]:
+            return int(value) - 1
+
+
+def menu():
+    action = choose("Choice > ", ["Generate a new bundle", "Use an existing bundle", "Exit"])
+    if action == 2:
+        return None
+    if action == 0:
+        names = bundle.discover(ROOT / "Datasets", None, report=False)
+        dataset = (names + [None])[choose("Dataset > ", names + ["All datasets"])]
+        mode = choose("Mode [1] > ", ["results-only", "full (private/local only)"], "1")
+        return generate(dataset, ("results-only", "full")[mode])
+    labels = []
+    paths = []
+    for folder in sorted((ROOT / "Bundle").glob("*")):
+        if folder.is_dir() and not folder.name.startswith("."):
+            try:
+                index, files = verify(folder)
+                size = sum(p["size"] for p in index["parts"])
+                labels.append(
+                    f"{index['prepared_utc']} {index['selected']} {index['mode']} {size} compressed bytes"
+                    f" {folder/next(iter(files))} VERIFIED"
+                )
+                paths.append(folder)
+            except Exception:
+                print("Skipped unverified snapshot")
+    choice = choose("Snapshot > ", labels + ["Enter local path", "Cancel"])
+    if choice == len(paths) + 1:
+        return None
+    return paths[choice] if choice < len(paths) else Path(input("Snapshot directory > ")).expanduser()
+
+
+def proposal(index, files, local):
+    names = index["selected"]
+    series = names[0] if len(names) == 1 else "ALL-DATASETS"
+    key = hashlib.sha256(json.dumps(names if len(names) == 1 else []).encode()).hexdigest()
+    identity = index["sha256"]
+    manifest_hash = next(iter(files.values()))["sha256"]
+    path = local / f"{manifest_hash}.review.json"
+    if path.is_file():
+        screen(path)
+    review = json.loads(path.read_text()) if path.is_file() else {}
+    rights = review.get("attribution", {})
+    metadata = dict(
+        title=f"DDoS-Detector results — {series}",
+        upload_type="dataset",
+        version=identity,
+        keywords=[f"ddos-series-{key}", f"ddos-snapshot-{identity}"],
+        description=review.get("description", ""),
+        creators=review.get("creators", []),
+        contributors=review.get("contributors", []),
+        license=review.get("license", ""),
+        access_right="open",
+    )
+    blockers = []
+    for field in ("description", "creators", "license"):
+        if not metadata[field] or (isinstance(metadata[field], str) and not metadata[field].strip()):
+            blockers.append(field)
+    for role in ("creators", "contributors"):
+        people = metadata[role]
+        if not isinstance(people, list) or any(
+            not person.get("name", "").strip() or (role == "contributors" and not person.get("type"))
+            for person in people
+        ):
+            blockers.append(f"invalid {role}")
+    for name in names:
+        if not rights.get(name, "").strip():
+            blockers.append(f"attribution and redistribution evidence for {name}")
+        else:
+            metadata["description"] += f"\n{name} — {rights[name]}"
+    if review.get("approved_manifest") != manifest_hash:
+        blockers.append("ownership, authors, contributors, license and privacy sign-off")
+    if not index["included"]:
+        blockers.append("empty results")
+    return key, metadata, blockers, path
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--bundle", type=Path)
+    source.add_argument("--dataset")
+    source.add_argument("--all", action="store_true")
+    action = parser.add_mutually_exclusive_group()
+    for flag in ("--draft-only", "--publish", "--dry-run"):
+        action.add_argument(flag, action="store_true")
+    args = parser.parse_args(argv)
+    interactive = sys.stdin.isatty()
+    if not interactive and not (args.dry_run or args.draft_only or args.publish):
+        parser.error("Specify --dry-run, --draft-only or --publish")
+    folder = args.bundle
+    if args.dataset is not None or args.all:
+        folder = generate(args.dataset, "results-only")
+    if folder is None:
+        if not interactive:
+            parser.error("Specify --bundle, --dataset or --all")
+        folder = menu()
+        if folder is None:
+            return
+    index, files = verify(folder)
+    print("VERIFIED", folder, index["prepared_utc"], index["selected"], index["mode"])
+    for field in ("included", "excluded"):
+        print(field, len(index[field]), "files", sum(f["size"] for f in index[field].values()), "bytes")
+    for name, item in files.items():
+        print(name, item["size"], item["sha256"])
+    total = sum(item["size"] for item in files.values())
+    print(f"Quota {total}/{bundle.LIMIT} bytes, {len(files)}/100 files")
+    if index["mode"] == "full":
+        print("Private local bundle. Upload disabled.")
+        return 1 if args.publish or args.draft_only else 0
+    local = ROOT / ".zenodo-local"
+    key, metadata, blockers, path = proposal(index, files, local)
+    print("Proposed metadata for public release after review", json.dumps(metadata, ensure_ascii=False))
+    print("Rights and review", path, blockers or "approved")
+    require(
+        total <= bundle.LIMIT and len(files) <= 100 and all(f["size"] <= bundle.LIMIT for f in files.values()),
+        f"Default free quota exceeded by {max(0,total-bundle.LIMIT)} bytes or file limit exceeded",
+    )
+    with journal(local, key) as (state, save):
+        print("Series", state.get("concept", "new"), "draft", state.get("draft"), "previous", state.get("latest"))
+        if args.dry_run:
+            return
+        publish = args.publish
+        if not (publish or args.draft_only):
+            choice = choose("Action > ", ["Save draft", "Publish verified draft", "Cancel"])
+            if choice == 2:
+                return
+            publish = choice == 1
+        credential = token()
+        require(credential, "Set ZENODO_ACCESS_TOKEN privately")
+        account = local / "owner"
+        require(
+            account.is_file() and account.read_text().strip().isdigit(),
+            "Set expected numeric Zenodo account ID in .zenodo-local/owner",
+        )
+        return deposit(credential, account.read_text().strip(), folder, files, metadata, blockers, publish, state, save)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Blocked as exc:
+        sys.exit(f"BLOCKED {exc}")
+    except (Exception, KeyboardInterrupt):
+        sys.exit(
+            "BLOCKED Invalid snapshot, configuration or interrupted operation. Check local files and reconcile before"
+            " retrying."
+        )
