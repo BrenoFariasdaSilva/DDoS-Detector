@@ -108,3 +108,44 @@ outputs including sparse runs and ties, unchanged sample and experiment identiti
 no change to fitting, search, recovery or defaults, lower first and repeat medians
 outside the baseline range under matched conditions, and no material increase in
 memory. Reject unexplained numerical differences. Never infer whole-run gains.
+
+## Repeatable summary benchmark
+
+From the root on Linux or macOS, run both export lines above.
+Run each case in a fresh process for every pair. Each invocation writes two JSON
+records to standard output. Save the records outside the checkout.
+
+```sh
+for trial in 1 2 3 4 5; do
+    python -m Scripts.benchmark_summary complete
+    python -m Scripts.benchmark_summary sparse
+done
+```
+
+The complete case reproduces the audit fixture. The sparse case keeps all ten run
+identities but supplies zero through ten values per metric, cycling by group and
+metric position. Group keys are simplified strings for hashing, with family output
+disabled. Both cases start after cache grouping and use the CPU. The first call
+warms any process-local report cache for the second. RSS includes imports, previous
+outputs and digest work. Block counters measure OS operations during each call.
+Null GPU fields mean unavailable. Keep the exact input and output hashes together.
+
+| Case | Call | Median ms [min, max] | Groups/s | Median CPU | Max RSS MiB |
+|---|---|---:|---:|---:|---:|
+| Complete | Cold | 63.61 [61.60, 64.75] | 2,012 | 99.61% | 91.34 |
+| Complete | Warm | 62.21 [60.96, 63.57] | 2,058 | 99.65% | 93.63 |
+| Sparse | Cold | 50.29 [50.22, 53.49] | 2,545 | 99.69% | 89.95 |
+| Sparse | Warm | 50.31 [49.69, 51.75] | 2,544 | 99.81% | 92.53 |
+
+These baseline samples use the same host and dependencies as above and source
+`ce6c9076078729f0d4c422599a57d3f3330e0ae8` plus the benchmark file.
+Five observations per cell, no recorded block transfers. Complete hashes matched
+the original audit. Sparse input SHA-256 was
+`1b67aa360d9de9ba1aa8eb90000ce29b9608db348eeb9e691631a887e247c1d6`
+and output was `d57459f7d56f0adaffee2631b9ec375b372ff0faeedb8731005483701ef86fdc`.
+
+For a comparison use the same script in both revisions. Alternate revision order
+each trial, compare only like cases and calls, and divide base median time by
+candidate median time. Require identical digests for every pair and at most 5%
+growth in maximum process RSS per cell. Apply the timing and scientific gates above.
+No timing threshold belongs in the regression suite.
