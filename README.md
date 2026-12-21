@@ -111,7 +111,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ## Introduction
 
-The framework separates dataset conversion, feature studies, generation, tuning, classification and reporting. Researchers can extend the [classifier catalog](classifiers/catalog.py), configure runs in [YAML](config.yaml.example) and compare repeated evaluations using a shared result schema. Disk-backed arrays and resource-aware worker scheduling support large workloads. [Measured performance](docs/performance.md) covers one reporting stage on a CPU.
+The framework separates dataset conversion, feature studies, generation, tuning, classification and reporting. Researchers can extend the [classifier catalog](classifiers/catalog.py), configure runs in [YAML](config.yaml.example) and compare repeated evaluations using a shared result schema. Disk-backed arrays and resource-aware worker scheduling support large workloads. The [performance and compatibility report](docs/performance.md) gives CPU measurements for one reporting stage and the limits of the validation.
 
 | Evidence | Scope |
 |---|---|
@@ -123,18 +123,22 @@ The lifecycle supports research experiments. It provides no evidence of real-tim
 
 ## End-to-End Machine Learning Lifecycle
 
-The framework covers nine conceptual stages, from dataset preparation to scientific reporting.
+The framework covers nine conceptual stages. The solid path below follows an individual model with default parameters. Dashed branches show optional work.
 
 ```mermaid
 flowchart TD
-    A["01 · Dataset Engineering<br/>Conversion · Profiling · Compatibility"] --> B["02 · Data Preprocessing<br/>Cleaning · Scaling · Label Encoding · Splitting"]
-    B --> C["03 · Feature Engineering<br/>GA · RFE · PCA · Extra Trees"]
-    C --> D["04 · Data Augmentation<br/>Conditional WGAN-GP"]
-    D --> E["05 · Model Optimization<br/>HPO · Optuna AutoML"]
-    E --> F["06 · Model Training<br/>16 Supported ML/DL Classifiers · Stacking"]
-    F --> G["07 · Model Evaluation<br/>Metrics · Confusion Matrices"]
-    G --> H["08 · Model Explainability<br/>SHAP · LIME"]
-    H --> I["09 · Scientific Analysis and Reporting<br/>Repeated-run Statistics · Dashboards · Publication Exports"]
+    A["01 · Dataset Engineering<br/>Conversion · Profiling · Compatibility"] --> B["02 · Preprocessing<br/>Clean · Split · Fit on training rows"]
+    B --> C["03 · Feature Representation<br/>Full or selected features · PCA"]
+    C --> F["06 · Model Training<br/>Individual classifiers · Optional stacking"]
+    C -.-> D["04 · Training Augmentation<br/>Use compatible synthetic samples"]
+    D -.-> F
+    C -.-> E["05 · Manual Optimization<br/>Load matching search results"]
+    E -.->|"selected settings"| F
+    F --> G["07 · Evaluation<br/>Original holdout · Metrics"]
+    G -.-> H["08 · Model Explainability<br/>Original-only path"]
+    G --> I["09 · Reporting<br/>Statistics · Dashboards · Exports"]
+    H -.-> I
+
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
@@ -143,29 +147,30 @@ flowchart TD
     class G,H,I science
 ```
 
-The ordering is conceptual, not a mandatory execution sequence. Individual modules can execute independently; augmentation, HPO, AutoML, stacking and explainability are configurable. AutoML may perform its own model training and evaluation.
+The stages describe capabilities. AutoML can conduct its own search, training and evaluation. See [the worked example](docs/reproduce.md) for a run that uses the solid path.
 
 ## Architecture
 
-**Interactive, source-backed architecture:** [Open the Archify diagram](https://brenofariasdasilva.github.io/DDoS-Detector/) ([editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json), [regeneration guide](docs/architecture/README.md)). It distinguishes the stacking experiment path from optional augmentation and XAI, and shows the independently run dataset, feature, WGAN-GP, baseline, and dashboard entry points. GitHub Pages publishes the interactive HTML after this change reaches `main`; [the repository HTML file](docs/architecture/experimental-path/index.html) is available for download and local viewing before deployment.
+[Open the interactive Archify diagram](https://brenofariasdasilva.github.io/DDoS-Detector/) ([editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json), [regeneration guide](docs/architecture/README.md)). The map distinguishes core Stacking stages from independent tools and conditional paths. Download the [standalone viewer](docs/architecture/experimental-path/index.html) to inspect its pinned source links locally.
 
 ### Framework Architecture
 
 ```mermaid
 flowchart TB
-    INPUT[("Network Traffic Datasets")] --> DATA
+    INPUT[("Compatible labeled tables")] --> DATA
     subgraph DATA["Data Engineering"]
         direction LR
         A["Dataset Engineering"] --> B["Preprocessing"] --> C["Feature Engineering"]
     end
     subgraph ML["Machine Learning"]
         direction LR
-        D["Optional Augmentation"] --> E["Model Configuration"] --> F["Training"]
+        E["Model Configuration"] --> F["Training"]
+        E -.-> D["Optional Training Augmentation"] -.-> F
     end
     subgraph SCI["Scientific Evaluation"]
         direction LR
         G["Evaluation"] --> I["Statistical Analysis"]
-        G -.-> H["Optional XAI"]
+        G -.-> H["Optional model explainability"]
     end
     DATA --> ML --> SCI
     subgraph INFRA["Cross-Cutting Computational Infrastructure"]
@@ -192,17 +197,13 @@ flowchart TB
 
 Dashed connections indicate optional paths or shared infrastructure. Recovery and resource-management capabilities depend on the entry point, configuration and platform; see [Usage](#usage).
 
-The following methodology-to-code diagram maps the paper's dataset-configurable methodology to the repository modules. Solid arrows indicate conceptual execution or data relationships; dashed arrows show optional tools, artifact handoffs, or software extensions. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
+The next diagram traces the repository modules. [Recorded coverage](RESULTS.md) is narrower than the available software paths.
 
 ### Methodology-to-Code Workflow
 
-<div align="center">
-
-[![Architecture diagram of brenofariasdasilva/ddos-detector](https://gitdiagram.com/brenofariasdasilva/ddos-detector/diagram.png)](https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=picture)
-
+Solid arrows show the main data and control relationships. Dashed arrows mark independent tools, optional paths or artifact handoffs. The [external repository overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector) can change independently.
 
 ```mermaid
-%% Generated by https://gitdiagram.com/BrenoFariasdaSilva/DDoS-Detector
 flowchart TD
 
 subgraph group_data["Dataset engineering"]
@@ -212,11 +213,12 @@ subgraph group_data["Dataset engineering"]
 end
 
 subgraph group_methods["Modeling methods"]
-  node_feature_selection["Feature selection"]
+  node_feature_selection["GA feature masks<br/>[genetic_algorithm.py]"]
   node_pca["PCA reduction<br/>[pca.py]"]
   node_rfe["RFE selection<br/>[rfe.py]"]
   node_extra_trees["Extra Trees ranking<br/>[extratrees.py]"]
-  node_augmentation["WGAN-GP augmentation<br/>[wgangp.py]"]
+  node_augmentation["WGAN-GP samples<br/>[wgangp.py]"]
+  node_hpo["Manual search<br/>[hyperparameters_optimization.py]"]
   node_classifiers["Individual classifiers<br/>[catalog.py]"]
   node_automl["Optuna AutoML<br/>[automl_pipeline.py]"]
   node_explainability["Model explainability"]
@@ -231,7 +233,9 @@ subgraph group_runtime["Experiment runtime"]
 end
 
 subgraph group_insights["Research insights"]
-  node_results["Experiment results"]
+  node_results["Stacking outputs"]
+  node_cache["Per-run result cache"]
+  node_baseline_results["Baseline summaries"]
   node_statistics["Repeated-run statistics"]
 end
 
@@ -244,28 +248,33 @@ subgraph group_dashboard["Results dashboard"]
 end
 
 node_researcher(("Researcher"))
-node_external_data[("Flow datasets")]
-
+node_external_data[("Compatible labeled inputs")]
 node_researcher -->|"configures"| node_configuration
-node_configuration -->|"sets options"| node_main_eval
-node_external_data -->|"supplies flows"| node_stacking
-node_stacking -->|"prepares data"| node_preprocessing
-node_external_data -.->|"optional conversion"| node_conversion
-node_external_data -.->|"optional diagnostics"| node_descriptor
-node_stacking -->|"uses selected features"| node_feature_selection
-node_stacking -->|"fits or loads PCA"| node_pca
-node_stacking -->|"loads selection"| node_rfe
-node_stacking -->|"loads ranking"| node_extra_trees
-node_stacking -.->|"optional augmentation"| node_augmentation
-node_main_eval -->|"evaluates models"| node_classifiers
-node_stacking -->|"trains models"| node_classifiers
-node_stacking -.->|"optional AutoML"| node_automl
-node_stacking -.->|"optional XAI"| node_explainability
-node_stacking -->|"uses recovery"| node_recovery
-node_stacking -->|"records provenance"| node_metadata
-node_main_eval -->|"writes results"| node_results
-node_stacking -->|"persists artifacts"| node_results
-node_results -->|"supports summaries"| node_statistics
+node_configuration --> node_stacking
+node_configuration -.-> node_main_eval
+node_external_data --> node_stacking
+node_external_data -.-> node_main_eval
+node_external_data -.-> node_descriptor
+node_conversion -.->|"validate schema"| node_external_data
+node_main_eval --> node_baseline_results
+node_stacking --> node_preprocessing
+node_feature_selection -.->|"names"| node_stacking
+node_pca -.->|"component count"| node_stacking
+node_rfe -.->|"names"| node_stacking
+node_extra_trees -.->|"ranking"| node_stacking
+node_augmentation -.->|"training candidates"| node_stacking
+node_hpo -.->|"parameter artifacts"| node_stacking
+node_stacking -->|"individual grid"| node_classifiers
+node_stacking -.->|"original rows for separate study"| node_automl
+node_stacking -.->|"original only"| node_explainability
+node_stacking -.-> node_recovery
+node_stacking --> node_metadata
+node_stacking -->|"completed rows"| node_cache
+node_cache -.->|"compatible resume"| node_stacking
+node_cache --> node_statistics
+node_stacking --> node_results
+node_statistics --> node_results
+
 node_researcher -->|"opens dashboard"| node_dashboard_app
 node_dashboard_app -->|"builds inventory"| node_inventory
 node_dashboard_app -->|"loads artifacts"| node_readers
@@ -273,6 +282,8 @@ node_dashboard_app -->|"routes views"| node_research_views
 node_research_views -->|"renders tables"| node_table_view
 node_results -->|"provides artifacts"| node_dashboard_app
 
+click node_hpo "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/hyperparameters_optimization.py"
+click node_cache "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/utils/stacking/cache_storage.py"
 click node_configuration "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/configuration.py"
 click node_main_eval "https://github.com/brenofariasdasilva/ddos-detector/blob/main/main.py"
 click node_stacking "https://github.com/brenofariasdasilva/ddos-detector/blob/main/stacking.py"
@@ -305,57 +316,59 @@ classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
 classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
 classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
 class node_conversion,node_descriptor,node_preprocessing toneBlue
-class node_feature_selection,node_pca,node_rfe,node_extra_trees,node_augmentation,node_classifiers,node_automl,node_explainability,node_external_data toneAmber
+class node_hpo,node_feature_selection,node_pca,node_rfe,node_extra_trees,node_augmentation,node_classifiers,node_automl,node_explainability,node_external_data toneAmber
 class node_configuration,node_main_eval,node_stacking,node_recovery,node_metadata toneMint
-class node_results,node_statistics toneRose
+class node_cache,node_results,node_baseline_results,node_statistics toneRose
 class node_dashboard_app,node_inventory,node_readers,node_research_views,node_table_view,node_researcher toneIndigo
 ```
 
-</div>
+Standalone feature scripts write results under `Feature_Analysis/`. The Stacking runner reads GA, RFE and Extra Trees feature names or a PCA component count. It fits or reuses its own training-fitted PCA and applies the matching transform to the holdout. Full features and explicit lists are also available. Cleaning can remove constant columns before splitting and discard nonnumeric predictors. Check the resulting schema and record the split.
 
-**Reading the arrows:** Solid arrows are the conceptual original-data path, not direct Python imports. Dashed arrows are optional execution paths, artifact handoffs, or configuration inputs. The standalone feature scripts write selector results under `Feature_Analysis/`; `stacking.py` reads GA/RFE/Extra Trees feature names and the PCA component count, then fits or reuses its *own* PCA transformer on the training partition. It applies each representation to the matching test matrix without fitting the scaler or PCA on that held-out partition. An explicit feature list is supported by the repository, outside the five paper representations. By default, trained artifacts are stored under dataset-local `Stacking/Models/`, run caches and per-run report bundles under `Stacking/Cache_Results/`, and result CSVs under `Feature_Analysis/` or the configured stacking output directory.
+The individual grid fits on training data and scores on the original holdout. A `cv_method` field alone does not establish ten independent test folds. Optional stacking uses ten stratified folds to generate out-of-fold training inputs. The training-partition scaler can be shared across those folds. AutoML has configurable cross-validation. Standalone selectors have separate protocols, and the [PCA chooser](utils/stacking/feature_artifact_loading.py) can rank by `test_f1_score`. Manual search uses ten folds and fits transforms within its search procedure. External selections can still introduce bias. Verify each upstream artifact before claiming nested validation.
 
-The 10-fold CV used in the methodology belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
+[AutoML](utils/stacking/automl_pipeline.py) takes original cleaned or recombined rows and prepares its own split, scaling, search and evaluation. Check the predictor list before comparing it with the individual grid. AutoML takes the target from the final column but drops the last **numeric** column when constructing predictors. With a text target this can discard a real predictor. The [sensor example](docs/reproduce.md) disables AutoML.
 
-The primary augmentation experiment uses **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
+Supply an isolated training CSV to `wgangp.py`. It trains on the supplied population. In the [ratio experiments](utils/stacking/dataset_evaluation.py), `--test-augmentation` controls comparisons of training strategies. Synthetic rows supplement training after the original split. The evaluation uses the original holdout. The December 14 [snapshot](RESULTS.md) includes 405 original-only and 79 augmented-training observations. Stored scores alone cannot verify generator isolation or identical split membership.
 
-`dataset_descriptor.py` is an optional diagnostic tool, and `main.py` is a separate evaluator; neither is called by the `stacking.py` paper-trace path. The configured dataset paths are examples, not a CICDDoS2019 requirement. Reusing a trained model or feature mask on another dataset requires matching predictor and label semantics; configurable ingestion alone does not establish cross-dataset transfer.
+`dataset_descriptor.py` provides optional diagnostics. The `main.py` baseline builds its own models and summaries. Stacking writes run caches under `Stacking/Cache_Results/` by default. [Retention settings](#completed-model-retention) determine which classifier binaries remain. Match predictor and label semantics before considering reuse on another dataset.
 
-Ancillary modules: `training_progress.py` and `classifier_eta.py` report progress and estimates; `utils/stacking/planning.py` builds experiment plans; `utils/stacking/run_metrics.py` aggregates run caches; `utils/stacking/shap.py` implements SHAP helpers. `Makefile` launches scripts independently.
+Follow [planning](utils/stacking/planning.py), [run metrics](utils/stacking/run_metrics.py) and [SHAP helpers](utils/stacking/shap.py) for the supporting code. The [Makefile](Makefile) launches scripts independently.
 
 ### Experimental Methodology
 
-The following diagram summarizes configurable experimental choices. The original held-out test partition is the primary evaluation reference; optional augmented-test evaluation is a separate context.
+This diagram shows the intended separation for a classification study. The researcher supplies isolated upstream inputs and must verify their provenance.
 
 ```mermaid
 flowchart TD
-    A[("Network Traffic Dataset")] --> B["Dataset Preparation"] --> S["Training / Testing Split"]
+    A[("Labeled dataset")] --> B["Dataset Preparation"] --> S["Training / Testing Split"]
     S --> TRAIN["Original Training Partition"]
     S --> TEST["Original Held-Out Test Partition"]
     TRAIN --> FIT["Fit Training-Scoped Transformations"]
     FIT --> FS["Feature Representations<br/>Full · GA · RFE · PCA · Extra Trees"]
-    FIT -.-> TF["Apply Matching Fitted Transformations"]
+    FS --> TF["Apply Matching Fitted Transformations"]
     TEST --> TF
     FS --> AUG["Training Strategies<br/>Original-only or Configured Synthetic Ratios"]
     TRAIN -.-> GAN["WGAN-GP<br/>Pre-isolated Training Input"]
     GAN -.-> AUG
     AUG --> OPT["Default or Optimized Hyperparameters"]
-    OPT --> MODELS["Individual Classifiers · Optional Stacking / AutoML"]
+    OPT --> MODELS["Individual Classifiers · Optional Stacking"]
+    B -.->|"original rows"| AUTO["Optional AutoML<br/>Own split · Search · Evaluation"]
+    AUTO -.-> REPORT
     MODELS --> EVAL["Held-Out Evaluation"]
     TF --> EVAL
     EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
-    EVAL -.-> XAI["Optional Model Explainability"]
+    EVAL -.-> EXPLAIN["Optional Explainability · Original Only"]
     METRICS --> STATS["Repeated-Run Statistical Analysis"]
     STATS --> REPORT["Scientific Reporting"]
-    XAI -.-> REPORT
+    EXPLAIN -.-> REPORT
     REPORT --> DASH["Dashboards"]
     REPORT --> EXPORT["Publication Exports"]
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
     class A,B,S,TRAIN,TEST,FIT,FS,TF data
-    class AUG,GAN,OPT,MODELS ml
-    class EVAL,METRICS,XAI,STATS,REPORT,DASH,EXPORT science
+    class AUG,GAN,OPT,MODELS,AUTO ml
+    class EVAL,METRICS,EXPLAIN,STATS,REPORT,DASH,EXPORT science
 ```
 
 This is a conceptual design, not proof of a fully nested or leakage-free selection procedure. Standalone selector and generator artifacts have their own provenance and must be checked for training isolation. Synthetic ratios are configurable; the original-only control is 0%, and supported nested-selection additions include 5%, 10%, 15%, 25%, 50%, 75% and 100% relative to original training rows. See [Stacking training augmentation](#stacking-training-augmentation) and [Results](#results) for actual recorded coverage.
@@ -499,10 +512,11 @@ Available via Cygwin, MSYS2, or WSL.
 
    The rendering setup can be independently verified using `venv/bin/python -m utils.table_images` (Windows: `venv\Scripts\python.exe -m utils.table_images`). Regression tests run with `venv/bin/python -m unittest discover -s tests -p test_table_images.py -v`. The portability workflow checks managed Chromium installation and PNG exports in clean Linux, macOS and Windows virtual environments.
 
-Development checks use the existing core environment without reinstalling scientific dependencies or provisioning a browser:
+For the full build and test suite, start with the core environment and install the dashboard packages there too. Type checks and test collection import Streamlit and Plotly. The standalone dashboard launcher still uses its own environment.
 
 ```bash
 make dev-dependencies
+venv/bin/python -m pip install -c "requirements.txt" -r "requirements-dashboard.txt" -r "requirements-dev.txt"
 make check-build
 venv/bin/python -m pytest -ra -W error
 ```
@@ -533,7 +547,7 @@ The constraints keep shared scientific and rendering dependencies on the reposit
 
 To inspect existing experiment results in the browser without copying them, run `python -m Dashboards.browser_check --results-root Datasets --output <temporary-directory-outside-repository>`. Browser screenshots and logs contain result metadata; keep the output outside the repository.
 
-The optional downloader uses HTTP links. Check availability, data terms and independent integrity evidence before using downloaded files. See the [CICDDoS2019 provider](https://www.unb.ca/cic/datasets/ddos-2019.html) for dataset attribution.
+The optional downloader uses HTTP links. Check availability, data terms and independent integrity evidence before using downloaded files. For CICDDoS2019, [the provider](https://www.unb.ca/cic/datasets/ddos-2019.html) requests citations to both the dataset and its associated paper.
 
 ```bash
 make download_datasets
