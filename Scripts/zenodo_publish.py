@@ -14,7 +14,7 @@ from pathlib import Path
 
 from Scripts import zenodo_bundle as bundle
 from Scripts.zenodo_bundle import BackgroundColors, log
-from Scripts.zenodo_deposit import Blocked, check_account, deposit, journal, local_owner, require
+from Scripts.zenodo_deposit import COMMUNITY_URL, Blocked, check_account, deposit, journal, local_owner, require
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "ZENODO_ACCESS_TOKEN"
@@ -311,7 +311,10 @@ def main(argv=None):
             parser.error("Account checks run alone")
         _, owner = credentials(online=args.check_account)
         if args.check_account:
-            log("Zenodo deposit listing accessible. No upload performed.", BackgroundColors.GREEN)
+            log(
+                f"Zenodo deposit listing accessible. Verified {COMMUNITY_URL}. No upload performed.",
+                BackgroundColors.GREEN,
+            )
         elif owner:
             log("Token and owner settings found. No network request made.", BackgroundColors.GREEN)
         else:
@@ -368,6 +371,7 @@ def process_bundle(folder, action):
         return 1 if action in ("publish", "draft-only") else 0
     local = ROOT / ".zenodo-local"
     key, metadata, blockers, path = proposal(index, files, local)
+    log(f"Mandatory Zenodo community: {COMMUNITY_URL}")
     log("Proposed metadata for public release after review " + json.dumps(metadata, ensure_ascii=False))
     log(
         f"Rights and review {path} {blockers or 'approved'}",

@@ -37,15 +37,64 @@ class PublisherTests(unittest.TestCase):
         self.records = {}
         self.enterContext(patch.object(api, "request", self.server))
         self.interrupt = None
+        self.community = dict(id=api.COMMUNITY_ID, slug=api.COMMUNITY)
 
     def pack(self, mode="results-only"):
         return cli.bundle.pack(self.dataset.parent, self.root / "Bundle", None, content=mode, limit=99)
 
     def server(self, token, method, path, body=None):
         self.requests.append((method, path))
+        if path == f"/api/communities/{api.COMMUNITY}":
+            self.assertEqual(method, "GET")
+            return self.community
         if path.startswith("/api/records/"):
-            self.assertIsNone(token)
-            return self.records[path.split("/")[-1]]
+            rid = path.split("/")[3]
+            record = self.records[rid]
+            parent = record["parent"]
+            if path == f"/api/records/{rid}":
+                self.assertIsNone(token)
+                return dict(
+                    id=rid,
+                    parent=parent,
+                    is_published=record["submitted"],
+                    is_draft=False,
+                    access=dict(record="public", files="public", status="open"),
+                    metadata=record["metadata"],
+                    pids={"doi": {"identifier": record["doi"]}},
+                    files={"entries": api.inventory(record)},
+                )
+            self.assertEqual(token, "fixture")
+            if path.endswith("/draft"):
+                self.assertEqual(method, "GET")
+                return dict(
+                    id=rid, is_draft=True, is_published=False, parent=parent, versions=dict(index=int(rid) - 20)
+                )
+            if path.endswith("/review"):
+                self.assertEqual(method, "PUT")
+                self.assertNotIn("review", parent)
+                self.assertEqual(body, {"type": "community-submission", "receiver": {"community": api.COMMUNITY_ID}})
+                parent["review"] = dict(body, status="created")
+                if self.interrupt == "selection":
+                    self.interrupt = None
+                    raise TimeoutError
+                return parent["review"]
+            self.assertEqual(method, "POST")
+            if path.endswith("/submit-review"):
+                review = parent["review"]
+                self.assertEqual(review["receiver"]["community"], api.COMMUNITY_ID)
+                if self.interrupt == "pending":
+                    review["status"] = "submitted"
+                    return review
+                parent.pop("review")
+                parent["communities"] = {"ids": [api.COMMUNITY_ID]}
+            else:
+                self.assertEqual(path, "/api/records/22/draft/actions/publish")
+                self.assertIn(api.COMMUNITY_ID, parent["communities"]["ids"])
+            record.update(submitted=True, doi=f"10.5281/zenodo.{rid}")
+            if self.interrupt == "publish":
+                self.interrupt = None
+                raise TimeoutError
+            return record
         self.assertEqual(token, "fixture")
         if path.startswith(api.BASE + "?"):
             return list(self.records.values())
@@ -56,6 +105,7 @@ class PublisherTests(unittest.TestCase):
                 owner=17,
                 submitted=False,
                 conceptrecid="20",
+                parent=dict(id="20", access={"owned_by": {"user": "17"}}, communities={}),
                 files=[],
                 metadata={},
                 links=dict(bucket="https://zenodo.org/api/files/test"),
@@ -84,11 +134,6 @@ class PublisherTests(unittest.TestCase):
             record["files"] = [f for f in record["files"] if str(f["id"]) != path.split("/")[-1]]
         elif method == "PUT":
             record.update(body)
-        elif path.endswith("/publish"):
-            record.update(submitted=True, doi=f"10.5281/zenodo.{record['id']}")
-            if self.interrupt == "publish":
-                self.interrupt = None
-                raise TimeoutError
         elif path.endswith("/newversion"):
             new = deepcopy(record)
             new.update(id=22, record_id=22, submitted=False)
@@ -510,7 +555,7 @@ class PublisherTests(unittest.TestCase):
         cli.main(args + ["--publish"])
         cli.main(args + ["--publish"])
         self.assertIn("NO CHANGE", self.output.getvalue())
-        self.assertEqual(sum(p.endswith("/publish") for _, p in self.requests), 1)
+        self.assertEqual(sum(p.endswith("/submit-review") for _, p in self.requests), 1)
         old = deepcopy(self.records["21"]["files"])
         self.file.write_text("changed")
         changed = self.pack()
@@ -521,6 +566,80 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.records["21"]["files"], old)
         self.assertTrue(self.records["22"]["submitted"])
         self.assertNotIn("fixture", "".join(p.read_text() for p in self.local.glob("*.json")))
+
+    def test_wrong_community_blocks_before_creation(self):
+        args = self.approve(self.pack())
+        self.community["id"] = "wrong"
+        with self.assertRaisesRegex(api.Blocked, "community mismatch"):
+            cli.main(args + ["--publish"])
+        self.assertFalse(self.records)
+        self.assertIn(api.COMMUNITY_URL, self.output.getvalue())
+
+    def test_draft_selection_recovery_and_conflict(self):
+        args = self.approve(self.pack())
+        self.interrupt = "selection"
+        with self.assertRaises(TimeoutError):
+            cli.main(args + ["--draft-only"])
+        cli.main(args + ["--draft-only"])
+        self.assertEqual(self.requests.count(("PUT", "/api/records/21/draft/review")), 1)
+        self.records["21"]["parent"]["review"]["receiver"]["community"] = "other"
+        with self.assertRaisesRegex(api.Blocked, "Conflicting"):
+            cli.main(args + ["--publish"])
+        self.assertFalse(self.records["21"]["submitted"])
+
+    def test_pending_review_never_resubmitted(self):
+        args = self.approve(self.pack()) + ["--publish"]
+        self.interrupt = "pending"
+        for _ in range(2):
+            with self.assertRaises(api.Blocked):
+                cli.main(args)
+        self.assertEqual(self.requests.count(("POST", "/api/records/21/draft/actions/submit-review")), 1)
+        self.assertNotIn("PUBLISHED", self.output.getvalue())
+
+    def test_lost_community_during_unapproved_upload_blocks_draft_success(self):
+        os.environ[cli.TOKEN] = "fixture"
+        folder = self.pack()
+
+        def dropped(token, method, path, body=None):
+            result = self.server(token, method, path, body)
+            if path.startswith("/api/files/"):
+                self.records["21"]["parent"].pop("review", None)
+            return result
+
+        with patch.object(api, "request", dropped), self.assertRaisesRegex(api.Blocked, "community missing"):
+            cli.main(["--bundle", str(folder), "--draft-only"])
+        self.assertNotIn("DRAFT.", self.output.getvalue())
+        self.assertFalse(self.records["21"]["submitted"])
+
+    def test_lost_community_before_submission_blocks(self):
+        args = self.approve(self.pack())
+
+        def dropped(token, method, path, body=None):
+            result = self.server(token, method, path, body)
+            if method == "PUT" and path == api.BASE + "/21":
+                result["parent"].pop("review")
+            return result
+
+        with patch.object(api, "request", dropped), self.assertRaisesRegex(api.Blocked, "community missing"):
+            cli.main(args + ["--publish"])
+        self.assertFalse(self.records["21"]["submitted"])
+
+    def test_new_version_cannot_publish_without_inherited_community(self):
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        self.records["21"]["parent"]["communities"] = {}
+        self.file.write_text("changed")
+        with self.assertRaisesRegex(api.Blocked, "community missing"):
+            cli.main(self.approve(self.pack()) + ["--publish"])
+        self.assertFalse(self.records["22"]["submitted"])
+        self.assertFalse(any(path.endswith("/publish") for _, path in self.requests))
+
+    def test_no_change_requires_public_membership(self):
+        args = self.approve(self.pack()) + ["--publish"]
+        cli.main(args)
+        self.records["21"]["parent"]["communities"] = {"ids": ["other"]}
+        with self.assertRaisesRegex(api.Blocked, "membership"):
+            cli.main(args)
+        self.assertNotIn("NO CHANGE", self.output.getvalue())
 
     def test_changed_source(self):
         digest = cli.fingerprints(self.file)

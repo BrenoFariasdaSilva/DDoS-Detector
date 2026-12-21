@@ -17,6 +17,9 @@ from Scripts.zenodo_bundle import BackgroundColors, log
 
 BASE = "/api/deposit/depositions"
 HOST = "zenodo.org"
+COMMUNITY = "brenofariasdasilva"
+COMMUNITY_ID = "08c25108-6909-4473-b376-682eb5f7d70d"
+COMMUNITY_URL = f"https://{HOST}/communities/{COMMUNITY}/"
 
 
 class Blocked(Exception):
@@ -66,7 +69,9 @@ def request(token, method, path, body=None):
             "PUT": "file upload" if path.startswith("/api/files/") else "metadata update",
             "DELETE": "file removal",
             "POST": (
-                "draft creation" if path == BASE else "publication" if path.endswith("/publish") else "version creation"
+                "draft creation"
+                if path == BASE
+                else "publication" if path.endswith(("/publish", "/submit-review")) else "version creation"
             ),
         }[method]
     )
@@ -88,6 +93,8 @@ class Transient(Blocked):
 
 def _request_once(token, method, path, body):
     headers = {"User-Agent": "DDoS-Detector/1.0 (+https://github.com/BrenoFariasdaSilva/DDoS-Detector)"}
+    if path.startswith("/api/records/"):
+        headers["Accept"] = "application/vnd.inveniordm.v1+json"
     if token:
         headers["Authorization"] = "Bearer " + token
     if isinstance(body, dict):
@@ -144,18 +151,60 @@ def compare(remote, files):
         )
 
 
+def check_community(call):
+    community = call("GET", f"/api/communities/{COMMUNITY}")
+    require(community["id"] == COMMUNITY_ID and community["slug"] == COMMUNITY, "Required Zenodo community mismatch")
+
+
+def community_route(call, rid, owner, concept, *, select):
+    """Select a receiver on an unassigned first draft. Never replace an existing review."""
+    path = f"/api/records/{identifier(rid)}/draft"
+    draft = call("GET", path)
+    parent = draft["parent"]
+    require(
+        identifier(draft["id"]) == rid
+        and draft["is_draft"]
+        and not draft["is_published"]
+        and identifier(parent["id"]) == concept
+        and identifier(parent["access"]["owned_by"]["user"]) == owner,
+        "Community draft identity mismatch",
+    )
+    communities = parent["communities"]
+    require(not (draft.get("review") and parent.get("review")), "Ambiguous community reviews")
+    review = draft.get("review") or parent.get("review")
+    expected = {"type": "community-submission", "receiver": {"community": COMMUNITY_ID}}
+    if not review:
+        if COMMUNITY_ID in communities.get("ids", []):
+            require(draft["versions"]["index"] > 1, "Unexpected community on first draft")
+            return path + "/actions/publish"
+        require(select and not communities and draft["versions"]["index"] == 1, "Required Zenodo community missing")
+        call("PUT", path + "/review", expected)
+        return community_route(call, rid, owner, concept, select=False)
+    require(
+        review["type"] == expected["type"] and review["receiver"] == expected["receiver"],
+        "Conflicting Zenodo community review",
+    )
+    require(review["status"] == "created", "Community review already submitted or closed")
+    return path + "/actions/submit-review"
+
+
 def public(record_id, concept, files, identity):
     record = request(None, "GET", f"/api/records/{record_id}")
+    doi = record["pids"]["doi"]["identifier"]
+    require(COMMUNITY_ID in record["parent"]["communities"].get("ids", []), "Public community membership unverified")
     require(
         identifier(record["id"]) == record_id
-        and identifier(record["conceptrecid"]) == concept
-        and record["metadata"]["access_right"] == "open"
+        and identifier(record["parent"]["id"]) == concept
+        and record["is_published"]
+        and not record["is_draft"]
+        and record["access"]["record"] == record["access"]["files"] == "public"
+        and record["access"]["status"] == "open"
         and record["metadata"]["version"] == identity
-        and record["doi"] == f"10.5281/zenodo.{record_id}",
+        and doi == f"10.5281/zenodo.{record_id}",
         "Public DOI, version, visibility or series unverified",
     )
-    compare(inventory(record), files)
-    return record["doi"]
+    compare(record["files"]["entries"], files)
+    return doi
 
 
 def owned(record, owner, concept=None):
@@ -202,6 +251,7 @@ def pin_owner(local, owner):
 
 
 def check_account(token, local):
+    check_community(partial(request, token))
     owners = {identifier(entry.get("owner")) for entry in listed_deposits(partial(request, token))}
     require(len(owners) <= 1, "Conflicting Zenodo owners. No account selected.")
     if owners:
@@ -283,6 +333,7 @@ def verified_upload(path, expected):
 def deposit(token, owner, folder, files, metadata, blockers, publish, state, save, *, local):
     call = partial(request, token)
 
+    check_community(call)
     identity = metadata["version"]
     if state.get("owner") is not None:
         require(owner is None or owner == state["owner"], "Journal belongs to another account")
@@ -317,7 +368,10 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
     pin_owner(local, owner)
     log(f"Zenodo account {owner}, deposit https://{HOST}/uploads/{rid}")
     if not draft["submitted"]:
+        require(state["phase"] != "review", "Community review pending. Check the existing Zenodo submission.")
         require(state["phase"] != "publishing", "Publish pending or ambiguous. Check Zenodo before retrying.")
+        community_route(call, rid, owner, state["concept"], select=True)
+        log(f"Required community: {COMMUNITY_URL}")
         bucket = draft["links"]["bucket"]
         require(re.fullmatch(r"https://zenodo\.org/api/files/[a-zA-Z0-9-]+", bucket), "Invalid bucket")
         remote = inventory(draft)
@@ -343,6 +397,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
                 save()
         compare(inventory(fetch()), files)
         if blockers:
+            community_route(call, rid, owner, state["concept"], select=False)
             log("DRAFT. Missing review: " + ", ".join(blockers), BackgroundColors.YELLOW)
             return 1 if publish else 0
         call("PUT", path, {"metadata": metadata})
@@ -352,19 +407,26 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
             all(draft["metadata"].get(k, [] if k == "contributors" else None) == v for k, v in metadata.items()),
             "Review server-normalized metadata",
         )
+        route = community_route(call, rid, owner, state["concept"], select=False)
         if not publish:
             log("DRAFT", BackgroundColors.GREEN)
             return
         state["phase"] = "publishing"
         save()
         try:
-            call("POST", path + "/actions/publish")
+            response = call("POST", route, {})
         except Unauthorized:
             state["phase"] = "draft"
             save()
             raise
+        if response.get("status") == "submitted":
+            state["phase"] = "review"
+            save()
         draft = fetch()
-    require(draft["submitted"] and identifier(draft["record_id"]) == rid, "Awaiting submitted record")
+    require(
+        draft["submitted"] and identifier(draft["record_id"]) == rid,
+        "Awaiting publication in the required community. Check Zenodo review status.",
+    )
     doi = public(rid, state["concept"], files, identity)
     state["published"][identity] = {"id": rid, "doi": doi, "files": files}
     state.update(latest=rid, draft=None, phase="published")
