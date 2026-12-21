@@ -111,7 +111,7 @@ memory. Reject unexplained numerical differences. Never infer whole-run gains.
 
 ## Repeatable summary benchmark
 
-From the root on Linux or macOS, export the five environment settings above.
+From the root on Linux or macOS, run both export lines above.
 Run each case in a fresh process for every pair. Each invocation writes two JSON
 records to standard output. Save the records outside the checkout.
 
