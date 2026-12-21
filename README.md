@@ -121,6 +121,8 @@ The framework separates dataset conversion, feature studies, generation, tuning,
 
 The lifecycle supports research experiments. It provides no evidence of real-time deployment readiness. Share the exact revision, environment, configuration, input identities and run coverage with results so others can reproduce the comparison. The live stars and forks badges indicate community interest only.
 
+Verified results must be published in the [Breno Farias da Silva Zenodo community](https://zenodo.org/communities/brenofariasdasilva/). Use `make zenodo-publish` and follow the [review and publication guide](docs/zenodo.md#publish-a-reviewed-snapshot). A private draft or pending community submission is not a public result.
+
 ## End-to-End Machine Learning Lifecycle
 
 The framework covers nine conceptual stages. The solid path below follows an individual model with default parameters. Dashed branches show optional work.

@@ -178,6 +178,26 @@ Run fixtures with `python3 -W error -m unittest discover -s tests -p test_zenodo
 
 ## Publish a reviewed snapshot
 
+The required destination for individual and combined results is the
+[Breno Farias da Silva Zenodo community](https://zenodo.org/communities/brenofariasdasilva/).
+The publisher checks both the slug and permanent community ID
+(`08c25108-6909-4473-b376-682eb5f7d70d`). There is no standalone release option.
+Use an account allowed to submit under the community’s
+[submission policy](https://help.zenodo.org/docs/communities/manage-community-settings/review-policy/).
+
+* **Save draft** selects the community on a new or unassigned draft and
+  reads the selection back. It never submits the draft for review.
+  A conflicting destination blocks the run. Inspect the existing draft
+  before retrying.
+* **Publish verified draft** checks local approval, remote files and metadata,
+  then verifies the receiver again and submits through Zenodo’s community
+  review workflow. A later version can publish directly only when Zenodo
+  shows the required community on its parent and no review is attached.
+* If review is pending, wait for Zenodo’s decision and rerun with the same
+  `--bundle` path. Keep the journal. The publisher checks the existing record
+  without resubmitting. Both `PUBLISHED` and `NO CHANGE` require anonymous
+  verification of community membership, open access, DOI, version and files.
+
 Run `make zenodo-publish` from the checkout root to open the same interactive
 menu as `python3 -m Scripts.zenodo_publish`. Pass trusted CLI options through
 `ARGS` on the Make command line. Keep credentials out of `ARGS`.
@@ -271,7 +291,7 @@ make zenodo-publish ARGS="--check-config"
 make zenodo-publish ARGS="--check-account"
 ```
 
-The online check reads your [authenticated deposit list](https://developers.zenodo.org/#list-all-depositions).
+The online check verifies the community identity and reads your [authenticated deposit list](https://developers.zenodo.org/#list-all-depositions).
 When all deposits have the same owner, it saves that ID in the ignored
 `.zenodo-local/owner` file. The publisher never replaces an existing ID.
 You can set that file yourself before first use to require a specific account.
