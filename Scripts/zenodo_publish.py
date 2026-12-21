@@ -211,7 +211,7 @@ def menu(requested=None):
         return []
     if action == 0:
         names = bundle.discover(ROOT / "Datasets", None, report=False)
-        dataset = (names + [None])[choose("Dataset > ", names + ["All datasets"])]
+        dataset = [None, *names][choose("Dataset > ", ["All datasets", *names])]
         selections = [dataset]
         if dataset is None:
             layout = choose("Bundle layout > ", ["One combined bundle", "One bundle per dataset", "Cancel"])
