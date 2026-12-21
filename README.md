@@ -132,7 +132,7 @@ flowchart TD
     C --> F["06 · Model Training<br/>Individual classifiers · Optional stacking"]
     C -.-> D["04 · Training Augmentation<br/>Use compatible synthetic samples"]
     D -.-> F
-    C -.-> E["05 · Optimization<br/>Apply search results or run AutoML separately"]
+    C -.-> E["05 · Manual Optimization<br/>Load matching search results"]
     E -.->|"selected settings"| F
     F --> G["07 · Evaluation<br/>Original holdout · Metrics"]
     G -.-> H["08 · Model Explainability<br/>Original-only path"]
@@ -265,7 +265,7 @@ node_extra_trees -.->|"ranking"| node_stacking
 node_augmentation -.->|"training candidates"| node_stacking
 node_hpo -.->|"parameter artifacts"| node_stacking
 node_stacking -->|"individual grid"| node_classifiers
-node_stacking -.->|"optional study"| node_automl
+node_stacking -.->|"original rows for separate study"| node_automl
 node_stacking -.->|"original only"| node_explainability
 node_stacking -.-> node_recovery
 node_stacking --> node_metadata
@@ -326,6 +326,8 @@ Standalone feature scripts write results under `Feature_Analysis/`. The Stacking
 
 The individual grid fits on training data and scores on the original holdout. A `cv_method` field alone does not establish ten independent test folds. Optional stacking uses ten stratified folds to generate out-of-fold training inputs. The training-partition scaler can be shared across those folds. AutoML has configurable cross-validation. Standalone selectors have separate protocols, and the [PCA chooser](utils/stacking/feature_artifact_loading.py) can rank by `test_f1_score`. Manual search uses ten folds and fits transforms within its search procedure. External selections can still introduce bias. Verify each upstream artifact before claiming nested validation.
 
+[AutoML](utils/stacking/automl_pipeline.py) takes original cleaned or recombined rows and prepares its own split, scaling, search and evaluation. Check the predictor list before comparing it with the individual grid. AutoML takes the target from the final column but drops the last **numeric** column when constructing predictors. With a text target this can discard a real predictor. The [sensor example](docs/reproduce.md) disables AutoML.
+
 Supply an isolated training CSV to `wgangp.py`. It trains on the supplied population. In the [ratio experiments](utils/stacking/dataset_evaluation.py), `--test-augmentation` controls comparisons of training strategies. Synthetic rows supplement training after the original split. The evaluation uses the original holdout. The December 14 [snapshot](RESULTS.md) includes 405 original-only and 79 augmented-training observations. Stored scores alone cannot verify generator isolation or identical split membership.
 
 `dataset_descriptor.py` provides optional diagnostics. The `main.py` baseline builds its own models and summaries. Stacking writes run caches under `Stacking/Cache_Results/` by default. [Retention settings](#completed-model-retention) determine which classifier binaries remain. Match predictor and label semantics before considering reuse on another dataset.
@@ -349,7 +351,9 @@ flowchart TD
     TRAIN -.-> GAN["WGAN-GP<br/>Pre-isolated Training Input"]
     GAN -.-> AUG
     AUG --> OPT["Default or Optimized Hyperparameters"]
-    OPT --> MODELS["Individual Classifiers · Optional Stacking / AutoML"]
+    OPT --> MODELS["Individual Classifiers · Optional Stacking"]
+    B -.->|"original rows"| AUTO["Optional AutoML<br/>Own split · Search · Evaluation"]
+    AUTO -.-> REPORT
     MODELS --> EVAL["Held-Out Evaluation"]
     TF --> EVAL
     EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
@@ -363,7 +367,7 @@ flowchart TD
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
     class A,B,S,TRAIN,TEST,FIT,FS,TF data
-    class AUG,GAN,OPT,MODELS ml
+    class AUG,GAN,OPT,MODELS,AUTO ml
     class EVAL,METRICS,EXPLAIN,STATS,REPORT,DASH,EXPORT science
 ```
 
@@ -543,7 +547,7 @@ The constraints keep shared scientific and rendering dependencies on the reposit
 
 To inspect existing experiment results in the browser without copying them, run `python -m Dashboards.browser_check --results-root Datasets --output <temporary-directory-outside-repository>`. Browser screenshots and logs contain result metadata; keep the output outside the repository.
 
-The optional downloader uses HTTP links. Check availability, data terms and independent integrity evidence before using downloaded files. See the [CICDDoS2019 provider](https://www.unb.ca/cic/datasets/ddos-2019.html) for dataset attribution.
+The optional downloader uses HTTP links. Check availability, data terms and independent integrity evidence before using downloaded files. For CICDDoS2019, [the provider](https://www.unb.ca/cic/datasets/ddos-2019.html) requests citations to both the dataset and its associated paper.
 
 ```bash
 make download_datasets

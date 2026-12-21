@@ -353,7 +353,7 @@ These historical search results are not included in the current multi-class clas
 - `stacking.py` supports Full, PCA, RFE, GA, Extra Trees, and explicit feature sets. Feature modes are included only when enabled and backed by usable artifacts, except Full and explicit features.
 - Default hyperparameters use applicable source/config defaults; optimized configurations use matched external search artifacts where available. Compare stored estimator settings, not labels alone.
 - The current Stacking augmentation mode adds selected synthetic rows to training, not to the held-out test set. The separate generator must be given an isolated training source to establish a training-only generation protocol. Historical result records alone do not establish that isolation.
-- The ordinary individual-classifier grid fits and evaluates a model on the held-out test data. The recorded `cv_method` does not imply that every classification row represents a fresh full cross-validation evaluation. Standalone feature selection, hyperparameter search and optional stacking/AutoML have separate validation procedures.
+- The ordinary individual-classifier grid fits on training data and evaluates on the original holdout. The recorded `cv_method` does not imply that every classification row represents a fresh full cross-validation evaluation. Standalone feature selection, hyperparameter search and optional stacking/AutoML have separate validation procedures.
 - Hyperparameter/selector artifacts and historical test-set-based PCA component selection can affect selection bias. Confirm selector, generator and search provenance before making nested-validation or cross-dataset generalization claims.
 
 ### Reproducibility Notes
