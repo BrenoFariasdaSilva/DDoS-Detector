@@ -149,3 +149,31 @@ each trial, compare only like cases and calls, and divide base median time by
 candidate median time. Require identical digests for every pair and at most 5%
 growth in maximum process RSS per cell. Apply the timing and scientific gates above.
 No timing threshold belongs in the regression suite.
+
+## Matched comparison of quantile reuse
+
+Base `a85d8098b437ccf66e9ef948ee6a48a469696cd0` versus the same tree with
+a 128-entry process-local LRU in `statistics_summary.py`. The cache holds only
+Student t quantiles keyed by degrees of freedom and probability. Each metric
+still builds its own finite observation list and computes its own statistics.
+The public helper and all persistent artifacts retain their existing contracts.
+
+Use the benchmark above on the same environment, with six trials. In each trial
+run complete then sparse, starting separate interpreters for each revision and
+case. For each case run base then candidate in odd trials and reverse in even
+trials. Each cell below contains six observations per revision. Paired columns
+show base → candidate. Throughput and CPU are medians. Memory is the maximum.
+
+| Case and call | Base ms [range] | Candidate ms [range] | Speedup | Groups/s | CPU % | RSS MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Complete cold | 63.16 [61.80–64.58] | 11.90 [11.77–12.31] | 5.31× | 2,027 → 10,756 | 99.75 → 99.61 | 90.88 → 90.97 |
+| Complete warm | 65.51 [63.22–66.91] | 11.97 [11.68–12.41] | 5.47× | 1,954 → 10,694 | 99.79 → 99.87 | 93.17 → 93.25 |
+| Sparse cold | 53.40 [50.58–57.39] | 9.80 [9.50–10.22] | 5.45× | 2,397 → 13,063 | 99.70 → 99.96 | 90.14 → 90.61 |
+| Sparse warm | 50.16 [49.87–51.77] | 9.59 [9.46–10.02] | 5.23× | 2,552 → 13,341 | 99.81 → 99.80 | 92.95 → 92.48 |
+
+All 48 records matched the case-specific hashes above, with zero block counter
+deltas and no GPU measurements. Every candidate median beat the fastest
+corresponding base observation and peak RSS grew by less than 1% in each case
+where it increased. These timings support reuse **only for summary computation**.
+A real report also validates caches, constructs comparisons and writes plots.
+No training or complete report speedup was measured.

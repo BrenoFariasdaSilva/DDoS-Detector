@@ -1,6 +1,7 @@
 """Calculate deterministic cross-run metric summaries and their CSV representation."""
 
 import math
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for identifying one experiment configuration.
@@ -59,6 +60,10 @@ def student_t_critical(degrees_freedom: int, probability: float = 0.975) -> floa
     from scipy.stats import t as scipy_student_t  # type: ignore[import-untyped]  # Import project SciPy lazily.
 
     return float(scipy_student_t.ppf(probability, degrees_freedom))  # Return Student t critical value.
+
+
+# Retain only scalar quantiles. The public helper remains uncached for direct callers.
+_summary_quantile = lru_cache(maxsize=128)(student_t_critical)
 
 
 def finite_number(value: Any) -> Optional[float]:
@@ -123,7 +128,7 @@ def calculate_metric_statistics(observations: List[Tuple[int, float]], direction
     variance = squared_error_sum / (sample_count - 1)  # Calculate sample variance with one degree of freedom.
     standard_deviation = math.sqrt(variance)  # Calculate sample standard deviation.
     standard_error = standard_deviation / math.sqrt(sample_count)  # Calculate standard error of the mean.
-    t_critical = student_t_critical(sample_count - 1, 0.975)  # Resolve two-sided Student t critical value.
+    t_critical = _summary_quantile(sample_count - 1, 0.975)  # Resolve two-sided Student t critical value.
     interval_margin = t_critical * standard_error  # Calculate confidence interval margin for the mean.
     result["Standard Deviation"] = standard_deviation  # Store sample standard deviation.
     result["95% CI Lower"] = mean_value - interval_margin  # Store lower confidence bound for the mean.
