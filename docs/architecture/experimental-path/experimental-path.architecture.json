@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "d247987b54626794a2d3b8141576f4426a923bfa"
+      "revision": "35c0559a054a05e2787357bb9ff84d5609198967"
     }
   },
   "layout": {
@@ -416,7 +416,7 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run independently from the terminal. Verify a selected or newly generated snapshot, screen reconstructed files and check quota. Full archives stay local. A locked journal records draft progress and published versions.",
+      "detail": "Run make zenodo-publish or invoke the Python module directly. The Make target forwards explicit ARGS. Noninteractive runs require a source and an action. Verify a selected or newly generated snapshot, screen reconstructed files and check quota. Full archives stay local. A locked journal records draft progress and published versions.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
@@ -424,9 +424,9 @@
           "end_line": 268
         },
         {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 91,
-          "end_line": 124
+          "path": "Makefile",
+          "line": 401,
+          "end_line": 404
         },
         {
           "path": "Scripts/zenodo_deposit.py",
