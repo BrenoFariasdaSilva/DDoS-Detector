@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -124,6 +125,19 @@ class PublisherTests(unittest.TestCase):
         ):
             cli.main([])
         self.assertFalse(self.requests)
+
+    def test_make_publisher(self):
+        folder = self.pack().rename(self.root / "snapshot with spaces")
+        command = ["make", "zenodo-publish"]
+        options = dict(
+            cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL, capture_output=True, text=True
+        )
+        result = subprocess.run(command + [f"ARGS=--bundle '{folder}' --dry-run"], **options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"VERIFIED {folder}", result.stdout)
+        result = subprocess.run(command, env={**os.environ, "ARGS": "--help"}, **options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Specify --dry-run", result.stderr)
 
     def test_capture_make_output(self):
         folder = self.pack()

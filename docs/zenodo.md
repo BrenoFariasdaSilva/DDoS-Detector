@@ -168,6 +168,15 @@ Run fixtures with `python3 -W error -m unittest discover -s tests -p test_zenodo
 
 ## Publish a reviewed snapshot
 
+Run `make zenodo-publish` from the checkout root to open the same interactive
+menu as `python3 -m Scripts.zenodo_publish`. Pass trusted CLI options through
+`ARGS` on the Make command line. Keep credentials out of `ARGS`.
+
+```sh
+make zenodo-publish ARGS="--help"
+make zenodo-publish ARGS="--bundle 'Bundle/<snapshot>' --dry-run"
+```
+
 The standalone publisher uses Python 3.12 on macOS or Linux, the local
 bundle tools above and the [Zenodo deposition API](https://developers.zenodo.org/).
 The bundler and restore command stay offline. No account or environment file
