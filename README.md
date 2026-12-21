@@ -141,6 +141,8 @@ flowchart TD
     G -.-> H["08 · Model Explainability<br/>Original-only path"]
     G --> I["09 · Reporting<br/>Statistics · Dashboards · Exports"]
     H -.-> I
+    I -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
+    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
 
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
@@ -188,6 +190,8 @@ flowchart TB
     SCI --> OUT["Scientific Results"]
     OUT --> DASH["Interactive Dashboards"]
     OUT --> EXPORT["CSV / LaTeX Publication Exports"]
+    OUT -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
+    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
@@ -199,6 +203,8 @@ flowchart TB
 ```
 
 Dashed connections indicate optional paths or shared infrastructure. Recovery and resource-management capabilities depend on the entry point, configuration and platform; see [Usage](#usage).
+
+Use `make zenodo-bundle-dataset DATASET="CAIDA 2007"` or `make zenodo-bundle-all` offline. Run `make zenodo-publish` separately to generate or select a snapshot. Full bundles stay local. Only verified results with [reviewed metadata and redistribution rights](docs/zenodo.md) can go to community review.
 
 The next diagram traces the repository modules. [Recorded coverage](RESULTS.md) is narrower than the available software paths.
 
@@ -250,7 +256,26 @@ subgraph group_dashboard["Results dashboard"]
   node_table_view["Interactive tables<br/>[table_view.py]"]
 end
 
+subgraph release_path["Zenodo bundling and publication"]
+  node_bundle["Offline bundler<br/>zenodo_bundle.py"]
+  node_snapshot[("Bundle/ snapshot<br/>Manifest and archive parts")]
+  node_verify["Publisher<br/>Restore and verify checksums"]
+  node_local["Local only<br/>Full content or dry run"]
+  node_deposit["Authenticated deposit<br/>Resume from journal"]
+  node_review["Community review<br/>brenofariasdasilva"]
+  node_public["Verify public DOI,<br/>membership and files"]
+  node_bundle --> node_snapshot
+  node_snapshot --> node_verify
+  node_verify -->|"Full or dry run"| node_local
+  node_verify -->|"Screened results only"| node_deposit
+  node_deposit -.->|"Approved metadata and rights"| node_review
+  node_review -.->|"Accepted"| node_public
+end
+
 node_researcher(("Researcher"))
+node_results -.->|"Selected artifacts"| node_bundle
+node_researcher -.->|"Generate offline"| node_bundle
+node_researcher -.->|"Select existing snapshot"| node_verify
 node_external_data[("Compatible labeled inputs")]
 node_researcher -->|"configures"| node_configuration
 node_configuration --> node_stacking
@@ -285,6 +310,10 @@ node_dashboard_app -->|"routes views"| node_research_views
 node_research_views -->|"renders tables"| node_table_view
 node_results -->|"provides artifacts"| node_dashboard_app
 
+click node_bundle "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_bundle.py"
+click node_verify "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_publish.py"
+click node_deposit "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_deposit.py"
+click node_public "https://zenodo.org/communities/brenofariasdasilva/"
 click node_hpo "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/hyperparameters_optimization.py"
 click node_cache "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/utils/stacking/cache_storage.py"
 click node_configuration "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/configuration.py"
@@ -366,6 +395,8 @@ flowchart TD
     EXPLAIN -.-> REPORT
     REPORT --> DASH["Dashboards"]
     REPORT --> EXPORT["Publication Exports"]
+    REPORT -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
+    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
     classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
