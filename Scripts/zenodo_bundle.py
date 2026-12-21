@@ -396,10 +396,17 @@ def split(stream, folder, limit):
             parts.append(dict(name=path.name, size=out.tell(), sha256=h.hexdigest()))
     if not parts:
         raise ValueError("Empty compressor output")
-    if len(parts) == 1:
-        (folder / parts[0]["name"]).rename(folder / ARCHIVE)
-        parts[0]["name"] = ARCHIVE
     return parts, archive.hexdigest()
+
+
+def snapshot_name(prepared, content, checksum):
+    if content not in {"results-only", "full"} or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        raise ValueError("Invalid archive metadata")
+    return f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{content}-{checksum[:16]}"
+
+
+def part_name(archive, count, number):
+    return archive if count == 1 else f"{archive}.part{number:03}"
 
 
 def pipeline(options, feed, consume):
@@ -494,13 +501,19 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
         if current != names:
             raise ValueError(f"Dataset selection changed during packaging: {sorted(set(current) ^ set(names))}")
         prepared = datetime.now(timezone.utc)
+        final = output / snapshot_name(prepared, content, checksum)
+        archive = f"{final.name}.tar.zst"
+        for i, part in enumerate(parts, 1):
+            name = part_name(archive, len(parts), i)
+            (folder / part["name"]).rename(folder / name)
+            part["name"] = name
         index = dict(
             selected=names,
             mode=content,
             included=included,
             excluded=excluded,
             dashboard=dashboard,
-            archive=ARCHIVE,
+            archive=archive,
             sha256=checksum,
             parts=parts,
             format="tar.zst",
@@ -520,7 +533,6 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             raise ValueError("Zenodo record file limits exceeded")
         log("Verifying archive and file checksums...")
         restore(folder, None)
-        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{content}-{checksum[:16]}"
         if os.path.lexists(final):
             raise FileExistsError(f"Snapshot already exists: {final}")
         folder.rename(final)
@@ -551,9 +563,15 @@ def restore(folder, destination):
     parts = index["parts"]
     if not parts or len(parts) >= 100:
         raise ValueError("Invalid number of parts")
+    archive = index.get("archive", ARCHIVE)
+    if archive != ARCHIVE:
+        prepared = datetime.fromisoformat(index["prepared_utc"])
+        stem = snapshot_name(prepared, index["mode"], index["sha256"])
+        if archive != f"{stem}.tar.zst":
+            raise ValueError("Invalid archive name")
     paths = []
     for i, part in enumerate(parts, 1):
-        expected = ARCHIVE if len(parts) == 1 else f"{ARCHIVE}.part{i:03}"
+        expected = part_name(archive, len(parts), i)
         path = folder / expected
         if (
             part["name"] != expected
