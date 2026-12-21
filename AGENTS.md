@@ -4,10 +4,29 @@ The repository owner gives standing authorization for the full workflow below on
 
 ## Mandatory task branch workflow
 
-- Never work directly on `main`. Before the first edit, inspect the working tree and worktrees, then create or switch to a dedicated task branch. Verify the active branch before editing, staging or committing. This applies to documentation and configuration changes too.
+- Never work directly on `main`. Inspect the working tree and worktrees, then reuse the matching task issue or create it if missing. This applies to documentation and configuration changes too.
 - Use `<type>/<short-kebab-case-description>` for task branches, such as `fix/bundle-output`, `feat/result-export` or `docs/branch-workflow`. Use Conventional Commits style for commit subjects and issue and PR titles. Never include AI or assistant branding in branch names, commits, issues or PRs.
-- Commit the requested changes on the task branch, push it and open a PR linked to the task issue. Create the issue if missing. Assign both to `BrenoFariasdaSilva` only.
+- Before the first edit, create the dedicated task branch with `gh issue develop <number> --base main --name <branch> --checkout`. For an existing task branch, switch to it and link it in the issue's Development section. Verify the active branch before editing, staging or committing.
+- Confirm the issue lists the branch with `gh issue develop <number> --list` before opening the PR. GitHub replaces this entry with the PR in Development once the PR opens.
+- Commit and push the task branch. Use that exact branch as the PR head against `main`. Apply the metadata and review rules below to both records.
 - Review the diff and run applicable local checks and CI on the final PR head. Once all required checks pass and actionable findings are resolved, merge through the PR and complete the cleanup below. Never commit or push directly to `main` or bypass protections. If blocked, keep the PR open and report the blocker.
+
+### Issue and PR metadata
+
+Check the repository's templates, enabled issue types, labels and applicable project fields. Set metadata directly in GitHub at creation or immediately afterward. Complete missing details on reused issues.
+
+- **Ownership.** Assign both records to `BrenoFariasdaSilva` only. Name `@BrenoFariasdaSilva` as the review owner in both descriptions. Issues have no reviewer field.
+- **Branch links.** Link the branch by name in both descriptions and add the PR number to the issue. Verify the issue links to the correct PR and its head matches the pushed branch and commit. Before deleting the branch, point both links to the reviewed commit and retain the branch name.
+- **Type and labels.** Set the GitHub issue type to `Bug` for defects, `Feature` for new capabilities or `Task` for other work. Match both title prefixes to the work and apply relevant existing labels to both records. For example, pair `fix` with `bug`, `feat` with `enhancement` and `docs` with `documentation`. Include applicable area and effort labels.
+- **Planning.** State the work type, estimated effort with units and priority in both descriptions. Briefly justify the estimate and priority. Use the project's scale when available. Link applicable projects and milestones, and populate their status, effort and priority fields where supported. Report any access limitations.
+- **Issue.** Describe the problem, intended outcome, scope, acceptance checklist and validation plan. Include relevant dependencies, risks and rollback steps. For defects, give reproduction steps and expected versus actual behavior.
+- **PR.** Link the issue with `Closes #<number>` when the PR completes it or `Refs #<number>` for partial work. Explain the changes, architecture impact, risks and rollback. Record validation commands, results and any skipped checks with reasons. Update the issue checklist as criteria are verified.
+
+### Review and verification
+
+- When the PR is ready, request review from `BrenoFariasdaSilva` if someone else authored it. GitHub disallows requesting review from the author.
+- For owner-authored PRs, inspect the diff and submit a `COMMENT` review from the owner's account on the final head SHA. Summarize findings and validation. A self-review cannot satisfy a required approval.
+- Read back each record after creation and again before merge. Verify the assignee, titles, type, labels, planning details, issue link and review request or submitted review as applicable. Correct omissions, repeat review and checks after head changes, and leave the PR open if a required check or approval is outstanding.
 
 ### Mandatory cleanup after every task PR merge
 
