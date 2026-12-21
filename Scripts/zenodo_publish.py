@@ -13,7 +13,7 @@ from pathlib import Path
 
 from Scripts import zenodo_bundle as bundle
 from Scripts.zenodo_bundle import BackgroundColors, log
-from Scripts.zenodo_deposit import Blocked, deposit, journal, require
+from Scripts.zenodo_deposit import Blocked, check_account, deposit, journal, local_owner, require
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "ZENODO_ACCESS_TOKEN"
@@ -48,11 +48,12 @@ def token():
     return value
 
 
-def credentials():
+def credentials(*, online=False):
     credential = token()
-    account = ROOT / ".zenodo-local" / "owner"
-    owner = account.read_text().strip() if account.is_file() else ""
-    require(owner.isdigit(), "Token found. Set expected numeric Zenodo account ID in .zenodo-local/owner")
+    local = ROOT / ".zenodo-local"
+    owner = local_owner(local)
+    if online:
+        owner = check_account(credential, local)
     return credential, owner
 
 
@@ -201,7 +202,7 @@ def generate_bundles(selections, mode, requested):
     if not actions:
         return []
     if any(action != "dry-run" for action in actions):
-        credentials()
+        credentials(online=True)
     return [(generate(name, mode), action) for name, action in zip(selections, actions, strict=True)]
 
 
@@ -295,15 +296,23 @@ def main(argv=None):
     source.add_argument("--all", action="store_true", help="Generate one combined bundle")
     source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
     source.add_argument("--check-config", action="store_true", help="Check local token and owner settings offline")
+    source.add_argument(
+        "--check-account", action="store_true", help="Check the authenticated Zenodo account without uploading"
+    )
     action = parser.add_mutually_exclusive_group()
     for flag in ("--draft-only", "--publish", "--dry-run"):
         action.add_argument(flag, dest="action", action="store_const", const=flag[2:])
     args = parser.parse_args(argv)
-    if args.check_config:
+    if args.check_config or args.check_account:
         if args.action:
-            parser.error("--check-config runs alone")
-        credentials()
-        log("Token and owner settings found. No network request made.", BackgroundColors.GREEN)
+            parser.error("Account checks run alone")
+        _, owner = credentials(online=args.check_account)
+        if args.check_account:
+            log("Zenodo deposit listing accessible. No upload performed.", BackgroundColors.GREEN)
+        elif owner:
+            log("Token and owner settings found. No network request made.", BackgroundColors.GREEN)
+        else:
+            log("Token found. Owner will be discovered on first use. No network request made.")
         return 0
     interactive = sys.stdin.isatty()
     if not interactive and not args.action:
@@ -364,7 +373,9 @@ def process_bundle(folder, action):
             action = ("draft-only", "publish")[choice]
         require(action in ("draft-only", "publish"), "Invalid upload action")
         credential, owner = credentials()
-        return deposit(credential, owner, folder, files, metadata, blockers, action == "publish", state, save)
+        return deposit(
+            credential, owner, folder, files, metadata, blockers, action == "publish", state, save, local=local
+        )
 
 
 if __name__ == "__main__":

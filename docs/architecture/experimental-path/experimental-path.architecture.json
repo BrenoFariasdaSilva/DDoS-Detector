@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "761c9623edc81cd6273f494f1e9cd28923be7bf1"
+      "revision": "512bf70fe85c0cb5466160b33742bdc51e672ee1"
     }
   },
   "layout": {
@@ -416,12 +416,12 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run make zenodo-publish or the Python module. Choose actions before generating. Use --check-config for an offline token and owner check. The process variable takes precedence over the checkout's .env. Local generation needs no credentials.",
+      "detail": "Run make zenodo-publish or the Python module. Use --check-config offline or --check-account to read the authenticated deposit list without uploading. The process token takes precedence over .env. Local generation needs no credentials.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 290,
-          "end_line": 326
+          "line": 291,
+          "end_line": 335
         },
         {
           "path": "Makefile",
@@ -431,7 +431,7 @@
         {
           "path": "Scripts/zenodo_publish.py",
           "line": 22,
-          "end_line": 56
+          "end_line": 57
         }
       ]
     },
@@ -440,22 +440,22 @@
       "type": "external",
       "label": "Zenodo",
       "sublabel": "Draft or verified public DOI",
-      "detail": "Compare draft files before release. A missing review keeps a first deposit private and blocks version replacement. Check the open record, version DOI and files anonymously before recording success.",
+      "detail": "Read back the requested draft and check its owner before uploading. Compare files before release. Missing review keeps the first deposit private. Verify the public record, DOI and files anonymously before recording success.",
       "sources": [
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 112,
-          "end_line": 123
+          "line": 113,
+          "end_line": 124
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 238,
-          "end_line": 270
+          "line": 249,
+          "end_line": 286
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 271,
-          "end_line": 291
+          "line": 303,
+          "end_line": 338
         }
       ]
     }
@@ -912,45 +912,45 @@
     {
       "to": "publisher",
       "label": "Plan before generation",
-      "detail": "Choose one combined bundle or one per dataset. Set a batch action or choose each action up front. Cancellation or missing upload settings stop the run before Make builds anything. Generated bundles require no further prompts.",
+      "detail": "Choose one combined bundle or one per dataset. Set actions up front. Upload plans check the authenticated account before generation. A conflicting owner stops the run. Local-only plans skip this network check.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 170,
-          "end_line": 205
+          "line": 171,
+          "end_line": 206
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 208,
-          "end_line": 242
+          "line": 209,
+          "end_line": 243
         },
         {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 59,
-          "end_line": 84
+          "path": "Scripts/zenodo_deposit.py",
+          "line": 134,
+          "end_line": 176
         }
       ],
       "from": "bundle"
     },
     {
       "to": "zenodo",
-      "label": "Upload after checks",
-      "detail": "Verify and preview each snapshot. Generated snapshots use the planned action. Existing snapshots prompt after preview unless a flag supplies the action. Full archives stay local. Publication requires approved metadata.",
+      "label": "Verify owner and upload",
+      "detail": "Save a single owner from the authenticated deposit list. For an empty account, confirm the owner from the first requested draft. Never replace a saved ID. Full archives stay local. Publication requires approved metadata.",
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 119,
-          "end_line": 152
-        },
-        {
-          "path": "Scripts/zenodo_publish.py",
-          "line": 329,
-          "end_line": 367
+          "line": 338,
+          "end_line": 378
         },
         {
           "path": "Scripts/zenodo_deposit.py",
-          "line": 263,
-          "end_line": 291
+          "line": 156,
+          "end_line": 176
+        },
+        {
+          "path": "Scripts/zenodo_deposit.py",
+          "line": 204,
+          "end_line": 231
         }
       ],
       "from": "publisher"

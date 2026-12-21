@@ -8,6 +8,7 @@ import json
 import os
 import re
 from contextlib import contextmanager
+from functools import partial
 from http.client import HTTPSConnection
 from urllib.parse import quote
 
@@ -130,6 +131,51 @@ def owned(record, owner, concept=None):
     return identifier(record["id"])
 
 
+def listed_deposits(call):
+    page = 1
+    while True:
+        batch = call("GET", f"{BASE}?size=100&all_versions=true&page={page}")
+        require(isinstance(batch, list), "Invalid Zenodo deposit listing")
+        yield from batch
+        if len(batch) < 100:
+            return
+        page += 1
+
+
+def local_owner(local):
+    path = local / "owner"
+    require(not local.is_symlink() and not path.is_symlink(), "Unsafe local Zenodo owner path")
+    if not path.exists():
+        return None
+    require(path.is_file(), "Expected a regular .zenodo-local/owner file")
+    value = path.read_text().strip()
+    require(re.fullmatch("[1-9][0-9]*", value), "Invalid numeric owner in .zenodo-local/owner")
+    return value
+
+
+def pin_owner(local, owner):
+    """Trust the authenticated account on first use. Never replace an existing pin."""
+    owner = identifier(owner)
+    if local_owner(local) is None:
+        local.mkdir(mode=0o700, exist_ok=True)
+        try:
+            with (local / "owner").open("x") as handle:
+                handle.write(owner + "\n")
+        except FileExistsError:
+            pass
+    require(local_owner(local) == owner, "Zenodo account mismatch")
+    return owner
+
+
+def check_account(token, local):
+    owners = {identifier(entry.get("owner")) for entry in listed_deposits(partial(request, token))}
+    require(len(owners) <= 1, "Conflicting Zenodo owners. No account selected.")
+    if owners:
+        return pin_owner(local, owners.pop())
+    log("No deposits found. The first requested draft will verify the owner.", BackgroundColors.YELLOW)
+    return local_owner(local)
+
+
 def create(call, state, save, owner, metadata):
     previous = state.get("latest")
     if previous:
@@ -156,14 +202,9 @@ def create(call, state, save, owner, metadata):
         state["inherited"] = list(inventory(draft))
     else:
         # A lost POST response must never trigger another blind creation.
-        deposits = []
-        page = 1
-        while True:
-            batch = call("GET", f"{BASE}?size=100&all_versions=true&page={page}")
-            deposits.extend(batch)
-            if len(batch) < 100:
-                break
-            page += 1
+        deposits = list(listed_deposits(call))
+        if deposits and owner is None:
+            owner = identifier(deposits[0].get("owner"))
         for entry in deposits:
             owned(entry, owner)
             if metadata["keywords"][0] in entry["metadata"].get("keywords", []):
@@ -181,10 +222,12 @@ def create(call, state, save, owner, metadata):
             state["phase"] = "unauthorized"
             save()
             raise
+        if owner is None:
+            owner = identifier(draft.get("owner"))
         draft_id = owned(draft, owner)
         require(not draft["submitted"] and not inventory(draft), "Unexpected new deposit")
         state["concept"] = identifier(draft["conceptrecid"])
-    state.update(draft=draft_id, phase="draft", identity=metadata["version"], completed=[])
+    state.update(owner=owner, draft=draft_id, phase="draft", identity=metadata["version"], completed=[])
     save()
 
 
@@ -203,13 +246,15 @@ def verified_upload(path, expected):
         yield staged
 
 
-def deposit(token, owner, folder, files, metadata, blockers, publish, state, save):
-    def call(method, path, body=None):
-        return request(token, method, path, body)
+def deposit(token, owner, folder, files, metadata, blockers, publish, state, save, *, local):
+    call = partial(request, token)
 
     identity = metadata["version"]
-    require(state.get("owner", owner) == owner, "Journal belongs to another account")
-    state["owner"] = owner
+    if state.get("owner") is not None:
+        require(owner is None or owner == state["owner"], "Journal belongs to another account")
+        owner = identifier(state["owner"])
+    if owner is not None:
+        state["owner"] = owner
     if identity in state["published"]:
         old = state["published"][identity]
         rid = identifier(old["id"])
@@ -224,6 +269,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
     else:
         state["manifest"] = manifest_hash
         create(call, state, save, owner, metadata)
+        owner = state["owner"]
     rid = identifier(state["draft"])
     path = f"{BASE}/{rid}"
     require(identity == state["identity"], "Another snapshot has an unfinished draft")
@@ -234,6 +280,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         return draft
 
     draft = fetch()
+    pin_owner(local, owner)
     log(f"Zenodo account {owner}, deposit https://{HOST}/uploads/{rid}")
     if not draft["submitted"]:
         require(state["phase"] != "publishing", "Publish pending or ambiguous. Check Zenodo before retrying.")
