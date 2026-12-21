@@ -20,6 +20,10 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 [Explore the dashboards](DASHBOARDS.md) with screenshots, analysis walkthroughs and export instructions.
 
+**Zenodo results publication** is an independent path from experiment outputs to a public DOI. The [offline bundler](Scripts/zenodo_bundle.py) packages dataset results into a manifest and archive parts. The [publisher](Scripts/zenodo_publish.py) verifies a new or existing snapshot. The [deposit client](Scripts/zenodo_deposit.py) uploads results-only drafts, submits approved releases to the [Zenodo community](https://zenodo.org/communities/brenofariasdasilva/) and verifies public files. The [citation tracker](Scripts/zenodo_citations.py) prepares manual CAIDA reports for applicable versions.
+
+[Explore the full architecture and Zenodo workflow](https://brenofariasdasilva.github.io/DDoS-Detector/) · [Browse the GitDiagram overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector)
+
 ---
 
 </div>
@@ -48,7 +52,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Evaluated domain](https://img.shields.io/badge/Evaluated%20domain-DDoS%20Detection-b21d41)
 ![Data](https://img.shields.io/badge/Data-Tabular%20classification-2563EB)
-<a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="Architecture diagram" height="20"></a>
+<a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="GitDiagram repository overview" height="20"></a>
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
 ![Classifiers](https://img.shields.io/badge/Catalog-16%20Individual%20%2B%20Stacking-0984e3)
 ![AutoML](https://img.shields.io/badge/AutoML-Optuna-e67e22)
@@ -210,7 +214,7 @@ The next diagram traces the repository modules. [Recorded coverage](RESULTS.md) 
 
 ### Methodology-to-Code Workflow
 
-Solid arrows show the main data and control relationships. Dashed arrows mark independent tools, optional paths or artifact handoffs. The [external repository overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector) can change independently.
+Solid arrows show the main data and control relationships. Dashed arrows mark independent tools, optional paths or artifact handoffs. The [GitDiagram overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector) selects components automatically. Use the diagram below to trace the complete Zenodo workflow.
 
 ```mermaid
 flowchart TD
