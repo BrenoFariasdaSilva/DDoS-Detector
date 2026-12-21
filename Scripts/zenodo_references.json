@@ -1,0 +1,27 @@
+{
+  "CAIDA 2007": [
+    "The CAIDA UCSD \"DDoS Attack 2007\" Dataset (4 August 2007). https://www.caida.org/catalog/datasets/ddos-20070804_dataset/"
+  ],
+  "CICDDoS2019": [
+    "Sharafaldin, I., Lashkari, A. H., Hakak, S., and Ghorbani, A. A. (2019). Developing Realistic Distributed Denial of Service (DDoS) Attack Dataset and Taxonomy. IEEE ICCST."
+  ],
+  "CICIDS2017": [
+    "Sharafaldin, I., Lashkari, A. H., and Ghorbani, A. A. (2018). Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization. ICISSP."
+  ],
+  "ISCX IDS 2012": [
+    "Shiravi, A., Shiravi, H., Tavallaee, M., and Ghorbani, A. A. (2012). Toward developing a systematic approach to generate benchmark datasets for intrusion detection. Computers & Security 31(3), 357–374. doi:10.1016/j.cose.2011.12.012."
+  ],
+  "KDD-Dataset": [
+    "Tavallaee, M., Bagheri, E., Lu, W., and Ghorbani, A. A. (2009). A Detailed Analysis of the KDD CUP 99 Data Set. IEEE CISDA."
+  ],
+  "LATAM DDoS IoT": [
+    "Almaraz-Rivera, J. G., Perez-Diaz, J. A., Cantoral-Ceballos, J. A., Botero, J. F., and Trejo, L. A. (2022). LATAM-DDoS-IoT dataset. IEEE DataPort. https://doi.org/10.21227/rwtj-dd43"
+  ],
+  "UNSW-NB15-Dataset": [
+    "Moustafa, N., and Slay, J. (2015). UNSW-NB15: a comprehensive data set for network intrusion detection systems (UNSW-NB15 network data set). MilCIS. https://doi.org/10.1109/MilCIS.2015.7348942",
+    "Moustafa, N. and Slay, J. (2016). Evaluation of network anomaly detection systems and comparison with KDD99. Information Security Journal. https://doi.org/10.1080/19393555.2015.1125974",
+    "Moustafa, N. et al. Geometric area analysis for anomaly detection. IEEE Transactions on Big Data. https://doi.org/10.1109/TBDATA.2017.2715166",
+    "Moustafa, N. et al. (2017). Big data analytics for intrusion detection using finite Dirichlet mixture models. Springer. https://doi.org/10.1007/978-3-319-59439-2_5",
+    "Sarhan, M., Layeghy, S., Moustafa, N., and Portmann, M. NetFlow datasets for machine learning-based network intrusion detection systems. Springer. https://doi.org/10.1007/978-3-030-72802-1_9"
+  ]
+}

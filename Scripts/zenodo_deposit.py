@@ -204,7 +204,7 @@ def public(record_id, concept, files, identity):
         "Public DOI, version, visibility or series unverified",
     )
     compare(record["files"]["entries"], files)
-    return doi
+    return doi, record["metadata"]
 
 
 def owned(record, owner, concept=None):
@@ -330,7 +330,7 @@ def verified_upload(path, expected):
         yield staged
 
 
-def deposit(token, owner, folder, files, metadata, blockers, publish, state, save, *, local):
+def deposit(token, owner, folder, files, metadata, blockers, publish, state, save, *, local, on_public):
     call = partial(request, token)
 
     check_community(call)
@@ -344,7 +344,8 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         old = state["published"][identity]
         rid = identifier(old["id"])
         owned(call("GET", f"{BASE}/{rid}"), owner, state["concept"])
-        doi = public(rid, state["concept"], old["files"], identity)
+        doi, published = public(rid, state["concept"], old["files"], identity)
+        on_public(local, doi, published, old.get("references", metadata["references"]))
         log(f"NO CHANGE https://{HOST}/records/{rid} {doi}", BackgroundColors.GREEN)
         return
     require(not (state.get("latest") and blockers), "Review required before replacing inherited version files")
@@ -411,6 +412,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         if not publish:
             log("DRAFT", BackgroundColors.GREEN)
             return
+        state["submitted_references"] = metadata["references"]
         state["phase"] = "publishing"
         save()
         try:
@@ -427,8 +429,10 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         draft["submitted"] and identifier(draft["record_id"]) == rid,
         "Awaiting publication in the required community. Check Zenodo review status.",
     )
-    doi = public(rid, state["concept"], files, identity)
-    state["published"][identity] = {"id": rid, "doi": doi, "files": files}
+    doi, published = public(rid, state["concept"], files, identity)
+    expected = state.pop("submitted_references", metadata.get("references", []))
+    state["published"][identity] = {"id": rid, "doi": doi, "files": files, "references": expected}
     state.update(latest=rid, draft=None, phase="published")
     save()
+    on_public(local, doi, published, expected)
     log(f"PUBLISHED https://{HOST}/records/{rid} {doi}", BackgroundColors.GREEN)

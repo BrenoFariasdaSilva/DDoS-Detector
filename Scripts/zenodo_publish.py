@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from Scripts import zenodo_bundle as bundle
+from Scripts import zenodo_citations as citations
 from Scripts.zenodo_bundle import BackgroundColors, log
 from Scripts.zenodo_deposit import COMMUNITY_URL, Blocked, check_account, deposit, journal, local_owner, require
 
@@ -277,7 +278,8 @@ def proposal(index, files, local):
             for person in people
         ):
             blockers.append(f"invalid {role}")
-    for name in names:
+    metadata["references"] = citations.references(names, review, blockers)
+    for name in dict.fromkeys([*names, *rights]):
         if not rights.get(name, "").strip():
             blockers.append(f"attribution and redistribution evidence for {name}")
         else:
@@ -295,6 +297,7 @@ def main(argv=None):
     source.add_argument(
         "--bundle", type=Path, action="append", help="Existing snapshot directory (repeat with an explicit action)"
     )
+    source.add_argument("--confirm-caida", metavar="DOI", help="Record a received CAIDA confirmation locally")
     source.add_argument("--dataset")
     source.add_argument("--all", action="store_true", help="Generate one combined bundle")
     source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
@@ -306,6 +309,11 @@ def main(argv=None):
     for flag in ("--draft-only", "--publish", "--dry-run"):
         action.add_argument(flag, dest="action", action="store_const", const=flag[2:])
     args = parser.parse_args(argv)
+    if args.confirm_caida is not None:
+        if args.action:
+            parser.error("Confirm a CAIDA report separately")
+        citations.confirm(ROOT / ".zenodo-local", args.confirm_caida)
+        return 0
     if args.check_config or args.check_account:
         if args.action:
             parser.error("Account checks run alone")
@@ -393,7 +401,17 @@ def process_bundle(folder, action):
         require(action in ("draft-only", "publish"), "Invalid upload action")
         credential, owner = credentials()
         return deposit(
-            credential, owner, folder, files, metadata, blockers, action == "publish", state, save, local=local
+            credential,
+            owner,
+            folder,
+            files,
+            metadata,
+            blockers,
+            action == "publish",
+            state,
+            save,
+            local=local,
+            on_public=citations.track,
         )
 
 

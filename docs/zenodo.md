@@ -343,9 +343,21 @@ dataset. Attribution text becomes part of the public description.
   "contributors": [],
   "license": "",
   "attribution": {},
+  "references": [],
   "approved_manifest": ""
 }
 ```
+
+Include **every source used in comparisons** in `attribution`, even if the
+bundle name mentions only one dataset. For example, add `CAIDA 2007` when
+an ISCX analysis compares against CAIDA. Check the actual files each time.
+All attribution entries are public. The publisher looks up each selected
+and attributed dataset in the [source bibliography](../Scripts/zenodo_references.json)
+and sends deduplicated citations in Zenodo’s public `references` field.
+Include additional papers as nonempty strings in `references`. Supply
+citations there for any dataset absent from the bibliography. Verify the
+preview against the provider’s terms, including all five UNSW references.
+A citation alone grants no redistribution rights.
 
 Set `approved_manifest` to the full manifest SHA-256 only after verifying
 the displayed title, authors and contributors, description, open access,
@@ -368,6 +380,30 @@ and journal before intervening. The publisher stops on unidentified drafts,
 conflicting files or an unconfirmed publish to prevent duplicates. Never
 delete the journal to force a retry. An anonymous record lookup must verify
 the DOI, concept, open access, version and complete file list before success.
+
+### Report CAIDA use after publication
+
+After a verified publication or a verified unchanged record, the publisher
+checks submitted references against the public record. For the catalogued
+CAIDA citation it prepares a manual report in the ignored
+`.zenodo-local/caida-reports.json` keyed by **version DOI**. A null
+`confirmed_at` means confirmation is outstanding. A matching successful
+receipt from `.zenodo-local/publication-verification.json` counts as
+confirmation. Keep both files with your journals.
+
+1. Check the DOI landing page, title, author names, date and prior reports.
+   If submission is uncertain, reconcile with CAIDA before trying again.
+2. For an unreported version, use the [CAIDA reporting form](https://www.caida.org/catalog/datasets/publications/report-publication/)
+   with the prepared fields and an authorized contact address. The publisher
+   neither submits the form nor stores your contact address.
+3. Only after CAIDA confirms receipt, run
+   `python3 -m Scripts.zenodo_publish --confirm-caida VERSION_DOI` with
+   the bare DOI from the report. This offline command records your
+   acknowledgement. Repeating it preserves the original timestamp.
+   Check each later version separately.
+
+If public citation verification fails, inspect that existing record.
+Preserve the journal and correct the metadata before retrying.
 
 Run offline tests with
 `python3 -W error -m unittest discover -s tests -p 'test_zenodo_*.py'`.
