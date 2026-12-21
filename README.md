@@ -1440,7 +1440,7 @@ See [RESULTS.md](RESULTS.md) for the source cache identities, full ranked tables
 
 ## How to Cite?
 
-If you use DDoS-Detector in your research, cite:
+If you use DDoS-Detector in a paper, please cite Breno Farias da Silva. Use the [software citation](CITATION.cff) or the BibTeX entry below and report the release or commit you used.
 
 ```bibtex
 @misc{softwareDDoS-Detector:2025,
@@ -1489,4 +1489,4 @@ The comparison evidence control separates strict, metadata-limited historical, a
 
 ### Apache License 2.0
 
-The source is distributed under the [Apache License 2.0](LICENSE). Review section 4 for redistribution conditions, including the license copy, changes and applicable notices. Check third-party software, data and research artifact terms separately.
+The source is distributed under the [Apache License 2.0](LICENSE). When distributing derivative works, include the applicable attribution from [NOTICE](NOTICE) in one of the forms permitted by section 4(d). Follow the other redistribution conditions in section 4, including providing the license and marking modified files. The request for a formal citation in papers is voluntary. Check third-party software, data and research artifact terms separately.
