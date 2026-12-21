@@ -4,9 +4,11 @@ The repository owner gives standing authorization for the full workflow below on
 
 ## Mandatory task branch workflow
 
-- Never work directly on `main`. Before the first edit, inspect the working tree and worktrees, then create or switch to a dedicated task branch. Verify the active branch before editing, staging or committing. This applies to documentation and configuration changes too.
+- Never work directly on `main`. Inspect the working tree and worktrees, then reuse the matching task issue or create it if missing. This applies to documentation and configuration changes too.
 - Use `<type>/<short-kebab-case-description>` for task branches, such as `fix/bundle-output`, `feat/result-export` or `docs/branch-workflow`. Use Conventional Commits style for commit subjects and issue and PR titles. Never include AI or assistant branding in branch names, commits, issues or PRs.
-- Reuse the matching task issue or create it if missing. Commit the requested changes on the task branch, push it and open a PR against `main`. Apply the metadata and review rules below to the issue and PR.
+- Before the first edit, create the dedicated task branch with `gh issue develop <number> --base main --name <branch> --checkout`. For an existing task branch, switch to it and link it in the issue's Development section. Verify the active branch before editing, staging or committing.
+- Confirm the issue lists the branch with `gh issue develop <number> --list` before opening the PR. GitHub replaces this entry with the PR in Development once the PR opens.
+- Commit and push the task branch. Use that exact branch as the PR head against `main`. Apply the metadata and review rules below to both records.
 - Review the diff and run applicable local checks and CI on the final PR head. Once all required checks pass and actionable findings are resolved, merge through the PR and complete the cleanup below. Never commit or push directly to `main` or bypass protections. If blocked, keep the PR open and report the blocker.
 
 ### Issue and PR metadata
@@ -14,6 +16,7 @@ The repository owner gives standing authorization for the full workflow below on
 Check the repository's templates, enabled issue types, labels and applicable project fields. Set metadata directly in GitHub at creation or immediately afterward. Complete missing details on reused issues.
 
 - **Ownership.** Assign both records to `BrenoFariasdaSilva` only. Name `@BrenoFariasdaSilva` as the review owner in both descriptions. Issues have no reviewer field.
+- **Branch links.** Link the branch by name in both descriptions and add the PR number to the issue. Verify the issue links to the correct PR and its head matches the pushed branch and commit. Before deleting the branch, point both links to the reviewed commit and retain the branch name.
 - **Type and labels.** Set the GitHub issue type to `Bug` for defects, `Feature` for new capabilities or `Task` for other work. Match both title prefixes to the work and apply relevant existing labels to both records. For example, pair `fix` with `bug`, `feat` with `enhancement` and `docs` with `documentation`. Include applicable area and effort labels.
 - **Planning.** State the work type, estimated effort with units and priority in both descriptions. Briefly justify the estimate and priority. Use the project's scale when available. Link applicable projects and milestones, and populate their status, effort and priority fields where supported. Report any access limitations.
 - **Issue.** Describe the problem, intended outcome, scope, acceptance checklist and validation plan. Include relevant dependencies, risks and rollback steps. For defects, give reproduction steps and expected versus actual behavior.
