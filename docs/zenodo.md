@@ -216,23 +216,38 @@ during upload. Each part is privately staged and hashed again before PUT.
 
 ### Private setup
 
-Create a personal token with `deposit:write` and `deposit:actions`. For
-zsh, enter it with echo disabled. The second prompt takes your numeric
-Zenodo user ID to verify the owner returned by the deposit service.
+Create a personal token with `deposit:write` and `deposit:actions`.
+In the checkout containing the Makefile, privately edit the Git-ignored
+`.env` file. Keep other entries intact and set `ZENODO_ACCESS_TOKEN` once
+on its own line. The publisher reads this file directly. No shell export,
+`source` command or dotenv installation is needed.
 
-```zsh
-read -rs 'ZENODO_ACCESS_TOKEN?Zenodo token: ' && export ZENODO_ACCESS_TOKEN
-mkdir -p .zenodo-local
-read 'owner?Zenodo user ID: ' && printf '%s\n' "$owner" > .zenodo-local/owner
+```dotenv
+ZENODO_ACCESS_TOKEN=replace-with-your-private-token
 ```
 
-Alternatively set a single `ZENODO_ACCESS_TOKEN=` assignment privately
-in the ignored root `.env`. An existing process variable wins, even if
-empty. Never put the value in a command argument, example, review,
-issue, dashboard or CI. Unset the variable after use. Zenodo checks
-permissions at the corresponding authenticated requests. An empty account
-may require creating a blank draft before the owner can be checked.
-An authorization failure stops the operation.
+Single or double quotes, spaces around `=`, an optional `export` prefix
+and trailing comments are supported. Use a literal token. The publisher
+does not expand variables, execute shell code or export file contents.
+An existing process variable takes precedence. If it is empty or stale,
+run `unset ZENODO_ACCESS_TOKEN` in your shell to use the file.
+
+Set your expected numeric Zenodo user ID and check both settings locally
+using zsh. Only the numeric ID belongs in the owner file.
+
+```zsh
+mkdir -p .zenodo-local
+read 'owner?Zenodo user ID: ' && printf '%s\n' "$owner" > .zenodo-local/owner
+make zenodo-publish ARGS="--check-config"
+```
+
+The check runs offline and prints no credential. Zenodo validates the
+token, account and permissions during authenticated requests. An empty
+account may require a blank draft before owner verification. Explicit
+generation with `--publish` or `--draft-only` checks local settings before
+building. The interactive menu checks them when you choose an upload
+action. Local generation and dry runs need no credentials. Never put the
+token in command arguments, examples, reviews, issues, dashboards or CI.
 
 ### Review and release
 
