@@ -22,6 +22,10 @@ with `--input-file-formats` and `--output-file-formats`. Use comma-separated nam
 The converter imports Scapy even for CSV. Verify `python -c "import dataset_converter"`
 first. The fixtures used Scapy 2.7.0 and pandas 2.3.0.
 
+The pinned fastparquet 2024.11.0 reader left a simple-file stream open under
+strict warning checks. The fixture tracks and closes that stream after decoding.
+This test does not establish production file-handle cleanup.
+
 The four writers preserved the three fixture labels in order. CSV, TXT and Parquet
 round-tripped a float predictor. ARFF returned strings that the numeric-only
 split would exclude. The offline Ethernet frame supplied fields but no label.

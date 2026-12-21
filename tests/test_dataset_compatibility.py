@@ -1,6 +1,7 @@
 """Exercise file contracts on disposable tables and an offline Ethernet frame."""
 
 from argparse import Namespace
+from contextlib import ExitStack
 from importlib import import_module
 
 import pandas as pd
@@ -14,11 +15,28 @@ import stacking
 def isolate(monkeypatch):
     monkeypatch.setattr(converter, "DEFAULTS", converter.get_default_config())
     monkeypatch.setattr(converter, "send_exception_via_telegram", lambda *a, **kw: None)
+    monkeypatch.setattr(stacking, "send_exception_via_telegram", lambda *a, **kw: None)
     monkeypatch.setattr(stacking, "write_memory_phase_event", lambda *a, **kw: None)
     monkeypatch.setattr(stacking, "verbose_output", lambda *a, **kw: None)
 
 
-def test_readers_and_writers(tmp_path):
+def test_readers_and_writers(tmp_path, monkeypatch):
+    # The pinned fastparquet reader leaves its simple-file data stream open.
+    # Keep its real path resolution and decoder, owning only fixture stream cleanup.
+    factory = converter.ParquetFile
+    with ExitStack() as streams:
+
+        def tracked_reader(path):
+            reader = factory(path)
+            opener = reader.open
+            reader.open = lambda *args, **kwargs: streams.enter_context(opener(*args, **kwargs))
+            return reader
+
+        monkeypatch.setattr(converter, "ParquetFile", tracked_reader)
+        check_round_trip(tmp_path)
+
+
+def check_round_trip(tmp_path):
     formats = "arff,csv,parquet,txt,pcap,stats,json"
     converter.configure_input_output_formats(Namespace(input_file_formats=formats, output_file_formats=formats))
     assert converter.resolve_input_file_formats(None) == formats.split(",")[:-1]
