@@ -165,3 +165,111 @@ can be shared across records. Splitting does not increase the record quota.
 If insufficient, resolve capacity with Zenodo before proceeding.
 
 Run fixtures with `python3 -W error -m unittest discover -s tests -p test_zenodo_bundle.py`.
+
+## Publish a reviewed snapshot
+
+The standalone publisher uses Python 3.12 on macOS or Linux, the local
+bundle tools above and the [Zenodo deposition API](https://developers.zenodo.org/).
+The bundler and restore command stay offline. No account or environment file
+is needed for those commands or the publisher's dry run.
+
+```sh
+python3 -m Scripts.zenodo_publish
+python3 -m Scripts.zenodo_publish --dataset 'LATAM DDoS IoT' --dry-run
+python3 -m Scripts.zenodo_publish --all --dry-run
+python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --dry-run
+python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --draft-only
+python3 -m Scripts.zenodo_publish --bundle 'Bundle/<snapshot>' --publish
+```
+
+With a terminal, choose a new or existing snapshot or exit. Generating
+invokes Make. Existing selection never rebuilds. Choose save draft, publish
+or cancel after preview. Noninteractive runs require one source and one
+action. Generation flags create new results-only files even on a dry run.
+Use the exact same directory for review, retry and release. Full archives
+can only be generated or checked locally. Allow temporary disk space for
+the expanded results during verification and the largest compressed part
+during upload. Each part is privately staged and hashed again before PUT.
+
+### Private setup
+
+Create a personal token with `deposit:write` and `deposit:actions`. For
+zsh, enter it with echo disabled. The second prompt takes your numeric
+Zenodo user ID to verify the owner returned by the deposit service.
+
+```zsh
+read -rs 'ZENODO_ACCESS_TOKEN?Zenodo token: ' && export ZENODO_ACCESS_TOKEN
+mkdir -p .zenodo-local
+read 'owner?Zenodo user ID: ' && printf '%s\n' "$owner" > .zenodo-local/owner
+```
+
+Alternatively set a single `ZENODO_ACCESS_TOKEN=` assignment privately
+in the ignored root `.env`. An existing process variable wins, even if
+empty. Never put the value in a command argument, example, review,
+issue, dashboard or CI. Unset the variable after use. Zenodo checks
+permissions at the corresponding authenticated requests. An empty account
+may require creating a blank draft before the owner can be checked.
+An authorization failure stops the operation.
+
+### Review and release
+
+Check the complete manifest including excluded names, all content,
+attribution requirements and applicable licenses. Automatic screening
+cannot establish ownership or rule out private data. For each reviewed
+snapshot create the private JSON file named in the preview under
+`.zenodo-local/<manifest SHA-256>.review.json`. Use this incomplete
+template. Never approve placeholders. Supply the exact Zenodo license ID,
+creators in Zenodo name format, any contributors with their role types,
+and a source citation and redistribution basis for **each** selected
+dataset. Attribution text becomes part of the public description.
+
+```json
+{
+  "description": "",
+  "creators": [],
+  "contributors": [],
+  "license": "",
+  "attribution": {},
+  "approved_manifest": ""
+}
+```
+
+Set `approved_manifest` to the full manifest SHA-256 only after verifying
+the displayed title, authors and contributors, description, open access,
+rights, attribution, privacy and ownership. The publisher relies on this
+signed-off review for legal and factual judgments. The software license
+alone cannot establish rights to distribute dataset-derived content.
+Inspect the preview again before using `--publish`. An incomplete review
+leaves an initial upload as an unpublished draft. It blocks replacement
+of an existing version. The publisher enforces the default 50 GB cap
+including the index and never requests storage or uses pooled capacity.
+
+Back up the ignored `.zenodo-local/` journal. One series tracks each dataset
+and another tracks multi-dataset snapshots. Identical archive SHA-256 values
+reuse a verified public record, even when generated at different times.
+A changed archive uses the latest journaled record and Zenodo's new-version
+action. Preserve original bundles for retries. Rerun the same command
+after interruptions. Remote checksums determine which parts remain.
+If creation or publication is ambiguous, inspect the account's uploads
+and journal before intervening. The publisher stops on unidentified drafts,
+conflicting files or an unconfirmed publish to prevent duplicates. Never
+delete the journal to force a retry. An anonymous record lookup must verify
+the DOI, concept, open access, version and complete file list before success.
+
+Run offline tests with
+`python3 -W error -m unittest discover -s tests -p 'test_zenodo_*.py'`.
+
+### Read-only deployment preparation
+
+After public verification, stage a small reviewed subset of dashboard
+sources from that exact snapshot and verify their hashes against the
+manifest. Keep any required Statistics dependencies together. Record the
+dataset, snapshot, version DOI and record URL alongside the companion
+before deployment. Do not mount a checkout containing credentials,
+private diagnostics, experiments or the full archive. Use an isolated
+app environment with `requirements-dashboard.txt` and the tracked
+`.streamlit/config.toml`. Mount only the reviewed companion read-only.
+Run `COMPANION_ROOT=/mount/results deploy/streamlit.sh` from the repository
+root. The launcher accepts `PORT` and `BIND_ADDRESS` and defaults to
+loopback. It does no archive downloads. This prepares a launch configuration
+only. A hosted site and verified record links require separate validation.
