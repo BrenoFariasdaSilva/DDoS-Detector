@@ -287,6 +287,23 @@ Upload plans check the account before generating bundles. Local generation
 and dry runs need no credentials. Never put the token in command arguments,
 examples, reviews, issues, dashboards or CI.
 
+### Attribution for individual results
+
+The seven individual results snapshots prepared on 21 December 2026 use
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+(`cc-by-4.0`) for Breno Farias da Silva’s original research outputs.
+When sharing covered material or adaptations, credit Breno Farias da Silva,
+link to the source record and license where practicable, retain applicable
+notices, and indicate changes. Follow the terms of the source datasets
+separately. This choice does not set a license for the combined bundle,
+future snapshots or the [Apache-licensed software](../LICENSE).
+
+Please cite the specific published results in papers. Include Breno Farias
+da Silva, the publication year, the record title, the version, Zenodo and
+the version DOI. Use the published record to obtain these details. A draft
+or reserved DOI does not establish publication. If you used the software,
+please [cite it separately](../CITATION.cff).
+
 ### Review and release
 
 Check the complete manifest including excluded names, all content,
