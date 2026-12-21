@@ -232,7 +232,7 @@ class PublisherTests(unittest.TestCase):
 
     def test_menu(self):
         with (
-            patch("builtins.input", side_effect=["1", "1", "", "4", "1", "2", "1", "2", "1", "3"]),
+            patch("builtins.input", side_effect=["1", "2", "", "4", "1", "1", "1", "2", "1", "3"]),
             patch.object(cli, "generate") as generate,
         ):
             cli.menu()
@@ -243,6 +243,18 @@ class PublisherTests(unittest.TestCase):
         folder = self.pack()
         with patch("builtins.input", side_effect=["2", "1"]):
             self.assertEqual(cli.menu(), [(folder, None)])
+
+    def test_all_datasets_first_and_individual_numbers(self):
+        (self.dataset.parent / "Another").mkdir()
+        for number, name in (("2", "Another"), ("3", "With spaces")):
+            with (
+                self.subTest(number=number),
+                patch("builtins.input", side_effect=["1", number, "", "4"]),
+                patch.object(cli, "generate") as generate,
+            ):
+                cli.menu()
+                generate.assert_called_once_with(name, "results-only")
+        self.assertIn("1. All datasets\n2. Another\n3. With spaces\n", self.output.getvalue())
 
     def test_all_layouts_through_make(self):
         repo = Path(__file__).resolve().parents[1]
@@ -256,7 +268,7 @@ class PublisherTests(unittest.TestCase):
         (other / "results.csv").write_text("score\n42\n")
         with (
             patch("sys.stdin.isatty", return_value=True),
-            patch("builtins.input", side_effect=["1", "3", "2", "", "4"]),
+            patch("builtins.input", side_effect=["1", "1", "2", "", "4"]),
         ):
             self.assertEqual(cli.main([]), 0)
 
@@ -277,10 +289,10 @@ class PublisherTests(unittest.TestCase):
 
     def test_layout_cancel_and_private_mode(self):
         (self.dataset.parent / "Another").mkdir()
-        with patch("builtins.input", side_effect=["1", "3", "3"]), patch.object(cli, "generate") as generate:
+        with patch("builtins.input", side_effect=["1", "1", "3"]), patch.object(cli, "generate") as generate:
             self.assertEqual(cli.menu(), [])
             generate.assert_not_called()
-        with patch("builtins.input", side_effect=["1", "3", "2", "2", "1"]), patch.object(cli, "generate") as generate:
+        with patch("builtins.input", side_effect=["1", "1", "2", "2", "1"]), patch.object(cli, "generate") as generate:
             cli.menu()
             self.assertEqual(
                 [call.args for call in generate.call_args_list], [("Another", "full"), ("With spaces", "full")]
@@ -293,7 +305,7 @@ class PublisherTests(unittest.TestCase):
         second = self.pack()
         (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
         for choices, expected in [(["1"], [False, False]), (["2"], [True, True]), (["5", "1", "2"], [False, True])]:
-            answers = ["1", "3", "2", "", *choices]
+            answers = ["1", "1", "2", "", *choices]
             with (
                 self.subTest(choices=choices),
                 patch("sys.stdin.isatty", return_value=True),
@@ -317,22 +329,22 @@ class PublisherTests(unittest.TestCase):
         (self.dataset.parent / "Another").mkdir()
         with patch("sys.stdin.isatty", return_value=True), patch.object(cli, "generate") as generate:
             for answers in (
-                ["1", "1", "", "3"],
-                ["1", "3", "1", "", "3"],
-                ["1", "3", "2", "", "5", "1", "3"],
-                ["1", "1", "2", "2"],
+                ["1", "2", "", "3"],
+                ["1", "1", "1", "", "3"],
+                ["1", "1", "2", "", "5", "1", "3"],
+                ["1", "2", "2", "2"],
             ):
                 with patch("builtins.input", side_effect=answers):
                     self.assertEqual(cli.main([]), 0)
             with (
-                patch("builtins.input", side_effect=["1", "3", "2", "", "2"]),
+                patch("builtins.input", side_effect=["1", "1", "2", "", "2"]),
                 self.assertRaisesRegex(api.Blocked, "Missing .env"),
             ):
                 cli.main([])
             (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
             (self.local / "owner").unlink()
             with (
-                patch("builtins.input", side_effect=["1", "3", "2", "", "1"]),
+                patch("builtins.input", side_effect=["1", "1", "2", "", "1"]),
                 self.assertRaisesRegex(api.Blocked, "owner"),
             ):
                 cli.main([])
@@ -353,7 +365,7 @@ class PublisherTests(unittest.TestCase):
         folder = self.pack()
         self.assertNotIn("\033[", self.output.getvalue())
         with patch.object(self.output, "isatty", return_value=True), patch.dict(os.environ, NO_COLOR=""):
-            with patch("builtins.input", side_effect=["1", "2", "invalid", "3"]):
+            with patch("builtins.input", side_effect=["1", "1", "invalid", "3"]):
                 cli.menu()
             cli.main(["--bundle", str(folder), "--dry-run"])
             text = self.output.getvalue()
