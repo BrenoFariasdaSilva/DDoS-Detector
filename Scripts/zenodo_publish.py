@@ -167,7 +167,45 @@ def choose(prompt, items, default=None):
         log(f"Enter a number from 1 to {len(items)}.", BackgroundColors.YELLOW)
 
 
-def menu():
+def generation_actions(selections, mode, requested):
+    """Resolve every decision before starting the first Make target."""
+    if mode == "full":
+        require(requested in (None, "dry-run"), "Full bundles are private. Upload disabled.")
+        if requested is None and choose("Action > ", ["Generate locally only", "Cancel"]):
+            return []
+        return ["dry-run"] * len(selections)
+    if requested is not None:
+        return [requested] * len(selections)
+
+    labels = ["Save draft", "Publish verified draft", "Cancel", "Generate and verify locally only"]
+    actions = ["draft-only", "publish", "cancel", "dry-run"]
+    if len(selections) > 1:
+        log(f"Choose an action for all {len(selections)} bundles before generation.")
+        labels.append("Choose separately for each dataset now")
+    log("Publication requires an approved review for each exact manifest.", BackgroundColors.YELLOW)
+    choice = choose("Action > ", labels)
+    if choice < len(actions):
+        return [] if actions[choice] == "cancel" else [actions[choice]] * len(selections)
+
+    plan = []
+    for name in selections:
+        action = actions[choose(f"Action for {name} > ", labels[:4])]
+        if action == "cancel":
+            return []
+        plan.append(action)
+    return plan
+
+
+def generate_bundles(selections, mode, requested):
+    actions = generation_actions(selections, mode, requested)
+    if not actions:
+        return []
+    if any(action != "dry-run" for action in actions):
+        credentials()
+    return [(generate(name, mode), action) for name, action in zip(selections, actions, strict=True)]
+
+
+def menu(requested=None):
     action = choose("Choice > ", ["Generate a new bundle", "Use an existing bundle", "Exit"])
     if action == 2:
         return []
@@ -182,7 +220,7 @@ def menu():
             if layout == 1:
                 selections = names
         mode = choose("Mode [1] > ", ["results-only", "full (private/local only)"], "1")
-        return [generate(name, ("results-only", "full")[mode]) for name in selections]
+        return generate_bundles(selections, ("results-only", "full")[mode], requested)
     labels = []
     paths = []
     for folder in sorted((ROOT / "Bundle").glob("*")):
@@ -200,7 +238,8 @@ def menu():
     choice = choose("Snapshot > ", labels + ["Enter local path", "Cancel"])
     if choice == len(paths) + 1:
         return []
-    return [paths[choice] if choice < len(paths) else Path(ask("Snapshot directory > ")).expanduser()]
+    folder = paths[choice] if choice < len(paths) else Path(ask("Snapshot directory > ")).expanduser()
+    return [(folder, requested)]
 
 
 def proposal(index, files, local):
@@ -258,43 +297,36 @@ def main(argv=None):
     source.add_argument("--check-config", action="store_true", help="Check local token and owner settings offline")
     action = parser.add_mutually_exclusive_group()
     for flag in ("--draft-only", "--publish", "--dry-run"):
-        action.add_argument(flag, action="store_true")
+        action.add_argument(flag, dest="action", action="store_const", const=flag[2:])
     args = parser.parse_args(argv)
     if args.check_config:
-        if args.dry_run or args.draft_only or args.publish:
+        if args.action:
             parser.error("--check-config runs alone")
         credentials()
         log("Token and owner settings found. No network request made.", BackgroundColors.GREEN)
         return 0
     interactive = sys.stdin.isatty()
-    if not interactive and not (args.dry_run or args.draft_only or args.publish):
+    if not interactive and not args.action:
         parser.error("Specify --dry-run, --draft-only or --publish")
-    if (args.publish or args.draft_only) and (args.dataset is not None or args.all or args.separate):
-        credentials()  # Fail before generating a batch when a remote action is explicit.
     if args.bundle is not None:
-        folders = [args.bundle]
-    elif args.dataset is not None or args.all:
-        folders = [generate(args.dataset, "results-only")]
-    elif args.separate:
-        names = bundle.discover(ROOT / "Datasets", None, report=False)
-        folders = [generate(name, "results-only") for name in names]
+        jobs = [(args.bundle, args.action)]
+    elif args.dataset is not None or args.all or args.separate:
+        selections = bundle.discover(ROOT / "Datasets", None, report=False) if args.separate else [args.dataset]
+        jobs = generate_bundles(selections, "results-only", args.action)
     elif interactive:
-        folders = menu()
+        jobs = menu(args.action)
     else:
         parser.error("Specify --bundle, --dataset, --all or --separate")
 
     status = 0
-    for number, folder in enumerate(folders, 1):
-        log(f"Verifying bundle {number} of {len(folders)}: {folder}")
-        result = process_bundle(folder, args, more=number < len(folders))
-        if result == "cancel":
-            break
-        if result:
+    for number, (folder, action_name) in enumerate(jobs, 1):
+        log(f"Verifying bundle {number} of {len(jobs)}: {folder}")
+        if process_bundle(folder, action_name):
             status = 1
     return status
 
 
-def process_bundle(folder, args, *, more):
+def process_bundle(folder, action):
     index, files = verify(folder)
     log(f"VERIFIED {folder} {index['prepared_utc']} {index['selected']} {index['mode']}", BackgroundColors.GREEN)
     for field in ("included", "excluded"):
@@ -309,7 +341,7 @@ def process_bundle(folder, args, *, more):
     log(f"Quota {total}/{bundle.LIMIT} bytes, {len(files)}/100 files")
     if index["mode"] == "full":
         log("Private local bundle. Upload disabled.", BackgroundColors.YELLOW)
-        return 1 if args.publish or args.draft_only else 0
+        return 1 if action in ("publish", "draft-only") else 0
     local = ROOT / ".zenodo-local"
     key, metadata, blockers, path = proposal(index, files, local)
     log("Proposed metadata for public release after review " + json.dumps(metadata, ensure_ascii=False))
@@ -323,21 +355,16 @@ def process_bundle(folder, args, *, more):
     )
     with journal(local, key) as (state, save):
         log(f"Series {state.get('concept', 'new')} draft {state.get('draft')} previous {state.get('latest')}")
-        if args.dry_run:
+        if action == "dry-run":
             return
-        publish = args.publish
-        if not (publish or args.draft_only):
-            actions = ["Save draft", "Publish verified draft", "Cancel remaining uploads" if more else "Cancel"]
-            if more:
-                actions.append("Skip this bundle")
-            choice = choose("Action > ", actions)
+        if action is None:  # Existing snapshot selected interactively.
+            choice = choose("Action > ", ["Save draft", "Publish verified draft", "Cancel"])
             if choice == 2:
-                return "cancel"
-            if choice == 3:
                 return
-            publish = choice == 1
+            action = ("draft-only", "publish")[choice]
+        require(action in ("draft-only", "publish"), "Invalid upload action")
         credential, owner = credentials()
-        return deposit(credential, owner, folder, files, metadata, blockers, publish, state, save)
+        return deposit(credential, owner, folder, files, metadata, blockers, action == "publish", state, save)
 
 
 if __name__ == "__main__":

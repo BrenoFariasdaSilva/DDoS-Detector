@@ -232,7 +232,7 @@ class PublisherTests(unittest.TestCase):
 
     def test_menu(self):
         with (
-            patch("builtins.input", side_effect=["1", "1", "", "1", "2", "1", "2", "3"]),
+            patch("builtins.input", side_effect=["1", "1", "", "4", "1", "2", "1", "2", "1", "3"]),
             patch.object(cli, "generate") as generate,
         ):
             cli.menu()
@@ -242,7 +242,7 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(cli.menu(), [])
         folder = self.pack()
         with patch("builtins.input", side_effect=["2", "1"]):
-            self.assertEqual(cli.menu(), [folder])
+            self.assertEqual(cli.menu(), [(folder, None)])
 
     def test_all_layouts_through_make(self):
         repo = Path(__file__).resolve().parents[1]
@@ -256,7 +256,7 @@ class PublisherTests(unittest.TestCase):
         (other / "results.csv").write_text("score\n42\n")
         with (
             patch("sys.stdin.isatty", return_value=True),
-            patch("builtins.input", side_effect=["1", "3", "2", "", "4", "3"]),
+            patch("builtins.input", side_effect=["1", "3", "2", "", "4"]),
         ):
             self.assertEqual(cli.main([]), 0)
 
@@ -264,7 +264,9 @@ class PublisherTests(unittest.TestCase):
             return sorted(json.loads(path.read_text())["selected"] for path in (self.root / "Bundle").glob("*/*.json"))
 
         self.assertEqual(selections(), [["Second"], ["With spaces"]])
-        self.assertEqual(self.output.getvalue().count("Action > "), 2)
+        text = self.output.getvalue()
+        self.assertEqual(text.count("Action > "), 1)
+        self.assertLess(text.index("Action > "), text.index("Generating results-only"))
         with patch("sys.stdin.isatty", return_value=False), patch("builtins.input", side_effect=AssertionError):
             self.assertEqual(cli.main(["--all", "--dry-run"]), 0)
             self.assertEqual(cli.main(["--separate", "--dry-run"]), 0)
@@ -278,31 +280,74 @@ class PublisherTests(unittest.TestCase):
         with patch("builtins.input", side_effect=["1", "3", "3"]), patch.object(cli, "generate") as generate:
             self.assertEqual(cli.menu(), [])
             generate.assert_not_called()
-        with patch("builtins.input", side_effect=["1", "3", "2", "2"]), patch.object(cli, "generate") as generate:
+        with patch("builtins.input", side_effect=["1", "3", "2", "2", "1"]), patch.object(cli, "generate") as generate:
             cli.menu()
             self.assertEqual(
                 [call.args for call in generate.call_args_list], [("Another", "full"), ("With spaces", "full")]
             )
 
-    def test_per_bundle_actions(self):
+    def test_actions_collected_before_generation(self):
+        (self.dataset.parent / "Another").mkdir()
         first = self.pack()
         self.file.write_text("different")
         second = self.pack()
-        os.environ[cli.TOKEN] = "fixture"
-        with (
-            patch("sys.stdin.isatty", return_value=True),
-            patch.object(cli, "menu", return_value=[first, second]),
-            patch.object(cli, "deposit", return_value=0) as deposit,
-        ):
-            with patch("builtins.input", side_effect=["1", "2"]):
+        (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
+        for choices, expected in [(["1"], [False, False]), (["2"], [True, True]), (["5", "1", "2"], [False, True])]:
+            answers = ["1", "3", "2", "", *choices]
+            with (
+                self.subTest(choices=choices),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("builtins.input", side_effect=answers) as prompt,
+                patch.object(cli, "generate") as generate,
+                patch.object(cli, "deposit", return_value=0) as deposit,
+            ):
+
+                def build(name, mode):
+                    self.assertEqual(prompt.call_count, len(answers))
+                    self.assertEqual(mode, "results-only")
+                    return first if name == "Another" else second
+
+                generate.side_effect = build
                 self.assertEqual(cli.main([]), 0)
-            self.assertEqual(
-                [(call.args[2], call.args[6]) for call in deposit.call_args_list], [(first, False), (second, True)]
-            )
-            deposit.reset_mock()
-            with patch("builtins.input", side_effect=["3"]):
-                self.assertEqual(cli.main([]), 0)
-            deposit.assert_not_called()
+                self.assertEqual(prompt.call_count, len(answers))
+                self.assertEqual([call.args[2] for call in deposit.call_args_list], [first, second])
+                self.assertEqual([call.args[6] for call in deposit.call_args_list], expected)
+
+    def test_cancel_or_missing_credentials_never_starts_make(self):
+        (self.dataset.parent / "Another").mkdir()
+        with patch("sys.stdin.isatty", return_value=True), patch.object(cli, "generate") as generate:
+            for answers in (
+                ["1", "1", "", "3"],
+                ["1", "3", "1", "", "3"],
+                ["1", "3", "2", "", "5", "1", "3"],
+                ["1", "1", "2", "2"],
+            ):
+                with patch("builtins.input", side_effect=answers):
+                    self.assertEqual(cli.main([]), 0)
+            with (
+                patch("builtins.input", side_effect=["1", "3", "2", "", "2"]),
+                self.assertRaisesRegex(api.Blocked, "Missing .env"),
+            ):
+                cli.main([])
+            (self.root / ".env").write_text("ZENODO_ACCESS_TOKEN=fixture")
+            (self.local / "owner").unlink()
+            with (
+                patch("builtins.input", side_effect=["1", "3", "2", "", "1"]),
+                self.assertRaisesRegex(api.Blocked, "owner"),
+            ):
+                cli.main([])
+            with patch("builtins.input", return_value="2"), self.assertRaisesRegex(api.Blocked, "owner"):
+                cli.main(["--all"])
+            generate.assert_not_called()
+        self.assertFalse(self.requests)
+
+    def test_existing_bundle_keeps_preview_before_action(self):
+        folder = self.pack()
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=["3"]):
+            self.assertEqual(cli.main(["--bundle", str(folder)]), 0)
+        text = self.output.getvalue()
+        self.assertLess(text.index("Rights and review"), text.index("Action > "))
+        self.assertFalse(self.requests)
 
     def test_publisher_colors(self):
         folder = self.pack()
