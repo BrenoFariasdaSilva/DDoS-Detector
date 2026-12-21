@@ -52,15 +52,20 @@ deployment or record creation takes place.
 
 ## What to review
 
-* `manifest.json` is the single index. Inspect selected scopes, paths, sizes,
+The two files share the project prefix, folder name and archive SHA-256 prefix.
+For example, a results-only bundle contains
+
+```text
+DDoS-Detector-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.json
+DDoS-Detector-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst
+```
+
+* The JSON manifest is the single index. Inspect selected scopes, paths, sizes,
   hashes, exclusions and reasons before sharing anything. The Git revision
   identifies the checkout used to package results. It cannot establish which
   revision produced them. The hash prefix identifies identical archive bytes
   across reruns even when preparation times differ.
-* The archive uses the folder name followed by `.tar.zst`, for example
-  `2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst`.
-  Split archives append `.part001`, `.part002` and so on to that filename.
-  Restore also accepts older `results.tar.zst` archives and their parts.
+* Split archives append `.part001`, `.part002` and so on to the `.tar.zst` filename.
   The archive contains complete eligible files relative to Datasets.
   Both modes keep Stacking run identities and paths, including
   `Stacking/Cache_Results/*_Run_1.csv` and its `.csv.bak` copy when present.
@@ -132,7 +137,12 @@ Actual archive size depends on the full inputs.
 
 ## Restore and quota
 
-Keep the index and all parts together. Authenticate the index independently
+Keep one manifest and its archive or parts together. The enclosing directory
+can be renamed. Restore checks that both filenames match the manifest metadata.
+Older bundles with `manifest.json` and either `results.tar.zst` or an unprefixed
+dated archive remain supported, including split files.
+
+Authenticate the index independently
 before trusting its hashes. Choose a new destination outside Datasets with
 space for the uncompressed results. Its parent must exist.
 

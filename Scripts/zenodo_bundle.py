@@ -42,6 +42,7 @@ PRIVATE_MARKERS = (
     b"private key",
 )
 ARCHIVE = "results.tar.zst"
+RECORD_PREFIX = "DDoS-Detector-"
 MODEL_SUFFIXES = {
     ".pt",
     ".pth",
@@ -502,7 +503,8 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             raise ValueError(f"Dataset selection changed during packaging: {sorted(set(current) ^ set(names))}")
         prepared = datetime.now(timezone.utc)
         final = output / snapshot_name(prepared, content, checksum)
-        archive = f"{final.name}.tar.zst"
+        stem = RECORD_PREFIX + final.name
+        archive = f"{stem}.tar.zst"
         for i, part in enumerate(parts, 1):
             name = part_name(archive, len(parts), i)
             (folder / part["name"]).rename(folder / name)
@@ -525,7 +527,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             prepared_utc=prepared.isoformat(),
             scope="Selected dataset trees, pre/post inventory and file hashes; private review required",
         )
-        manifest = folder / "manifest.json"
+        manifest = folder / f"{stem}.json"
         manifest.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
         compressed = sum(part["size"] for part in parts)
         size = manifest.stat().st_size + compressed
@@ -559,14 +561,22 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
 
 
 def restore(folder, destination):
-    index = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    manifests = [p for p in folder.iterdir() if p.name == "manifest.json" or p.match(f"{RECORD_PREFIX}*.json")]
+    if len(manifests) != 1 or not stat.S_ISREG(manifests[0].lstat().st_mode):
+        raise ValueError("Expected exactly one regular bundle manifest")
+    manifest = manifests[0]
+    index = json.loads(manifest.read_text(encoding="utf8"))
     parts = index["parts"]
     if not parts or len(parts) >= 100:
         raise ValueError("Invalid number of parts")
     archive = index.get("archive", ARCHIVE)
-    if archive != ARCHIVE:
+    if archive != ARCHIVE or manifest.name != "manifest.json":
         prepared = datetime.fromisoformat(index["prepared_utc"])
         stem = snapshot_name(prepared, index["mode"], index["sha256"])
+        if manifest.name != "manifest.json":
+            stem = RECORD_PREFIX + stem
+            if manifest.name != f"{stem}.json":
+                raise ValueError("Invalid manifest name")
         if archive != f"{stem}.tar.zst":
             raise ValueError("Invalid archive name")
     paths = []

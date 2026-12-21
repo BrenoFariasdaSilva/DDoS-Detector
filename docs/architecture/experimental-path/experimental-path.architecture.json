@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "836c9d8abf26be19a23cbaf34373e177d0c12e3f"
+      "revision": "d004d1f03667edf6f6ae440667d0daba8a6df05a"
     }
   },
   "layout": {
@@ -392,22 +392,22 @@
       "type": "backend",
       "label": "Local result bundles",
       "sublabel": "Results only \u00b7 Full content",
-      "detail": "Both targets default to results-only. MODE=full adds traffic, models and training inputs. The folder and .tar.zst share a UTC timestamp, mode and SHA-256 prefix. Restore also accepts legacy results.tar.zst files.",
+      "detail": "Both targets default to results-only. MODE=full adds traffic, models and training inputs. The JSON and archive share DDoS-Detector-, UTC time, mode and SHA-256 prefix. Restore requires one manifest and accepts legacy names.",
       "sources": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 503,
-          "end_line": 538
+          "line": 504,
+          "end_line": 540
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 561,
-          "end_line": 582
+          "line": 563,
+          "end_line": 592
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 643,
-          "end_line": 664
+          "line": 653,
+          "end_line": 674
         }
       ]
     }
@@ -821,18 +821,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 219,
-          "end_line": 278
+          "line": 220,
+          "end_line": 279
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 341,
-          "end_line": 371
+          "line": 342,
+          "end_line": 372
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 493,
-          "end_line": 502
+          "line": 494,
+          "end_line": 503
         }
       ],
       "from": "reports",
@@ -845,18 +845,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 354,
-          "end_line": 371
+          "line": 355,
+          "end_line": 372
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 493,
-          "end_line": 498
+          "line": 494,
+          "end_line": 499
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 656,
-          "end_line": 664
+          "line": 666,
+          "end_line": 674
         }
       ],
       "from": "bundle"
