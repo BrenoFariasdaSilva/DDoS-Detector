@@ -281,7 +281,9 @@ class PublisherTests(unittest.TestCase):
         self.assertIn("Specify --dry-run", result.stderr)
 
     def test_capture_make_output(self):
-        folder = self.pack()
+        folder = cli.bundle.pack(self.dataset.parent, self.root / "Bundle", self.dataset.name)
+        _, files = cli.verify(folder)
+        self.assertTrue(all(name.startswith("DDoS-Detector-With spaces-") for name in files))
         with patch.object(cli.subprocess, "run") as run:
             run.return_value.stdout = f"Output: Bundle/{folder.name}\n"
             run.return_value.returncode = 0

@@ -406,6 +406,14 @@ def snapshot_name(prepared, content, checksum):
     return f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{content}-{checksum[:16]}"
 
 
+def record_stem(snapshot, dataset=None):
+    if dataset is None:
+        return RECORD_PREFIX + snapshot
+    if not isinstance(dataset, str) or not dataset.isprintable() or len(safe(dataset).parts) != 1:
+        raise ValueError("Invalid dataset name")
+    return f"{RECORD_PREFIX}{dataset}-{snapshot}"
+
+
 def part_name(archive, count, number):
     return archive if count == 1 else f"{archive}.part{number:03}"
 
@@ -503,7 +511,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             raise ValueError(f"Dataset selection changed during packaging: {sorted(set(current) ^ set(names))}")
         prepared = datetime.now(timezone.utc)
         final = output / snapshot_name(prepared, content, checksum)
-        stem = RECORD_PREFIX + final.name
+        stem = record_stem(final.name, dataset)
         archive = f"{stem}.tar.zst"
         for i, part in enumerate(parts, 1):
             name = part_name(archive, len(parts), i)
@@ -574,7 +582,12 @@ def restore(folder, destination):
         prepared = datetime.fromisoformat(index["prepared_utc"])
         stem = snapshot_name(prepared, index["mode"], index["sha256"])
         if manifest.name != "manifest.json":
-            stem = RECORD_PREFIX + stem
+            # Combined bundles and older individual downloads omit the dataset.
+            selected = index["selected"]
+            dataset = None
+            if manifest.name != f"{record_stem(stem)}.json" and isinstance(selected, list) and len(selected) == 1:
+                dataset = selected[0]
+            stem = record_stem(stem, dataset)
             if manifest.name != f"{stem}.json":
                 raise ValueError("Invalid manifest name")
         if archive != f"{stem}.tar.zst":
