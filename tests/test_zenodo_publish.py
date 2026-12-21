@@ -59,7 +59,7 @@ class PublisherTests(unittest.TestCase):
                     is_published=record["submitted"],
                     is_draft=False,
                     access=dict(record="public", files="public", status="open"),
-                    metadata=record["metadata"],
+                    metadata=dict(record["metadata"], publication_date="2026-12-21"),
                     pids={"doi": {"identifier": record["doi"]}},
                     files={"entries": api.inventory(record)},
                 )
@@ -152,11 +152,80 @@ class PublisherTests(unittest.TestCase):
                     description="Fixture",
                     license="cc-by-4.0",
                     attribution={"With spaces": "Fixture rights"},
+                    references=["Example paper"],
                 )
             )
         )
         os.environ[cli.TOKEN] = "fixture"
         return ["--bundle", str(folder)]
+
+    def test_comparison_citations_and_manual_confirmation(self):
+        folder = self.pack()
+        args = self.approve(folder)
+        review = next(self.local.glob("*.review.json"))
+        data = json.loads(review.read_text())
+        data["attribution"].update({"CAIDA 2007": "Comparison only", "UNSW-NB15-Dataset": "Research"})
+        review.write_text(json.dumps(data))
+        reports = self.local / "caida-reports.json"
+        cli.main(args + ["--draft-only"])
+        self.assertFalse(reports.exists())
+        refs = self.records["21"]["metadata"]["references"]
+        self.assertEqual(len(set(refs)), 7)
+        self.assertIn(cli.citations.CAIDA, refs)
+        cli.main(args + ["--publish"])
+        doi = "10.5281/zenodo.21"
+
+        def report():
+            return json.loads(reports.read_text())["reports"][doi]
+
+        self.assertIsNone(report()["confirmed_at"])
+        self.assertEqual(report()["url"], "https://doi.org/" + doi)
+        requests = len(self.requests)
+        with self.assertRaises(api.Blocked):
+            cli.main(["--confirm-caida", "10.5281/zenodo.22"])
+        self.assertEqual(cli.main(["--confirm-caida", doi]), 0)
+        self.assertEqual(requests, len(self.requests))
+        confirmed = report()["confirmed_at"]
+        self.assertTrue(confirmed)
+        cli.main(args + ["--publish"])
+        self.assertEqual(report()["confirmed_at"], confirmed)
+        self.assertEqual(self.requests.count(("POST", "/api/records/21/draft/actions/submit-review")), 1)
+        self.records["21"]["metadata"]["references"].clear()
+        with self.assertRaisesRegex(api.Blocked, "missing reviewed references"):
+            cli.main(args + ["--publish"])
+
+    def test_existing_report_and_native_references(self):
+        doi = "10.5281/zenodo.21"
+        receipt = dict(
+            version_doi=doi,
+            state="PUBLISHED",
+            caida_report=dict(form=cli.citations.FORM, status="Thank You", confirmation_utc="2026-12-21T22:13:03Z"),
+        )
+        metadata = dict(
+            title="Test",
+            creators=[dict(person_or_org=dict(name="Example"))],
+            publication_date="2026-12-21",
+            references=[dict(reference=cli.citations.CAIDA)],
+        )
+        cli.citations.track(self.local, doi, metadata, [cli.citations.CAIDA])
+        pending = json.loads((self.local / "caida-reports.json").read_text())["reports"]
+        self.assertIsNone(pending[doi]["confirmed_at"])
+        (self.local / "publication-verification.json").write_text(json.dumps(dict(records=[receipt])))
+        for version in (doi, "10.5281/zenodo.22"):
+            cli.citations.track(self.local, version, metadata, [cli.citations.CAIDA])
+        reports = json.loads((self.local / "caida-reports.json").read_text())["reports"]
+        self.assertEqual(reports[doi]["confirmed_at"], "2026-12-21T22:13:03Z")
+        self.assertIsNone(reports["10.5281/zenodo.22"]["confirmed_at"])
+
+    def test_reference_validation(self):
+        for extra in ([], [" "], "paper", [1]):
+            blockers = []
+            cli.citations.references(["Unknown"], {"references": extra}, blockers)
+            self.assertTrue(blockers)
+        blockers = []
+        refs = cli.citations.references(["CAIDA 2007"], {"references": [cli.citations.CAIDA]}, blockers)
+        self.assertFalse(blockers)
+        self.assertEqual(refs, [cli.citations.CAIDA])
 
     def test_env_and_noninteractive(self):
         with self.assertRaisesRegex(api.Blocked, "Missing .env"):
@@ -228,6 +297,7 @@ class PublisherTests(unittest.TestCase):
         (scripts / "__init__.py").touch()
         for script in (repo / "Scripts").glob("zenodo_*.py"):
             shutil.copy(script, scripts)
+        shutil.copy(repo / "Scripts" / "zenodo_references.json", scripts)
         env = self.root / ".env"
         command = ["make", "zenodo-publish", "ARGS=--check-config"]
         make_env = {**os.environ, "PYTHONPATH": str(repo)}

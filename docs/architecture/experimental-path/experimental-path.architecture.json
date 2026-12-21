@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "68605c996cffd86fdf783838c9bfc827c8dfdcf3"
+      "revision": "1d0a414c82be233bff62b6e4222737fb32d47e04"
     }
   },
   "layout": {
@@ -416,22 +416,22 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Full or dry run stays local",
-      "detail": "Run make zenodo-publish independently. Plan actions before generating combined or separate bundles, or select an existing snapshot. Restore the archive and verify checksums. Screen results before upload. Full bundles and dry runs stop locally.",
+      "detail": "Plan combined or separate bundles or select existing files. Verify the archive and screen results. Include paper references for selected sources and attributed comparisons in the metadata preview. Full content and dry runs stay local.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 172,
-          "end_line": 244
+          "line": 173,
+          "end_line": 245
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 356,
-          "end_line": 397
+          "line": 248,
+          "end_line": 291
         },
         {
-          "path": "Makefile",
-          "line": 401,
-          "end_line": 404
+          "path": "Scripts/zenodo_publish.py",
+          "line": 364,
+          "end_line": 415
         }
       ]
     },
@@ -455,7 +455,31 @@
         {
           "path": "Scripts/zenodo_deposit.py",
           "line": 396,
-          "end_line": 434
+          "end_line": 438
+        }
+      ]
+    },
+    {
+      "id": "caida",
+      "type": "backend",
+      "label": "CAIDA report",
+      "sublabel": "Manual · Receipt per DOI",
+      "detail": "Prepare the form fields locally from verified public metadata. Check earlier receipts before reporting manually. Only after confirmation, run --confirm-caida with the exact version DOI. This command never sends the form.",
+      "sources": [
+        {
+          "path": "Scripts/zenodo_citations.py",
+          "line": 29,
+          "end_line": 75
+        },
+        {
+          "path": "Scripts/zenodo_citations.py",
+          "line": 78,
+          "end_line": 86
+        },
+        {
+          "path": "Scripts/zenodo_publish.py",
+          "line": 294,
+          "end_line": 316
         }
       ]
     }
@@ -916,18 +940,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 61,
-          "end_line": 86
+          "line": 62,
+          "end_line": 87
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 121,
-          "end_line": 154
+          "line": 122,
+          "end_line": 155
         },
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 210,
-          "end_line": 244
+          "line": 211,
+          "end_line": 245
         }
       ],
       "from": "bundle"
@@ -939,21 +963,44 @@
       "citations": [
         {
           "path": "Scripts/zenodo_publish.py",
-          "line": 356,
-          "end_line": 397
+          "line": 364,
+          "end_line": 415
         },
         {
           "path": "Scripts/zenodo_deposit.py",
           "line": 333,
-          "end_line": 379
+          "end_line": 380
         },
         {
           "path": "Scripts/zenodo_deposit.py",
           "line": 399,
-          "end_line": 434
+          "end_line": 438
         }
       ],
       "from": "publisher"
+    },
+    {
+      "from": "zenodo",
+      "to": "caida",
+      "label": "Verified CAIDA citation",
+      "detail": "Verify public references after publication or on an unchanged version. Only the CAIDA dataset citation triggers a report. Reuse confirmed receipts and keep later versions separate.",
+      "citations": [
+        {
+          "path": "Scripts/zenodo_deposit.py",
+          "line": 343,
+          "end_line": 350
+        },
+        {
+          "path": "Scripts/zenodo_deposit.py",
+          "line": 432,
+          "end_line": 438
+        },
+        {
+          "path": "Scripts/zenodo_citations.py",
+          "line": 47,
+          "end_line": 75
+        }
+      ]
     }
   ],
   "cards": [

@@ -270,6 +270,7 @@ subgraph release_path["Zenodo bundling and publication"]
   node_verify -->|"Screened results only"| node_deposit
   node_deposit -.->|"Approved metadata and rights"| node_review
   node_review -.->|"Accepted"| node_public
+  node_public -.->|"Verified CAIDA reference"| node_caida["Manual CAIDA report<br/>Track receipt by version DOI"]
 end
 
 node_researcher(("Researcher"))
@@ -313,6 +314,7 @@ node_results -->|"provides artifacts"| node_dashboard_app
 click node_bundle "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_bundle.py"
 click node_verify "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_publish.py"
 click node_deposit "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_deposit.py"
+click node_caida "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_citations.py"
 click node_public "https://zenodo.org/communities/brenofariasdasilva/"
 click node_hpo "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/hyperparameters_optimization.py"
 click node_cache "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/utils/stacking/cache_storage.py"
@@ -1501,6 +1503,8 @@ If you use DDoS-Detector in a paper, please cite Breno Farias da Silva. Use the 
   note = {Open-source software}
 }
 ```
+
+For published results, cite the version DOI and the source papers listed on that record. Include comparison datasets. See [CAIDA reporting](docs/zenodo.md#report-caida-use-after-publication) for the manual follow-up.
 
 The [BibTeX file](main.bib) contains the same software citation. Report the exact release or commit, environment and configuration separately. Cite the data provider and any verified result record by version. [Result provenance](RESULTS.md) and [packaging instructions](docs/zenodo.md) describe different evidence.
 

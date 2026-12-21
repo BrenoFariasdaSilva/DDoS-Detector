@@ -37,6 +37,12 @@ Check the repository's templates, enabled issue types, labels and applicable pro
 
 Preserve unrelated branches, worktrees and files, including the `image-data` branch. Never discard unmerged commits or unsaved work to finish cleanup. If cleanup is unsafe, preserve the affected work and report the specific blocker.
 
+## Public citations and dataset reporting
+
+- Before releasing results, inspect the exact snapshot for source datasets and cross-dataset comparisons. Verify redistribution rights, cite the original dataset and required papers in the public Zenodo metadata, and check the preview against [the publication guide](docs/zenodo.md). Keep the bibliography current. Cite the software and exact public version DOI in papers using the results.
+- Verify the public community, DOI landing page, files and references before reporting a release. For CAIDA use, including comparisons, check the ignored version-specific report and previous receipts. Prepare the report for manual submission. Never send a form automatically or expose private contact details. Reconcile uncertain submissions before retrying.
+- Record only confirmed receipts with `python3 -m Scripts.zenodo_publish --confirm-caida VERSION_DOI`. Preserve the local journals across retries. An unconfirmed report is outstanding even when the Zenodo release is public.
+
 ## Experimental architecture in pull requests
 
 When preparing or reviewing a PR, inspect the actual source diff from the merge base to the PR head. Include pending edits when preparing a PR. Compare the behavior before and after the change with the [interactive diagram](docs/architecture/experimental-path/index.html).

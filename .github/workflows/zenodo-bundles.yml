@@ -1,7 +1,7 @@
 name: Zenodo bundles
 on:
   pull_request:
-    paths: ['Makefile', 'Scripts/zenodo_*.py', 'tests/test_zenodo_*.py', 'Dashboards/catalog.py', '.github/workflows/zenodo-bundles.yml']
+    paths: ['Makefile', 'Scripts/zenodo_*.py', 'Scripts/zenodo_references.json', 'tests/test_zenodo_*.py', 'Dashboards/catalog.py', '.github/workflows/zenodo-bundles.yml']
 permissions:
   contents: read
 jobs:
