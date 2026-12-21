@@ -199,7 +199,8 @@ choosing the content mode. **One combined bundle** (`--all`) invokes
 mode applies to every bundle. Cancel at the layout menu to generate nothing.
 
 Generation finishes before upload decisions begin. Each separate snapshot
-has its own verification, preview, review file and journal. Choose save
+has its own verification, preview and review file. Each dataset series
+shares a journal across its snapshots. Choose save
 draft or publish for each, skip the current snapshot, or cancel all remaining
 uploads. Cancellation keeps generated files and any earlier deposits.
 An error stops the run. Use the printed snapshot paths to resume individually.

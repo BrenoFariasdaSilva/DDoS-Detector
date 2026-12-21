@@ -416,7 +416,7 @@
       "type": "backend",
       "label": "Zenodo publisher",
       "sublabel": "Results only \u00b7 Local journal",
-      "detail": "Run make zenodo-publish or the Python module. Choose one combined bundle (--all) or one per dataset (--separate). Generation finishes before the first upload decision. Each snapshot has its own verification, quota check, review and journal. Full archives stay local.",
+      "detail": "Run make zenodo-publish or the Python module. Choose one combined bundle (--all) or one per dataset (--separate). Generation finishes before the first upload decision. Verify quota and review each snapshot separately. Each series shares a journal across versions. Full archives stay local.",
       "sources": [
         {
           "path": "Scripts/zenodo_publish.py",
