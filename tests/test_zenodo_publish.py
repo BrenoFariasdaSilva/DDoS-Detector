@@ -171,6 +171,10 @@ class PublisherTests(unittest.TestCase):
             generate.assert_not_called()
         self.assertFalse(self.requests)
 
+    @staticmethod
+    def run_make(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
     def test_make_check_config(self):
         repo = Path(__file__).resolve().parents[1]
         shutil.copy(repo / "Makefile", self.root)
@@ -181,25 +185,19 @@ class PublisherTests(unittest.TestCase):
             shutil.copy(script, scripts)
         env = self.root / ".env"
         command = ["make", "zenodo-publish", "ARGS=--check-config"]
-        options = dict(
-            cwd=self.root,
-            env={**os.environ, "PYTHONPATH": str(repo)},
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-        )
+        make_env = {**os.environ, "PYTHONPATH": str(repo)}
         env.write_text("ZENODO_ACCESS_TOKEN=fixture")
-        result = subprocess.run(command, **options)
+        result = self.run_make(command, self.root, make_env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Token and owner settings found", result.stdout)
         self.assertNotIn("fixture", result.stdout + result.stderr)
         (self.local / "owner").unlink()
-        result = subprocess.run(command, **options)
+        result = self.run_make(command, self.root, make_env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Owner will be discovered", result.stdout)
         self.assertNotIn("fixture", result.stdout + result.stderr)
         env.write_text("ZENODO_ACCESS_TOKEN='fixture")
-        result = subprocess.run(command, **options)
+        result = self.run_make(command, self.root, make_env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Malformed", result.stderr)
         self.assertNotIn("fixture", result.stdout + result.stderr)
@@ -274,13 +272,11 @@ class PublisherTests(unittest.TestCase):
     def test_make_publisher(self):
         folder = self.pack().rename(self.root / "snapshot with spaces")
         command = ["make", "zenodo-publish"]
-        options = dict(
-            cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL, capture_output=True, text=True
-        )
-        result = subprocess.run(command + [f"ARGS=--bundle '{folder}' --dry-run"], **options)
+        repo = Path(__file__).resolve().parents[1]
+        result = self.run_make(command + [f"ARGS=--bundle '{folder}' --dry-run"], repo)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"VERIFIED {folder}", result.stdout)
-        result = subprocess.run(command, env={**os.environ, "ARGS": "--help"}, **options)
+        result = self.run_make(command, repo, env={**os.environ, "ARGS": "--help"})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Specify --dry-run", result.stderr)
 

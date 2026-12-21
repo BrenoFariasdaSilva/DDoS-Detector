@@ -360,7 +360,7 @@ def process_bundle(folder, action):
     )
     require(
         total <= bundle.LIMIT and len(files) <= 100 and all(f["size"] <= bundle.LIMIT for f in files.values()),
-        f"Default free quota exceeded by {max(0,total-bundle.LIMIT)} bytes or file limit exceeded",
+        f"Default free quota exceeded by {max(0, total - bundle.LIMIT)} bytes or file limit exceeded",
     )
     with journal(local, key) as (state, save):
         log(f"Series {state.get('concept', 'new')} draft {state.get('draft')} previous {state.get('latest')}")
