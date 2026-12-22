@@ -9622,7 +9622,7 @@ def run_genetic_algorithm(config=None, csv_path=None):
 
         finalize_ga_run(
             dataset_name, start_time, sweep_results
-        )  # Print timing, log verbose results, send completion notification, register sound callback
+        )  # Print timing, log verbose results, send completion notification, play optional completion sound
 
         return sweep_results  # Return sweep results
     except SweepLockError:
