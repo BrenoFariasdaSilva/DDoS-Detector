@@ -16,13 +16,7 @@ Designed for computationally demanding research, the framework incorporates adap
 
 In the 13-class CICDDoS2019 benchmark (approximately **48.7 million original network-flow records**), the December 14, 2026 snapshot contains **484 recorded individual-classifier evaluations across five partially completed runs**. The highest recorded weighted F1-score is **89.8812%** (LSTM + RFE, default hyperparameters, original data, Run 2). The highest recorded accuracy is **91.0113%** (LSTM + RFE, default hyperparameters, 25% training augmentation, Run 1). These are distinct evaluations, not a single combined score.
 
-Detailed experimental results: [RESULTS.md](RESULTS.md).
-
-[Explore the dashboards](DASHBOARDS.md) with screenshots, analysis walkthroughs and export instructions.
-
-**Zenodo results publication** is an independent path from experiment outputs to a public DOI. The [offline bundler](Scripts/zenodo_bundle.py) packages dataset results into a manifest and archive parts. The [publisher](Scripts/zenodo_publish.py) verifies a new or existing snapshot. The [deposit client](Scripts/zenodo_deposit.py) uploads results-only drafts, submits approved releases to the [Zenodo community](https://zenodo.org/communities/brenofariasdasilva/) and verifies public files. The [citation tracker](Scripts/zenodo_citations.py) prepares manual CAIDA reports for applicable versions.
-
-[Explore the full architecture and Zenodo workflow](https://brenofariasdasilva.github.io/DDoS-Detector/) · [Browse the GitDiagram overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector)
+[Interactive architecture diagram](https://brenofariasdasilva.github.io/DDoS-Detector/) · [Experimental results](RESULTS.md) · [Dashboard walkthroughs](DASHBOARDS.md)
 
 ---
 
@@ -52,7 +46,6 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Evaluated domain](https://img.shields.io/badge/Evaluated%20domain-DDoS%20Detection-b21d41)
 ![Data](https://img.shields.io/badge/Data-Tabular%20classification-2563EB)
-<a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="GitDiagram repository overview" height="20"></a>
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
 ![Classifiers](https://img.shields.io/badge/Catalog-16%20Individual%20%2B%20Stacking-0984e3)
 ![AutoML](https://img.shields.io/badge/AutoML-Optuna-e67e22)
@@ -68,10 +61,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 - [DDoS-Detector. ](#ddos-detector-)
   - [Table of Contents](#table-of-contents)
   - [Introduction](#introduction)
-  - [End-to-End Machine Learning Lifecycle](#end-to-end-machine-learning-lifecycle)
   - [Architecture](#architecture)
-    - [Framework Architecture](#framework-architecture)
-    - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
     - [Experimental Methodology](#experimental-methodology)
   - [Features/Capabilities](#featurescapabilities)
     - [Supported Classifiers](#supported-classifiers)
@@ -126,239 +116,44 @@ The framework separates dataset conversion, feature studies, generation, tuning,
 
 The lifecycle supports research experiments. It provides no evidence of real-time deployment readiness. Share the exact revision, environment, configuration, input identities and run coverage with results so others can reproduce the comparison. The live stars and forks badges indicate community interest only.
 
-Verified results must be published in the [Breno Farias da Silva Zenodo community](https://zenodo.org/communities/brenofariasdasilva/). Use `make zenodo-publish` and follow the [review and publication guide](docs/zenodo.md#publish-a-reviewed-snapshot). A private draft or pending community submission is not a public result.
-
-## End-to-End Machine Learning Lifecycle
-
-The framework covers nine conceptual stages. The solid path below follows an individual model with default parameters. Dashed branches show optional work.
-
-```mermaid
-flowchart TD
-    A["01 · Dataset Engineering<br/>Conversion · Profiling · Compatibility"] --> B["02 · Preprocessing<br/>Clean · Split · Fit on training rows"]
-    B --> C["03 · Feature Representation<br/>Full or selected features · PCA"]
-    C --> F["06 · Model Training<br/>Individual classifiers · Optional stacking"]
-    C -.-> D["04 · Training Augmentation<br/>Use compatible synthetic samples"]
-    D -.-> F
-    C -.-> E["05 · Manual Optimization<br/>Load matching search results"]
-    E -.->|"selected settings"| F
-    F --> G["07 · Evaluation<br/>Original holdout · Metrics"]
-    G -.-> H["08 · Model Explainability<br/>Original-only path"]
-    G --> I["09 · Reporting<br/>Statistics · Dashboards · Exports"]
-    H -.-> I
-    I -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
-    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
-
-    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    class A,B,C data
-    class D,E,F ml
-    class G,H,I science
-```
-
-The stages describe capabilities. AutoML can conduct its own search, training and evaluation. See [the worked example](docs/reproduce.md) for a run that uses the solid path.
-
 ## Architecture
 
-[Open the interactive Archify diagram](https://brenofariasdasilva.github.io/DDoS-Detector/) ([editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json), [regeneration guide](docs/architecture/README.md)). The map distinguishes core Stacking stages from independent tools and conditional paths. Download the [standalone viewer](docs/architecture/experimental-path/index.html) to inspect its pinned source links locally.
+**[Open the interactive architecture diagram](https://brenofariasdasilva.github.io/DDoS-Detector/)**
 
-### Framework Architecture
+Start at **Stacking runner** to trace how [`stacking.py`](stacking.py) loads data, trains models and evaluates them on the original holdout. At **Experiment outputs**, the paths split. The dashboard reads saved results, while the Zenodo bundler packages them for publication. Select a component to see links to the source code at the reviewed revision.
 
-```mermaid
-flowchart TB
-    INPUT[("Compatible labeled tables")] --> DATA
-    subgraph DATA["Data Engineering"]
-        direction LR
-        A["Dataset Engineering"] --> B["Preprocessing"] --> C["Feature Engineering"]
-    end
-    subgraph ML["Machine Learning"]
-        direction LR
-        E["Model Configuration"] --> F["Training"]
-        E -.-> D["Optional Training Augmentation"] -.-> F
-    end
-    subgraph SCI["Scientific Evaluation"]
-        direction LR
-        G["Evaluation"] --> I["Statistical Analysis"]
-        G -.-> H["Optional model explainability"]
-    end
-    DATA --> ML --> SCI
-    subgraph INFRA["Cross-Cutting Computational Infrastructure"]
-        J["CPU/GPU Management · Parallel Execution"]
-        K["Persistent Caching · Checkpoint Recovery"]
-        L["OOM Recovery · Memory-Efficient Processing"]
-        M["Experiment Provenance · Progress and Notifications"]
-    end
-    INFRA -.- DATA
-    INFRA -.- ML
-    INFRA -.- SCI
-    SCI --> OUT["Scientific Results"]
-    OUT --> DASH["Interactive Dashboards"]
-    OUT --> EXPORT["CSV / LaTeX Publication Exports"]
-    OUT -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
-    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
-    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    classDef infra fill:#f1f5f9,stroke:#64748b,color:#334155
-    class INPUT,A,B,C data
-    class D,E,F ml
-    class G,H,I,OUT,DASH,EXPORT science
-    class J,K,L,M infra
-```
+For a [worked example](docs/reproduce.md), run one classifier on synthetic sensor data. The [recorded experiments](RESULTS.md) cover only a subset of the paths in the diagram.
 
-Dashed connections indicate optional paths or shared infrastructure. Recovery and resource-management capabilities depend on the entry point, configuration and platform; see [Usage](#usage).
+For offline viewing, download and open the [standalone HTML](docs/architecture/experimental-path/index.html). The [regeneration guide](docs/architecture/README.md) explains how to update the diagram from its [editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json).
 
-Use `make zenodo-bundle-dataset DATASET="CAIDA 2007"` or `make zenodo-bundle-all` offline. Run `make zenodo-publish` separately to generate or select a snapshot. Full bundles stay local. Only verified results with [reviewed metadata and redistribution rights](docs/zenodo.md) can go to community review.
+<details>
+<summary>Independent tools, caching and recovery</summary>
 
-The next diagram traces the repository modules. [Recorded coverage](RESULTS.md) is narrower than the available software paths.
+`dataset_descriptor.py` provides optional diagnostics. The `main.py` baseline builds its own models and summaries. Stacking writes run caches under `Stacking/Cache_Results/` by default. [Retention settings](#completed-model-retention) determine which classifier binaries remain. Match predictor and label semantics before considering reuse on another dataset.
 
-### Methodology-to-Code Workflow
+Follow [planning](utils/stacking/planning.py), [run metrics](utils/stacking/run_metrics.py) and [SHAP helpers](utils/stacking/shap.py) for the supporting code. The [Makefile](Makefile) launches scripts independently.
 
-Solid arrows show the main data and control relationships. Dashed arrows mark independent tools, optional paths or artifact handoffs. The [GitDiagram overview](https://gitdiagram.com/brenofariasdasilva/ddos-detector) selects components automatically. Use the diagram below to trace the complete Zenodo workflow.
+Recovery and resource limits depend on the entry point, configuration and platform. See [Usage](#usage).
 
-```mermaid
-flowchart TD
+</details>
 
-subgraph group_data["Dataset engineering"]
-  node_conversion["Dataset conversion"]
-  node_descriptor["Dataset reports"]
-  node_preprocessing["Preprocessing and splits"]
-end
+<details>
+<summary>Zenodo bundling and publication</summary>
 
-subgraph group_methods["Modeling methods"]
-  node_feature_selection["GA feature masks<br/>[genetic_algorithm.py]"]
-  node_pca["PCA reduction<br/>[pca.py]"]
-  node_rfe["RFE selection<br/>[rfe.py]"]
-  node_extra_trees["Extra Trees ranking<br/>[extratrees.py]"]
-  node_augmentation["WGAN-GP samples<br/>[wgangp.py]"]
-  node_hpo["Manual search<br/>[hyperparameters_optimization.py]"]
-  node_classifiers["Individual classifiers<br/>[catalog.py]"]
-  node_automl["Optuna AutoML<br/>[automl_pipeline.py]"]
-  node_explainability["Model explainability"]
-end
+The [offline bundler](Scripts/zenodo_bundle.py) packages dataset results into a manifest and archive parts. The [publisher](Scripts/zenodo_publish.py) verifies a new or existing snapshot. The [deposit client](Scripts/zenodo_deposit.py) uploads results-only drafts, submits approved releases for community review and verifies public files. The [citation tracker](Scripts/zenodo_citations.py) prepares manual CAIDA reports for applicable versions.
 
-subgraph group_runtime["Experiment runtime"]
-  node_configuration["Experiment configuration<br/>[configuration.py]"]
-  node_main_eval["Classifier evaluation<br/>[main.py]"]
-  node_stacking["Stacking experiments<br/>[stacking.py]"]
-  node_recovery["OOM and restart recovery<br/>[oom_supervisor.py]"]
-  node_metadata["Run and hardware metadata<br/>[run_metadata.py]"]
-end
+Use `make zenodo-bundle-dataset DATASET="CAIDA 2007"` or `make zenodo-bundle-all` offline. Full bundles stay local. Run `make zenodo-publish` separately to generate or select a snapshot.
 
-subgraph group_insights["Research insights"]
-  node_results["Stacking outputs"]
-  node_cache["Per-run result cache"]
-  node_baseline_results["Baseline summaries"]
-  node_statistics["Repeated-run statistics"]
-end
+Verified results must be published in the [Breno Farias da Silva Zenodo community](https://zenodo.org/communities/brenofariasdasilva/). Check the [metadata and redistribution rights](docs/zenodo.md#publish-a-reviewed-snapshot) before submission. A private draft or pending community submission is not a public result.
 
-subgraph group_dashboard["Results dashboard"]
-  node_dashboard_app["Dashboard application<br/>[app.py]"]
-  node_inventory["Artifact inventory<br/>[catalog.py]"]
-  node_readers["Artifact readers<br/>[readers.py]"]
-  node_research_views["Research views<br/>[views.py]"]
-  node_table_view["Interactive tables<br/>[table_view.py]"]
-end
+</details>
 
-subgraph release_path["Zenodo bundling and publication"]
-  node_bundle["Offline bundler<br/>zenodo_bundle.py"]
-  node_snapshot[("Bundle/ snapshot<br/>Manifest and archive parts")]
-  node_verify["Publisher<br/>Restore and verify checksums"]
-  node_local["Local only<br/>Full content or dry run"]
-  node_deposit["Authenticated deposit<br/>Resume from journal"]
-  node_review["Community review<br/>brenofariasdasilva"]
-  node_public["Verify public DOI,<br/>membership and files"]
-  node_bundle --> node_snapshot
-  node_snapshot --> node_verify
-  node_verify -->|"Full or dry run"| node_local
-  node_verify -->|"Screened results only"| node_deposit
-  node_deposit -.->|"Approved metadata and rights"| node_review
-  node_review -.->|"Accepted"| node_public
-  node_public -.->|"Verified CAIDA reference"| node_caida["Manual CAIDA report<br/>Track receipt by version DOI"]
-end
+### Experimental Methodology
 
-node_researcher(("Researcher"))
-node_results -.->|"Selected artifacts"| node_bundle
-node_researcher -.->|"Generate offline"| node_bundle
-node_researcher -.->|"Select existing snapshot"| node_verify
-node_external_data[("Compatible labeled inputs")]
-node_researcher -->|"configures"| node_configuration
-node_configuration --> node_stacking
-node_configuration -.-> node_main_eval
-node_external_data --> node_stacking
-node_external_data -.-> node_main_eval
-node_external_data -.-> node_descriptor
-node_conversion -.->|"validate schema"| node_external_data
-node_main_eval --> node_baseline_results
-node_stacking --> node_preprocessing
-node_feature_selection -.->|"names"| node_stacking
-node_pca -.->|"component count"| node_stacking
-node_rfe -.->|"names"| node_stacking
-node_extra_trees -.->|"ranking"| node_stacking
-node_augmentation -.->|"training candidates"| node_stacking
-node_hpo -.->|"parameter artifacts"| node_stacking
-node_stacking -->|"individual grid"| node_classifiers
-node_stacking -.->|"original rows for separate study"| node_automl
-node_stacking -.->|"original only"| node_explainability
-node_stacking -.-> node_recovery
-node_stacking --> node_metadata
-node_stacking -->|"completed rows"| node_cache
-node_cache -.->|"compatible resume"| node_stacking
-node_cache --> node_statistics
-node_stacking --> node_results
-node_statistics --> node_results
+Check that feature selection and synthetic data generation used only training rows before claiming a leakage-free evaluation. The diagram shows where artifacts enter the pipeline. It cannot establish which rows the upstream tools used.
 
-node_researcher -->|"opens dashboard"| node_dashboard_app
-node_dashboard_app -->|"builds inventory"| node_inventory
-node_dashboard_app -->|"loads artifacts"| node_readers
-node_dashboard_app -->|"routes views"| node_research_views
-node_research_views -->|"renders tables"| node_table_view
-node_results -->|"provides artifacts"| node_dashboard_app
-
-click node_bundle "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_bundle.py"
-click node_verify "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_publish.py"
-click node_deposit "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_deposit.py"
-click node_caida "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/Scripts/zenodo_citations.py"
-click node_public "https://zenodo.org/communities/brenofariasdasilva/"
-click node_hpo "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/hyperparameters_optimization.py"
-click node_cache "https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/main/utils/stacking/cache_storage.py"
-click node_configuration "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/configuration.py"
-click node_main_eval "https://github.com/brenofariasdasilva/ddos-detector/blob/main/main.py"
-click node_stacking "https://github.com/brenofariasdasilva/ddos-detector/blob/main/stacking.py"
-click node_conversion "https://github.com/brenofariasdasilva/ddos-detector/blob/main/dataset_converter.py"
-click node_descriptor "https://github.com/brenofariasdasilva/ddos-detector/blob/main/dataset_descriptor.py"
-click node_preprocessing "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/stacking/preprocessing_pipeline.py"
-click node_feature_selection "https://github.com/brenofariasdasilva/ddos-detector/blob/main/genetic_algorithm.py"
-click node_pca "https://github.com/brenofariasdasilva/ddos-detector/blob/main/pca.py"
-click node_rfe "https://github.com/brenofariasdasilva/ddos-detector/blob/main/rfe.py"
-click node_extra_trees "https://github.com/brenofariasdasilva/ddos-detector/blob/main/extratrees.py"
-click node_augmentation "https://github.com/brenofariasdasilva/ddos-detector/blob/main/wgangp.py"
-click node_classifiers "https://github.com/brenofariasdasilva/ddos-detector/blob/main/classifiers/catalog.py"
-click node_automl "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/stacking/automl_pipeline.py"
-click node_explainability "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/stacking/explainability_pipeline.py"
-click node_recovery "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/oom_supervisor.py"
-click node_metadata "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/run_metadata.py"
-click node_results "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/stacking/final_file_storage.py"
-click node_statistics "https://github.com/brenofariasdasilva/ddos-detector/blob/main/utils/stacking/statistics_analysis.py"
-click node_dashboard_app "https://github.com/brenofariasdasilva/ddos-detector/blob/main/Dashboards/app.py"
-click node_inventory "https://github.com/brenofariasdasilva/ddos-detector/blob/main/Dashboards/catalog.py"
-click node_readers "https://github.com/brenofariasdasilva/ddos-detector/blob/main/Dashboards/readers.py"
-click node_research_views "https://github.com/brenofariasdasilva/ddos-detector/blob/main/Dashboards/views.py"
-click node_table_view "https://github.com/brenofariasdasilva/ddos-detector/blob/main/Dashboards/table_view.py"
-
-classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
-classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
-classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
-classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
-classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
-classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
-classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
-class node_conversion,node_descriptor,node_preprocessing toneBlue
-class node_hpo,node_feature_selection,node_pca,node_rfe,node_extra_trees,node_augmentation,node_classifiers,node_automl,node_explainability,node_external_data toneAmber
-class node_configuration,node_main_eval,node_stacking,node_recovery,node_metadata toneMint
-class node_cache,node_results,node_baseline_results,node_statistics toneRose
-class node_dashboard_app,node_inventory,node_readers,node_research_views,node_table_view,node_researcher toneIndigo
-```
+<details>
+<summary>Feature selection, validation folds, AutoML and training augmentation</summary>
 
 Standalone feature scripts write results under `Feature_Analysis/`. The Stacking runner reads GA, RFE and Extra Trees feature names or a PCA component count. It fits or reuses its own training-fitted PCA and applies the matching transform to the holdout. Full features and explicit lists are also available. Cleaning can remove constant columns before splitting and discard nonnumeric predictors. Check the resulting schema and record the split.
 
@@ -368,50 +163,9 @@ The individual grid fits on training data and scores on the original holdout. A 
 
 Supply an isolated training CSV to `wgangp.py`. It trains on the supplied population. In the [ratio experiments](utils/stacking/dataset_evaluation.py), `--test-augmentation` controls comparisons of training strategies. Synthetic rows supplement training after the original split. The evaluation uses the original holdout. The December 14 [snapshot](RESULTS.md) includes 405 original-only and 79 augmented-training observations. Stored scores alone cannot verify generator isolation or identical split membership.
 
-`dataset_descriptor.py` provides optional diagnostics. The `main.py` baseline builds its own models and summaries. Stacking writes run caches under `Stacking/Cache_Results/` by default. [Retention settings](#completed-model-retention) determine which classifier binaries remain. Match predictor and label semantics before considering reuse on another dataset.
+See [Stacking training augmentation](#stacking-training-augmentation) for the original-only control and supported synthetic ratios. Optional explainability runs on original-only classifier results.
 
-Follow [planning](utils/stacking/planning.py), [run metrics](utils/stacking/run_metrics.py) and [SHAP helpers](utils/stacking/shap.py) for the supporting code. The [Makefile](Makefile) launches scripts independently.
-
-### Experimental Methodology
-
-This diagram shows the intended separation for a classification study. The researcher supplies isolated upstream inputs and must verify their provenance.
-
-```mermaid
-flowchart TD
-    A[("Labeled dataset")] --> B["Dataset Preparation"] --> S["Training / Testing Split"]
-    S --> TRAIN["Original Training Partition"]
-    S --> TEST["Original Held-Out Test Partition"]
-    TRAIN --> FIT["Fit Training-Scoped Transformations"]
-    FIT --> FS["Feature Representations<br/>Full · GA · RFE · PCA · Extra Trees"]
-    FS --> TF["Apply Matching Fitted Transformations"]
-    TEST --> TF
-    FS --> AUG["Training Strategies<br/>Original-only or Configured Synthetic Ratios"]
-    TRAIN -.-> GAN["WGAN-GP<br/>Pre-isolated Training Input"]
-    GAN -.-> AUG
-    AUG --> OPT["Default or Optimized Hyperparameters"]
-    OPT --> MODELS["Individual Classifiers · Optional Stacking"]
-    B -.->|"original rows"| AUTO["Optional AutoML<br/>Own split · Search · Evaluation"]
-    AUTO -.-> REPORT
-    MODELS --> EVAL["Held-Out Evaluation"]
-    TF --> EVAL
-    EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
-    EVAL -.-> EXPLAIN["Optional Explainability · Original Only"]
-    METRICS --> STATS["Repeated-Run Statistical Analysis"]
-    STATS --> REPORT["Scientific Reporting"]
-    EXPLAIN -.-> REPORT
-    REPORT --> DASH["Dashboards"]
-    REPORT --> EXPORT["Publication Exports"]
-    REPORT -.-> ZB["Offline Zenodo bundle<br/>Manifest and archive parts"]
-    ZB -.->|"Verified results only"| ZP["Zenodo community review<br/>Public DOI if accepted"]
-    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    class A,B,S,TRAIN,TEST,FIT,FS,TF data
-    class AUG,GAN,OPT,MODELS,AUTO ml
-    class EVAL,METRICS,EXPLAIN,STATS,REPORT,DASH,EXPORT science
-```
-
-This is a conceptual design, not proof of a fully nested or leakage-free selection procedure. Standalone selector and generator artifacts have their own provenance and must be checked for training isolation. Synthetic ratios are configurable; the original-only control is 0%, and supported nested-selection additions include 5%, 10%, 15%, 25%, 50%, 75% and 100% relative to original training rows. See [Stacking training augmentation](#stacking-training-augmentation) and [Results](#results) for actual recorded coverage.
+</details>
 
 ## Features/Capabilities
 
