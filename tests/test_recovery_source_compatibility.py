@@ -84,9 +84,10 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
+    # Adaptive sampling changes scientific output, so old report bundles must be invalidated.
     'dataset_descriptor.py': {
-        'raw': 'f380d26e6b16b43db1f44d4578e0781c307cfd17a28fe604875ca61d5d1a1f4d',
-        'ast': 'fd276d78a29ee30441a6c02f9d8c1d6030daa42bb9d05333ec7bdec03bb1252f',
+        'raw': '65c7b67a6c596da08f27cc39d6f4b50e4ccd53860d9792e65197d3d17d6fdef1',
+        'ast': '56bc33aaccffe3df6ece4b7039444e934fea6a2c6ce3d5d57566ff60a62910f5',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -466,6 +467,9 @@ def test_delivery_edits_match_reviewed_source_ast(name):
     if name == 'utils/stacking/classifier_execution.py':
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
+    if name == 'dataset_descriptor.py':
+        # Adaptive t-SNE changes the underlying source independently of notification edits.
+        expected = '0ee98c88a792248677477dd7e3880c8c7741fba026699fdefdc121d901f81ec4'
     assert _digest(restored) == expected
 
 
