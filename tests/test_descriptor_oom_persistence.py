@@ -78,7 +78,7 @@ def test_descriptor_reuses_only_matching_complete_report_bundle(tmp_path, monkey
     plot = tmp_path / "plot.png"
     calls = []
 
-    def make_report(_input, _extension, _low_memory, _output_name, _config, artifacts):
+    def make_report(_input, _extension, _low_memory, _output_name, _config, artifacts, _manifest):
         calls.append(1)
         report.parent.mkdir(exist_ok=True)
         report.write_text("value\n1\n", encoding="utf-8")

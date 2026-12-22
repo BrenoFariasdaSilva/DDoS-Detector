@@ -10,13 +10,16 @@ import pytest
 import dataset_descriptor as descriptor
 
 
-def test_proportional_growth_and_variance():
+@pytest.mark.parametrize("initial", [4, 128])
+def test_proportional_growth_and_variance(initial):
     rng = np.random.default_rng(7)
     frame = pd.DataFrame(rng.normal(size=(200000, 2)), columns=["x", "y"])
     frame["y"] *= 1e6
     labels = pd.Series(np.repeat(["a", "b"], [150000, 50000]))
-    sample, classes = descriptor.downsample_with_class_awareness(frame, labels, 128, 42)
-    assert 128 < len(sample) < len(frame)
+    sample, classes = descriptor.downsample_with_class_awareness(frame, labels, initial, 42)
+    assert initial <= len(sample) < len(frame)
+    if initial == 4:
+        assert len(sample) > initial  # One minority row cannot represent nonzero variance.
     assert classes.value_counts().to_dict() == {"a": 3 * len(sample) // 4, "b": len(sample) // 4}
     scale = frame.var(ddof=0)
     for key in labels.unique():
