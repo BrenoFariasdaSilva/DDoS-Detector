@@ -104,6 +104,8 @@ import re as re  # For regex operations  # noqa: F401 - shared runtime namespace
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
 
+import warnings
+from contextlib import closing
 import traceback  # For printing full exception tracebacks
 import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
@@ -804,7 +806,7 @@ def _count_csv_rows_and_encoding(filepath: str) -> tuple[int, str]:
 
         try:  # Attempt chunked UTF-8 read for accurate row counting
             with pd.read_csv(
-                filepath, encoding="utf-8", chunksize=10000, low_memory=True
+                filepath, encoding="utf-8", chunksize=10000, low_memory=False
             ) as reader:  # Close the parser even when decoding fails before exhaustion.
                 for chunk in reader:
                     total += len(chunk)  # Accumulate row count from each chunk
@@ -813,14 +815,14 @@ def _count_csv_rows_and_encoding(filepath: str) -> tuple[int, str]:
             total = 0  # Reset counter before retrying with Latin-1 encoding
             encoding = "latin1"
             try:  # Attempt chunked Latin-1 read as first fallback encoding
-                with pd.read_csv(filepath, encoding="latin1", chunksize=10000, low_memory=True) as reader:
+                with pd.read_csv(filepath, encoding="latin1", chunksize=10000, low_memory=False) as reader:
                     for chunk in reader:
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
             except UnicodeDecodeError:  # Handle Latin-1 decode failures
                 total = 0  # Reset counter before final encoding attempt
                 encoding = "cp1252"
-                with pd.read_csv(filepath, encoding="cp1252", chunksize=10000, low_memory=True) as reader:
+                with pd.read_csv(filepath, encoding="cp1252", chunksize=10000, low_memory=False) as reader:
                     for chunk in reader:
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
@@ -882,6 +884,31 @@ def compute_batch_count(file_size_gb: float, threshold: float) -> int:
         raise  # Re-raise to preserve original failure semantics
 
 
+def _read_csv_frames(filepath, encoding, low_memory, chunksize=None):
+    """Retry inconsistent parser inference once, preserving emitted batch boundaries."""
+    delivered = 0
+    while True:
+        with pd.read_csv(filepath, encoding=encoding, low_memory=low_memory, chunksize=chunksize, iterator=True) as reader:
+            # On retry, consume the same logical records, including quoted newlines.
+            for _ in range(delivered):
+                next(reader)
+            while True:
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("error", pd.errors.DtypeWarning)
+                        frame = next(reader)
+                except StopIteration:
+                    return
+                except pd.errors.DtypeWarning:
+                    if not low_memory:
+                        raise
+                    low_memory = False
+                    break
+                delivered += 1
+                yield frame
+                del frame
+
+
 def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) -> "Iterator[pd.DataFrame]":
     """
     Stream a CSV dataset in row-based batches, yielding one DataFrame per batch.
@@ -919,7 +946,7 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
 
         if encoding == "latin1":
             encoding = "latin-1"  # Preserve the batch reader's existing spelling of the validated codec.
-        with pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding=encoding) as reader:
+        with closing(_read_csv_frames(filepath, encoding, low_memory_resolved, chunksize)) as reader:
             for chunk in tqdm(
                 reader,
                 total=num_batches,
@@ -1236,17 +1263,14 @@ def load_dataset(filepath, low_memory=None):
         low_memory = True if low_memory is None else bool(low_memory)  # Default to True if low_memory is not provided
 
         try:  # Try to load the dataset
-            try:  # Attempt to read file using UTF-8 as primary encoding
-                df = pd.read_csv(filepath, low_memory=low_memory, encoding="utf-8")  # Read dataset using UTF-8 encoding
-            except UnicodeDecodeError:  # If UTF-8 decoding fails, try legacy encodings
-                try:  # Attempt to read file using Latin-1 as fallback encoding
-                    df = pd.read_csv(
-                        filepath, low_memory=low_memory, encoding="latin1"
-                    )  # Read dataset using Latin-1 encoding
-                except UnicodeDecodeError:  # If Latin-1 decoding also fails, try CP1252 as final fallback
-                    df = pd.read_csv(
-                        filepath, low_memory=low_memory, encoding="cp1252"
-                    )  # Read dataset using CP1252 encoding
+            for encoding in ("utf-8", "latin1", "cp1252"):
+                try:
+                    with closing(_read_csv_frames(filepath, encoding, low_memory)) as frames:
+                        df = next(frames)
+                    break
+                except UnicodeDecodeError:
+                    if encoding == "cp1252":
+                        raise
             df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
             return df  # Return the DataFrame
@@ -2370,7 +2394,7 @@ def get_augmented_sample_count(original_csv_path, config=None) -> int:
                 total_rows = 0  # Initialize row counter for incremental chunk accumulation
                 try:  # Attempt chunked UTF-8 read to avoid loading the entire augmented CSV into memory
                     for chunk in pd.read_csv(
-                        candidate, encoding="utf-8", chunksize=10000
+                        candidate, encoding="utf-8", chunksize=10000, low_memory=False
                     ):  # Read fixed-size chunks to limit peak RAM usage per file
                         total_rows += len(chunk)  # Accumulate row count from each individual chunk
                         del chunk  # Release each chunk immediately after counting to free memory
@@ -2378,14 +2402,14 @@ def get_augmented_sample_count(original_csv_path, config=None) -> int:
                     total_rows = 0  # Reset counter before retrying with fallback encoding
                     try:  # Attempt chunked Latin-1 read as first fallback for legacy CSVs
                         for chunk in pd.read_csv(
-                            candidate, encoding="latin1", chunksize=10000
+                            candidate, encoding="latin1", chunksize=10000, low_memory=False
                         ):  # Read fixed-size chunks using Latin-1 encoding
                             total_rows += len(chunk)  # Accumulate row count from each individual chunk
                             del chunk  # Release each chunk immediately after counting to free memory
                     except UnicodeDecodeError:  # Handle Latin-1 decode failures specifically
                         total_rows = 0  # Reset counter before retrying with CP1252 encoding
                         for chunk in pd.read_csv(
-                            candidate, encoding="cp1252", chunksize=10000
+                            candidate, encoding="cp1252", chunksize=10000, low_memory=False
                         ):  # Read fixed-size chunks using CP1252 encoding as final fallback
                             total_rows += len(chunk)  # Accumulate row count from each individual chunk
                             del chunk  # Release each chunk immediately after counting to free memory
@@ -2470,7 +2494,7 @@ def extract_classes_and_distribution(df: "pd.DataFrame") -> tuple:
             last_col = str(df.columns[-1]) if len(df.columns) > 0 else ""  # Determine last column when available
             if last_col and (
                 pd.api.types.is_object_dtype(df[last_col].dtype)
-                or getattr(pd.api.types, "is_categorical_dtype", lambda x: False)(df[last_col].dtype)
+                or isinstance(df[last_col].dtype, pd.CategoricalDtype)
                 or pd.api.types.is_bool_dtype(df[last_col].dtype)
             ):  # Accept last column as label when non-numeric
                 found_col = last_col  # Use last column as fallback label
@@ -3444,10 +3468,26 @@ def apply_zebra_style(df):
         raise  # Re-raise exception to surface failure
 
 
+def _table_image_size(width, height):
+    """Aim for 4K in both dimensions, with an 8K pixel budget and Pillow's lower limit."""
+    budget = 7680 * 4320
+    if Image.MAX_IMAGE_PIXELS is not None:
+        budget = min(budget, Image.MAX_IMAGE_PIXELS)
+    if width * height >= budget or (width >= 3840 and height >= 2160):
+        return width, height
+
+    # Round the requested scale up to whole pixels. For extreme aspect ratios,
+    # round the area-limited dimensions down so the product never exceeds the budget.
+    target_width = max(3840, (width * 2160 + height - 1) // height)
+    target_height = max(2160, (height * 3840 + width - 1) // width)
+    if target_width * target_height <= budget:
+        return target_width, target_height
+    return math.isqrt(budget * width // height), math.isqrt(budget * height // width)
+
+
 def upscale_image_if_needed(path, fallback=False):
     """
-    This function verifies the dimensions of the image at the given path and upscales it if either dimension is below 4k
-    (3840x2160).
+    Enlarge a table proportionally without exceeding the pixel budget.
 
     :param path: Absolute path to the image file to verify and potentially upscale
     :param fallback: Boolean indicating if this upscale is being attempted after a fallback export (for logging
@@ -3458,11 +3498,8 @@ def upscale_image_if_needed(path, fallback=False):
     try:  # Guard image operations to avoid raising from image processing
         with Image.open(path) as im:  # Open the output image for inspection and possible resizing
             w, h = im.size  # Capture current image width and height
-            if w < 3840 or h < 2160:  # Verify if image is smaller than 4k thresholds
-                target_w = max(3840, w)  # Compute target width ensuring at least 3840
-                target_h = max(2160, h)  # Compute target height ensuring at least 2160
-                scale = max(target_w / float(w), target_h / float(h))  # Compute scale factor to meet both dimensions
-                new_size = (int(w * scale), int(h * scale))  # Compute new integer dimensions for resizing
+            new_size = _table_image_size(w, h)
+            if new_size != im.size:
                 resample_filter = getattr(Image, "LANCZOS", None)  # Attempt to get LANCZOS attribute from PIL.Image
                 if resample_filter is None:  # If LANCZOS attribute is not present on PIL.Image
                     resampling_enum = getattr(
@@ -3498,12 +3535,12 @@ def upscale_image_if_needed(path, fallback=False):
 
                 if fallback:  # Verify whether this upscale was triggered from fallback export
                     print(
-                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k (fallback):"
+                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to {new_size[0]}x{new_size[1]} (fallback):"
                         f" {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
                     )  # Log fallback upscale event with colored output
                 else:  # Verify whether this upscale was a normal upscale
                     print(
-                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k:"
+                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to {new_size[0]}x{new_size[1]}:"
                         f" {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
                     )  # Log normal upscale event with colored output
     except Exception as error:  # Ignore ordinary image processing errors to preserve the optional image behavior

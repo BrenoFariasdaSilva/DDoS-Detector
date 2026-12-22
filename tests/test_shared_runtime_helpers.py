@@ -16,6 +16,7 @@ def descriptor_csv_helpers(read_csv=None):
     """Exercise the production readers without starting descriptor logging or jobs."""
     import ast
     import gc
+    from contextlib import closing
     import os
     import warnings
     from pathlib import Path
@@ -24,12 +25,13 @@ def descriptor_csv_helpers(read_csv=None):
     import pandas as pd
 
     path = Path(__file__).resolve().parents[1] / 'dataset_descriptor.py'
-    names = {'load_dataset', 'load_dataset_in_batches', 'count_csv_rows', '_count_csv_rows_and_encoding'}
+    names = {'_read_csv_frames', 'load_dataset', 'load_dataset_in_batches', 'count_csv_rows', '_count_csv_rows_and_encoding'}
     tree = ast.parse(path.read_text(encoding='utf-8'))
     functions: list[ast.stmt] = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {
         'pd': SimpleNamespace(read_csv=read_csv or pd.read_csv, errors=pd.errors),
         'gc': gc,
+        'closing': closing,
         'math': math,
         'os': os,
         'warnings': warnings,
@@ -80,34 +82,48 @@ else:
 
 
 @pytest.mark.parametrize('batched', [False, True])
-def test_descriptor_preserves_mixed_csv_values_and_reports_warning(mixed_type_csv, batched):
+def test_descriptor_resolves_mixed_csv_with_consistent_inference(mixed_type_csv, batched):
+    import warnings
     import pandas as pd
 
     readers = descriptor_csv_helpers()
-    with pytest.warns(pd.errors.DtypeWarning):
-        expected = pd.read_csv(mixed_type_csv, low_memory=True, encoding='utf-8')
-    with pytest.warns(pd.errors.DtypeWarning):
+    expected = pd.read_csv(mixed_type_csv, low_memory=False, encoding='utf-8')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.DtypeWarning)
         actual = (
             next(readers['load_dataset_in_batches'](str(mixed_type_csv), 1))
             if batched
             else readers['load_dataset'](str(mixed_type_csv))
         )
+        with pytest.raises(pd.errors.DtypeWarning):
+            pd.read_csv(mixed_type_csv, low_memory=True)
     pd.testing.assert_frame_equal(actual, expected)
 
 
-@pytest.mark.parametrize('batched', [False, True])
-def test_descriptor_honors_escalated_csv_warnings(mixed_type_csv, batched):
+def test_descriptor_late_mixed_batch_never_duplicates_rows(tmp_path):
+    path = tmp_path / 'late-mixed.csv'
+    path.write_text('value,label\n' + '1,A\n' * 1048575 + 'text,B\n', encoding='utf-8')
+    readers = descriptor_csv_helpers()
+    chunks = list(readers['load_dataset_in_batches'](str(path), 2))
+    assert [len(frame) for frame in chunks] == [524288, 524288]
+    assert chunks[0].value.iloc[0] == 1
+    assert chunks[1].value.iloc[0] == '1'
+    assert chunks[1].value.iloc[-1] == 'text'
+    assert chunks[1].index[0] == 524288
+
+
+def test_descriptor_does_not_retry_unrelated_parser_warnings(tmp_path):
     import warnings
     import pandas as pd
 
-    readers = descriptor_csv_helpers()
+    def warn(*args, **kwargs):
+        warnings.warn('unrelated parser diagnostic', pd.errors.ParserWarning)
+
+    readers = descriptor_csv_helpers(warn)
     with warnings.catch_warnings():
-        warnings.simplefilter('error', pd.errors.DtypeWarning)
-        with pytest.raises(pd.errors.DtypeWarning):
-            if batched:
-                next(readers['load_dataset_in_batches'](str(mixed_type_csv), 1))
-            else:
-                readers['load_dataset'](str(mixed_type_csv))
+        warnings.simplefilter('error', pd.errors.ParserWarning)
+        with pytest.raises(pd.errors.ParserWarning, match='unrelated parser diagnostic'):
+            readers['load_dataset'](str(tmp_path / 'example.csv'))
 
 
 def test_descriptor_batch_generator_closes_reader_on_early_exit(tmp_path):
