@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "1d0a414c82be233bff62b6e4222737fb32d47e04"
+      "revision": "dc56644da3cbefcd9de27c9fa434a91cd7126a64"
     }
   },
   "layout": {
@@ -69,7 +69,7 @@
       "sources": [
         {
           "path": "genetic_algorithm.py",
-          "line": 9641
+          "line": 9639
         },
         {
           "path": "pca.py",
@@ -482,6 +482,54 @@
           "end_line": 316
         }
       ]
+    },
+    {
+      "id": "descriptor",
+      "type": "backend",
+      "label": "Dataset descriptor",
+      "sublabel": "Independent CSV scans",
+      "detail": "Scans configured CSVs in chunks. A supervised run can reuse a verified report or recover matching per-file results. Statistics and plots are independent of training.",
+      "sources": [
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4633,
+          "end_line": 4647
+        },
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4071,
+          "end_line": 4096
+        },
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4183,
+          "end_line": 4205
+        }
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "type": "database",
+      "label": "Descriptor reports",
+      "sublabel": "Checkpoints and plots",
+      "detail": "Reports and sampling JSON include skipped inputs. Both projections share a proportional sample only when every class passes the variance check. Reuse requires matching inputs, settings, implementation and artifact hashes.",
+      "sources": [
+        {
+          "path": "dataset_descriptor.py",
+          "line": 2457,
+          "end_line": 2478
+        },
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4211,
+          "end_line": 4243
+        },
+        {
+          "path": "utils/descriptor_checkpoint.py",
+          "line": 34,
+          "end_line": 81
+        }
+      ]
     }
   ],
   "connections": [
@@ -573,8 +621,8 @@
       "citations": [
         {
           "path": "genetic_algorithm.py",
-          "line": 8393,
-          "end_line": 8410
+          "line": 8392,
+          "end_line": 8409
         },
         {
           "path": "pca.py",
@@ -999,6 +1047,46 @@
           "path": "Scripts/zenodo_citations.py",
           "line": 47,
           "end_line": 75
+        }
+      ]
+    },
+    {
+      "from": "datasets",
+      "to": "descriptor",
+      "label": "Stream configured files",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "dataset_descriptor.py",
+          "line": 2310,
+          "end_line": 2330
+        },
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4194,
+          "end_line": 4208
+        }
+      ]
+    },
+    {
+      "from": "descriptor",
+      "to": "diagnostics",
+      "label": "Save or reuse verified files",
+      "citations": [
+        {
+          "path": "dataset_descriptor.py",
+          "line": 4188,
+          "end_line": 4226
+        },
+        {
+          "path": "utils/descriptor_sampling.py",
+          "line": 187,
+          "end_line": 220
+        },
+        {
+          "path": "utils/descriptor_checkpoint.py",
+          "line": 50,
+          "end_line": 81
         }
       ]
     }
