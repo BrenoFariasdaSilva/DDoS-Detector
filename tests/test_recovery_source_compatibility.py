@@ -84,10 +84,10 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
-    # Pin the descriptor revision with mixed CSV inference and bounded PNG sizing.
+    # Pin the descriptor revision with bounded t-SNE and sampling records.
     'dataset_descriptor.py': {
-        'raw': '2737c5c791340bcdb89ec3dfade1ec7c0b0d9a263ea1004b5b44dd9f69b9e91a',
-        'ast': '8403afcd769d2c13c8877029c805949d61e745de9f34c187149cfa41ebb7db61',
+        'raw': '6f7033dba800ca121f96c01678bb50be79182bbfe40470f65e24ba634638c766',
+        'ast': '0d5694c2548ea6a12cf83f2341458e709fa40d93d04634a35588f638efb0e748',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -469,7 +469,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
         # Descriptor sampling and PNG styling changed independently of notification edits.
-        expected = '95472b26bd870c88c81c490a8e67344f06ab70aa5c992b6d07a94ac6bf2aa729'
+        expected = '08b95d73b20689294fa2001af50be904ae1d3ccd2b39569b95823d47238aa358'
     assert _digest(restored) == expected
 
 

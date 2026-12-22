@@ -1119,6 +1119,18 @@ dataset_converter:
 # DATASET DESCRIPTOR — Used by dataset_descriptor.py
 # ==============================================================================
 dataset_descriptor:
+  # CLI overrides use hyphens, e.g. --tsne-max-samples 50000 --tsne-jobs 2.
+  # Both plots share the first passing sample. Double the target up to the cap,
+  # allocating integer quotas by largest remainder from cleaned class counts.
+  # Each class must be present. Sum of absolute feature variance differences
+  # divided by total class variance must be <= 1% on a common standardized scale.
+  # Constant classes require exact agreement. Unlabeled files use overall variance.
+  # Data_Separability/TSNE_sampling_<stem>.json records attempts and any skip.
+  # The cap bounds embedding rows. Full input statistics can still require substantial RAM.
+  tsne_max_samples: 50000
+  tsne_max_iter: 1000
+  tsne_jobs: 1
+  tsne_heartbeat_seconds: 60
   low_memory: true # The low memory parameter for reading the files.
   include_preprocessing_metrics: true # Include preprocessing statistics
   include_data_augmentation_info: true # Include WGANGP augmentation summary column
