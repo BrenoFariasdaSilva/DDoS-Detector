@@ -153,3 +153,59 @@ def test_identical_positions_and_diagnostics_across_chunk_sizes():
 def test_implicit_random_seed_is_rejected():
     with pytest.raises(ValueError, match="nonnegative integer seed"):
         sample_stream(lambda: iter(()), 100, None, {}, 100)
+
+
+def test_nonconstant_rare_class_requires_two_rows_before_second_scan():
+    labels = pd.Series(["normal"] * 9998 + ["rare"] * 2)
+    frame = pd.DataFrame({"x": [0.0] * 9999 + [1.0]})
+    calls = []
+
+    def batches():
+        calls.append(1)
+        yield frame, labels
+
+    record = {}
+    assert sample_stream(batches, 2000, 42, record, 7000) == (None, None)
+    assert calls == [1]
+    assert record["quota_infeasible"]
+    assert record["minimum_sample_bound"] == 7500
+    rare = record["quota_bounds"][1]
+    assert rare["minimum_rows"] == 2 and rare["maximum_rows"] == 1
+    assert record["attempts"][-1]["quota_only"]
+    assert record["attempts"][-1]["classes"][0]["reason"] == "not tested"
+    assert record["attempts"][-1]["classes"][1]["relative_error"] == 1
+    json.dumps(record, allow_nan=False)
+
+
+def test_quota_bounds_are_necessary_even_for_nonmonotone_allocations():
+    from types import SimpleNamespace
+
+    from utils.descriptor_sampling import _quota_bounds, _quotas
+
+    counts = {0: 12, 1: 9, 2: 4}
+    stats = {k: SimpleNamespace(var_=np.array([1.0])) for k in counts}
+    # Class 2 loses its second seat at 10. Rejecting solely
+    # based on the allocation at the ceiling would miss a valid option.
+    assert _quotas(counts, 10)[2] == 1 and _quotas(counts, 9)[2] == 2
+    record = {}
+    assert _quota_bounds(counts, stats, 10, record) <= 9
+    assert not record["quota_infeasible"]
+    assert record["quota_bounds"][2]["maximum_rows"] >= 2
+
+
+def test_heavy_tailed_feature_quantiles_and_component_diagnostics():
+    rng = np.random.default_rng(9)
+    frame = pd.DataFrame(rng.lognormal(sigma=1.5, size=(30000, 5)))
+    record = {}
+    sample, _ = sample_stream(_batches(frame, None), 2000, 42, record, 2000)
+    assert sample is not None and len(sample) == 2000
+    check = record["attempts"][-1]["classes"][0]
+    independent = (sample.var(ddof=0) / frame.var(ddof=0) - 1).abs().mean()
+    assert independent <= 0.01 and check["relative_error"] == pytest.approx(independent)
+    errors = check["top_errors"]
+    assert errors[0]["feature"] == check["limiting_feature"]
+    assert sum(e["error_share"] for e in errors) == pytest.approx(1)
+    for entry in errors:
+        column = int(entry["feature"])
+        assert entry["expected"] == pytest.approx(1)
+        assert entry["observed"] == pytest.approx(sample[column].var(ddof=0) / frame[column].var(ddof=0))

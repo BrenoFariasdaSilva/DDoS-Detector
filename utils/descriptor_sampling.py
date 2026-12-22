@@ -60,6 +60,72 @@ def _quotas(counts, target):
     return sizes
 
 
+def _quota_bounds(counts, stats, limit, record):
+    """Necessary Hamilton allocation bounds, independent of which rows are picked.
+
+    If k extra seats are allocated, fractional remainders sum to k. The
+    first k-1 can contribute at most k-1, so the kth largest remainder is
+    at least 1 / number_of_classes. This bound remains safe even when
+    increasing the total *reduces* a class's quota (the Alabama paradox).
+    """
+    n = sum(counts.values())
+    groups = len(counts)
+    bounds = []
+    for key, count in counts.items():
+        required = 2 if np.any(stats[key].var_ > 0) else 1
+        divisor = groups * count
+        minimum = (((required - 1) * groups + 1) * n + divisor - 1) // divisor
+        maximum = (limit * divisor + (groups - 1) * n) // (groups * n)
+        bounds.append(
+            dict(
+                label=None if key is None else str(key),
+                population=count,
+                minimum_rows=required,
+                minimum_total=minimum,
+                maximum_rows=maximum,
+            )
+        )
+    lower = max(sum(b["minimum_rows"] for b in bounds), max(b["minimum_total"] for b in bounds))
+    record.update(quota_bounds=bounds, minimum_sample_bound=lower, quota_infeasible=lower > limit)
+    return lower
+
+
+def _reject_quotas(counts, target, limit, record):
+    """Explain an impossible allocation without materializing any candidate rows."""
+    lower = record["minimum_sample_bound"]
+    record["reason"] = (
+        "99% requires all classes and two rows per nonconstant class. "
+        f"Proportional sampling needs at least {lower} total rows, limit={limit}"
+    )
+    for size in sorted({target, limit}):
+        print(f"[t-SNE] candidate={size} quota-only lower_bound={lower}", flush=True)
+        classes = []
+        for quota, bound in zip(_quotas(counts, size).values(), record["quota_bounds"]):
+            # One observation always has zero variance. Never claim a measured
+            # pass for an untested class even if its quota could be adequate.
+            deficient = quota < bound["minimum_rows"]
+            error = 1.0 if deficient and quota == 1 else None
+            reason = "insufficient proportional quota" if deficient else "not tested"
+            classes.append(
+                dict(
+                    label=bound["label"],
+                    population=bound["population"],
+                    selected=quota,
+                    passed=False,
+                    relative_error=error,
+                    reason=reason,
+                )
+            )
+            if deficient:
+                score = "0%" if error is not None else "unavailable"
+                print(
+                    f"[t-SNE] class={bound['label']!r} quota={quota} minimum={bound['minimum_rows']} "
+                    f"variance_agreement={score} pass=False",
+                    flush=True,
+                )
+        record["attempts"].append(dict(size=size, classes=classes, quota_only=True))
+
+
 class _Pool:
     """Uniform rows plus a small set of high-leverage alternatives per class."""
 
@@ -122,7 +188,33 @@ class _Pool:
         self.peak = peak**2
 
 
-def _choose(pool, size, stats, scale, rng):
+def _targeted_pairs(pool, chosen, spare, stats, column, residual):
+    """Match the dominant variance residual with rows from feature quantiles.
+
+    Match squared deviations around the class mean as a proposal only.
+    The caller re-scores swaps with the exact change in sample mean across
+    all predictors. Include interior quantiles because the largest retained
+    extreme may vastly overshoot the required energy of a smaller sample.
+    """
+
+    def energy(rows):
+        return (pool.rows[rows, column] - stats.mean_[column]) ** 2
+
+    selected = energy(chosen)
+    available = energy(spare)
+    # Include narrow upper-tail strata and deterministic endpoints.
+    levels = np.array([0, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 0.9999, 1])
+    ranks = np.unique((levels * (len(selected) - 1)).astype(int))
+    outgoing = np.argpartition(selected, ranks)[ranks]
+    desired = selected[outgoing] + residual * len(chosen)
+    # Find the nearest alternatives for each outgoing quantile in a
+    # bounded scan. Never allocate a full selected-by-spare matrix.
+    k = min(8, len(spare))
+    incoming = [np.argpartition(np.abs(available - value), k - 1)[:k] for value in desired]
+    return np.repeat(outgoing, k), np.concatenate(incoming)
+
+
+def _choose(pool, size, stats, scale, rng, *, targeted):
     """Stratify by squared radius, then improve errors via bounded row swaps.
 
     Optimize only within a class. Each trial is a one-for-one swap, leaving
@@ -144,7 +236,7 @@ def _choose(pool, size, stats, scale, rng):
         # Include the largest selected contributors when replacing outliers.
         influential = np.unique((selected**2).argmax(axis=0))[:128]
         stalled = 0
-        for _ in range(256):
+        for iteration in range(256):
             loss = np.abs(second - mean**2 - expected).sum()
             if loss <= 0.01 * total:
                 break
@@ -153,6 +245,12 @@ def _choose(pool, size, stats, scale, rng):
             out[-len(influential) :] = influential
             # Include high-leverage alternatives even for large populations.
             incoming[: pool.tail_size] = np.arange(len(spare) - pool.tail_size, len(spare))
+            if targeted and iteration in (0, 1, 2, 3, 7, 15, 31, 63, 127):
+                delta = expected - (second - mean**2)
+                column = int(np.abs(delta).argmax())
+                extra_out, extra_in = _targeted_pairs(pool, chosen, spare, stats, column, delta[column] * scale[column])
+                out = np.concatenate([out, extra_out])
+                incoming = np.concatenate([incoming, extra_in])
             old = (pool.rows[chosen[out]] - stats.mean_) / root
             new = (pool.rows[spare[incoming]] - stats.mean_) / root
             means = mean + (new - old) / size
@@ -180,7 +278,9 @@ def _verify(pool, chosen, stats, scale, columns):
     sample = StandardScaler()
     _update(sample, pool.rows[chosen])
     expected = stats.var_ / scale
-    difference = np.abs(sample.var_ / scale - expected)
+    assert sample.var_ is not None
+    observed = sample.var_ / scale
+    difference = np.abs(observed - expected)
     total = expected.sum()
     loss = difference.sum()
     if loss == 0:
@@ -195,6 +295,16 @@ def _verify(pool, chosen, stats, scale, columns):
         limiting_feature=str(columns[i]),
         limiting_index=i,
         limiting_error_share=float(difference[i] / loss),
+        top_errors=[
+            dict(
+                feature=str(columns[j]),
+                error_share=float(difference[j] / loss),
+                expected=float(expected[j]),
+                observed=float(observed[j]),
+            )
+            for j in np.argsort(-difference, kind="stable")[:5]
+            if difference[j] > 0
+        ],
     )
     if not result["passed"]:
         result["reason"] = "nonconstant class needs multiple rows" if len(chosen) == 1 else "variance outside tolerance"
@@ -210,10 +320,20 @@ def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
     def trial(key, size):
         if size not in cache[key]:
             pool = pools[key]
-            rng = np.random.default_rng([seeds[key], size])
-            chosen = _choose(pool, size, stats[key], scale, rng)
-            chosen = chosen[np.argsort(pool.positions[chosen])]
-            result = _verify(pool, chosen, stats[key], scale, columns)
+            # Quantile swaps and seeded random swaps can settle in different
+            # local minima. Retain the better measured result for each quota.
+            best_error = np.inf
+            for targeted in (True, False):
+                rng = np.random.default_rng([seeds[key], size])
+                indices = _choose(pool, size, stats[key], scale, rng, targeted=targeted)
+                indices = indices[np.argsort(pool.positions[indices])]
+                check = _verify(pool, indices, stats[key], scale, columns)
+                error = check["relative_error"]
+                if targeted or error is not None and error < best_error:
+                    chosen, result = indices, check
+                    best_error = error if error is not None else np.inf
+                if check["passed"] or size <= 1:
+                    break
             label = None if key is None else str(key)
             cache[key][size] = (chosen, dict(label=label, population=counts[key], selected=size, **result))
         return cache[key][size]
@@ -248,7 +368,22 @@ def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
         if first_pass is not None and first_pass > sizes[0]:
             proposal = max(proposal, (first_pass * n + count // 2) // count)
 
-    for size in sorted(set(targets + [min(proposal, limit)])):
+    # A nearly qualified class may need only a small increase rather than
+    # doubling. Interpolate within the first failed bracket using observed
+    # errors. These are extra probes, never a substitute for testing the cap.
+    extra = set()
+    for left, right in zip(targets, targets[1:]):
+        allocation = _quotas(counts, left)
+        checks = [cache[k].get(q) for k, q in allocation.items()]
+        if any(c is None for c in checks):
+            break
+        errors = [c[1]["relative_error"] for c in checks if c is not None]
+        if all(e is not None for e in errors) and 0.01 < max(errors) < 0.02:
+            increase = int(np.ceil(left * (max(errors) / 0.01 - 1)))
+            if left + increase < right:
+                extra.add(left + increase)
+                break
+    for size in sorted(set(targets + [min(proposal, limit)]) | extra):
         print(f"[t-SNE] candidate={size}/{n} limit={limit}", flush=True)
         picks = {}
         classes: list[dict] = []
@@ -298,7 +433,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
         selected=0,
         population=0,
         seed=seed,
-        selection="class quota probes, stratified squared radius and feature-guided variance swaps",
+        selection="class quota probes, stratified squared radius and feature quantile variance swaps",
     )
     first = (hashlib.sha256(), hashlib.sha256())
     second = (hashlib.sha256(), hashlib.sha256())
@@ -335,6 +470,12 @@ def sample_stream(batches, initial, seed, record, max_rows):
     record.update(population=n, effective_limit=limit)
     assert overall.var_ is not None
     scale = np.where(overall.var_ > 0, overall.var_, 1.0)
+    target = min(limit, max(initial, len(stats)))
+    lower = _quota_bounds(counts, stats, limit, record)
+    if lower > limit:
+        _reject_quotas(counts, target, limit, record)
+        return None, None
+    target = max(target, lower)
     random_rows = random.Random(seed)
     rng = np.random.default_rng(seed)
     pools = {k: _Pool(count, (count * limit + n - 1) // n, len(columns), random_rows) for k, count in counts.items()}
@@ -358,7 +499,6 @@ def sample_stream(batches, initial, seed, record, max_rows):
             raise ValueError("Population changed between t-SNE passes")
         pool.prepare(rng, stats[key].mean_, scale)
 
-    target = min(limit, max(initial, len(stats)))
     picks = _search(counts, pools, stats, scale, columns.map(str), target, limit, seed, record)
     if picks is None:
         record["reason"] = "No tested proportional sample met 99% for every class within the row limit"

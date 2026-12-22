@@ -10,12 +10,15 @@ import pandas as pd
 import sklearn
 
 from utils.descriptor_sampling import _quotas
+from utils.descriptor_statistics import resolve_label
 from utils.label_detection import detect_label
 
 # e312d3e6: SHA-256 of the concatenated binary SHA-256 digests of dataset_descriptor.py,
 # utils/descriptor_{checkpoint,statistics,sampling}.py (in that order).
 _LEGACY = "650c4ba13e9a5a4954ccf120c861020751ec01fe16b56557723b2ac9507fe8e9"
-_NEW_SETTINGS = ("retry_skipped", "dataset_labels", "benign_labels", "dataset_tsne")
+# 08ce031a additionally covered descriptor_{groups,neighbors,retry}.
+_DETERMINISTIC = "6cf1667190e992822eeee38ea8285507f292fa06a3ebce3c1deb7f0603a414ea"
+_NEW_SETTINGS = ("retry_skipped", "dataset_labels", "benign_labels", "dataset_tsne", "tsne_drop_empty_columns")
 
 
 def _verified_sample(record, ceiling):
@@ -57,20 +60,31 @@ def _previous_settings(section, record, code_digest):
     """Reconstruct only the allowed config differences. Never trust a key from disk."""
     previous = dict(section, tsne_max_samples=record["tsne_max_samples"])
     implementation = record["implementation_sha256"]
-    if implementation == _LEGACY:
+    if implementation in (_LEGACY, _DETERMINISTIC):
         # Earlier scans could include a secondary target among numeric predictors.
         features = record["features"]
         if not isinstance(features, list) or not features or not all(isinstance(c, str) for c in features):
             return
-        if not detect_label(features):
-            yield {k: v for k, v in previous.items() if k not in _NEW_SETTINGS}
+        if detect_label(features) or any(resolve_label([name]) for name in features):
+            return
+    if implementation == _LEGACY:
+        yield {k: v for k, v in previous.items() if k not in _NEW_SETTINGS}
+    elif implementation == _DETERMINISTIC:
+        # A successful projection necessarily had usable rows, so the new
+        # zero-row fallback cannot change it. Larger budgets preserve the
+        # original 4096 MiB scan boundaries. Verify the old key in full.
+        previous.pop("tsne_drop_empty_columns", None)
+        for retry in (True, False):
+            yield dict(previous, retry_skipped=retry)
+            if previous.get("descriptor_memory_mb", 0) > 4096:
+                yield dict(previous, retry_skipped=retry, descriptor_memory_mb=4096)
     elif implementation == code_digest:
         yield previous
         yield dict(previous, retry_skipped=False)
         yield {k: v for k, v in previous.items() if k != "retry_skipped"}
 
 
-def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented):
+def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented, *, header=None):
     """Reuse exact checkpoints normally. On explicit retry, keep compatible completed plots only."""
     result = checkpoint.load()
     section = cfg.get("dataset_descriptor", {})
@@ -80,6 +94,12 @@ def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, aug
         return None
     try:
         record = json.loads(checkpoint.metadata.read_bytes())
+        if record["implementation_sha256"] in (_LEGACY, _DETERMINISTIC):
+            if header is None and len(headers_map) == 1:
+                header = next(iter(headers_map.values()))
+            label = resolve_label(header or [], section.get("class_column_name", "Label"))
+            if not label or label != record["label_column"]:
+                return None
         versions = [np.__version__, pd.__version__, sklearn.__version__]
         if (
             record["status"] != "completed"

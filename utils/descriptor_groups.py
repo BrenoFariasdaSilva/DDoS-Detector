@@ -52,66 +52,91 @@ class _Group:
         self.manifest = manifest
         self.config = config
         self.descriptor = descriptor
-        self.streams = []
+        self.streams: list[Any] = []
         self.classes: set[str] = set()
-        self.mode: str
         self.features: list[str] = []
         self.reason = None
+        self.excluded: dict[str, dict[str, Any]] = {}
+        self.excluded_predictors: dict[str, list[str]] = {}
+        budgets = []
         for path, sha in manifest.items():
             stream = descriptor._DescriptorCSV(path, config, sha)
-            self.streams.append(stream)
+            budgets.append(stream.budget)
             if stream.label is None:
                 self.reason = f"Missing target in {path}. Configure dataset_labels"
                 break
-            if not stream.statistics(True) or not stream.schema.get("classes"):
-                self.reason = f"Empty cleaned data or excessive class cardinality in {path}"
+            stats = stream.statistics(True)
+            if stream.schema.get("excluded_empty_predictors"):
+                self.excluded_predictors[path] = stream.schema["excluded_empty_predictors"]
+            if stream.schema.get("target_issue"):
+                self.reason = f"{path}: {stream.schema['target_issue']}"
                 break
-            self.classes.update(map(str, stream.schema.pop("classes")))
+            if not stats or stream.schema.get("ambiguous_label") or stream.schema.get("label") != stream.label:
+                self.reason = f"Unverified target or missing statistics in {path}"
+                break
+            if stream.schema.get("too_many_classes"):
+                self.reason = f"Excessive class cardinality in {path}"
+                break
+            labels = stream.schema.pop("classes", None)
+            if stats.get("rows_after_preprocessing") == 0 and labels == []:
+                # Keep the input in the fingerprint. A later change can restore
+                # usable observations and must invalidate this group's cache.
+                self.excluded[path] = stream.schema["cleaning"]
+                print(f"[t-SNE] No cleaned rows in {path}: {self.excluded[path]}", flush=True)
+                continue
+            if not labels or not stream.population:
+                self.reason = f"Unverified class membership in {path}"
+                break
+            if self.streams and stream.label.casefold() != self.streams[0].label.casefold():
+                self.reason = f"Inconsistent target columns in {path}. Configure dataset_labels"
+                break
+            self.streams.append(stream)
+            self.classes.update(map(str, labels))
             if len(self.classes) > MAX_CLASSES or sum(len(c) for c in self.classes) > MAX_LABEL_CHARACTERS:
                 self.reason = "Combined class cardinality exceeds the descriptor limit"
                 break
             names = stream.predictors
             self.features = names if len(self.streams) == 1 else [c for c in self.features if c in names]
             if not self.features:
-                self.reason = "No common numeric predictors across all input files"
+                self.reason = "No common numeric predictors across all nonempty input files"
                 break
-        self.budget = min(stream.budget for stream in self.streams)
+        self.budget = min(budgets)
+        self.population = sum(stream.population for stream in self.streams)
+        if not self.reason and not self.population:
+            self.reason = "No cleaned rows across all inputs"
 
-    def sample(self, initial, seed, record):
+    def prepare(self, mode):
         benign = self.config["dataset_descriptor"].get("benign_labels", {}).get(self.name)
-        mapping, reason = _mapping(sorted(self.classes), self.mode, benign)
-        record.update(
+        self.mapping, reason = _mapping(sorted(self.classes), mode, benign)
+        self.details = dict(
             dataset=self.name,
-            mode=self.mode,
+            mode=mode,
             inputs=self.manifest,
-            class_mapping=mapping,
+            excluded_empty_inputs=self.excluded,
+            excluded_empty_predictors=self.excluded_predictors,
+            class_mapping=self.mapping,
             workspace_bytes=self.budget,
             targets=[s.label for s in self.streams],
+            features=self.features,
         )
-        if self.reason or reason:
-            record["reason"] = self.reason or reason
-            return None, None
+        if not self.reason or len(self.excluded) == len(self.manifest):
+            self.details["population"] = self.population
+        return self.reason or reason
+
+    def sample(self, initial, seed, record):
+        record.update(self.details)
 
         def batches():
             for stream in self.streams:
                 for frame, labels in stream.batches():
-                    mapped = labels.astype(str).map(mapping).rename("Label")
+                    mapped = labels.astype(str).map(self.mapping).rename("Label")
                     if mapped.isna().any():
                         raise ValueError("Class membership changed during dataset sampling")
                     yield frame.loc[:, self.features], mapped
 
-        width = len(self.features)
-        limit = self.descriptor._sample_limit(self.config, width, record)
-        if limit <= int(record["perplexity"]) + 1:
-            record["reason"] = "Insufficient workspace for dataset projection"
-            return None, None
-        population = sum(s.population for s in self.streams)
-        try:
-            self.descriptor._check_sample_budget(self.budget, min(limit, population), width)
-        except MemoryError as error:
-            record.update(memory_limited=True, reason=str(error))
-            return None, None
-        return self.descriptor.sample_stream(batches, initial, seed, record, limit)
+        return self.descriptor._sample_with_budget(
+            batches, initial, seed, record, self.config, self.budget, len(self.features), self.population
+        )
 
 
 def _reusable(cache, ceiling, retry):
@@ -119,10 +144,19 @@ def _reusable(cache, ceiling, retry):
     if result is None:
         return False
     info, _ = result
-    record = json.loads(cache.metadata.read_bytes())
-    if info["t-SNE Status"] == "completed":
-        return info["t-SNE Samples"] == record["selected"] and _verified_sample(record, ceiling)
-    return not retry and not record.get("memory_limited") and record["tsne_max_samples"] == ceiling
+    try:
+        record = json.loads(cache.metadata.read_bytes())
+        if info["t-SNE Status"] == "completed":
+            return info["t-SNE Samples"] == record["selected"] and _verified_sample(record, ceiling)
+        return (
+            not retry
+            and record["status"] == "skipped"
+            and bool(record["reason"])
+            and not record.get("memory_limited")
+            and record["tsne_max_samples"] == ceiling
+        )
+    except (IndexError, KeyError, OSError, TypeError, ValueError, RecursionError):
+        return False
 
 
 def run_group(name, paths, config, descriptor, *, complete=True):
@@ -147,7 +181,7 @@ def run_group(name, paths, config, descriptor, *, complete=True):
                     for artifact in (*cache.plots, cache.metadata):
                         if artifact.is_file():
                             artifact.replace(artifact.with_name(artifact.name + ".previous"))
-        return
+        return []
 
     def verify_inputs():
         if files != _sources(paths, config, descriptor) or any(
@@ -157,6 +191,8 @@ def run_group(name, paths, config, descriptor, *, complete=True):
 
     options = descriptor._tsne_options(config)
     group = None
+    records = []
+    code_digest = descriptor._descriptor_code_digest()
     section = config["dataset_descriptor"].copy()
     retry = section.pop("retry_skipped", False)
     section.pop("tsne_max_samples", None)
@@ -170,7 +206,7 @@ def run_group(name, paths, config, descriptor, *, complete=True):
             name,
             manifest,
             section,
-            descriptor._descriptor_code_digest(),
+            code_digest,
             np.__version__,
             pd.__version__,
             sklearn.__version__,
@@ -179,24 +215,49 @@ def run_group(name, paths, config, descriptor, *, complete=True):
         for mode in modes:
             logical = directory / f"{slug}_{mode}.csv"
             cache = FileCheckpoint(logical, directory / "group", identity, directory)
+            records.append(cache.metadata)
             if _reusable(cache, options["tsne_max_samples"], retry):
                 verify_inputs()
                 print(f"[DESCRIPTOR] Reusing verified {mode} dataset projection for {name}", flush=True)
                 continue
             if group is None:
                 group = _Group(name, manifest, config, descriptor)
-            group.mode = mode
+            reason = group.prepare(mode)
             info: dict[str, Any] = {}
             with TemporaryDirectory(dir=directory) as staging:
-                info["t-SNE Plot"] = descriptor.generate_tsne_plot(
-                    logical,
-                    stream=group,
-                    config=config,
-                    sample_size=2000,
-                    output_dir=staging,
-                    raise_on_failure=True,
-                    report_info=info,
-                )
+                if reason:
+                    # Record unsupported modes without launching the plot pipeline.
+                    print(f"[t-SNE] SKIPPED file={logical.stem} reason={reason}", flush=True)
+                    record = dict(
+                        options,
+                        **group.details,
+                        source=str(logical),
+                        implementation_sha256=code_digest,
+                        status="skipped",
+                        reason=reason,
+                        selected=0,
+                        attempts=[],
+                    )
+                    (Path(staging) / cache.metadata.name).write_text(
+                        json.dumps(record, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+                    )
+                    info = {
+                        "t-SNE Status": "skipped",
+                        "t-SNE Samples": 0,
+                        "t-SNE Reason": reason,
+                        "t-SNE Metadata": cache.metadata.name,
+                        "t-SNE Plot": (None, None),
+                    }
+                else:
+                    info["t-SNE Plot"] = descriptor.generate_tsne_plot(
+                        logical,
+                        stream=group,
+                        config=config,
+                        sample_size=2000,
+                        output_dir=staging,
+                        raise_on_failure=True,
+                        report_info=info,
+                    )
                 verify_inputs()
                 for plot in cache.plots:
                     if info["t-SNE Status"] == "completed":
@@ -207,3 +268,4 @@ def run_group(name, paths, config, descriptor, *, complete=True):
                 (Path(staging) / cache.metadata.name).replace(cache.metadata)
                 if not cache.save(info, []):
                     raise RuntimeError("Dataset projection artifacts incomplete")
+    return records
