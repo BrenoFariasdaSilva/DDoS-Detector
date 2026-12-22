@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "2013e1d4b0785444df7adf03f74b4a5b6bdb33c0"
+      "revision": "d2b56567c62b4e779050bb598d618903d1c76d54"
     }
   },
   "layout": {
@@ -487,23 +487,23 @@
       "id": "descriptor",
       "type": "backend",
       "label": "Dataset descriptor",
-      "sublabel": "File and dataset scans",
-      "detail": "Reads configured CSVs in chunks with dataset-specific labels. Supervised retries revisit skips and verify completed files. Optional dataset plots pool common numeric predictors across all paths for binary and multiclass sampling where labels support them.",
+      "sublabel": "File and pooled samples",
+      "detail": "Reads configured CSVs using verified labels. If no rows survive, an optional projection retry excludes only fully missing predictors. Pooled modes share common numeric fields, record empty inputs and skip unsupported label counts. Supervised retries can keep verified files.",
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4704,
-          "end_line": 4739
+          "line": 4755,
+          "end_line": 4810
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4141,
-          "end_line": 4155
+          "line": 2422,
+          "end_line": 2440
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 58,
-          "end_line": 102
+          "line": 61,
+          "end_line": 104
         }
       ]
     },
@@ -511,23 +511,23 @@
       "id": "diagnostics",
       "type": "database",
       "label": "Descriptor reports",
-      "sublabel": "Verified samples and plots",
-      "detail": "Both dimensions share a deterministic proportional sample. Each class must pass the 1% standardized variance error limit. Large samples share an approximate neighbor graph. Sampling JSON records skips. Pooled plots have independent checkpoints under the first dataset root.",
+      "sublabel": "Plots and sampling audit",
+      "detail": "Tests minimum class quotas before selecting rows. Searches expand within row and memory limits. Each class must meet the 1% standardized variance error limit for both views. JSON explains skips and feature errors. A consolidated CSV inventories current decisions, including reused results.",
       "sources": [
         {
-          "path": "utils/descriptor_sampling.py",
-          "line": 174,
-          "end_line": 203
-        },
-        {
           "path": "dataset_descriptor.py",
-          "line": 2253,
-          "end_line": 2274
+          "line": 2320,
+          "end_line": 2357
         },
         {
-          "path": "utils/descriptor_groups.py",
-          "line": 168,
-          "end_line": 209
+          "path": "utils/descriptor_sampling.py",
+          "line": 272,
+          "end_line": 308
+        },
+        {
+          "path": "utils/descriptor_summary.py",
+          "line": 36,
+          "end_line": 80
         }
       ]
     }
@@ -1057,19 +1057,19 @@
       "variant": "dashed",
       "citations": [
         {
+          "path": "utils/descriptor_statistics.py",
+          "line": 16,
+          "end_line": 50
+        },
+        {
           "path": "dataset_descriptor.py",
-          "line": 2393,
-          "end_line": 2407
+          "line": 2462,
+          "end_line": 2498
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 128,
-          "end_line": 153
-        },
-        {
-          "path": "dataset_descriptor.py",
-          "line": 4713,
-          "end_line": 4739
+          "line": 121,
+          "end_line": 141
         }
       ]
     },
@@ -1079,19 +1079,19 @@
       "label": "Save or reuse verified files",
       "citations": [
         {
-          "path": "utils/descriptor_sampling.py",
-          "line": 248,
-          "end_line": 268
+          "path": "utils/descriptor_retry.py",
+          "line": 87,
+          "end_line": 136
         },
         {
-          "path": "utils/descriptor_retry.py",
-          "line": 72,
-          "end_line": 116
+          "path": "utils/descriptor_groups.py",
+          "line": 224,
+          "end_line": 271
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2526,
-          "end_line": 2546
+          "line": 4790,
+          "end_line": 4810
         }
       ]
     }
