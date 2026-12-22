@@ -11,9 +11,7 @@ What this module does
     - Extracts metadata and summaries per file: sample/feature counts,
         feature types, missing values, detected label column and class
         distributions.
-    - Optionally generates a 2D t-SNE plot per file (`Data_Separability/`),
-        using class-aware downsampling with a default target of 2000 (config
-        in callers); small classes (default min 50) are preserved in full.
+    - Generates 2D and 3D t-SNE plots from one adaptive proportional sample.
     - Optionally computes cross-dataset compatibility reports comparing
         feature unions/intersections between dataset groups (`CROSS_DATASET_VALIDATE`).
 
@@ -28,10 +26,7 @@ Key defaults and globals
         parameter name differences across scikit-learn versions.
 
 Behavioral notes & guarantees
-    - Downsampling is class-aware: classes with >= `min_class_size` receive
-        at least `min_class_size` samples when possible; classes with fewer
-        samples are included entirely. Remaining budget is distributed
-        proportionally using a fractional remainder method.
+    - Check within-class variance before embedding. See downsample_with_class_awareness.
     - Numeric extraction tries `select_dtypes(include=["number"])` and
         attempts coercion of object/string columns to numeric when needed.
     - The script performs disk-space verification before writing large outputs.
@@ -49,7 +44,7 @@ Dependencies
 Limitations / TODO
     - Header detection and CSV parsing are pragmatic; malformed CSVs may
         require preprocessing.
-    - Add CLI flags for `sample_size`, `min_class_size`, `CROSS_DATASET_VALIDATE`.
+    - Add CLI flags for `sample_size`, `CROSS_DATASET_VALIDATE`.
     - Consider structured logging instead of printing/redirecting stdout.
 """
 
@@ -1751,84 +1746,9 @@ def fill_replace_and_drop(numeric_df):
         raise  # Re-raise to preserve original failure semantics
 
 
-def compute_initial_alloc(counts, min_per_class):
-    """
-    Compute initial per-class allocations capped by `min_per_class`.
-
-    This function computes the initial allocation for each class as the
-    minimum of the class count and the requested `min_per_class` value and
-    returns the allocation mapping together with the sum of those values.
-
-    :param counts: pandas Series with per-class counts
-    :param min_per_class: preferred minimum samples per class
-    :return: Tuple (initial_alloc dict, s_min int)
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        initial = {
-            c: min(int(counts[c]), int(min_per_class)) for c in counts.index
-        }  # Compute min(count, min_per_class)
-        s = sum(initial.values())  # Sum of initial allocations
-
-        return initial, s  # Return tuple (initial_alloc, s_min)
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
-
-
-def allocate_with_min(initial_alloc, counts, max_samples):
-    """
-    Distribute remaining capacity after satisfying per-class minima.
-
-    Starting from `initial_alloc` (which already enforces per-class minima),
-    this function distributes the remaining available capacity proportionally
-    to classes that still have unused samples. It performs integer flooring
-    and then distributes leftover units according to fractional remainders
-    to produce a final integer allocation per class.
-
-    :param initial_alloc: dict mapping class -> allocated minima
-    :param counts: pandas Series with per-class counts
-    :param max_samples: total maximum samples to allocate
-    :return: dict mapping class -> final allocation
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        alloc = dict(initial_alloc)  # Start with initial allocations
-        remaining_local = max_samples - sum(initial_alloc.values())  # Remaining capacity after minima
-        rem_avail_local = {c: max(0, int(counts[c]) - alloc[c]) for c in counts.index}  # Remaining available per class
-        total_rem_avail_local = sum(rem_avail_local.values())  # Total remaining available
-
-        if total_rem_avail_local > 0 and remaining_local > 0:  # Only proceed if there is capacity to distribute
-            float_add_local = {
-                c: remaining_local * rem_avail_local[c] / total_rem_avail_local for c in counts.index
-            }  # Proportional fractional add
-            add_alloc_local = {c: int(float_add_local[c]) for c in counts.index}  # Base integer additional allocation
-            assigned_local = sum(add_alloc_local.values())  # Sum of base additional allocations
-            leftover_local = remaining_local - assigned_local  # Leftover after flooring
-            remainders_local = sorted(
-                counts.index, key=lambda c: (float_add_local[c] - add_alloc_local[c]), reverse=True
-            )  # Order by fractional remainder
-
-            for c in remainders_local:  # Distribute leftover one-by-one
-                if leftover_local <= 0:  # Stop when no leftover remains
-                    break  # Exit distribution
-                if add_alloc_local[c] < rem_avail_local[c]:  # Only add if class can accept more
-                    add_alloc_local[c] += 1  # Increment allocation for this class
-                    leftover_local -= 1  # Decrease leftover count
-            for c in counts.index:  # Finalize allocations applying available caps
-                alloc[c] += min(add_alloc_local.get(c, 0), rem_avail_local[c])  # Cap addition by remaining available
-
-        return alloc  # Return finalized allocations
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
-
-
 def proportional_alloc(counts, max_samples):
     """
-    Compute a proportional allocation across classes when minima cannot be met.
+    Compute a proportional allocation across classes by largest remainder.
 
     This function computes a proportional distribution of `max_samples` across
     classes according to their relative counts. It floors fractional values
@@ -1871,46 +1791,6 @@ def proportional_alloc(counts, max_samples):
         raise  # Re-raise to preserve original failure semantics
 
 
-def sample_indices_from_alloc(labels, allocations, random_state):
-    """
-    Draw indices from `labels` according to `allocations` using `random_state`.
-
-    For each class in `allocations`, this function selects the requested number
-    of indices without replacement (or all available indices if the
-    allocation exceeds availability). The selection is reproducible via the
-    provided `random_state`.
-
-    :param labels: pandas Series with class labels
-    :param allocations: dict mapping class -> number of samples to draw
-    :param random_state: integer seed for RNG reproducibility
-    :return: list of sampled row indices
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        rng_local = np.random.RandomState(random_state)  # RNG for reproducibility
-        sampled_indices_local = []  # Container for sampled indices
-
-        for cls in allocations:  # Iterate classes in allocation order
-            cls_idx_local = labels[labels == cls].index.to_list()  # Indices belonging to the class
-            k_local = allocations.get(cls, 0)  # Number to sample for this class
-
-            if k_local <= 0:  # Skip when zero allocation
-                continue  # Continue to next class
-
-            if k_local >= len(cls_idx_local):  # If allocation exceeds availability
-                sampled_local = cls_idx_local  # Take all available indices
-            else:  # Otherwise sample without replacement
-                sampled_local = list(rng_local.choice(cls_idx_local, size=k_local, replace=False))  # Draw random sample
-
-            sampled_indices_local.extend(sampled_local)  # Append sampled indices
-
-        return sampled_indices_local  # Return list of sampled indices
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
-
-
 def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_state=42):
     """
     Load CSV dataset, clean it, extract numeric features, optionally downsample,
@@ -1918,7 +1798,7 @@ def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_
 
     :param filepath: path to CSV file
     :param low_memory: whether to use low-memory mode when loading CSV
-    :param sample_size: maximum number of rows to keep (downsampling threshold)
+    :param sample_size: initial sampling target
     :param random_state: random seed for reproducibility
     :return: tuple (numeric_df, labels) or (None, None) on failure
     """
@@ -1928,46 +1808,11 @@ def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_
         if df is None:  # If loading failed
             return None, None  # Abort
 
-        cleaned = preprocess_dataframe(df, remove_zero_variance=False)  # Basic cleaning
-        if cleaned is None:  # If cleaning failed
-            del df  # Release the loaded DataFrame before returning from failed cleaning path
-            return None, None  # Abort
-
-        numeric_df = coerce_numeric_columns(cleaned)  # Extract numeric features
-        if numeric_df is None:  # If extraction failed
-            del cleaned  # Release cleaned DataFrame before returning from failed extraction path
-            del df  # Release original DataFrame before returning from failed extraction path
-            return None, None  # Abort
-
-        numeric_df = fill_replace_and_drop(numeric_df)  # Clean numeric frame
-        if numeric_df is None:  # If cleaning failed
-            del cleaned  # Release cleaned DataFrame before returning from failed numeric cleanup path
-            del df  # Release original DataFrame before returning from failed numeric cleanup path
-            return None, None  # Abort
-
-        if numeric_df.shape[0] == 0 or numeric_df.shape[1] == 0:  # No numeric data
-            del numeric_df  # Release empty numeric DataFrame before returning
-            del cleaned  # Release cleaned DataFrame before returning
-            del df  # Release original DataFrame before returning
-            return None, None  # Abort
-
-        label_col = detect_label_column(cleaned.columns)  # Detect label column
-        labels = cleaned[label_col] if label_col in cleaned.columns else None  # Extract labels if present
-
-        if numeric_df.shape[0] > sample_size:  # Downsample if too many rows
-            numeric_df, labels = downsample_with_class_awareness(
-                numeric_df, labels, sample_size, random_state
-            )  # Class-aware downsampling
-
-        del cleaned  # Release cleaned DataFrame after deriving numeric frame and labels
-        del df  # Release original DataFrame after deriving numeric frame and labels
-        gc.collect()  # Trigger garbage collection after releasing large intermediate DataFrames
-
-        return numeric_df, labels  # Return numeric DataFrame and labels
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+        return prepare_numeric_dataset_from_df(df, sample_size, random_state)
+    except Exception as e:
+        print(str(e))
+        send_exception_via_telegram(type(e), e, e.__traceback__)
+        raise
 
 
 def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
@@ -1975,7 +1820,7 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
     Prepare numeric DataFrame and labels from an already-loaded DataFrame.
 
     :param df: Pandas DataFrame to prepare numeric features from.
-    :param sample_size: Maximum number of rows to keep after optional downsampling.
+    :param sample_size: Initial sampling target.
     :param random_state: Random seed for reproducible downsampling.
     :return: Tuple of (numeric_df, labels) or (None, None) on failure.
     """
@@ -1990,7 +1835,9 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
         if cleaned is None:  # Verify preprocessing did not fail
             return None, None  # Abort if preprocessing produced no valid output
 
-        numeric_df = coerce_numeric_columns(cleaned)  # Extract or coerce numeric columns from cleaned DataFrame
+        label_col = detect_label_column(cleaned.columns)
+        labels = cleaned.pop(label_col) if label_col in cleaned.columns else None
+        numeric_df = coerce_numeric_columns(cleaned)
         if numeric_df is None:  # Verify coercion did not fail
             del cleaned  # Release cleaned DataFrame before returning from failed coercion path
             return None, None  # Abort when no numeric columns could be obtained
@@ -2008,9 +1855,6 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
             del numeric_df  # Release empty numeric DataFrame before returning
             del cleaned  # Release cleaned DataFrame before returning
             return None, None  # Abort when no usable rows or columns remain
-
-        label_col = detect_label_column(cleaned.columns)  # Detect label column from cleaned DataFrame columns
-        labels = cleaned[label_col] if label_col in cleaned.columns else None  # Extract labels when column is present
 
         if numeric_df.shape[0] > sample_size:  # Verify whether downsampling is required
             numeric_df, labels = downsample_with_class_awareness(
@@ -2054,189 +1898,65 @@ def scale_features(numeric_df):
         raise  # Re-raise to preserve original failure semantics
 
 
-def allocate_remaining_budget(counts, allocations, remaining_budget):
-    """
-    Function to distribute remaining budget among classes proportionally,
-    using the fractional remainder method.
-
-    :param counts: pandas Series of class counts
-    :param allocations: dict of current allocations
-    :param remaining_budget: number of samples left to allocate
-    :return: dict of updated allocations including remaining budget
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        extras = {
-            cls: max(0, int(counts[cls]) - allocations.get(cls, 0)) for cls in counts.index
-        }  # Extra samples available per class
-        total_extras = sum(extras.values())  # Total extra samples available
-
-        if total_extras > 0:  # Only proceed if there are extras to allocate
-            float_alloc = {
-                cls: remaining_budget * extras[cls] / total_extras for cls in extras
-            }  # Fractional allocation
-            base_alloc = {cls: int(float_alloc[cls]) for cls in float_alloc}  # Base integer allocation
-
-            assigned = sum(base_alloc.values())  # Sum of base allocations
-            leftover = remaining_budget - assigned  # Leftover samples to distribute
-
-            remainders = sorted(
-                extras.keys(), key=lambda c: (float_alloc[c] - base_alloc[c]), reverse=True
-            )  # Order by fractional remainder
-            for cls in remainders:  # Distribute leftover samples
-                if leftover <= 0:  # Stop when no leftover remains
-                    break  # Exit loop
-                if base_alloc.get(cls, 0) < extras.get(cls, 0):  # Only allocate if class can accept more
-                    base_alloc[cls] = base_alloc.get(cls, 0) + 1  # Increment allocation for this class
-                    leftover -= 1  # Decrease leftover count
-
-            for cls in counts.index:  # Finalize allocations applying available caps
-                allocations[cls] = min(
-                    int(counts[cls]), allocations.get(cls, 0) + base_alloc.get(cls, 0)
-                )  # Cap addition by remaining available
-
-        return allocations  # Return updated allocations
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
-
-
-def compute_class_aware_allocations(labels, sample_size, min_class_size=50):
-    """
-    Compute per-class sample allocations that preserve class distribution while
-    ensuring small classes (< min_class_size) are fully included.
-
-    Strategy:
-    - Classes with fewer than min_class_size samples: include all samples
-    - Remaining budget: distribute proportionally among larger classes
-    - Use fractional remainder method to allocate leftover samples fairly
-
-    :param labels: pandas Series containing class labels
-    :param sample_size: maximum total samples to allocate
-    :param min_class_size: threshold below which all class samples are included
-    :return: dict mapping class -> number of samples to select
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        counts = labels.value_counts()  # Get per-class counts
-
-        allocations = {
-            cls: min(int(cnt), int(min_class_size)) for cls, cnt in counts.items()
-        }  # Initial allocations for small classes
-
-        remaining_budget = int(sample_size - sum(allocations.values()))  # Remaining samples to allocate
-
-        if remaining_budget > 0:  # If there is remaining budget
-            allocations = allocate_remaining_budget(
-                counts, allocations, remaining_budget
-            )  # Distribute remaining budget
-
-        total_alloc = sum(allocations.values())  # Total allocated samples
-        if total_alloc > sample_size:  # Safety verification to reduce overallocation
-            sorted_by_alloc = sorted(
-                allocations.items(), key=lambda x: x[1], reverse=True
-            )  # Sort classes by allocation descending
-            i = 0  # Index for iteration
-            while total_alloc > sample_size and i < len(sorted_by_alloc):  # While overallocation exists
-                cls, cur = sorted_by_alloc[i]  # Current class and its allocation
-                reducible = cur - min(
-                    int(counts[cls]), int(min_class_size)
-                )  # Amount that can be reduced without violating minima
-                if reducible > 0:  # If there is reducible allocation
-                    remove = min(reducible, total_alloc - sample_size)  # Amount to remove
-                    allocations[cls] -= remove  # Reduce allocation
-                    total_alloc -= remove  # Update total allocation
-                i += 1  # Move to next class
-
-        return allocations  # Return finalized allocations
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
-
-
-def sample_by_class_allocation(labels, allocations, random_state):
-    """
-    Sample row indices according to per-class allocations.
-
-    For each class, randomly selects the allocated number of samples without
-    replacement. If allocation exceeds available samples for a class, all
-    samples from that class are included.
-
-    :param labels: pandas Series containing class labels
-    :param allocations: dict mapping class -> number of samples to select
-    :param random_state: seed for reproducible random sampling
-    :return: list of selected row indices
-    """
-
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        selected_idx = []  # Container for selected indices
-        rng = np.random.RandomState(random_state)  # RNG for reproducibility
-
-        for cls, k in allocations.items():  # Iterate allocations per class
-            idxs = labels[labels == cls].index.to_list()  # All indices for this class
-            if k >= len(idxs):  # If allocation >= available samples
-                sampled_local = idxs  # Take all available indices
-            else:  # Otherwise
-                sampled_local = list(
-                    rng.choice(idxs, size=k, replace=False)
-                )  # Randomly choose k indices without replacement
-            selected_idx.extend(sampled_local)  # Append sampled indices to selection
-
-        return selected_idx  # Return the final list of indices
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+def _population_variance(features, positions):
+    """Accumulate population variance without copying a whole class into memory."""
+    scaler = StandardScaler()
+    for start in range(0, len(positions), 16384):
+        scaler.partial_fit(features.iloc[positions[start : start + 16384]].to_numpy(dtype=np.float64))
+    if not np.isfinite(scaler.var_).all():
+        raise ValueError("Cannot verify t-SNE variance with non-finite statistics")
+    return scaler.var_
 
 
 def downsample_with_class_awareness(numeric_df, labels, sample_size, random_state):
+    """Grow a seeded proportional sample until every class meets the variance target.
+
+    Use population variances in units standardized by the entire cleaned dataset.
+    Sum absolute errors across features so overestimates cannot offset omissions.
+    A class with no variation must still appear. Unlabeled data forms one group.
+    The full dataset always qualifies. This test makes no claim about the embedding.
     """
-    Downsample dataset while preserving class distribution and ensuring
-    small classes (< 50 samples) are fully represented.
+    if sample_size < 1:
+        raise ValueError("Initial t-SNE sample size must be positive")
+    n = len(numeric_df)
+    if n <= sample_size:
+        return numeric_df, labels
 
-    Falls back to random sampling if class-aware sampling fails or labels
-    are unavailable.
+    if labels is None:
+        groups = {0: np.arange(n)}
+    else:
+        groups = labels.groupby(labels, sort=False, observed=True, dropna=False).indices
+    counts = pd.Series({key: len(rows) for key, rows in groups.items()})
+    rng = np.random.default_rng(random_state)
+    order = {key: rng.permutation(rows) for key, rows in groups.items()}
 
-    :param numeric_df: DataFrame containing numeric features
-    :param labels: pandas Series with class labels (or None)
-    :param sample_size: target number of samples after downsampling
-    :param random_state: seed for reproducible sampling
-    :return: tuple (downsampled numeric_df, downsampled labels or None)
-    """
+    global_var = _population_variance(numeric_df, np.arange(n))
+    scale = np.where(global_var > 0, global_var, 1.0)
+    reference = {
+        key: _population_variance(numeric_df, rows) / scale for key, rows in groups.items()
+    }
+    target = max(sample_size, len(groups))
+    while target < n:
+        quotas = proportional_alloc(counts, target)
+        for key, size in quotas.items():
+            if size == 0:
+                break
+            if size == counts[key]:
+                continue
+            actual = _population_variance(numeric_df, order[key][:size]) / scale
+            expected = reference[key]
+            error = np.abs(actual - expected).sum()
+            if not error <= 0.01 * expected.sum():
+                break
+        else:
+            chosen = np.concatenate([order[key][:size] for key, size in quotas.items()])
+            sampled_labels = None if labels is None else labels.iloc[chosen].reset_index(drop=True)
+            return numeric_df.iloc[chosen].reset_index(drop=True), sampled_labels
 
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        if labels is None:  # No labels available -> random sampling
-            return (
-                numeric_df.sample(n=sample_size, random_state=random_state),
-                None,
-            )  # Return random sample and no labels
+        # Variance error need not be monotonic, so test each candidate directly.
+        target = min(n, target * 2)
 
-        try:  # Try class-aware downsampling
-            allocations = compute_class_aware_allocations(
-                labels, sample_size, min_class_size=50
-            )  # Compute per-class allocations
-            selected_idx = sample_by_class_allocation(
-                labels, allocations, random_state
-            )  # Sample indices per allocations
-
-            if not selected_idx:  # If selection failed or empty
-                return numeric_df.sample(n=sample_size, random_state=random_state), None  # Fallback to random sampling
-
-            return (
-                numeric_df.loc[selected_idx].reset_index(drop=True),
-                labels.loc[selected_idx].reset_index(drop=True),
-            )  # Return downsampled DataFrame and labels
-        except Exception:  # On any error, fallback to random sampling
-            return (
-                numeric_df.sample(n=sample_size, random_state=random_state),
-                None,
-            )  # Return random sample and no labels
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return numeric_df, labels
 
 
 def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, random_state=42):
@@ -2264,7 +1984,7 @@ def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, rando
             "n_components": n_components,
             "perplexity": perplexity,
             "random_state": random_state,
-            "init": "pca",
+            "init": "pca" if X.shape[1] >= n_components and np.any(np.ptp(X, axis=0)) else "random",
         }  # Base t-SNE args
         if "n_iter" in sig:  # Verifies for n_iter parameter
             tsne_kwargs["n_iter"] = n_iter  # Set n_iter if supported
@@ -2525,14 +2245,12 @@ def generate_tsne_plot(
     downsampling (if needed), computes 2D and 3D t-SNE embeddings, and saves both
     as PNG scatter plots with per-class coloring (if labels are detected).
 
-    Downsampling strategy:
-    - Classes with < 50 samples: all samples included
-    - Larger classes: sampled proportionally to preserve distribution
-    - Falls back to random sampling if class detection fails
+    Grow the initial target until proportional sampling meets the per-class
+    variance tolerance, up to the full cleaned dataset.
 
     :param filepath: path to CSV file
     :param low_memory: whether to use low-memory mode when loading CSV
-    :param sample_size: maximum number of rows to embed (reduces computation time)
+    :param sample_size: initial total sample size before adaptive growth
     :param perplexity: t-SNE perplexity parameter (typically 5-50)
     :param n_iter: number of t-SNE optimization iterations
     :param random_state: random seed for reproducible results
@@ -2547,6 +2265,7 @@ def generate_tsne_plot(
         )  # Output start message for t-SNE generation
 
         try:  # Main try-catch block for overall failure handling
+            sample_size = max(sample_size, int(perplexity) + 2, 4)
             if df is not None:  # Verify whether a pre-loaded DataFrame was provided by the caller
                 numeric_df, labels = prepare_numeric_dataset_from_df(
                     df, sample_size=sample_size, random_state=random_state
