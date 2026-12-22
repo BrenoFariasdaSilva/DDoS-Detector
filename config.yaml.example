@@ -1127,6 +1127,9 @@ dataset_descriptor:
   # Constant classes require exact agreement. Unlabeled files use overall variance.
   # Data_Separability/TSNE_sampling_<stem>.json records attempts and any skip.
   # The cap bounds embedding rows. Full input statistics can still require substantial RAM.
+  # Stream CSV statistics and two sampling scans. Quarter of available RAM at most.
+  # Soft workspace target in MiB, excluding imports and native library allocations.
+  descriptor_memory_mb: 4096
   tsne_max_samples: 50000
   tsne_max_iter: 1000
   tsne_jobs: 1
@@ -1142,7 +1145,7 @@ dataset_descriptor:
   compute_class_distribution: true # Compute per-class counts and proportions
   compute_feature_statistics: true # Compute feature-level summary statistics
   round_decimals: 4 # Number of decimal places for floats
-  batch_threshold_gb: null # Threshold in GB to enable batch loading for large CSVs (null = always load whole file)
+  batch_threshold_gb: null # Optional smaller CSV chunk target in GiB. Null selects automatic chunk sizing.
   datasets: # Dictionary containing dataset paths
     CAIDA-2007:
     - "./Datasets/CAIDA 2007/Converted/"
