@@ -8,6 +8,40 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 
+def _fixed_batches(batches):
+    """Normalize reduction order and tie breaking independently of CSV chunk sizes."""
+    columns = None
+    used = 0
+    for frame, labels in batches():
+        if frame.empty:
+            continue
+        if columns is None:
+            columns = frame.columns
+            capacity = max(1, min(16384, 2**20 // len(columns)))
+            data: np.ndarray = np.empty((capacity, len(columns)), dtype=np.float64)
+            labeled = labels is not None
+            name = labels.name if labeled else None
+            targets: np.ndarray = np.empty(capacity, dtype=object)
+        if not columns.equals(frame.columns) or labeled != (labels is not None):
+            raise ValueError("Inconsistent t-SNE schema")
+        if labeled and (len(labels) != len(frame) or labels.name != name or labels.isna().any()):
+            raise ValueError("Cleaned labels must be present for every row")
+        start = 0
+        while start < len(frame):
+            take = min(capacity - used, len(frame) - start)
+            block = slice(start, start + take)
+            data[used : used + take] = frame.iloc[block].to_numpy(dtype=np.float64)
+            if labeled:
+                targets[used : used + take] = labels.iloc[block].to_numpy()
+            used += take
+            start += take
+            if used == capacity:
+                yield pd.DataFrame(data, columns=columns), pd.Series(targets, name=name) if labeled else None
+                used = 0
+    if used:
+        yield pd.DataFrame(data[:used], columns=columns), pd.Series(targets[:used], name=name) if labeled else None
+
+
 def _groups(frame, labels):
     if labels is None:
         return {None: np.arange(len(frame))}
@@ -37,10 +71,16 @@ class _Pool:
         self.seen = 0
         self.tail_size = min(8, quota, count - size)
         self.tail = np.empty((0, width))
-        self.tail_positions = np.empty(0, dtype=np.int64)
+        self.tail_positions: np.ndarray = np.empty(0, dtype=np.int64)
         self.energy = np.empty(0)
+        # Also retain a row per influential feature. A rare flag can be
+        # invisible among the highest joint energies from correlated columns.
+        self.width = min(width, 128, quota, count - size)
+        self.extreme = np.empty((self.width, width))
+        self.extreme_positions = np.empty(self.width, dtype=np.int64)
+        self.maximum = np.full(self.width, -np.inf)
 
-    def add(self, values, positions, mean, scale):
+    def add(self, values, positions, stats, scale):
         start, end = self.ordinals.searchsorted([self.seen, self.seen + len(values)])
         local = self.ordinals[start:end] - self.seen
         self.seen += len(values)
@@ -48,8 +88,16 @@ class _Pool:
         self.positions[start:end] = positions[local]
         if self.tail_size and len(local) != len(values):
             # Keep extremes outside the random pool so no row can appear twice.
-            scores = ((values - mean) ** 2 / scale).sum(axis=1)
-            scores[local] = -np.inf
+            energy = (values - stats.mean_) ** 2 / scale
+            energy[local] = -np.inf
+            columns = np.argsort(-stats.var_ / scale, kind="stable")[: self.width]
+            indices = energy[:, columns].argmax(axis=0)
+            maxima = energy[indices, columns]
+            update = maxima > self.maximum
+            self.extreme[update] = values[indices[update]]
+            self.extreme_positions[update] = positions[indices[update]]
+            self.maximum[update] = maxima[update]
+            scores = energy.sum(axis=1)
             take = min(self.tail_size, len(values) - len(local))
             idx = np.argpartition(scores, -take)[-take:]
             scores = np.concatenate([self.energy, scores[idx]])
@@ -64,8 +112,14 @@ class _Pool:
         energy = ((self.rows - mean) ** 2 / scale).sum(axis=1)
         self.order = shuffled[np.argsort(energy[shuffled], kind="stable")]
         if self.tail_size:
-            self.rows = np.vstack([self.rows, self.tail])
-            self.positions = np.concatenate([self.positions, self.tail_positions])
+            positions, idx = np.unique(np.concatenate([self.tail_positions, self.extreme_positions]), return_index=True)
+            self.rows = np.vstack([self.rows, np.vstack([self.tail, self.extreme])[idx]])
+            self.positions = np.concatenate([self.positions, positions])
+            self.tail_size = len(idx)
+        # When an extreme occurs about once per m rows, a sample near a
+        # multiple of m can match its contribution where geometric growth fails.
+        peak = np.maximum(abs(self.rows.max(axis=0) - mean), abs(self.rows.min(axis=0) - mean))
+        self.peak = peak**2
 
 
 def _choose(pool, size, stats, scale, rng):
@@ -75,27 +129,32 @@ def _choose(pool, size, stats, scale, rng):
     quotas unchanged. Recompute actual population variances before accepting.
     """
     if not size:
-        return np.empty(0, dtype=int), None
+        return np.empty(0, dtype=int)
     if size == stats.n_samples_seen_:
-        return np.arange(size), 0.0
+        return np.arange(size)
     chosen = pool.order[(2 * np.arange(size) + 1) * len(pool.order) // (2 * size)]
     expected = stats.var_ / scale
     total = expected.sum()
     if total > 0 and size > 1:
-        x = (pool.rows - stats.mean_) / np.sqrt(scale)
-        selected = x[chosen]
+        root = np.sqrt(scale)
+        selected = (pool.rows[chosen] - stats.mean_) / root
         mean = selected.mean(axis=0)
         second = np.square(selected).mean(axis=0)
-        spare = np.setdiff1d(np.arange(len(x)), chosen, assume_unique=True)
-        for _ in range(64):
+        spare = np.setdiff1d(np.arange(len(pool.rows)), chosen, assume_unique=True)
+        # Include the largest selected contributors when replacing outliers.
+        influential = np.unique((selected**2).argmax(axis=0))[:128]
+        stalled = 0
+        for _ in range(256):
             loss = np.abs(second - mean**2 - expected).sum()
             if loss <= 0.01 * total:
                 break
             out = rng.integers(size, size=256)
             incoming = rng.integers(len(spare), size=256)
+            out[-len(influential) :] = influential
             # Include high-leverage alternatives even for large populations.
             incoming[: pool.tail_size] = np.arange(len(spare) - pool.tail_size, len(spare))
-            old, new = x[chosen[out]], x[spare[incoming]]
+            old = (pool.rows[chosen[out]] - stats.mean_) / root
+            new = (pool.rows[spare[incoming]] - stats.mean_) / root
             means = mean + (new - old) / size
             seconds = second + (new**2 - old**2) / size
             losses = np.abs(seconds - means**2 - expected).sum(axis=1)
@@ -104,13 +163,109 @@ def _choose(pool, size, stats, scale, rng):
                 i, j = out[best], incoming[best]
                 chosen[i], spare[j] = spare[j], chosen[i]
                 mean, second = means[best], seconds[best]
+                stalled = 0
+            else:
+                stalled += 1
+                if stalled == 12:
+                    break
+    return chosen
 
-    actual = StandardScaler().fit(pool.rows[chosen]).var_ / scale
-    difference = np.abs(actual - expected).sum()
-    if difference == 0:
-        return chosen, 0.0
-    error = float(difference / total) if total > 0 else None
-    return chosen, error if error is not None and np.isfinite(error) else None
+
+def _verify(pool, chosen, stats, scale, columns):
+    """Check selected rows in output order, independent of approximate swap updates."""
+    if not len(chosen):
+        return dict(relative_error=None, passed=False, reason="class absent from quota")
+    if len(chosen) == stats.n_samples_seen_:
+        return dict(relative_error=0.0, passed=True)
+    sample = StandardScaler()
+    _update(sample, pool.rows[chosen])
+    expected = stats.var_ / scale
+    difference = np.abs(sample.var_ / scale - expected)
+    total = expected.sum()
+    loss = difference.sum()
+    if loss == 0:
+        return dict(relative_error=0.0, passed=True)
+    error = float(loss / total) if total > 0 else None
+    if error is not None and not np.isfinite(error):
+        error = None
+    i = int(difference.argmax())
+    result = dict(
+        relative_error=error,
+        passed=error is not None and error <= 0.01,
+        limiting_feature=str(columns[i]),
+        limiting_index=i,
+        limiting_error_share=float(difference[i] / loss),
+    )
+    if not result["passed"]:
+        result["reason"] = "nonconstant class needs multiple rows" if len(chosen) == 1 else "variance outside tolerance"
+    return result
+
+
+def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
+    """Probe classes independently. Re-test each actual, integer global allocation."""
+    n = sum(counts.values())
+    cache: dict = {key: {} for key in counts}
+    seeds = {key: int(v) for key, v in zip(counts, np.random.default_rng(seed).bit_generator.random_raw(len(counts)))}
+
+    def trial(key, size):
+        if size not in cache[key]:
+            pool = pools[key]
+            rng = np.random.default_rng([seeds[key], size])
+            chosen = _choose(pool, size, stats[key], scale, rng)
+            chosen = chosen[np.argsort(pool.positions[chosen])]
+            result = _verify(pool, chosen, stats[key], scale, columns)
+            label = None if key is None else str(key)
+            cache[key][size] = (chosen, dict(label=label, population=counts[key], selected=size, **result))
+        return cache[key][size]
+
+    targets = [target]
+    while targets[-1] < limit:
+        targets.append(min(2 * targets[-1], limit))
+    ladder = [_quotas(counts, size) for size in targets]
+    record["class_search"] = []
+    proposal = target
+    for key, count in counts.items():
+        sizes = sorted({quota[key] for quota in ladder})
+        first_pass = None
+        for size in sizes:
+            _, check = trial(key, size)
+            if check["passed"]:
+                first_pass = size
+                break
+            if size and "limiting_feature" in check and size < sizes[-1]:
+                index = check["limiting_index"]
+                variance = stats[key].var_[index]
+                if variance > 0:
+                    period = 1 + pools[key].peak[index] / variance
+                    if np.isfinite(period) and period >= 2:
+                        aligned = int(round((int(size // period) + 1) * period))
+                        if size < aligned < min(2 * size, sizes[-1]) and trial(key, aligned)[1]["passed"]:
+                            first_pass = aligned
+                            break
+        record["class_search"].append(
+            dict(label=None if key is None else str(key), tested=sorted(cache[key]), first_passing_size=first_pass)
+        )
+        if first_pass is not None and first_pass > sizes[0]:
+            proposal = max(proposal, (first_pass * n + count // 2) // count)
+
+    for size in sorted(set(targets + [min(proposal, limit)])):
+        print(f"[t-SNE] candidate={size}/{n} limit={limit}", flush=True)
+        picks = {}
+        classes: list[dict] = []
+        record["attempts"].append({"size": size, "classes": classes})
+        for key, quota in _quotas(counts, size).items():
+            picks[key], check = trial(key, quota)
+            classes.append(check)
+            error = check["relative_error"]
+            score = f"{100 * (1 - error):.6f}%" if error is not None else "unavailable"
+            print(
+                f"[t-SNE] class={check['label']!r} rows={quota}/{counts[key]} variance_agreement={score} "
+                f"pass={check['passed']} limiting_feature={check.get('limiting_feature')!r}",
+                flush=True,
+            )
+        if all(c["passed"] for c in classes):
+            return picks
+    return None
 
 
 def _fingerprint(frame, labels, feature_digest, label_digest):
@@ -135,14 +290,23 @@ def sample_stream(batches, initial, seed, record, max_rows):
     """Scan moments and candidates in two passes. Never emit an unverified sample."""
     if initial < 1 or max_rows < 1:
         raise ValueError("t-SNE sample sizes must be positive")
-    record.update(attempts=[], selected=0, population=0, selection="stratified squared radius with variance swaps")
+    if not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("Deterministic sampling requires a nonnegative integer seed")
+    seed = int(seed)
+    record.update(
+        attempts=[],
+        selected=0,
+        population=0,
+        seed=seed,
+        selection="class quota probes, stratified squared radius and feature-guided variance swaps",
+    )
     first = (hashlib.sha256(), hashlib.sha256())
     second = (hashlib.sha256(), hashlib.sha256())
     overall = StandardScaler()
     stats: dict[object, StandardScaler] = {}
     columns = None
     print("[t-SNE] Streaming population moments", flush=True)
-    for frame, labels in batches():
+    for frame, labels in _fixed_batches(batches):
         if frame.empty:
             continue
         if columns is None:
@@ -176,7 +340,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
     pools = {k: _Pool(count, (count * limit + n - 1) // n, len(columns), random_rows) for k, count in counts.items()}
     print(f"[t-SNE] Streaming candidates population={n} limit={limit}", flush=True)
     offset = 0
-    for frame, labels in batches():
+    for frame, labels in _fixed_batches(batches):
         if frame.empty:
             continue
         if not columns.equals(frame.columns) or labeled != (labels is not None):
@@ -185,7 +349,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
         for key, rows in _groups(frame, labels).items():
             if key not in pools:
                 raise ValueError("Population changed between t-SNE passes")
-            pools[key].add(values[rows], rows + offset, stats[key].mean_, scale)
+            pools[key].add(values[rows], rows + offset, stats[key], scale)
         offset += len(frame)
     if any(a.digest() != b.digest() for a, b in zip(first, second)):
         raise ValueError("Population changed between t-SNE passes")
@@ -195,32 +359,17 @@ def sample_stream(batches, initial, seed, record, max_rows):
         pool.prepare(rng, stats[key].mean_, scale)
 
     target = min(limit, max(initial, len(stats)))
-    while True:
-        print(f"[t-SNE] candidate={target}/{n} limit={limit}", flush=True)
-        classes: list[dict] = []
-        record["attempts"].append({"size": target, "classes": classes})
-        picks = {}
-        for key, size in _quotas(counts, target).items():
-            picks[key], error = _choose(pools[key], size, stats[key], scale, rng)
-            passed = error is not None and error <= 0.01
-            label = str(key) if labeled else None
-            classes.append(
-                dict(label=label, population=counts[key], selected=size, relative_error=error, passed=passed)
-            )
-            score = f"{100 * (1 - error):.6f}%" if error is not None else "unavailable"
-            print(
-                f"[t-SNE] class={label!r} rows={size}/{counts[key]} variance_agreement={score} pass={passed}",
-                flush=True,
-            )
-        if all(c["passed"] for c in classes):
-            break
-        if target == limit:
-            record["reason"] = "No tested proportional sample met 99% for every class within the row limit"
-            return None, None
-        target = min(target * 2, limit)
-
+    picks = _search(counts, pools, stats, scale, columns.map(str), target, limit, seed, record)
+    if picks is None:
+        record["reason"] = "No tested proportional sample met 99% for every class within the row limit"
+        return None, None
+    target = sum(map(len, picks.values()))
+    if target > limit or {k: len(idx) for k, idx in picks.items()} != _quotas(counts, target):
+        raise RuntimeError("Invalid proportional sample")
     positions = np.concatenate([pools[k].positions[idx] for k, idx in picks.items()])
     order = np.argsort(positions)
+    if np.any(np.diff(positions[order]) <= 0):
+        raise RuntimeError("Duplicate cleaned row in t-SNE sample")
     record["positions_sha256"] = hashlib.sha256(positions[order].astype("<i8", copy=False)).hexdigest()
     record["selected"] = target
     print(f"[t-SNE] selected={target}/{n} all classes verified", flush=True)

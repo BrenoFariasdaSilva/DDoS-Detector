@@ -84,10 +84,10 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
-    # Pin the descriptor revision with streaming and per-file checkpoints.
+    # Pin deterministic descriptor sampling and pooled projections.
     'dataset_descriptor.py': {
-        'raw': '5b2e566f395bb09090dcd386b1a9b76170d0958f305b29cc8659664309cd058e',
-        'ast': 'eadabffc3e02d24fac50952368e8dd17ec5281b852e9c5eb9feba69e4b6f58c5',
+        'raw': 'e44d9b82b35f6854298144440347cf6c373e5632fecce4479ca52cc29f12512a',
+        'ast': 'f1cb17d159afff78f4aeff04bc0eef58b6c90647b41887e2f810436d69ed0780',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -435,7 +435,7 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
 
             scope.update({key: vars(descriptor)[key] for key in (
                 "sys", "FileCheckpoint", "sample_stream", "stream_statistics", "np", "pd", "sklearn",
-                "get_augmented_sample_count",
+                "get_augmented_sample_count", "run_group", "build_graph", "restore_file",
             )})
             functions.extend(n for n in tree.body if isinstance(n, ast.FunctionDef)
                              and n.name in {"_descriptor_code_digest", "_input_stamp"})
@@ -480,7 +480,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
         # Descriptor sampling and PNG styling changed independently of notification edits.
-        expected = 'e837f4ffcdc669b3df3e6050a355bd15c66e7b5fb85d12d683c3a2a0bb8e524b'
+        expected = '3b4afedf8e30c77bf3fe2eb0bbc5307dc51626e214e16f5d52838d3047c1b93c'
     assert _digest(restored) == expected
 
 

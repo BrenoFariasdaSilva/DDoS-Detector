@@ -1,0 +1,116 @@
+"""Conservative reuse of verified per-file t-SNE successes during a retry."""
+
+import hashlib
+import json
+import re
+from copy import copy
+
+import numpy as np
+import pandas as pd
+import sklearn
+
+from utils.descriptor_sampling import _quotas
+from utils.label_detection import detect_label
+
+# e312d3e6: SHA-256 of the concatenated binary SHA-256 digests of dataset_descriptor.py,
+# utils/descriptor_{checkpoint,statistics,sampling}.py (in that order).
+_LEGACY = "650c4ba13e9a5a4954ccf120c861020751ec01fe16b56557723b2ac9507fe8e9"
+_NEW_SETTINGS = ("retry_skipped", "dataset_labels", "benign_labels", "dataset_tsne")
+
+
+def _verified_sample(record, ceiling):
+    """Check the accepted allocation and every class's recorded standardized variance error."""
+    selected = record["selected"]
+    cap = record["tsne_max_samples"]
+    if type(selected) is not int or type(cap) is not int or not 32 <= selected <= min(cap, ceiling):
+        return False
+    if not re.fullmatch("[0-9a-f]{64}", record["positions_sha256"]):
+        return False
+    attempt = record["attempts"][-1]
+    classes = attempt["classes"]
+    if attempt["size"] != selected or not isinstance(classes, list) or not classes:
+        return False
+    counts = {}
+    allocation = {}
+    for item in classes:
+        label = item["label"]
+        population = item["population"]
+        size = item["selected"]
+        error = item["relative_error"]
+        if (
+            label in counts
+            or not (isinstance(label, str) or (label is None and len(classes) == 1 and record["label_column"] is None))
+            or type(population) is not int
+            or type(size) is not int
+            or not 0 < size <= population
+            or item["passed"] is not True
+            or type(error) not in (float, int)
+            or not 0 <= error <= 0.01
+        ):
+            return False
+        counts[label] = population
+        allocation[label] = size
+    return sum(counts.values()) == record["population"] and allocation == _quotas(counts, selected)
+
+
+def _previous_settings(section, record, code_digest):
+    """Reconstruct only the allowed config differences. Never trust a key from disk."""
+    previous = dict(section, tsne_max_samples=record["tsne_max_samples"])
+    implementation = record["implementation_sha256"]
+    if implementation == _LEGACY:
+        # Earlier scans could include a secondary target among numeric predictors.
+        features = record["features"]
+        if not isinstance(features, list) or not features or not all(isinstance(c, str) for c in features):
+            return
+        if not detect_label(features):
+            yield {k: v for k, v in previous.items() if k not in _NEW_SETTINGS}
+    elif implementation == code_digest:
+        yield previous
+        yield dict(previous, retry_skipped=False)
+        yield {k: v for k, v in previous.items() if k != "retry_skipped"}
+
+
+def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented):
+    """Reuse exact checkpoints normally. On explicit retry, keep compatible completed plots only."""
+    result = checkpoint.load()
+    section = cfg.get("dataset_descriptor", {})
+    if not section.get("retry_skipped"):
+        return result
+    if result is not None and result[0]["t-SNE Status"] == "skipped":
+        return None
+    try:
+        record = json.loads(checkpoint.metadata.read_bytes())
+        versions = [np.__version__, pd.__version__, sklearn.__version__]
+        if (
+            record["status"] != "completed"
+            or record["source_sha256"] != sha
+            or [record["numpy"], record["pandas"], record["sklearn"]] != versions
+            or record["seed"] != 42
+            or record["perplexity"] != 30
+            or record["initial_target"] != 2000
+            or record["requested_label"] != section.get("class_column_name", "Label")
+            or record["tsne_max_iter"] != section.get("tsne_max_iter", 1000)
+            or record["tsne_jobs"] != section.get("tsne_jobs", 1)
+            or not _verified_sample(record, section.get("tsne_max_samples", 50000))
+        ):
+            return None
+        candidate = copy(checkpoint)
+        for previous in _previous_settings(section, record, code_digest):
+            if result is None:
+                config = dict(cfg, dataset_descriptor=previous)
+                context = json.dumps(
+                    [config, low_memory, list(headers_map.items()), record["implementation_sha256"], *versions],
+                    default=str,
+                    sort_keys=True,
+                )
+                key = hashlib.sha256(f"{context}|{sha}|{augmented}".encode()).hexdigest()
+                candidate.identity = [*checkpoint.identity[:2], key]
+                result = candidate.load()
+            if result is not None:
+                info, _ = result
+                if info["t-SNE Status"] == "completed" and info["t-SNE Samples"] == record["selected"]:
+                    return result
+                return None
+    except (IndexError, KeyError, OSError, TypeError, ValueError, RecursionError):
+        return None
+    return None
