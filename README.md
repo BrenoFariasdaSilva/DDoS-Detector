@@ -118,9 +118,11 @@ The lifecycle supports research experiments. It provides no evidence of real-tim
 
 ## Architecture
 
-**[Open the interactive architecture diagram](https://brenofariasdasilva.github.io/DDoS-Detector/)**
+[![DDoS-Detector experimental architecture from dataset preparation through evaluation, dashboards and Zenodo publication, with a five-category legend](.assets/Images/ddos-detector-experimental-architecture.jpg)](https://brenofariasdasilva.github.io/DDoS-Detector/)
 
-Start at **Stacking runner** to trace how [`stacking.py`](stacking.py) loads data, trains models and evaluates them on the original holdout. At **Experiment outputs**, the paths split. The dashboard reads saved results, while the Zenodo bundler packages them for publication. Select a component to see links to the source code at the reviewed revision.
+Click the diagram to open the interactive viewer. Select a component to see its source code at the reviewed revision.
+
+Start at **Stacking runner** to trace how [`stacking.py`](stacking.py) loads data, trains models and evaluates them on the original holdout. At **Experiment outputs**, the paths split. The dashboard reads saved results, while the Zenodo bundler packages them for publication.
 
 For a [worked example](docs/reproduce.md), run one classifier on synthetic sensor data. The [recorded experiments](RESULTS.md) cover only a subset of the paths in the diagram.
 
