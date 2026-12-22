@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "dc56644da3cbefcd9de27c9fa434a91cd7126a64"
+      "revision": "2013e1d4b0785444df7adf03f74b4a5b6bdb33c0"
     }
   },
   "layout": {
@@ -487,23 +487,23 @@
       "id": "descriptor",
       "type": "backend",
       "label": "Dataset descriptor",
-      "sublabel": "Independent CSV scans",
-      "detail": "Scans configured CSVs in chunks. A supervised run can reuse a verified report or recover matching per-file results. Statistics and plots are independent of training.",
+      "sublabel": "File and dataset scans",
+      "detail": "Reads configured CSVs in chunks with dataset-specific labels. Supervised retries revisit skips and verify completed files. Optional dataset plots pool common numeric predictors across all paths for binary and multiclass sampling where labels support them.",
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4633,
-          "end_line": 4647
+          "line": 4704,
+          "end_line": 4739
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4071,
-          "end_line": 4096
+          "line": 4141,
+          "end_line": 4155
         },
         {
-          "path": "dataset_descriptor.py",
-          "line": 4183,
-          "end_line": 4205
+          "path": "utils/descriptor_groups.py",
+          "line": 58,
+          "end_line": 102
         }
       ]
     },
@@ -511,23 +511,23 @@
       "id": "diagnostics",
       "type": "database",
       "label": "Descriptor reports",
-      "sublabel": "Checkpoints and plots",
-      "detail": "Reports and sampling JSON include skipped inputs. Both projections share a proportional sample only when every class passes the variance check. Reuse requires matching inputs, settings, implementation and artifact hashes.",
+      "sublabel": "Verified samples and plots",
+      "detail": "Both dimensions share a deterministic proportional sample. Each class must pass the 1% standardized variance error limit. Large samples share an approximate neighbor graph. Sampling JSON records skips. Pooled plots have independent checkpoints under the first dataset root.",
       "sources": [
         {
-          "path": "dataset_descriptor.py",
-          "line": 2457,
-          "end_line": 2478
+          "path": "utils/descriptor_sampling.py",
+          "line": 174,
+          "end_line": 203
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4211,
-          "end_line": 4243
+          "line": 2253,
+          "end_line": 2274
         },
         {
-          "path": "utils/descriptor_checkpoint.py",
-          "line": 34,
-          "end_line": 81
+          "path": "utils/descriptor_groups.py",
+          "line": 168,
+          "end_line": 209
         }
       ]
     }
@@ -1058,13 +1058,18 @@
       "citations": [
         {
           "path": "dataset_descriptor.py",
-          "line": 2310,
-          "end_line": 2330
+          "line": 2393,
+          "end_line": 2407
+        },
+        {
+          "path": "utils/descriptor_groups.py",
+          "line": 128,
+          "end_line": 153
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4194,
-          "end_line": 4208
+          "line": 4713,
+          "end_line": 4739
         }
       ]
     },
@@ -1074,19 +1079,19 @@
       "label": "Save or reuse verified files",
       "citations": [
         {
-          "path": "dataset_descriptor.py",
-          "line": 4188,
-          "end_line": 4226
-        },
-        {
           "path": "utils/descriptor_sampling.py",
-          "line": 187,
-          "end_line": 220
+          "line": 248,
+          "end_line": 268
         },
         {
-          "path": "utils/descriptor_checkpoint.py",
-          "line": 50,
-          "end_line": 81
+          "path": "utils/descriptor_retry.py",
+          "line": 72,
+          "end_line": 116
+        },
+        {
+          "path": "dataset_descriptor.py",
+          "line": 2526,
+          "end_line": 2546
         }
       ]
     }
