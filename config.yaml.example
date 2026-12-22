@@ -1129,6 +1129,9 @@ dataset_descriptor:
   # The cap bounds embedding rows. Full input statistics can still require substantial RAM.
   # Stream CSV statistics and two sampling scans. Quarter of available RAM at most.
   # Soft workspace target in MiB, excluding imports and native library allocations.
+  # t-SNE checks proportional class quotas and expands up to the configured row
+  # and workspace limits. Empty-column retry affects projections only.
+  tsne_drop_empty_columns: false
   descriptor_memory_mb: 4096
   dataset_tsne: true  # Additional pooled projections across all paths per dataset
   retry_skipped: false  # Re-evaluate skips while retaining verified completed samples

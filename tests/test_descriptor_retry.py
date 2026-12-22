@@ -123,6 +123,7 @@ def test_legacy_reuse_requires_exact_remaining_context_and_artifacts(tmp_path):
     [
         lambda r, c: r.update(seed=0),
         lambda r, c: r.update(features=["x", "Category"]),
+        lambda r, c: r.update(features=["x", "#Category"]),
         lambda r, c: r.update(numpy="incompatible"),
         lambda r, c: r.update(attempts=[]),
         lambda r, c: r.update(positions_sha256=None),
@@ -149,3 +150,15 @@ def test_exact_skip_is_restored_only_outside_retry(tmp_path):
     normal = dict(SETTINGS, retry_skipped=False)
     _save(tmp_path, CURRENT, normal, skipped=True)
     assert _restore(tmp_path, normal)[0]["t-SNE Status"] == "skipped"
+
+
+def test_previous_deterministic_run_only_reused_with_same_target_and_scan_boundaries(tmp_path):
+    from utils.descriptor_retry import _DETERMINISTIC
+
+    old = dict(SETTINGS, retry_skipped=False, descriptor_memory_mb=4096)
+    _save(tmp_path, _DETERMINISTIC, old)
+    new = dict(SETTINGS, tsne_drop_empty_columns=True, descriptor_memory_mb=12288, tsne_max_samples=500000)
+    assert _restore(tmp_path, new)
+    assert _restore(tmp_path, dict(new, descriptor_memory_mb=512)) is None
+    _save(tmp_path, _DETERMINISTIC, old, edit=lambda r, c: r.update(label_column="Unexpected"))
+    assert _restore(tmp_path, new) is None

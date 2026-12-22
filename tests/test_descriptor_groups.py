@@ -123,3 +123,79 @@ def test_retry_after_transient_memory_pressure(inputs, monkeypatch):
         assert _read(paths[0], "binary")["reason"] == "transient pressure"
     run_group("group", paths, config, descriptor)
     assert len(renders) == 2
+
+
+def test_proven_empty_input_does_not_remove_other_classes_or_predictors(inputs):
+    paths, config, renders = inputs
+    empty = paths[0] / "0.csv"
+    empty.write_text("different,Label\n,Discarded\ninf,Other\n")
+    records = run_group("group", paths, config, descriptor)
+    assert len(records) == 2
+    assert renders == [{"Benign": 40, "Attack": 60}, {"Normal": 40, "A": 20, "B": 40}]
+    for path in records:
+        row = json.loads(path.read_text())
+        assert row["selected"] == row["population"] == 100
+        assert row["features"] == ["x"]
+        assert len(row["inputs"]) == 3
+        assert row["excluded_empty_inputs"][str(empty.resolve())]["clean_rows"] == 0
+    assert run_group("group", paths, config, descriptor) == records
+    assert len(renders) == 2
+    empty.write_text("different,Label\n1,New\n")
+    run_group("group", paths, config, descriptor)
+    assert "No common numeric" in _read(paths[0], "binary")["reason"]
+    assert not list(paths[0].rglob("*.png"))
+
+
+def test_binary_only_retires_old_multiclass_without_attempt(inputs, monkeypatch):
+    paths, config, renders = inputs
+    run_group("group", paths, config, descriptor)
+    csv = paths[1] / "b.csv"
+    csv.write_text(csv.read_text().replace("B,", "A,"))
+    original = descriptor.generate_tsne_plot
+
+    def check(logical, **kwargs):
+        assert logical.stem.endswith("_binary")
+        return original(logical, **kwargs)
+
+    monkeypatch.setattr(descriptor, "generate_tsne_plot", check)
+    records = run_group("group", paths, config, descriptor)
+    assert len(records) == 2
+    assert len(renders) == 3
+    skipped = _read(paths[0], "multiclass")
+    assert skipped["status"] == "skipped" and skipped["attempts"] == []
+    assert "three observed" in skipped["reason"]
+    assert len(list(paths[0].rglob("*_multiclass.png.previous"))) == 2
+    assert not list(paths[0].rglob("*_multiclass.png"))
+
+
+def test_zero_rows_cannot_hide_unresolved_target(inputs):
+    paths, config, renders = inputs
+    empty = paths[0] / "0.csv"
+    empty.write_text("different,unknown\n,A\n")
+    run_group("group", paths, config, descriptor)
+    assert "Missing target" in _read(paths[0], "binary")["reason"]
+    assert not renders
+    empty.write_text("different,Label\n,A\n")
+    run_group("group", [empty], config, descriptor)
+    record = _read(paths[0], "binary")
+    assert record["population"] == 0 and record["selected"] == 0
+    assert "No cleaned rows" in record["reason"]
+    assert not renders
+
+
+def test_malformed_completed_metadata_is_a_cache_miss(inputs):
+    from utils.descriptor_groups import _reusable
+
+    paths, config, _ = inputs
+    records = run_group("group", paths, config, descriptor)
+
+    class BadCheckpoint:
+        metadata = records[0]
+
+        def load(self):
+            return {"t-SNE Status": "completed", "t-SNE Samples": 100}, []
+
+    row = json.loads(records[0].read_text())
+    row["attempts"] = []
+    records[0].write_text(json.dumps(row))
+    assert not _reusable(BadCheckpoint(), 100, False)

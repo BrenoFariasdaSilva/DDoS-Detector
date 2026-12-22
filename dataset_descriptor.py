@@ -132,7 +132,8 @@ from utils.descriptor_groups import run_group
 from utils.descriptor_neighbors import build_graph
 from utils.descriptor_retry import restore_file
 from utils.descriptor_sampling import sample_stream
-from utils.descriptor_statistics import stream_statistics
+from utils.descriptor_statistics import resolve_label, sampling_diagnostics, stream_statistics
+from utils.descriptor_summary import SamplingSummary
 from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record
 from typing import Any, cast, Iterator, Optional  # For type hinting and streaming batch generator
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
@@ -229,6 +230,7 @@ def get_default_config() -> dict:
             **TSNE_DEFAULTS,
             "descriptor_memory_mb": 4096,
             "dataset_tsne": True,
+            "tsne_drop_empty_columns": False,
             "dataset_labels": {},
             "benign_labels": {},
             "retry_skipped": False,
@@ -343,6 +345,10 @@ def parse_cli_args(argv=None) -> dict:
     )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
     parser.add_argument("--descriptor-memory-mb", type=int, help="Descriptor workspace budget in MiB (default 4096)")
+    parser.add_argument(
+        "--tsne-drop-empty-columns", action="store_true", default=None,
+        help="When no rows survive, retry projections without entirely missing non-target columns",
+    )
     parser.add_argument("--retry-skipped", action="store_true", default=None, help="Recheck skipped t-SNE samples")
     parser.add_argument("--dataset-tsne", action="store_true", default=None, help="Pool files by dataset for t-SNE")
     parser.add_argument("--no-dataset-tsne", dest="dataset_tsne", action="store_false", default=None)
@@ -378,6 +384,7 @@ def get_config(file_path: str = "config.yaml", cli_args: dict | None = None) -> 
             *TSNE_DEFAULTS,
             "descriptor_memory_mb",
             "retry_skipped",
+            "tsne_drop_empty_columns",
             "dataset_tsne",
             "low_memory",
             "include_preprocessing_metrics",
@@ -517,7 +524,7 @@ def validate_config_structure(config: dict):
         raise ValueError("config.dataset_descriptor must be a mapping")  # Raise when section is missing or invalid
 
     _tsne_options(config)
-    for key in ("dataset_tsne", "retry_skipped"):
+    for key in ("dataset_tsne", "retry_skipped", "tsne_drop_empty_columns"):
         if key in dd and type(dd[key]) is not bool:
             raise ValueError(f"dataset_descriptor.{key} must be boolean")
     for key in ("dataset_labels", "benign_labels"):
@@ -2310,6 +2317,46 @@ def _check_sample_budget(budget, limit, width):
         raise MemoryError("Insufficient available workspace for reproducible t-SNE sampling")
 
 
+def _sample_with_budget(batches, initial, seed, record, config, budget, width, population):
+    """Grow only after a failed search. Never let free memory alter a chosen sample."""
+    ceiling = _sample_limit(config, width, record)
+    record["planned_limit"] = ceiling
+    record["memory_limited"] = ceiling < min(population, record["tsne_max_samples"])
+    upper = min(population, ceiling)
+    # Keep the first search reproducible across higher server ceilings. Rebuild
+    # pools only when expanding, and skip tiers below a proven quota bound.
+    limit = min(150_000, upper)
+    tiers = []
+    last_search = None
+    while True:
+        try:
+            _check_sample_budget(budget, limit, width)
+        except MemoryError as error:
+            if last_search is not None:
+                record.update(last_search)
+            record.update(memory_limited=True, reason=str(error), deferred_limit=limit, search_tiers=tiers)
+            return None, None
+        if not population or limit <= int(record["perplexity"]) + 1:
+            record.update(population=population, reason="Insufficient usable rows or workspace for t-SNE perplexity")
+            return None, None
+        trial = dict(record)
+        result = sample_stream(batches, initial, seed, trial, limit)
+        last_search = trial
+        tiers.append({"limit": limit, "attempts": trial["attempts"], "reason": trial.get("reason")})
+        if result[0] is not None or limit >= upper or not trial["attempts"]:
+            record.update(trial)
+            record["search_tiers"] = tiers
+            return result
+        lower = trial.get("minimum_sample_bound", 0)
+        if lower > upper:
+            trial["reason"] = f"Proportional quotas require at least {lower} rows, available limit={upper}"
+            record.update(trial)
+            record["search_tiers"] = tiers
+            return result
+        limit = min(upper, max(lower, 2 * limit))
+        print(f"[t-SNE] Expanding sampling search to {limit} rows", flush=True)
+
+
 class _DescriptorCSV:
     """Plan repeatable bounded scans. The budget covers workspace, not the OS or imports."""
 
@@ -2333,17 +2380,15 @@ class _DescriptorCSV:
         stripped = header.str.strip()
         if not stripped.is_unique:
             raise ValueError(f"Duplicate column names after trimming in {self.path}")
-        label = next((c for c in header if c.strip().casefold() == self.requested.casefold()), None)
-        if label is None and self.requested.casefold() in ("", "label"):
-            detected = detect_label_column(stripped)
-            label = next((c for c in header if c.strip() == detected), None)
-        self.label = label.strip() if label is not None else None
+        self.label = resolve_label(stripped, self.requested)
+        label = next((c for c in header if c.strip() == self.label), None)
+        self.excluded = []
         # Preserve leading zeros and mixed class names identically across batches.
         self.dtype = {label: str} if label is not None else None
         threshold = section.get("batch_threshold_gb")
         # pandas infers mixed types per chunk. Keep boundaries stable across
         # retries even when another experiment changes available memory.
-        frame_bytes = section.get("descriptor_memory_mb", 4096) * 2**20 // 32
+        frame_bytes = min(4096, section.get("descriptor_memory_mb", 4096)) * 2**20 // 32
         if threshold is not None:
             frame_bytes = min(frame_bytes, int(threshold * 2**30))
         if frame_bytes > self.budget // 4:
@@ -2367,10 +2412,31 @@ class _DescriptorCSV:
             for chunk in reader:
                 self._check_pressure()
                 chunk.columns = chunk.columns.str.strip()
+                if self.excluded:
+                    if chunk[self.excluded].notna().any().any():
+                        raise ValueError("Previously empty columns changed during descriptor scan")
+                    chunk = chunk.drop(columns=self.excluded)
                 yield chunk
                 del chunk
 
     def statistics(self, low_memory, augmented=0):
+        """Keep report statistics intact when an optional projection-only retry recovers rows."""
+        self.excluded = []
+        report = self._statistics(low_memory, augmented)
+        enabled = self.config.get("dataset_descriptor", {}).get("tsne_drop_empty_columns", False)
+        if enabled and report and self.label and not self.population:
+            original = self.schema["cleaning"]
+            empty = original["all_missing_columns"]
+            if empty and self.label not in empty:
+                self.excluded = list(empty)
+                print(f"[t-SNE] Retrying {self.path} without entirely missing predictors {empty}", flush=True)
+                self._statistics(low_memory, augmented)
+                if self.schema["label"] != self.label:
+                    raise ValueError("Class column changed while checking empty predictors")
+                self.schema.update(excluded_empty_predictors=self.excluded, original_cleaning=original)
+        return report
+
+    def _statistics(self, low_memory, augmented):
         # Restart only this unpublished accumulator on a late decoding error.
         for encoding in dict.fromkeys((self.encoding, "latin1")):
             self.encoding = encoding
@@ -2388,7 +2454,10 @@ class _DescriptorCSV:
     @property
     def predictors(self):
         """Exclude secondary class indicators such as Label alongside Category."""
-        return [c for c in self.schema["numeric"] if c != self.label and not detect_label_column([c])]
+        return [
+            c for c in self.schema["numeric"]
+            if c != self.label and not resolve_label([c]) and not detect_label_column([c])
+        ]
 
     def batches(self):
         features = self.predictors
@@ -2407,11 +2476,11 @@ class _DescriptorCSV:
 
     def sample(self, initial, seed, record):
         record.update(source_sha256=self.sha, chunk_rows=self.rows, workspace_bytes=self.budget)
-        if self.label is None and self.requested.casefold() not in ("", "label"):
-            record["reason"] = f"Configured label column {self.requested!r} is missing"
-            return None, None
-        if self.schema.get("ambiguous_label"):
-            record["reason"] = "Possible categorical label. Set class_column_name to verify class proportions"
+        if self.excluded:
+            record.update(excluded_empty_predictors=self.excluded, original_cleaning=self.schema["original_cleaning"])
+        reason = sampling_diagnostics(self.schema, record)
+        if reason:
+            record["reason"] = reason
             return None, None
         if self.schema.get("too_many_classes"):
             record["reason"] = "Class cardinality exceeds the streaming statistics limit"
@@ -2420,20 +2489,12 @@ class _DescriptorCSV:
         if not features:
             record["reason"] = "No globally numeric features after excluding labels"
             return None, None
-        if self.label is None:
-            print("[t-SNE] Unlabeled input, checking overall variance only", flush=True)
 
-        limit = _sample_limit(self.config, len(features), record)
-        try:
-            _check_sample_budget(self.budget, min(limit, self.population), len(features))
-        except MemoryError as error:
-            record.update(memory_limited=True, reason=str(error))
-            return None, None
-        if limit <= int(record["perplexity"]) + 1:
-            record["reason"] = "Insufficient workspace for t-SNE perplexity"
-            return None, None
-        result = sample_stream(self.batches, initial, seed, record, limit)
-        self._check_pressure()
+        result = _sample_with_budget(
+            self.batches, initial, seed, record, self.config, self.budget, len(features), self.population
+        )
+        if "deferred_limit" not in record:
+            self._check_pressure()
         return result
 
 
@@ -4263,7 +4324,7 @@ def _generate_dataset_report_unlocked(
                 key = hashlib.sha256(f"{context}|{sha}|{augmented}".encode()).hexdigest()
                 checkpoint = FileCheckpoint(source, report, key, plot_dir)
                 restored = restore_file(
-                    checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented
+                    checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented, header=headers_map[filepath]
                 ) if artifacts is not None else None
             if restored is not None:
                 info, metrics = restored
@@ -4691,6 +4752,7 @@ def main():
             "csv_output_suffix", "_description"
         )  # Resolve output CSV suffix from config
 
+        summary = SamplingSummary(Path(runtime["results_dir"]) / "TSNE_sampling_summary.csv")
         for dataset_name, paths in datasets.items():  # Iterate over configured dataset entries
             dataset_name = str(dataset_name).strip()  # Normalize dataset name by removing leading/trailing spaces
             verbose_output(
@@ -4714,6 +4776,7 @@ def main():
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
                     )  # Report missing path to terminal
                     complete = False
+                    summary.unavailable(dataset_name, dir_path, "Missing input path")
                     continue  # Skip non-existing paths without aborting the full run
 
                 success = generate_dataset_report(
@@ -4721,11 +4784,14 @@ def main():
                 )  # Generate dataset report for this path
                 if not success:  # Verify whether report generation succeeded
                     complete = False
+                    summary.unavailable(dataset_name, dir_path, "Report unavailable")
                     print(
                         f"{BackgroundColors.RED}Failed to generate dataset report for:"
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
                     )  # Report failure for this path
                 else:  # Report generation succeeded
+                    files, _ = collect_report_input_files(dir_path, ".csv", effective)
+                    summary.files(dataset_name, files, effective)
                     print(
                         f"{BackgroundColors.GREEN}Report saved for"
                         f" {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} ->"
@@ -4733,10 +4799,15 @@ def main():
                     )  # Confirm successful report save
 
             if paths and effective["dataset_descriptor"].get("dataset_tsne", True):
-                run_group(
+                records = run_group(
                     dataset_name, [str(path).strip() for path in paths], effective, sys.modules[__name__],
                     complete=complete,
                 )
+                if not records:
+                    summary.unavailable(dataset_name, "pooled", "Incomplete dataset inputs")
+                for metadata in records:
+                    summary.add(dataset_name, metadata)
+            summary.publish()
 
         if (
             config.get("execution", {}).get("cross_dataset_validate", True) and len(datasets) > 1
