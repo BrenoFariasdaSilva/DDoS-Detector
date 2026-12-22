@@ -92,7 +92,6 @@ from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
-import atexit  # For playing a sound when the program finishes
 import csv  # For writing metrics/features CSVs
 from utils import runtime_timing
 from utils import dataset_paths
@@ -6915,11 +6914,12 @@ def generate_feature_usage_charts(
         raise  # Re-raise to preserve original failure semantics
 
 
-def print_metrics(metrics):
+def print_metrics(metrics, *, num_features):
     """
     Print performance metrics including multi-objective fitness values.
 
-    :param metrics: Dictionary or tuple containing evaluation metrics.
+    :param metrics: Winning run CV and test metrics, optionally followed by elapsed seconds.
+    :param num_features: Number of selected features in the winning mask.
     :return: None
     """
 
@@ -6930,7 +6930,6 @@ def print_metrics(metrics):
         cv_acc, cv_prec, cv_rec, cv_f1, cv_fpr, cv_fnr, test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr = (
             metrics[:12] if len(metrics) >= 12 else metrics
         )  # Unpack first 12 metrics (backward compatible)
-        num_features = metrics[12] if len(metrics) > 12 else 0  # Extract number of selected features if present
         print(
             f"\n{BackgroundColors.GREEN}CV Performance Metrics for the Random Forest Classifier using the best feature"
             f" subset ({int(num_features)} features):{Style.RESET_ALL}"
@@ -8500,7 +8499,7 @@ def analyze_top_features(df, y, top_features, csv_path="."):
         summary.columns = [f"{col}_{stat}" for col, stat in summary.columns]  # Flatten MultiIndex columns
 
         summary_csv_path = f"{output_dir}/{base_dataset_name}_feature_summary.csv"  # Path to save the summary CSV
-        summary = run_metadata.annotate_hardware(summary)
+        summary = run_metadata.annotate_hardware(summary.reset_index())  # Preserve Target in index-free CSV and PNG
         generate_csv_and_image(
             summary, summary_csv_path, is_visualizable=True
         )  # Save summary CSV and generate PNG image
@@ -8573,7 +8572,6 @@ def analyze_results(saved_info, X, y, feature_names, csv_path):
 
 def finalize_sweep_best_result(
     best_result,
-    best_metrics,
     feature_names,
     X_train,
     y_train,
@@ -8589,7 +8587,6 @@ def finalize_sweep_best_result(
     Process the best result from a population sweep: print summary, save results, and analyze.
 
     :param best_result: Tuple of (best_pop_size, runs_list, common_features) from aggregation.
-    :param best_metrics: Aggregate best metrics from the sweep for verbose printing.
     :param feature_names: List of feature names from the dataset.
     :param X_train: Training feature set.
     :param y_train: Training target variable.
@@ -8612,12 +8609,11 @@ def finalize_sweep_best_result(
             f"{BackgroundColors.GREEN}Common features across runs:"
             f" {BackgroundColors.CYAN}{len(common_features)}{Style.RESET_ALL}"
         )  # Print common feature count
-        (
-            print_metrics(best_metrics) if CONFIG.get("execution", {}).get("verbose", False) else None
-        )  # Print metrics if VERBOSE is enabled
         best_run = max(runs_list, key=lambda r: r["metrics"][3])  # Select the run with the best F1-Score
         best_ind = best_run["best_ind"]  # Get the best individual from the best run
-        best_metrics = best_run["metrics"]  # Get the metrics from the best run
+        best_metrics = best_run["metrics"]
+        if CONFIG.get("execution", {}).get("verbose", False):
+            print_metrics(best_metrics, num_features=sum(best_ind))
 
         union_feats = compute_union_features_across_runs(
             runs_list
@@ -9179,7 +9175,7 @@ def run_population_sweep(
                     finally:
                         close_shared_pool_safely(shared_pool)
                 GA_ACTIVE_WORKERS = 1  # No mask workers remain during final export/training.
-                best_score, best_result, best_metrics, results = aggregate_sweep_results(
+                best_score, best_result, _, results = aggregate_sweep_results(
                     results, min_pop, max_pop, dataset_name
                 )  # Aggregate results and find best
 
@@ -9194,7 +9190,6 @@ def run_population_sweep(
                 if best_result:  # If a best result was found
                     finalize_sweep_best_result(
                         best_result,
-                        best_metrics,
                         feature_names,
                         X_train,
                         y_train,
@@ -9282,7 +9277,12 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
     """
 
     try:
-        return dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
+        styled = dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
+        if "Target" in df.columns:
+            styled.hide(axis="index").set_table_styles(
+                [{"selector": "thead th", "props": [("white-space", "nowrap")]}]
+            ).set_properties(subset=df.columns.drop("Hardware", errors="ignore"), **{"white-space": "nowrap"})
+        return styled
     except Exception as e:
         print(str(e))  # Print error for visibility
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram
@@ -9373,10 +9373,8 @@ def play_sound():
                 f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found."
                 f" Make sure the file exists.{Style.RESET_ALL}"
             )
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    except Exception as e:
+        print(f"Warning: completion sound unavailable: {e}")
 
 
 def initialize_run_ga_config(config, csv_path):
@@ -9529,7 +9527,7 @@ def start_resource_monitor_if_enabled():
 
 def finalize_ga_run(dataset_name, start_time, sweep_results):
     """
-    Print timing information, log verbose results, send a completion Telegram message, and register the sound callback.
+    Print timing information, log verbose results, send a completion Telegram message, and play the completion sound.
 
     Called after the population sweep completes to handle all post-sweep output and
     notification duties.  Verbose result printing is controlled by the execution.verbose
@@ -9547,8 +9545,8 @@ def finalize_ga_run(dataset_name, start_time, sweep_results):
             print(
                 f"\n{BackgroundColors.GREEN}Detailed sweep results by population size:{Style.RESET_ALL}"
             )  # Print header
-            for pop_size, features in sweep_results.items():  # Iterate results by population size
-                print(f"  Pop {pop_size}: {len(features)} features -> {features}")  # Print per-population details
+            for pop_size, result in sweep_results.items():
+                print(f"  Pop {pop_size}: {len(result['runs'])} runs -> {result}")
 
         finish_time = datetime.datetime.now()  # Record finish time
         print(
@@ -9571,7 +9569,7 @@ def finalize_ga_run(dataset_name, start_time, sweep_results):
         )  # Send completion message with total execution time
 
         if CONFIG.get("execution", {}).get("play_sound", True):  # If sound enabled
-            atexit.register(play_sound)  # Register sound callback for program exit
+            play_sound()  # Resolve paths before interpreter shutdown clears module globals.
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -9624,7 +9622,7 @@ def run_genetic_algorithm(config=None, csv_path=None):
 
         finalize_ga_run(
             dataset_name, start_time, sweep_results
-        )  # Print timing, log verbose results, send completion notification, register sound callback
+        )  # Print timing, log verbose results, send completion notification, play optional completion sound
 
         return sweep_results  # Return sweep results
     except SweepLockError:

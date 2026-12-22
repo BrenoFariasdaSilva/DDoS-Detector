@@ -123,8 +123,9 @@ SOURCE_BASELINES = {
     },
 }
 
-GA_LOCK_REVIEWED_SOURCE_AST = '634a0b6982228dec4b7353696d4e3abd225eca0a3ea04b800c2709cbf52f95d8'
-GA_LOCK_REVIEWED_DELIVERY_AST = 'd11268f77e5e57952683d4271f90db2da4cf5e3842f1f0590e22e8236aeef8f4'
+# Includes reviewed winner reporting, Target labels, table layout and pre-shutdown sound.
+GA_LOCK_REVIEWED_SOURCE_AST = 'c8cb002f7e8cbf86cb3cb382660739173a6279af6a9aa0c21ba0feb13c609a75'
+GA_LOCK_REVIEWED_DELIVERY_AST = 'cd39dd03fdd7d739a38491d504f52ca07fb03ecbc8497303e085d112b6a74ad3'
 
 NOTIFICATION_CALLS = {
     'main.py': {'1b9e869d7095895624bb1bbf1f88a89d0c47bf663e6e82bd29204d23a594134d': 1},
@@ -336,7 +337,7 @@ def test_ga_lock_admission_preserves_other_module_nodes():
     untouched = [node for node in tree.body[:-1] if getattr(node, 'name', None) not in changed]
     assert (
         _digest(ast.Module(body=untouched, type_ignores=[]))
-        == '9b12036e092829a16550b708ce41c85b82302cf9b8f79fb45f834c3f610a3f41'
+        == '25f56dcce711a3f9fcc73af5dff6d517a2ee378249572d4179254b87702438f0'
     )
 
 
