@@ -14,6 +14,7 @@ on:
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
       - 'tests/test_quality_targets.py'
+      - 'tests/test_shared_runtime_helpers.py'
       - 'utils/oom_*.py'
       - 'utils/telegram_*.py'
       - 'tests/test_telegram_*.py'
@@ -49,6 +50,7 @@ on:
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
       - 'tests/test_quality_targets.py'
+      - 'tests/test_shared_runtime_helpers.py'
       - 'utils/oom_*.py'
       - 'utils/telegram_*.py'
       - 'tests/test_telegram_*.py'
@@ -90,6 +92,8 @@ jobs:
           pytest PyYAML python-dotenv ruff black numpy pandas scikit-learn scipy joblib threadpoolctl
           psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow beautifulsoup4 matplotlib seaborn filelock
           liac-arff lightgbm shap lime xgboost fastparquet setproctitle scapy==2.7.0 optuna
+      - name: Check descriptor CSV inference and streaming
+        run: python -m pytest -ra -W error tests/test_shared_runtime_helpers.py -k descriptor
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py

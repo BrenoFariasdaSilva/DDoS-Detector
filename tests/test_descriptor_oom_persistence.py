@@ -308,3 +308,47 @@ def test_descriptor_publishes_table_png_and_tracks_both_artifacts(name, tmp_path
     with Image.open(png) as image:
         assert image.format == "PNG"
         image.verify()
+
+
+@pytest.mark.parametrize("size", [(16585, 432), (432, 16585), (14555, 432)])
+def test_descriptor_caps_extreme_table_sizes_before_resizing(size):
+    width, height = descriptor._table_image_size(*size)
+    assert width * height <= min(7680 * 4320, Image.MAX_IMAGE_PIXELS)
+    assert width >= size[0] and height >= size[1]
+    assert abs(width * size[1] - height * size[0]) <= max(size)
+
+
+def test_descriptor_ordinary_and_large_table_dimensions():
+    assert descriptor._table_image_size(640, 360) == (3840, 2160)
+    assert descriptor._table_image_size(4800, 2700) == (4800, 2700)
+    assert descriptor._table_image_size(40000, 1000) == (40000, 1000)
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_descriptor_respects_lower_pillow_limit_and_preserves_dpi(tmp_path, monkeypatch, fallback):
+    path = tmp_path / "report.png"
+    Image.new("RGB", (400, 20)).save(path, dpi=(96, 96))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 32000)
+    descriptor.upscale_image_if_needed(path, fallback=fallback)
+    with Image.open(path) as image:
+        assert image.size == (800, 40)
+        assert image.info["dpi"] == pytest.approx((96, 96), abs=0.1)
+        image.verify()
+    assert Image.MAX_IMAGE_PIXELS == 32000
+
+
+@pytest.mark.parametrize("dtype, expected", [("category", "outcome"), ("bool", "outcome"), ("int64", "")])
+def test_descriptor_fallback_label_dtype_without_deprecation(dtype, expected):
+    frame = pd.DataFrame({"feature": [3, 4], "outcome": pd.Series([0, 1], dtype=dtype)})
+    assert descriptor.extract_classes_and_distribution(frame)[0] == expected
+
+
+def test_wide_summary_png_reopens_under_default_pillow_safeguards(tmp_path):
+    path = tmp_path / "preprocessing_summary.png"
+    # Scaling this aspect ratio to 2160 high would request 179,118,000 pixels.
+    Image.new("L", (16585, 432)).save(path)
+    descriptor.upscale_image_if_needed(path)
+    with Image.open(path) as image:
+        assert image.width > 16585
+        assert image.width * image.height <= 7680 * 4320
+        image.verify()
