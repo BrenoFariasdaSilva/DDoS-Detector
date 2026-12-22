@@ -276,3 +276,35 @@ def test_descriptor_retries_confirmed_python_allocation_failure(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert attempts.read_text() == "0\n1\n"
+
+
+@pytest.mark.parametrize("index", [range(3), [13, 7, 5], ["alpha", "beta", "gamma"], ["a", "a", "b"]])
+def test_descriptor_table_stripes_follow_display_order(index):
+    frame = pd.DataFrame({"count": [4, 2, 6]}, index=index)
+    original = frame.copy()
+    styled = descriptor.apply_zebra_style(frame)
+    html = styled.to_html()
+    css = " ".join(html.split())
+    assert "tbody tr:nth-child(odd) td { background-color: #ffffff; }" in css
+    assert "tbody tr:nth-child(even) td { background-color: #f2f2f2; }" in css
+    assert styled.data.index.tolist() == list(map(str, index))
+    pd.testing.assert_frame_equal(frame, original)
+
+
+@pytest.mark.parametrize("name", ["_description", "preprocessing_summary"])
+def test_descriptor_publishes_table_png_and_tracks_both_artifacts(name, tmp_path, monkeypatch):
+    from utils import table_images
+
+    monkeypatch.setattr(table_images, "ensure_table_images", lambda: "native")
+    monkeypatch.setattr(descriptor, "send_exception_via_telegram", lambda *args: None)
+    monkeypatch.setattr(descriptor.run_metadata, "annotate_hardware", lambda frame: frame)
+    frame = pd.DataFrame({"File": ["a.csv", "b.csv"], "Rows": [4, 2]})
+    csv = tmp_path / f"{name}.csv"
+    png = csv.with_suffix(".png")
+    artifacts = []
+    descriptor.generate_csv_and_image(frame, str(csv), artifacts=artifacts)
+    assert artifacts == [csv, png]
+    pd.testing.assert_frame_equal(pd.read_csv(csv), frame)
+    with Image.open(png) as image:
+        assert image.format == "PNG"
+        image.verify()

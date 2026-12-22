@@ -84,10 +84,10 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
-    # Adaptive sampling changes scientific output, so old report bundles must be invalidated.
+    # Pin the descriptor revision with adaptive sampling and position-based PNG styling.
     'dataset_descriptor.py': {
-        'raw': '65c7b67a6c596da08f27cc39d6f4b50e4ccd53860d9792e65197d3d17d6fdef1',
-        'ast': '56bc33aaccffe3df6ece4b7039444e934fea6a2c6ce3d5d57566ff60a62910f5',
+        'raw': '16af1ee30d6ffce0a4c96d59b75740233ba44d76c15f9bac3f6485c9bdc236a5',
+        'ast': 'bf90eb23b1b6f3c74e50a352451737cd12f644fe57d28111eb231c59d45377da',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -468,8 +468,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
-        # Adaptive t-SNE changes the underlying source independently of notification edits.
-        expected = '0ee98c88a792248677477dd7e3880c8c7741fba026699fdefdc121d901f81ec4'
+        # Descriptor sampling and PNG styling changed independently of notification edits.
+        expected = '7d0f923c3f32cedd9e8737bf674ede3a4b4d5894b07641e21d39de1665e488f2'
     assert _digest(restored) == expected
 
 
