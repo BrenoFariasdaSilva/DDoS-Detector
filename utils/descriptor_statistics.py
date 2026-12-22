@@ -97,6 +97,7 @@ def stream_statistics(chunks, filepath, low_memory, descriptor, requested_label=
         schema.update(
             numeric=[name for name in columns if dtypes[name].kind in "iuf"],
             label=label,
+            classes=list(counts) if label and not overflow else [],
             too_many_classes=bool(label and overflow),
         )
     report_label = key if label or dtypes[candidate].kind not in "iuf" else None

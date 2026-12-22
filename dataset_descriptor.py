@@ -81,7 +81,8 @@ from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
 import argparse  # For parsing CLI arguments
-import atexit  # For playing a sound when the program finishes
+import shlex
+import subprocess
 from utils import runtime_timing
 from utils import run_metadata
 from utils import dataset_paths
@@ -127,6 +128,9 @@ from telegram_bot import (
     setup_global_exception_hook,
 )  # For sending progress messages and exceptions to Telegram
 from utils.descriptor_checkpoint import FileCheckpoint
+from utils.descriptor_groups import run_group
+from utils.descriptor_neighbors import build_graph
+from utils.descriptor_retry import restore_file
 from utils.descriptor_sampling import sample_stream
 from utils.descriptor_statistics import stream_statistics
 from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record
@@ -224,6 +228,10 @@ def get_default_config() -> dict:
         "dataset_descriptor": {
             **TSNE_DEFAULTS,
             "descriptor_memory_mb": 4096,
+            "dataset_tsne": True,
+            "dataset_labels": {},
+            "benign_labels": {},
+            "retry_skipped": False,
             "low_memory": True,
             "include_preprocessing_metrics": True,
             "include_data_augmentation_info": True,
@@ -335,6 +343,9 @@ def parse_cli_args(argv=None) -> dict:
     )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
     parser.add_argument("--descriptor-memory-mb", type=int, help="Descriptor workspace budget in MiB (default 4096)")
+    parser.add_argument("--retry-skipped", action="store_true", default=None, help="Recheck skipped t-SNE samples")
+    parser.add_argument("--dataset-tsne", action="store_true", default=None, help="Pool files by dataset for t-SNE")
+    parser.add_argument("--no-dataset-tsne", dest="dataset_tsne", action="store_false", default=None)
     parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 50000)")
     parser.add_argument("--tsne-max-iter", type=int, help="Maximum iterations per embedding (minimum 251)")
     parser.add_argument("--tsne-jobs", type=int, help="Worker count for t-SNE (default 1)")
@@ -366,6 +377,8 @@ def get_config(file_path: str = "config.yaml", cli_args: dict | None = None) -> 
         for key in [
             *TSNE_DEFAULTS,
             "descriptor_memory_mb",
+            "retry_skipped",
+            "dataset_tsne",
             "low_memory",
             "include_preprocessing_metrics",
             "include_data_augmentation_info",
@@ -504,6 +517,18 @@ def validate_config_structure(config: dict):
         raise ValueError("config.dataset_descriptor must be a mapping")  # Raise when section is missing or invalid
 
     _tsne_options(config)
+    for key in ("dataset_tsne", "retry_skipped"):
+        if key in dd and type(dd[key]) is not bool:
+            raise ValueError(f"dataset_descriptor.{key} must be boolean")
+    for key in ("dataset_labels", "benign_labels"):
+        mapping = dd.get(key, {})
+        if not isinstance(mapping, dict):
+            raise ValueError(f"dataset_descriptor.{key} must map dataset names to labels")
+        for name, value in mapping.items():
+            labels = value if key == "benign_labels" else [value]
+            if (not isinstance(name, str) or not name.strip() or not isinstance(labels, list)
+                    or not labels or any(not isinstance(label, str) or not label.strip() for label in labels)):
+                raise ValueError(f"Invalid dataset_descriptor.{key} entry for {name!r}")
     budget = dd.get("descriptor_memory_mb", 4096)
     if type(budget) is not int or budget < 256:
         raise ValueError("dataset_descriptor.descriptor_memory_mb must be an integer >= 256")
@@ -2018,7 +2043,7 @@ def downsample_with_class_awareness(numeric_df, labels, sample_size, random_stat
     return sample, classes
 
 
-def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, random_state=42, jobs=1):
+def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, random_state=42, jobs=1, *, precomputed=False):
     """
     Initialize t-SNE with proper parameters and compute 2D or 3D embedding.
 
@@ -2045,8 +2070,10 @@ def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, rando
             "n_components": n_components,
             "perplexity": perplexity,
             "random_state": random_state,
-            "init": "pca" if X.shape[1] >= n_components and np.any(np.ptp(X, axis=0)) else "random",
+            "init": "pca" if not precomputed and X.shape[1] >= n_components and np.any(np.ptp(X, axis=0)) else "random",
         }  # Base t-SNE args
+        if precomputed:
+            tsne_kwargs.update(metric="precomputed", method="barnes_hut")
         if "n_iter" in sig:  # Verifies for n_iter parameter
             tsne_kwargs["n_iter"] = n_iter  # Set n_iter if supported
         elif "max_iter" in sig:  # Verifies for max_iter parameter
@@ -2223,14 +2250,23 @@ def save_tsne_3d_plot(X_emb, labels, output_path, title):
         raise  # Re-raise to preserve original failure semantics
 
 
+def _use_sparse_graph(rows, perplexity):
+    return rows >= 50_000 and int(3 * perplexity + 1) <= 256
+
+
 def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n_iter, random_state, jobs, interval):
     """Use the identical validated sample for both projections."""
     names = []
+    sparse = _use_sparse_graph(len(X), perplexity)
+    if sparse:
+        with _descriptor_stage(base, "neighbors", interval):
+            X = build_graph(X, perplexity, jobs, random_state)
     for dimension, render in ((2, save_tsne_plot), (3, save_tsne_3d_plot)):
         name = f"TSNE_{dimension}D_{base}.png"
         with _descriptor_stage(base, f"fit-{dimension}D", interval):
             embedded = initialize_and_fit_tsne(
-                X, n_components=dimension, perplexity=perplexity, n_iter=n_iter, random_state=random_state, jobs=jobs
+                X, n_components=dimension, perplexity=perplexity, n_iter=n_iter, random_state=random_state, jobs=jobs,
+                precomputed=sparse,
             )
         with _descriptor_stage(base, f"render-{dimension}D", interval):
             render(embedded, labels, os.path.join(output_dir, name), f"t-SNE {dimension}D: {base}")
@@ -2261,11 +2297,25 @@ def resolve_tsne_output_directory(filepath, output_dir, config):
     return output_dir  # Return the resolved and created output directory path
 
 
+def _sample_limit(config, width, record):
+    """Plan quotas independently of transient free RAM and CSV chunk boundaries."""
+    budget = config.get("dataset_descriptor", {}).get("descriptor_memory_mb", 4096) * 2**20
+    limit = min(record["tsne_max_samples"], budget // (8192 + 192 * width))
+    record.update(memory_limited=limit < record["tsne_max_samples"], effective_limit=limit)
+    return limit
+
+
+def _check_sample_budget(budget, limit, width):
+    if limit * (8192 + 192 * width) > budget:
+        raise MemoryError("Insufficient available workspace for reproducible t-SNE sampling")
+
+
 class _DescriptorCSV:
     """Plan repeatable bounded scans. The budget covers workspace, not the OS or imports."""
 
     def __init__(self, filepath, cfg, source_sha256):
         self.path = Path(filepath)
+        self.config = cfg
         self.sha = source_sha256
         section = cfg.get("dataset_descriptor", {})
         self.requested = section.get("class_column_name", "Label").strip()
@@ -2291,9 +2341,13 @@ class _DescriptorCSV:
         # Preserve leading zeros and mixed class names identically across batches.
         self.dtype = {label: str} if label is not None else None
         threshold = section.get("batch_threshold_gb")
-        frame_bytes = self.budget // 32
+        # pandas infers mixed types per chunk. Keep boundaries stable across
+        # retries even when another experiment changes available memory.
+        frame_bytes = section.get("descriptor_memory_mb", 4096) * 2**20 // 32
         if threshold is not None:
             frame_bytes = min(frame_bytes, int(threshold * 2**30))
+        if frame_bytes > self.budget // 4:
+            raise MemoryError("Insufficient workspace for configured descriptor chunk size")
         # Reserve space for object columns, conversion, masks and per-class copies.
         self.rows = max(1, min(65536, frame_bytes // (128 * len(header))))
         print(f"[DESCRIPTOR] stream file={self.path} chunk_rows={self.rows} workspace_MiB={self.budget // 2**20}")
@@ -2323,11 +2377,33 @@ class _DescriptorCSV:
             self.schema.clear()
             with closing(self.chunks()) as chunks:
                 try:
-                    return stream_statistics(chunks, str(self.path), low_memory, sys.modules[__name__],
+                    result = stream_statistics(chunks, str(self.path), low_memory, sys.modules[__name__],
                                              self.requested, self.schema, augmented)
+                    self.population = (result or {}).get("rows_after_preprocessing", 0)
+                    return result
                 except UnicodeDecodeError:
                     if encoding == "latin1":
                         raise
+
+    @property
+    def predictors(self):
+        """Exclude secondary class indicators such as Label alongside Category."""
+        return [c for c in self.schema["numeric"] if c != self.label and not detect_label_column([c])]
+
+    def batches(self):
+        features = self.predictors
+        with closing(self.chunks()) as chunks:
+            for chunk in chunks:
+                # Select by position so sanitizing a name cannot leak a numeric label into features.
+                numeric = chunk.columns.get_indexer(features)
+                label_index = chunk.columns.get_loc(self.label) if self.label is not None else None
+                clean = preprocess_dataframe(chunk, remove_zero_variance=False)
+                if clean.empty:
+                    continue
+                labels = clean.iloc[:, label_index].rename(self.label) if label_index is not None else None
+                frame = clean.iloc[:, numeric]
+                frame.columns = features
+                yield frame, labels
 
     def sample(self, initial, seed, record):
         record.update(source_sha256=self.sha, chunk_rows=self.rows, workspace_bytes=self.budget)
@@ -2340,33 +2416,23 @@ class _DescriptorCSV:
         if self.schema.get("too_many_classes"):
             record["reason"] = "Class cardinality exceeds the streaming statistics limit"
             return None, None
-        features = [c for c in self.schema["numeric"] if c != self.label]
+        features = self.predictors
         if not features:
             record["reason"] = "No globally numeric features after excluding labels"
             return None, None
         if self.label is None:
             print("[t-SNE] Unlabeled input, checking overall variance only", flush=True)
 
-        def batches():
-            with closing(self.chunks()) as chunks:
-                for chunk in chunks:
-                    # Select by position so sanitizing a name cannot leak a numeric label into features.
-                    numeric = chunk.columns.get_indexer(features)
-                    label_index = chunk.columns.get_loc(self.label) if self.label is not None else None
-                    clean = preprocess_dataframe(chunk, remove_zero_variance=False)
-                    if clean.empty:
-                        continue
-                    labels = clean.iloc[:, label_index].rename(self.label) if label_index is not None else None
-                    yield clean.iloc[:, numeric], labels
-
-        # Bound candidate pools, distance arrays and nearest-neighbour working storage.
-        limit = min(record["tsne_max_samples"], self.budget // (8192 + 192 * len(features)))
-        record["memory_limited"] = limit < record["tsne_max_samples"]
-        record["effective_limit"] = limit
+        limit = _sample_limit(self.config, len(features), record)
+        try:
+            _check_sample_budget(self.budget, min(limit, self.population), len(features))
+        except MemoryError as error:
+            record.update(memory_limited=True, reason=str(error))
+            return None, None
         if limit <= int(record["perplexity"]) + 1:
             record["reason"] = "Insufficient workspace for t-SNE perplexity"
             return None, None
-        result = sample_stream(batches, initial, seed, record, limit)
+        result = sample_stream(self.batches, initial, seed, record, limit)
         self._check_pressure()
         return result
 
@@ -2464,6 +2530,9 @@ def generate_tsne_plot(
             publish("skipped")
             return None, None
 
+        record["neighbors"] = "approximate-projection-trees" if _use_sparse_graph(
+            len(numeric_df), perplexity
+        ) else "sklearn-exact"
         publish("fitting")
         with _descriptor_stage(base, "scale", interval):
             X = scale_features(numeric_df)
@@ -4013,7 +4082,7 @@ def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, fil
 def _descriptor_code_digest():
     digest = hashlib.sha256()
     digest.update(bytes.fromhex(scientific_source_sha256(Path(__file__).resolve())))
-    for module in (FileCheckpoint, stream_statistics, sample_stream):
+    for module in (FileCheckpoint, stream_statistics, sample_stream, run_group, build_graph, restore_file):
         digest.update(bytes.fromhex(file_sha256(Path(sys.modules[module.__module__].__file__).resolve())))
     return digest.hexdigest()
 
@@ -4074,7 +4143,8 @@ def generate_dataset_report(
         with _descriptor_stage(input_path, "verify-inputs", interval):
             manifest = {}
             identity = _descriptor_report_identity(cfg, files, report, low_memory, manifest)
-        if bundle_completed_matches(report, identity) and _skipped_plots_clean(files, cfg):
+        retry = cfg.get("dataset_descriptor", {}).get("retry_skipped", False)
+        if not retry and bundle_completed_matches(report, identity) and _skipped_plots_clean(files, cfg):
             if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
                 record_validated_recovery(str(report), "Validated complete dataset report bundle")
                 print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
@@ -4150,7 +4220,8 @@ def _generate_dataset_report_unlocked(
         )  # Compute shared features and header uniformity flag from the headers-only map
 
         report = Path(base_dir) / cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description") / output_filename
-        context = json.dumps([cfg, low_memory, list(headers_map.items()), _descriptor_code_digest(),
+        code_digest = _descriptor_code_digest()
+        context = json.dumps([cfg, low_memory, list(headers_map.items()), code_digest,
                               np.__version__, pd.__version__, sklearn.__version__], default=str, sort_keys=True)
         progress = tqdm(
             sorted_matching_files,  # Iterate over sorted matching files list
@@ -4191,7 +4262,9 @@ def _generate_dataset_report_unlocked(
                         raise RuntimeError(f"Input changed before descriptor scan: {source}")
                 key = hashlib.sha256(f"{context}|{sha}|{augmented}".encode()).hexdigest()
                 checkpoint = FileCheckpoint(source, report, key, plot_dir)
-                restored = checkpoint.load() if artifacts is not None else None
+                restored = restore_file(
+                    checkpoint, cfg, low_memory, headers_map, code_digest, sha, augmented
+                ) if artifacts is not None else None
             if restored is not None:
                 info, metrics = restored
                 print(f"[DESCRIPTOR] Reusing verified file {file_basename}", flush=True)
@@ -4525,7 +4598,7 @@ def calculate_execution_time(start_time, finish_time=None):
         raise  # Re-raise to preserve original failure semantics
 
 
-def play_sound():
+def play_sound(cfg=None):
     """
     Play a sound when the program finishes and skip if the operating system is Windows.
 
@@ -4533,12 +4606,6 @@ def play_sound():
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        cfg = {}
-        try:
-            cfg = get_config() or {}
-        except Exception:
-            cfg = {}
-
         sound_cfg = cfg.get("sound", {}) if isinstance(cfg, dict) else {}
         sound_file = sound_cfg.get("file", SOUND_FILE)
         sound_cmds = sound_cfg.get("commands", SOUND_COMMANDS)
@@ -4547,9 +4614,9 @@ def play_sound():
         if current_os == "Windows":  # If the current operating system is Windows
             return  # Do nothing on Windows by default
 
-        if verify_filepath_exists(sound_file):  # If the sound file exists
+        if Path(sound_file).is_file():  # If the sound file exists
             if current_os in sound_cmds:  # Use commands from config or defaults
-                os.system(f"{sound_cmds[current_os]} {sound_file}")  # Play the sound
+                subprocess.run([*shlex.split(sound_cmds[current_os]), str(sound_file)], timeout=10, check=False)
             else:  # Unknown OS mapping
                 print(
                     f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not"
@@ -4560,10 +4627,14 @@ def play_sound():
                 f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found."
                 f" Make sure the file exists or set 'sound.file' in config.yaml.{Style.RESET_ALL}"
             )
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+        print(f"[WARNING] Could not play completion sound: {error}")
+
+
+def _dataset_config(config, name):
+    section = config["dataset_descriptor"]
+    label = section.get("dataset_labels", {}).get(name, section.get("class_column_name", "Label"))
+    return {**config, "dataset_descriptor": {**section, "class_column_name": label.strip()}}
 
 
 def main():
@@ -4630,6 +4701,8 @@ def main():
                 "/", "_"
             )  # Sanitize dataset name for safe filesystem use and remove leading/trailing spaces
 
+            effective = _dataset_config(config, dataset_name)
+            complete = True
             for dir_path in paths:  # Iterate over all configured paths for this dataset
                 dir_path = str(dir_path).strip()  # Normalize directory path by removing leading/trailing spaces
                 print(
@@ -4640,12 +4713,14 @@ def main():
                         f"{BackgroundColors.RED}The specified input path does not exist:"
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
                     )  # Report missing path to terminal
+                    complete = False
                     continue  # Skip non-existing paths without aborting the full run
 
                 success = generate_dataset_report(
-                    dir_path, file_extension=".csv", low_memory=low_memory, output_filename=None, config=config
+                    dir_path, file_extension=".csv", low_memory=low_memory, output_filename=None, config=effective
                 )  # Generate dataset report for this path
                 if not success:  # Verify whether report generation succeeded
+                    complete = False
                     print(
                         f"{BackgroundColors.RED}Failed to generate dataset report for:"
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
@@ -4656,6 +4731,12 @@ def main():
                         f" {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} ->"
                         f" {BackgroundColors.CYAN}{results_suffix}{Style.RESET_ALL}"
                     )  # Confirm successful report save
+
+            if paths and effective["dataset_descriptor"].get("dataset_tsne", True):
+                run_group(
+                    dataset_name, [str(path).strip() for path in paths], effective, sys.modules[__name__],
+                    complete=complete,
+                )
 
         if (
             config.get("execution", {}).get("cross_dataset_validate", True) and len(datasets) > 1
@@ -4704,11 +4785,8 @@ def main():
             f"Dataset Descriptor finished. Execution time: {calculate_execution_time(start_time, finish_time)}",
         )  # Send Telegram message about program completion
 
-        try:  # Attempt to register sound notification at exit when configured
-            if config.get("execution", {}).get("play_sound", True):  # Verify play_sound is enabled in config
-                atexit.register(play_sound)  # Register play_sound to execute when the program exits
-        except Exception:  # Ignore any errors during atexit registration to avoid crashing at exit
-            pass  # Continue silently when atexit registration fails
+        if config.get("execution", {}).get("play_sound", True):
+            play_sound(config)
 
         # Finalize child processes and tracked shared resources before interpreter shutdown
         finalize_multiprocessing_resources()

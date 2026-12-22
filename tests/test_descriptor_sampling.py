@@ -111,3 +111,45 @@ def test_finite_values_with_overflowing_variance_fail_closed():
     frame = pd.DataFrame({"x": [1e300, -1e300]})
     with pytest.raises(ValueError, match="Non-finite"):
         sample_stream(_batches(frame, None), 2, 42, {}, 2)
+
+
+def test_independent_probe_finds_rare_flag_between_global_doublings():
+    # Exactly one positive per 100 minority rows is feasible. Quotas of 64,
+    # 128 and 140 cannot reproduce the minority variance within one percent.
+    labels = pd.Series(["common"] * 40000 + ["rare"] * 10000, name="kind")
+    frame = pd.DataFrame({"flag": [0.0] * 49900 + [1.0] * 100})
+    record = {}
+    sample, classes = sample_stream(_batches(frame, labels, 913), 320, 42, record, 700)
+    assert len(sample) == 500
+    assert classes.value_counts().to_dict() == {"common": 400, "rare": 100}
+    assert sample[classes == "rare"].flag.sum() == 1
+    assert record["class_search"][1]["first_passing_size"] == 100
+    failed = record["attempts"][0]["classes"][1]
+    assert failed["limiting_feature"] == "flag"
+    assert failed["limiting_error_share"] == 1
+    assert not failed["passed"]
+
+
+def test_identical_positions_and_diagnostics_across_chunk_sizes():
+    rng = np.random.default_rng(79)
+    labels = pd.Series(["m", "m", "b", "c"] * 11000, name="attack")
+    frame = pd.DataFrame(
+        {
+            "binary": rng.integers(0, 2, len(labels)),
+            "skewed": rng.lognormal(size=len(labels)),
+            "shifted": rng.normal(size=len(labels)) + 1e8,
+        }
+    )
+    original = {}
+    sample, groups = sample_stream(_batches(frame, labels, 177), 1600, 7, original, 11000)
+    assert sample is not None
+    replay = {}
+    other, other_groups = sample_stream(_batches(frame, labels, 25000), 1600, 7, replay, 11000)
+    assert replay == original
+    pd.testing.assert_frame_equal(sample, other)
+    pd.testing.assert_series_equal(groups, other_groups)
+
+
+def test_implicit_random_seed_is_rejected():
+    with pytest.raises(ValueError, match="nonnegative integer seed"):
+        sample_stream(lambda: iter(()), 100, None, {}, 100)

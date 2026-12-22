@@ -35,7 +35,9 @@ def test_global_counts_and_variation(tmp_path, monkeypatch):
     assert result == {k: v for k, v in original.items() if not k.startswith("_raw")}
     assert result["Number of Samples"] == "4"
     assert result["Number of Features"] == "3"
-    assert schema == dict(numeric=["feature", "constant", "mixed"], label="Label", too_many_classes=False)
+    assert schema == dict(
+        numeric=["feature", "constant", "mixed"], label="Label", classes=["one", "two"], too_many_classes=False
+    )
 
 
 def test_mixed_schema_and_custom_target():
