@@ -11,7 +11,8 @@ What this module does
     - Extracts metadata and summaries per file: sample/feature counts,
         feature types, missing values, detected label column and class
         distributions.
-    - Generates 2D and 3D t-SNE plots from one adaptive proportional sample.
+    - Embeds one proportional sample in 2D and 3D only after every class passes
+        the variance check. See TSNE_DEFAULTS and the per-file sampling JSON.
     - Optionally computes cross-dataset compatibility reports comparing
         feature unions/intersections between dataset groups (`CROSS_DATASET_VALIDATE`).
 
@@ -105,7 +106,11 @@ import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
 
 import warnings
-from contextlib import closing
+from contextlib import closing, contextmanager
+import threading
+import time
+import sklearn
+from threadpoolctl import threadpool_limits
 import traceback  # For printing full exception tracebacks
 import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
@@ -121,7 +126,7 @@ from telegram_bot import (
     send_telegram_message,
     setup_global_exception_hook,
 )  # For sending progress messages and exceptions to Telegram
-from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record
 from typing import Any, cast, Iterator, Optional  # For type hinting and streaming batch generator
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -152,7 +157,56 @@ SOUND_COMMANDS = {
 SOUND_FILE = "./.assets/Sounds/NotificationSound.wav"
 
 
-# Functions Definitions:
+TSNE_DEFAULTS = {
+    "tsne_max_samples": 50000,
+    "tsne_max_iter": 1000,
+    "tsne_jobs": 1,
+    "tsne_heartbeat_seconds": 60,
+}
+
+
+def _tsne_options(config, n_iter=1000):
+    section = (config or {}).get("dataset_descriptor", {})
+    options = {key: section.get(key, value) for key, value in TSNE_DEFAULTS.items()}
+    options["tsne_max_iter"] = section.get("tsne_max_iter", n_iter)
+    for key, value in options.items():
+        minimum = {"tsne_max_iter": 251, "tsne_max_samples": 32}.get(key, 1)
+        if type(value) is not int or value < minimum:
+            raise ValueError(f"dataset_descriptor.{key} must be an integer >= {minimum}")
+    return options
+
+
+@contextmanager
+def _descriptor_stage(filename, stage, interval):
+    """Emit progress even during synchronous native calls. Stop the timer on every exit."""
+    proc = psutil.Process()
+    cpu_start = time.process_time()
+    started = time.monotonic()
+    stop = threading.Event()
+
+    def log(event):
+        rss = proc.memory_info().rss / 2**30
+        elapsed = time.monotonic() - started
+        emit_progress_record(
+            f"[DESCRIPTOR] {event} file={filename} stage={stage} elapsed={elapsed:.1f}s "
+            f"cpu={time.process_time() - cpu_start:.1f}s RSS={rss:.2f}GiB"
+        )
+
+    def heartbeat():
+        while not stop.wait(interval):
+            log("heartbeat")
+
+    log("start")
+    timer = threading.Thread(target=heartbeat, name="descriptor-heartbeat", daemon=True)
+    timer.start()
+    event = "failed"
+    try:
+        yield
+        event = "done"
+    finally:
+        stop.set()
+        timer.join()
+        log(event)
 
 
 def get_default_config() -> dict:
@@ -164,6 +218,7 @@ def get_default_config() -> dict:
 
     return {
         "dataset_descriptor": {
+            **TSNE_DEFAULTS,
             "low_memory": True,
             "include_preprocessing_metrics": True,
             "include_data_augmentation_info": True,
@@ -274,6 +329,10 @@ def parse_cli_args(argv=None) -> dict:
         "--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None
     )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
+    parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 50000)")
+    parser.add_argument("--tsne-max-iter", type=int, help="Maximum iterations per embedding (minimum 251)")
+    parser.add_argument("--tsne-jobs", type=int, help="Worker count for t-SNE (default 1)")
+    parser.add_argument("--tsne-heartbeat-seconds", type=int, help="Stage heartbeat interval (default 60 seconds)")
     add_oom_recovery_arguments(parser)
     args, _ = parser.parse_known_args(argv)  # Parse known args and discard unknown entries
     set_runtime_process_name(
@@ -299,6 +358,7 @@ def get_config(file_path: str = "config.yaml", cli_args: dict | None = None) -> 
     if cli_args:  # Apply CLI overrides when provided
         dd = merged.setdefault("dataset_descriptor", {})  # Access or create dataset_descriptor section
         for key in [
+            *TSNE_DEFAULTS,
             "low_memory",
             "include_preprocessing_metrics",
             "include_data_augmentation_info",
@@ -436,6 +496,7 @@ def validate_config_structure(config: dict):
     if not isinstance(dd, dict):  # Verify dataset_descriptor section is a mapping
         raise ValueError("config.dataset_descriptor must be a mapping")  # Raise when section is missing or invalid
 
+    _tsne_options(config)
     expected = {
         "include_preprocessing_metrics": bool,  # Boolean flag for preprocessing metrics
         "include_data_augmentation_info": bool,  # Boolean flag for augmentation info
@@ -1815,7 +1876,7 @@ def proportional_alloc(counts, max_samples):
         raise  # Re-raise to preserve original failure semantics
 
 
-def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_state=42):
+def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_state=42, sampling=None):
     """
     Load CSV dataset, clean it, extract numeric features, optionally downsample,
     and return numeric DataFrame and labels.
@@ -1832,14 +1893,14 @@ def prepare_numeric_dataset(filepath, low_memory=None, sample_size=5000, random_
         if df is None:  # If loading failed
             return None, None  # Abort
 
-        return prepare_numeric_dataset_from_df(df, sample_size, random_state)
+        return prepare_numeric_dataset_from_df(df, sample_size, random_state, sampling)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
+def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42, sampling=None):
     """
     Prepare numeric DataFrame and labels from an already-loaded DataFrame.
 
@@ -1859,8 +1920,16 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
         if cleaned is None:  # Verify preprocessing did not fail
             return None, None  # Abort if preprocessing produced no valid output
 
-        label_col = detect_label_column(cleaned.columns)
+        requested = (sampling or {}).get("requested_label", "Label")
+        label_col = next((c for c in cleaned.columns if str(c).casefold() == requested.casefold()), None)
+        if label_col is None and requested.casefold() not in ("", "label"):
+            sampling["reason"] = f"Configured label column {requested!r} is missing"
+            return None, None
+        if label_col is None:
+            label_col = detect_label_column(cleaned.columns)
         labels = cleaned.pop(label_col) if label_col in cleaned.columns else None
+        if labels is None:
+            print("[t-SNE] Unlabeled input, checking overall variance only", flush=True)
         numeric_df = coerce_numeric_columns(cleaned)
         if numeric_df is None:  # Verify coercion did not fail
             del cleaned  # Release cleaned DataFrame before returning from failed coercion path
@@ -1880,12 +1949,10 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
             del cleaned  # Release cleaned DataFrame before returning
             return None, None  # Abort when no usable rows or columns remain
 
-        if numeric_df.shape[0] > sample_size:  # Verify whether downsampling is required
-            numeric_df, labels = downsample_with_class_awareness(
-                numeric_df, labels, sample_size, random_state
-            )  # Downsample while preserving class distribution
-
-        del cleaned  # Release cleaned DataFrame after deriving numeric frame and labels
+        del cleaned
+        numeric_df, labels = downsample_with_class_awareness(
+            numeric_df, labels, sample_size, random_state, sampling=sampling
+        )
         gc.collect()  # Trigger garbage collection after releasing large intermediate DataFrame
 
         return numeric_df, labels  # Return numeric features and corresponding labels
@@ -1912,7 +1979,9 @@ def scale_features(numeric_df):
         try:  # Try scaling with sklearn StandardScaler
             scaler = StandardScaler()  # Create scaler instance
             X_scaled = scaler.fit_transform(numeric_df.values)  # Fit and transform numeric values
-        except Exception:  # Fallback if scaling fails
+        except Exception as error:  # Fallback if scaling fails
+            if is_memory_exhaustion(error):
+                raise
             X_scaled = np.asarray(numeric_df.values, dtype=np.float64)  # Convert to a float64 numpy array
 
         return X_scaled  # Return the scaled array
@@ -1932,58 +2001,84 @@ def _population_variance(features, positions):
     return scaler.var_
 
 
-def downsample_with_class_awareness(numeric_df, labels, sample_size, random_state):
-    """Grow a seeded proportional sample until every class meets the variance target.
+def downsample_with_class_awareness(numeric_df, labels, sample_size, random_state, *, sampling=None):
+    """Test proportional samples using absolute variance errors on a common standardized scale.
 
-    Use population variances in units standardized by the entire cleaned dataset.
-    Sum absolute errors across features so overestimates cannot offset omissions.
-    A class with no variation must still appear. Unlabeled data forms one group.
-    The full dataset always qualifies. This test makes no claim about the embedding.
+    The optional run record supplies an embedding cap. Never return an unqualified
+    candidate. A missing class fails even if its full variance is zero.
     """
     if sample_size < 1:
         raise ValueError("Initial t-SNE sample size must be positive")
     n = len(numeric_df)
-    if n <= sample_size:
-        return numeric_df, labels
-
+    if sampling is None:
+        sampling = {"tsne_max_samples": n}
+    limit = min(n, sampling["tsne_max_samples"])
+    sampling.update(
+        population=n,
+        features=list(map(str, numeric_df.columns)),
+        attempts=[],
+        label_column=None if labels is None else str(labels.name),
+    )
     if labels is None:
-        groups = {0: np.arange(n)}
+        groups = {None: np.arange(n)}
     else:
         groups = labels.groupby(labels, sort=False, observed=True, dropna=False).indices
     counts = pd.Series({key: len(rows) for key, rows in groups.items()})
-    rng = np.random.default_rng(random_state)
-    order = {key: rng.permutation(rows) for key, rows in groups.items()}
+    target = min(limit, max(sample_size, len(groups)))
+    if target < n:
+        rng = np.random.default_rng(random_state)
+        # Each quota is at most ceil(limit * class frequency), including remainder rounding.
+        order = {}
+        for key, rows in groups.items():
+            bound = (limit * len(rows) + n - 1) // n
+            order[key] = rng.choice(rows, size=bound, replace=False) if bound < len(rows) else rng.permutation(rows)
+        global_var = _population_variance(numeric_df, np.arange(n))
+        scale = np.where(global_var > 0, global_var, 1.0)
+        reference = {key: _population_variance(numeric_df, rows) / scale for key, rows in groups.items()}
 
-    global_var = _population_variance(numeric_df, np.arange(n))
-    scale = np.where(global_var > 0, global_var, 1.0)
-    reference = {
-        key: _population_variance(numeric_df, rows) / scale for key, rows in groups.items()
-    }
-    target = max(sample_size, len(groups))
-    while target < n:
+    while True:
         quotas = proportional_alloc(counts, target)
+        classes = []
+        sampling["attempts"].append({"size": target, "classes": classes})
+        print(f"[t-SNE] candidate={target}/{n} limit={limit}", flush=True)
         for key, size in quotas.items():
-            if size == 0:
-                break
-            if size == counts[key]:
-                continue
-            actual = _population_variance(numeric_df, order[key][:size]) / scale
-            expected = reference[key]
-            error = np.abs(actual - expected).sum()
-            if not error <= 0.01 * expected.sum():
-                break
-        else:
+            total = int(counts[key])
+            error = None
+            if size == total:
+                error = 0.0
+            elif size:
+                expected = reference[key]
+                actual = _population_variance(numeric_df, order[key][:size]) / scale
+                difference = float(np.abs(actual - expected).sum())
+                variance = float(expected.sum())
+                if difference == 0:
+                    error = 0.0
+                elif variance > 0 and math.isfinite(difference / variance):
+                    error = difference / variance
+            passed = error is not None and error <= 0.01
+            label = str(key) if labels is not None else None
+            classes.append(dict(label=label, population=total, selected=size, relative_error=error, passed=passed))
+            score = f"{100 * (1 - error):.6f}%" if error is not None else "unavailable"
+            print(f"[t-SNE] class={label!r} rows={size}/{total} variance_agreement={score} pass={passed}", flush=True)
+
+        if all(row["passed"] for row in classes):
+            sampling["selected"] = target
+            print(f"[t-SNE] selected={target}/{n} all classes verified", flush=True)
+            if target == n:
+                sampling["selection"] = "full cleaned dataset in input order"
+                return numeric_df, labels
             chosen = np.concatenate([order[key][:size] for key, size in quotas.items()])
+            sampling["positions_sha256"] = hashlib.sha256(chosen.astype("<i8", copy=False)).hexdigest()
             sampled_labels = None if labels is None else labels.iloc[chosen].reset_index(drop=True)
             return numeric_df.iloc[chosen].reset_index(drop=True), sampled_labels
 
-        # Variance error need not be monotonic, so test each candidate directly.
-        target = min(n, target * 2)
+        if target == limit:
+            sampling["reason"] = "No tested proportional sample met 99% for every class within the row limit"
+            return None, None
+        target = min(limit, target * 2)
 
-    return numeric_df, labels
 
-
-def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, random_state=42):
+def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, random_state=42, jobs=1):
     """
     Initialize t-SNE with proper parameters and compute 2D or 3D embedding.
 
@@ -2005,6 +2100,8 @@ def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, rando
             sig = {}  # Fallback to empty signature
 
         tsne_kwargs = {
+            "verbose": 2,
+            "n_jobs": jobs,
             "n_components": n_components,
             "perplexity": perplexity,
             "random_state": random_state,
@@ -2018,7 +2115,9 @@ def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, rando
             tsne_kwargs["max_iter"] = n_iter  # Default to max_iter
 
         tsne = TSNE(**tsne_kwargs)  # Initialize t-SNE with compatible args
-        X_emb = tsne.fit_transform(X)  # Compute embedding
+        # Nearest-neighbor search uses n_jobs. Barnes-Hut uses OpenMP independently.
+        with threadpool_limits(limits=jobs, user_api="openmp"), threadpool_limits(limits=1, user_api="blas"):
+            X_emb = tsne.fit_transform(X)
         return X_emb  # Return the embedding
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2184,47 +2283,19 @@ def save_tsne_3d_plot(X_emb, labels, output_path, title):
         raise  # Re-raise to preserve original failure semantics
 
 
-def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n_iter, random_state):
-    """
-    Compute 2D and 3D t-SNE embeddings for the scaled feature matrix and save both as PNG scatter plots.
-
-    :param X: Scaled 2D NumPy array of feature values to embed.
-    :param labels: Optional array-like of class labels used for per-class coloring in the plots.
-    :param base: Base filename string derived from the source dataset file for output naming.
-    :param output_dir: Directory path where the PNG output files are written.
-    :param perplexity: t-SNE perplexity parameter controlling the effective local neighborhood size.
-    :param n_iter: Number of optimization iterations for the t-SNE algorithm.
-    :param random_state: Integer random seed for reproducible t-SNE results.
-    :return: Tuple of (out_name_2d, out_name_3d) filename strings for the two saved PNG outputs.
-    """
-
-    verbose_output(
-        f"{BackgroundColors.GREEN}Computing 2D t-SNE embedding for: {BackgroundColors.CYAN}{base}{Style.RESET_ALL}"
-    )  # Announce 2D t-SNE computation start
-    X_emb_2d = initialize_and_fit_tsne(
-        X, n_components=2, perplexity=perplexity, n_iter=n_iter, random_state=random_state
-    )  # Compute the 2D t-SNE embedding
-    out_name_2d = f"TSNE_2D_{base}.png"  # Build the 2D output PNG filename
-    out_path_2d = os.path.join(output_dir, out_name_2d)  # Construct the full absolute path for the 2D PNG
-    save_tsne_plot(X_emb_2d, labels, out_path_2d, f"t-SNE 2D: {base}")  # Create and save the 2D scatter plot
-    verbose_output(
-        f"{BackgroundColors.GREEN}Saved 2D t-SNE plot to: {BackgroundColors.CYAN}{out_path_2d}{Style.RESET_ALL}"
-    )  # Confirm successful 2D plot save
-
-    verbose_output(
-        f"{BackgroundColors.GREEN}Computing 3D t-SNE embedding for: {BackgroundColors.CYAN}{base}{Style.RESET_ALL}"
-    )  # Announce 3D t-SNE computation start
-    X_emb_3d = initialize_and_fit_tsne(
-        X, n_components=3, perplexity=perplexity, n_iter=n_iter, random_state=random_state
-    )  # Compute the 3D t-SNE embedding
-    out_name_3d = f"TSNE_3D_{base}.png"  # Build the 3D output PNG filename
-    out_path_3d = os.path.join(output_dir, out_name_3d)  # Construct the full absolute path for the 3D PNG
-    save_tsne_3d_plot(X_emb_3d, labels, out_path_3d, f"t-SNE 3D: {base}")  # Create and save the 3D scatter plot
-    verbose_output(
-        f"{BackgroundColors.GREEN}Saved 3D t-SNE plot to: {BackgroundColors.CYAN}{out_path_3d}{Style.RESET_ALL}"
-    )  # Confirm successful 3D plot save
-
-    return out_name_2d, out_name_3d  # Return both saved PNG filenames to the caller
+def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n_iter, random_state, jobs, interval):
+    """Use the identical validated sample for both projections."""
+    names = []
+    for dimension, render in ((2, save_tsne_plot), (3, save_tsne_3d_plot)):
+        name = f"TSNE_{dimension}D_{base}.png"
+        with _descriptor_stage(base, f"fit-{dimension}D", interval):
+            embedded = initialize_and_fit_tsne(
+                X, n_components=dimension, perplexity=perplexity, n_iter=n_iter, random_state=random_state, jobs=jobs
+            )
+        with _descriptor_stage(base, f"render-{dimension}D", interval):
+            render(embedded, labels, os.path.join(output_dir, name), f"t-SNE {dimension}D: {base}")
+        names.append(name)
+    return tuple(names)
 
 
 def resolve_tsne_output_directory(filepath, output_dir, config):
@@ -2261,6 +2332,7 @@ def generate_tsne_plot(
     output_dir=None,
     config: dict | None = None,
     raise_on_failure=False,
+    report_info=None,
 ):
     """
     Generate and save both 2D and 3D t-SNE visualizations of a CSV dataset.
@@ -2270,7 +2342,7 @@ def generate_tsne_plot(
     as PNG scatter plots with per-class coloring (if labels are detected).
 
     Grow the initial target until proportional sampling meets the per-class
-    variance tolerance, up to the full cleaned dataset.
+    variance tolerance or the configured row limit.
 
     :param filepath: path to CSV file
     :param low_memory: whether to use low-memory mode when loading CSV
@@ -2282,67 +2354,76 @@ def generate_tsne_plot(
     :return: tuple of (2D_filename, 3D_filename) or (None, None) on failure
     """
 
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        verbose_output(
-            f"{BackgroundColors.GREEN}Generating t-SNE plots (2D and 3D) for:"
-            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
-        )  # Output start message for t-SNE generation
+    options = _tsne_options(config, n_iter)
+    interval = options["tsne_heartbeat_seconds"]
+    n_iter = options["tsne_max_iter"]
+    base = Path(filepath).stem
+    directory = Path(resolve_tsne_output_directory(filepath, output_dir, config))
+    metadata = directory / f"TSNE_sampling_{base}.json"
+    sample_size = max(sample_size, int(perplexity) + 2, 4)
+    record = dict(
+        options,
+        source=str(filepath),
+        requested_label=(config or {}).get("dataset_descriptor", {}).get("class_column_name", "Label"),
+        seed=random_state,
+        initial_target=sample_size,
+        perplexity=perplexity,
+        numpy=np.__version__,
+        pandas=pd.__version__,
+        sklearn=sklearn.__version__,
+        descriptor_sha256=file_sha256(Path(__file__).resolve()),
+        criterion="sum absolute standardized variance errors / class total <= 0.01, all classes present",
+        selected=0,
+        attempts=[],
+    )
 
-        try:  # Main try-catch block for overall failure handling
-            sample_size = max(sample_size, int(perplexity) + 2, 4)
-            if df is not None:  # Verify whether a pre-loaded DataFrame was provided by the caller
-                numeric_df, labels = prepare_numeric_dataset_from_df(
-                    df, sample_size=sample_size, random_state=random_state
-                )  # Prepare numeric DataFrame from the pre-loaded dataset
-            else:  # No pre-loaded DataFrame, load from file path
+    def publish(status):
+        record["status"] = status
+        payload = json.dumps(record, indent=2, allow_nan=False) + "\n"
+        atomic_write(metadata, lambda path: Path(path).write_text(payload, encoding="utf-8"))
+        if report_info is not None:
+            report_info["t-SNE Status"] = status
+            report_info["t-SNE Samples"] = record["selected"]
+            report_info["t-SNE Metadata"] = metadata.name
+            report_info["t-SNE Reason"] = record.get("reason", "")
+
+    try:
+        publish("preparing")
+        with _descriptor_stage(base, "prepare-and-sample", interval):
+            if df is not None:
+                numeric_df, labels = prepare_numeric_dataset_from_df(df, sample_size, random_state, sampling=record)
+            else:
+                if Path(filepath).is_file():
+                    record["source_sha256"] = file_sha256(Path(filepath).resolve())
                 numeric_df, labels = prepare_numeric_dataset(
-                    filepath, low_memory, sample_size, random_state
-                )  # Prepare numeric dataset from disk
-            if numeric_df is None:  # Abort if preparation failed
-                return None, None  # Indicate failure
+                    filepath, low_memory, sample_size, random_state, sampling=record
+                )
 
-            X = scale_features(numeric_df)  # Scale features for t-SNE
+        if numeric_df is None or len(numeric_df) <= max(3, int(perplexity) + 1):
+            record.setdefault("reason", "Insufficient usable numeric rows or features for this perplexity")
+            print(f"[t-SNE] SKIPPED file={base} reason={record['reason']}", flush=True)
+            publish("skipped")
+            return None, None
 
-            n_rows = X.shape[0]  # Number of rows after downsampling
-            if n_rows <= max(3, int(perplexity) + 1):  # Verifies t-SNE feasibility
-                return None, None  # Abort if too few samples for t-SNE
-
-            output_dir = resolve_tsne_output_directory(
-                filepath, output_dir, config
-            )  # Resolve output directory from explicit path or config and create it
-
-            base = os.path.splitext(os.path.basename(filepath))[0]  # Base filename
-
-            out_name_2d, out_name_3d = generate_and_save_tsne_embeddings(
-                X, labels, base, output_dir, perplexity, n_iter, random_state
-            )  # Compute and save 2D and 3D t-SNE embeddings as PNG plots
-
-            try:  # Try to delete DataFrame to free memory
-                del numeric_df  # Free numeric DataFrame
-            except Exception:  # Ignore any exceptions during deletion
-                pass  # Do nothing
-            try:  # Try to delete labels object to free memory
-                del labels  # Free labels series/object
-            except Exception:  # Ignore any exceptions during deletion
-                pass  # Do nothing
-            try:  # Try to delete scaled matrix to free memory
-                del X  # Free scaled feature matrix
-            except Exception:  # Ignore any exceptions during deletion
-                pass  # Do nothing
-            gc.collect()  # Force garbage collection
-
-            return out_name_2d, out_name_3d  # Return both saved filenames
-        except Exception as e:  # Catch-all failure
-            if is_memory_exhaustion(e) or raise_on_failure:
-                raise
-            print(
-                f"{BackgroundColors.RED}t-SNE generation failed for {filepath}: {e}{Style.RESET_ALL}"
-            )  # Verbose error
-            return None, None  # Indicate failure
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+        publish("fitting")
+        with _descriptor_stage(base, "scale", interval):
+            X = scale_features(numeric_df)
+        del numeric_df
+        names = generate_and_save_tsne_embeddings(
+            X, labels, base, directory, perplexity, n_iter, random_state, options["tsne_jobs"], interval
+        )
+        record["plots"] = names
+        publish("completed")
+        return names
+    except Exception as error:
+        if is_memory_exhaustion(error):
+            raise
+        record["reason"] = type(error).__name__
+        publish("failed")
+        if raise_on_failure:
+            raise
+        print(f"[t-SNE] Failed for {filepath}: {error}", flush=True)
+        return None, None
 
 
 def get_augmented_sample_count(original_csv_path, config=None) -> int:
@@ -3014,6 +3095,10 @@ def reorder_report_columns(report_df: "pd.DataFrame") -> "pd.DataFrame":
             "Common Features (in all files)",
             "Extra Features (not in all files)",
             "t-SNE Plot",
+            "t-SNE Status",
+            "t-SNE Samples",
+            "t-SNE Metadata",
+            "t-SNE Reason",
         ]  # End desired front columns
 
         ordered_cols: list[str] = []  # Initialize ordered columns accumulator
@@ -3794,6 +3879,7 @@ def enrich_file_info_with_metadata(
         df=df_current,
         low_memory=low_memory,
         sample_size=2000,
+        report_info=info,
         output_dir=os.path.join(os.path.dirname(os.path.abspath(filepath)), tsne_out_subdir),
         config=cfg,
         raise_on_failure=os.environ.get(SUPERVISED_ENV) == "1",
@@ -3891,7 +3977,9 @@ def generate_dataset_report(
     name = resolve_output_filename(output_filename, cfg)
     report = Path(base_dir) / cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description") / name
     with output_lock(report):
-        identity = _descriptor_report_identity(cfg, files, report, low_memory)
+        interval = _tsne_options(cfg)["tsne_heartbeat_seconds"]
+        with _descriptor_stage(input_path, "verify-inputs", interval):
+            identity = _descriptor_report_identity(cfg, files, report, low_memory)
         if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0 and bundle_completed_matches(report, identity):
             record_validated_recovery(str(report), "Validated complete dataset report bundle")
             print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
@@ -3901,8 +3989,9 @@ def generate_dataset_report(
             input_path, file_extension, low_memory, output_filename, cfg, artifacts
         )
         if success:
-            if _descriptor_report_identity(cfg, files, report, low_memory) != identity:
-                raise RuntimeError("dataset descriptor inputs changed during analysis")
+            with _descriptor_stage(input_path, "verify-outputs", interval):
+                if _descriptor_report_identity(cfg, files, report, low_memory) != identity:
+                    raise RuntimeError("dataset descriptor inputs changed during analysis")
             if all(artifact is not None for artifact in artifacts):
                 publish_bundle_completion(
                     report, identity, [artifact for artifact in artifacts if artifact is not None]
@@ -3990,9 +4079,9 @@ def _generate_dataset_report_unlocked(
                 colored_desc
             )  # Update progress bar description with colored, truncated filename for inline display
 
-            dataset_result = resolve_dataset_loader(
-                filepath, batch_threshold_gb, low_memory
-            )  # Load dataset via full load or batch generator based on configured threshold
+            interval = _tsne_options(cfg)["tsne_heartbeat_seconds"]
+            with _descriptor_stage(display_path, "load", interval):
+                dataset_result = resolve_dataset_loader(filepath, batch_threshold_gb, low_memory)
 
             if isgenerator(dataset_result):  # Verify whether the result is a batch generator for large files
                 file_total_batches = (
@@ -4003,9 +4092,10 @@ def _generate_dataset_report_unlocked(
                     # values used by the
                     # batch generator
                 )
-                info, df_for_enrich = process_batches_and_aggregate(
-                    dataset_result, filepath, low_memory, total_batches=file_total_batches
-                )  # Process batches, aggregate metadata, and clean up
+                with _descriptor_stage(display_path, "batch-statistics", interval):
+                    info, df_for_enrich = process_batches_and_aggregate(
+                        dataset_result, filepath, low_memory, total_batches=file_total_batches
+                    )
             else:  # Full DataFrame load path for files at or below the batch threshold
                 df_for_enrich = dataset_result  # Assign full DataFrame for downstream enrichment
                 if df_for_enrich is None:  # Verify dataset was loaded successfully before processing
@@ -4013,9 +4103,9 @@ def _generate_dataset_report_unlocked(
                         f"{BackgroundColors.YELLOW}Warning: failed to load {filepath}; skipping.{Style.RESET_ALL}"
                     )  # Warn about the skipped file without breaking the progress bar
                     continue  # Skip to the next file without accumulating a None entry
-                info = get_dataset_file_info(
-                    filepath, df=df_for_enrich, low_memory=low_memory
-                )  # Extract metadata using the already-loaded DataFrame
+                with _descriptor_stage(display_path, "statistics", interval):
+                    info = get_dataset_file_info(filepath, df=df_for_enrich, low_memory=low_memory)
+            del dataset_result  # Release the loader reference before reading the CSV again for t-SNE.
 
             if info:  # Process and store results only when metadata extraction succeeded
                 for _key in (
@@ -4066,9 +4156,10 @@ def _generate_dataset_report_unlocked(
                 pass  # Continue without cleanup on delete failure
             gc.collect()  # Force garbage collection to reclaim memory released by deleting the dataset
 
-        success = finalize_and_write_report(
-            report_rows, preprocessing_metrics, base_dir, output_filename, config, artifacts
-        )  # Number rows, write report, generate preprocessing summary, and return success flag
+        with _descriptor_stage(base_dir, "write-report", _tsne_options(cfg)["tsne_heartbeat_seconds"]):
+            success = finalize_and_write_report(
+                report_rows, preprocessing_metrics, base_dir, output_filename, config, artifacts
+            )
         if success and artifacts is not None:
             plot_subdir = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
             for row in report_rows:
@@ -4076,6 +4167,8 @@ def _generate_dataset_report_unlocked(
                 if not isinstance(plots, tuple):
                     continue
                 source = Path(base_dir) / str(row["Dataset Name"])
+                if row.get("t-SNE Metadata"):
+                    artifacts.append(source.parent / plot_subdir / row["t-SNE Metadata"])
                 for plot in plots:
                     if plot:
                         artifacts.append(source.parent / plot_subdir / str(plot))
