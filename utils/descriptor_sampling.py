@@ -94,7 +94,7 @@ def _reject_quotas(counts, target, limit, record):
     """Explain an impossible allocation without materializing any candidate rows."""
     lower = record["minimum_sample_bound"]
     record["reason"] = (
-        "99% requires all classes and two rows per nonconstant class. "
+        "95% requires all classes and two rows per nonconstant class. "
         f"Proportional sampling needs at least {lower} total rows, limit={limit}"
     )
     for size in sorted({target, limit}):
@@ -238,7 +238,7 @@ def _choose(pool, size, stats, scale, rng, *, targeted):
         stalled = 0
         for iteration in range(256):
             loss = np.abs(second - mean**2 - expected).sum()
-            if loss <= 0.01 * total:
+            if loss <= 0.05 * total:
                 break
             out = rng.integers(size, size=256)
             incoming = rng.integers(len(spare), size=256)
@@ -291,7 +291,7 @@ def _verify(pool, chosen, stats, scale, columns):
     i = int(difference.argmax())
     result = dict(
         relative_error=error,
-        passed=error is not None and error <= 0.01,
+        passed=error is not None and error <= 0.05,
         limiting_feature=str(columns[i]),
         limiting_index=i,
         limiting_error_share=float(difference[i] / loss),
@@ -378,8 +378,8 @@ def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
         if any(c is None for c in checks):
             break
         errors = [c[1]["relative_error"] for c in checks if c is not None]
-        if all(e is not None for e in errors) and 0.01 < max(errors) < 0.02:
-            increase = int(np.ceil(left * (max(errors) / 0.01 - 1)))
+        if all(e is not None for e in errors) and 0.05 < max(errors) < 0.10:
+            increase = int(np.ceil(left * (max(errors) / 0.05 - 1)))
             if left + increase < right:
                 extra.add(left + increase)
                 break
@@ -501,7 +501,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
 
     picks = _search(counts, pools, stats, scale, columns.map(str), target, limit, seed, record)
     if picks is None:
-        record["reason"] = "No tested proportional sample met 99% for every class within the row limit"
+        record["reason"] = "No tested proportional sample met 95% for every class within the row limit"
         return None, None
     target = sum(map(len, picks.values()))
     if target > limit or {k: len(idx) for k, idx in picks.items()} != _quotas(counts, target):

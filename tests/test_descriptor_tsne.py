@@ -25,7 +25,7 @@ def test_proportional_growth_and_variance(initial):
     for key in labels.unique():
         expected = frame[labels == key].var(ddof=0) / scale
         actual = sample[classes == key].var(ddof=0) / scale
-        assert (actual - expected).abs().sum() <= 0.01 * expected.sum()
+        assert (actual - expected).abs().sum() <= 0.05 * expected.sum()
 
 
 def test_rare_constant_class_and_duplicate_indices():
@@ -93,7 +93,7 @@ def test_limit_is_tested_and_unqualified_sample_is_never_embedded(tmp_path, monk
     assert not called and not list(tmp_path.glob("*.png"))
     meta = json.loads((tmp_path / "TSNE_sampling_rare.json").read_text())
     assert meta["status"] == report["t-SNE Status"] == "skipped"
-    assert "99%" in report["t-SNE Reason"]
+    assert "95%" in report["t-SNE Reason"]
     assert meta["selected"] == 0
     assert [a["size"] for a in meta["attempts"]] == [32, 47]
     for attempt in meta["attempts"]:

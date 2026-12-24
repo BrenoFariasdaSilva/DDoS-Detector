@@ -512,7 +512,7 @@
       "type": "database",
       "label": "Descriptor reports",
       "sublabel": "Plots and sampling audit",
-      "detail": "Tests minimum class quotas before selecting rows. Searches expand within row and memory limits. Each class must meet the 1% standardized variance error limit for both views. JSON explains skips and feature errors. A consolidated CSV inventories current decisions, including reused results.",
+      "detail": "Tests minimum class quotas before selecting rows. Searches expand within row and memory limits. Each class must meet the 5% standardized variance error limit for both views. JSON explains skips and feature errors. A consolidated CSV inventories current decisions, including reused results.",
       "sources": [
         {
           "path": "dataset_descriptor.py",

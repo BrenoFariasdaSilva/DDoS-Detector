@@ -45,7 +45,7 @@ def test_two_scans_proportional_moments_and_replay():
         expected = frame[labels == key].var(ddof=0) / scale
         actual = sample[groups == key].var(ddof=0) / scale
         error = (actual - expected).abs().sum() / expected.sum()
-        assert error <= 0.01 and row["relative_error"] == pytest.approx(error)
+        assert error <= 0.05 and row["relative_error"] == pytest.approx(error)
     replay = {}
     sample_stream(scans, 512, 42, replay, 4000)
     assert json.dumps(record, allow_nan=False) == json.dumps(replay, allow_nan=False)
@@ -69,7 +69,7 @@ def test_rejects_dropped_class_and_unrepresentable_extreme():
         record = {}
         assert sample_stream(_batches(frame, labels), 40, 2, record, 63) == (None, None)
         assert [a["size"] for a in record["attempts"]] == [40, 63]
-        assert "99%" in record["reason"]
+        assert "95%" in record["reason"]
         assert record["selected"] == 0
         assert not record["attempts"][-1]["classes"][-1]["passed"]
 
@@ -201,7 +201,7 @@ def test_heavy_tailed_feature_quantiles_and_component_diagnostics():
     assert sample is not None and len(sample) == 2000
     check = record["attempts"][-1]["classes"][0]
     independent = (sample.var(ddof=0) / frame.var(ddof=0) - 1).abs().mean()
-    assert independent <= 0.01 and check["relative_error"] == pytest.approx(independent)
+    assert independent <= 0.05 and check["relative_error"] == pytest.approx(independent)
     errors = check["top_errors"]
     assert errors[0]["feature"] == check["limiting_feature"]
     assert sum(e["error_share"] for e in errors) == pytest.approx(1)

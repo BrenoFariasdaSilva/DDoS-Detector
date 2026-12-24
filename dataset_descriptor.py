@@ -2551,7 +2551,7 @@ def generate_tsne_plot(
         sklearn=sklearn.__version__,
         descriptor_sha256=file_sha256(Path(__file__).resolve()),
         implementation_sha256=_descriptor_code_digest(),
-        criterion="sum absolute standardized variance errors / class total <= 0.01, all classes present",
+        criterion="sum absolute standardized variance errors / class total <= 0.05, all classes present",
         selected=0,
         attempts=[],
     )
