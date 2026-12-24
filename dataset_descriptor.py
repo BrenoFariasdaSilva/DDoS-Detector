@@ -166,7 +166,7 @@ SOUND_FILE = "./.assets/Sounds/NotificationSound.wav"
 
 
 TSNE_DEFAULTS = {
-    "tsne_max_samples": 50000,
+    "tsne_max_samples": 2000000,
     "tsne_max_iter": 1000,
     "tsne_jobs": 1,
     "tsne_heartbeat_seconds": 60,
@@ -352,7 +352,7 @@ def parse_cli_args(argv=None) -> dict:
     parser.add_argument("--retry-skipped", action="store_true", default=None, help="Recheck skipped t-SNE samples")
     parser.add_argument("--dataset-tsne", action="store_true", default=None, help="Pool files by dataset for t-SNE")
     parser.add_argument("--no-dataset-tsne", dest="dataset_tsne", action="store_false", default=None)
-    parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 50000)")
+    parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 2000000)")
     parser.add_argument("--tsne-max-iter", type=int, help="Maximum iterations per embedding (minimum 251)")
     parser.add_argument("--tsne-jobs", type=int, help="Worker count for t-SNE (default 1)")
     parser.add_argument("--tsne-heartbeat-seconds", type=int, help="Stage heartbeat interval (default 60 seconds)")
