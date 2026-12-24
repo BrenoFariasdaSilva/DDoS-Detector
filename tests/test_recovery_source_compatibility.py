@@ -84,10 +84,11 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
-    # Pin adaptive descriptor coverage and sampling diagnostics.
+    # Pin reviewed descriptor sampling defaults and 95% variance criterion.
+    # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': '1af4c5b82c170b46a5679b47582179de650067259648f0a0448a5bad62ae2935',
+        'ast': 'e47e66f6c580a683d7a15195909e763a9bd25849492399a3e091561c8a4e70ac',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -360,7 +361,16 @@ def test_notification_guards_and_call_arguments_require_exact_review():
 @pytest.mark.parametrize("name", SOURCE_HASH_CALLS)
 def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, tmp_path):
     source = ROOT / name
-    assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
+    if name == "dataset_descriptor.py":
+        # Scientific changes must not alias the previous recovery identity.
+        assert oom_artifact.scientific_source_sha256(source) == oom_artifact.file_sha256(source)
+        assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
+        assert oom_artifact.file_sha256(source) == (
+            "7d61c012538373f39f2d5a8bfeaf663c2"
+            "e4cf2951d8c61147ff5078d94814134"
+        )
+    else:
+        assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
     changed = tmp_path / source.name
     changed.write_bytes(source.read_bytes() + b"\n# further revision\n")
@@ -455,7 +465,11 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
         return function(source, oom_artifact.file_sha256(source), 1, 1, "random_forest", 7)
 
     previous, current = [call(scope) for scope in scopes]
-    assert current == previous
+    if name == "dataset_descriptor.py":
+        # Reviewed sampling changes intentionally invalidate old reports.
+        assert current != previous
+    else:
+        assert current == previous
     source.write_text("a,label\n10,0\n20,1\n")
     assert call(scopes[1]) != current
 
@@ -480,7 +494,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
         # Descriptor sampling and PNG styling changed independently of notification edits.
-        expected = '6bb77f3282fed4d3914c196849a7d0894c3e918e440a2d26176da71f1c23aba0'
+        expected = '971156d75b337e56030bfdb9981d290d64174347be3f37ec8b5015212751b348'
     assert _digest(restored) == expected
 
 
