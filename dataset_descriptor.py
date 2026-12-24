@@ -228,7 +228,7 @@ def get_default_config() -> dict:
     return {
         "dataset_descriptor": {
             **TSNE_DEFAULTS,
-            "descriptor_memory_mb": 4096,
+            "descriptor_memory_mb": 24576,
             "dataset_tsne": True,
             "tsne_drop_empty_columns": False,
             "dataset_labels": {},
@@ -344,7 +344,7 @@ def parse_cli_args(argv=None) -> dict:
         "--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None
     )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
-    parser.add_argument("--descriptor-memory-mb", type=int, help="Descriptor workspace budget in MiB (default 4096)")
+    parser.add_argument("--descriptor-memory-mb", type=int, help="Descriptor workspace budget in MiB (default 24576)")
     parser.add_argument(
         "--tsne-drop-empty-columns", action="store_true", default=None,
         help="When no rows survive, retry projections without entirely missing non-target columns",
@@ -536,7 +536,7 @@ def validate_config_structure(config: dict):
             if (not isinstance(name, str) or not name.strip() or not isinstance(labels, list)
                     or not labels or any(not isinstance(label, str) or not label.strip() for label in labels)):
                 raise ValueError(f"Invalid dataset_descriptor.{key} entry for {name!r}")
-    budget = dd.get("descriptor_memory_mb", 4096)
+    budget = dd.get("descriptor_memory_mb", 24576)
     if type(budget) is not int or budget < 256:
         raise ValueError("dataset_descriptor.descriptor_memory_mb must be an integer >= 256")
     expected = {
@@ -2306,7 +2306,7 @@ def resolve_tsne_output_directory(filepath, output_dir, config):
 
 def _sample_limit(config, width, record):
     """Plan quotas independently of transient free RAM and CSV chunk boundaries."""
-    budget = config.get("dataset_descriptor", {}).get("descriptor_memory_mb", 4096) * 2**20
+    budget = config.get("dataset_descriptor", {}).get("descriptor_memory_mb", 24576) * 2**20
     limit = min(record["tsne_max_samples"], budget // (8192 + 192 * width))
     record.update(memory_limited=limit < record["tsne_max_samples"], effective_limit=limit)
     return limit
@@ -2370,7 +2370,7 @@ class _DescriptorCSV:
         self.encoding = "utf-8"
         self.proc = psutil.Process()
         self.start_rss = self.proc.memory_info().rss
-        self.budget = min(section.get("descriptor_memory_mb", 4096) * 2**20, psutil.virtual_memory().available // 4)
+        self.budget = min(section.get("descriptor_memory_mb", 24576) * 2**20, psutil.virtual_memory().available // 4)
         self._check_pressure()
         try:
             header = pd.read_csv(self.path, nrows=0, encoding=self.encoding).columns
@@ -2388,7 +2388,7 @@ class _DescriptorCSV:
         threshold = section.get("batch_threshold_gb")
         # pandas infers mixed types per chunk. Keep boundaries stable across
         # retries even when another experiment changes available memory.
-        frame_bytes = min(4096, section.get("descriptor_memory_mb", 4096)) * 2**20 // 32
+        frame_bytes = min(4096, section.get("descriptor_memory_mb", 24576)) * 2**20 // 32
         if threshold is not None:
             frame_bytes = min(frame_bytes, int(threshold * 2**30))
         if frame_bytes > self.budget // 4:
@@ -2598,7 +2598,12 @@ def generate_tsne_plot(
         with _descriptor_stage(base, "scale", interval):
             X = scale_features(numeric_df)
         del numeric_df
-        workspace = stream.budget if stream is not None else 4096 * 2**20
+        workspace = stream.budget if stream is not None else min(
+            (config or {}).get("dataset_descriptor", {}).get(
+                "descriptor_memory_mb", 24576
+            ) * 2**20,
+            psutil.virtual_memory().available // 4,
+        )
         with sklearn.config_context(working_memory=max(1, workspace // (16 * 2**20))):
             names = generate_and_save_tsne_embeddings(
                 X, labels, base, directory, perplexity, n_iter, random_state, options["tsne_jobs"], interval

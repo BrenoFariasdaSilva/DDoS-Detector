@@ -1073,6 +1073,7 @@ dataset_converter:
 # DATASET DESCRIPTOR — Used by dataset_descriptor.py
 # ==============================================================================
 dataset_descriptor:
+  descriptor_memory_mb: 24576 # Descriptor workspace budget in MiB (24 GiB)
   tsne_max_samples: 2000000 # Maximum rows per t-SNE embedding
   low_memory: true # The low memory parameter for reading the files.
   include_preprocessing_metrics: true # Include preprocessing statistics
