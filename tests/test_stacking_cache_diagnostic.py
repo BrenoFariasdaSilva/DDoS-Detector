@@ -145,7 +145,7 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
         features = self.selectors
         self.metadata = stacking.build_feature_process_metadata(self.feature_names, *features)
         exclusions = OWNER_EXCLUSIONS.removeprefix('0||') if self.eligible_only else OWNER_EXCLUSIONS
-        with mock.patch('sys.argv', ['stacking.py', '--skip-combination', exclusions]):
+        with mock.patch('sys.argv', ['stacking.py', '--skip-combinations', exclusions]):
             owner_config = stacking.merge_configs(stacking.get_default_config(), {}, stacking.parse_cli_args())
         owner_rules = owner_config['stacking']['compiled_skip_combinations']
         self.plans = []
@@ -266,7 +266,7 @@ class ProductionShapedDiagnosticTests(_ProductionShapedInventory):
     def test_exact_owner_exclusion_semantics_and_skipped_results_are_preserved(self):
         expression = OWNER_EXCLUSIONS
         before = self.snapshot()
-        with mock.patch('sys.argv', ['stacking.py', '--test-augmentation', '--skip-combination', expression]):
+        with mock.patch('sys.argv', ['stacking.py', '--test-augmentation', '--skip-combinations', expression]):
             config = stacking.merge_configs(
                 stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
             )
@@ -312,7 +312,7 @@ class SelectedRunDiagnosticTests(_ProductionShapedInventory):
             self.assertEqual(tuple(frame.columns), CACHE_COLUMNS)
             self.assertEqual(len(entries), [178, 95, 99, 99, 13][run - 1])
         for expression in (OWNER_EXCLUSIONS.removeprefix('0||'), OWNER_EXCLUSIONS):
-            argv = ['stacking.py', '--test-augmentation', '--disable-model-recovery', '--skip-combination', expression]
+            argv = ['stacking.py', '--test-augmentation', '--disable-model-recovery', '--skip-combinations', expression]
             with mock.patch('sys.argv', argv):
                 sequential = stacking.merge_configs(
                     stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
@@ -350,7 +350,7 @@ class AdmissionDiagnosticTests(_ProductionShapedInventory):
             expression = OWNER_EXCLUSIONS if augmented_only else OWNER_EXCLUSIONS.removeprefix('0||')
             args = [
                 'stacking.py',
-                '--skip-combination',
+                '--skip-combinations',
                 expression,
                 '--experiment-run-workers',
                 '1=1,2=1',
@@ -405,7 +405,7 @@ class CompleteForecastTests(_ProductionShapedInventory):
 
         argv = [
             "stacking.py",
-            "--skip-combination",
+            "--skip-combinations",
             OWNER_EXCLUSIONS.removeprefix("0||"),
             "--experiment-run-workers",
             "2=1,1=1",
@@ -876,7 +876,7 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.config["stacking"]["methods"]["augmentation"] = True
         self.config["stacking"]["augmentation_ratios"] = [0.5]
         with mock.patch(
-            'sys.argv', ['stacking.py', '--separate-files', '--test-augmentation', '--skip-combination', '0']
+            'sys.argv', ['stacking.py', '--separate-files', '--test-augmentation', '--skip-combinations', '0']
         ):
             self.config = stacking.merge_configs(stacking.get_default_config(), self.config, stacking.parse_cli_args())
         self.save(

@@ -251,7 +251,8 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         ),
     )  # Add the persistent feature-set process override
     parser.add_argument(
-        '--skip-combination',
+        '--skip-combinations',
+        '--skip-combination',  # Legacy alias for saved commands and recovery records.
         dest='skip_combination',
         action='append',
         default=None,
@@ -268,7 +269,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         default=None,
         help=(
             'Run only combinations matched by a shell-quoted rule using the same syntax as '
-            '--skip-combination; repeat for additional allowed combinations'
+            '--skip-combinations; repeat for additional allowed combinations'
         ),
     )  # Add repeatable allowlist-rule CLI override.
     add_oom_recovery_arguments(parser)
