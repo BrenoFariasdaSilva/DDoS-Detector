@@ -517,7 +517,9 @@ Recovery replays the same script, arguments, working directory, and configuratio
 
 `[OOM RECOVERY]` JSON log records show the execution ID, evidence, process status, retry attempt, delay, and final outcome. A `recovered` event means a retry completed; `retry_exhausted` and `unrecoverable_failure` identify failed runs. Script logs and detached Make logs append across supervised attempts. When Telegram is enabled and configured, lifecycle notices use the existing outbound queue without starting another polling listener.
 
-Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
+Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combinations`, `--only-combination`, and `--disable-explainability`.
+
+Use `--skip-combinations` for new commands. The legacy singular spelling remains accepted for existing commands and recovery records.
 
 #### Select independent Stacking runs
 

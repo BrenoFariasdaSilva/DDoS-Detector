@@ -252,7 +252,7 @@ def test_detached_full_recipe_preserves_both_owner_filters(tmp_path):
                 f"PYTHON={sys.executable}",
                 "CLEAR_CMD=:",
                 f"LOG_FILE={logfile}",
-                f'ARGS={args}{workers} --skip-combination "{expression}"',
+                f'ARGS={args}{workers} --skip-combinations "{expression}"',
             ],
             cwd=tmp_path,
             env={**os.environ, "PYTHONPATH": str(ROOT)},

@@ -26,7 +26,7 @@ def _runtime(confirmed=True):
         transform_argv_with_skip_rule=Mock(
             return_value={
                 'ok': True,
-                'updated_argv': ['python', 'stacking.py', '--skip-combination', 'full&knn&default&0'],
+                'updated_argv': ['python', 'stacking.py', '--skip-combinations', 'full&knn&default&0'],
                 'previous_skip_count': 0,
                 'updated_skip_count': 1,
                 'only_skip_args_changed': True,
@@ -98,7 +98,7 @@ def test_confirmed_worker_oom_schedules_once(monkeypatch, capsys):
     assert decision['restart_scheduled'] == 'Yes'
     assert runtime.OOM_RESTART_SCHEDULED
     runtime.schedule_detached_restart.assert_called_once_with(
-        ['python', 'stacking.py', '--skip-combination', 'full&knn&default&0'],
+        ['python', 'stacking.py', '--skip-combinations', 'full&knn&default&0'],
         '/repo',
         1,
         10.0,

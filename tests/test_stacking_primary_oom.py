@@ -107,7 +107,7 @@ def _fixture(tmp_path, mode, maximum=2, config_suffix='.yaml', enabled=None):
                 import utils.oom_restart as restart
                 restart.subprocess.Popen = forbidden_detached_launch
                 argv = capture_execution_context(__file__)['argv']
-                argv += ['--skip-combination', 'full&knn&default&0']
+                argv += ['--skip-combinations', 'full&knn&default&0']
                 result = schedule_detached_restart(argv, os.getcwd(), attempt + 1, 30 if mode == 'cancel' else 0)
                 assert result == {{'scheduled': True, 'pid': os.getppid(), 'attempt': 1}}
                 if mode in {{'clean-handoff', 'cancel-exit'}}:
@@ -118,7 +118,7 @@ def _fixture(tmp_path, mode, maximum=2, config_suffix='.yaml', enabled=None):
             if mode in {{'wrong-pid', 'stale-attempt', 'malformed', 'non-mapping'}}:
                 target = Path(os.environ[oom_supervisor.HANDOFF_ENV])
                 payload = {{'argv': capture_execution_context(__file__)['argv'] +
-                    ['--skip-combination', 'full&knn&default&0'], 'cwd': os.getcwd(),
+                    ['--skip-combinations', 'full&knn&default&0'], 'cwd': os.getcwd(),
                     'attempt': 1, 'delay': 0, 'pid': os.getpid()}}
                 if mode == 'wrong-pid':
                     payload['pid'] = os.getppid()
@@ -189,7 +189,7 @@ def test_worker_handoff_and_coordinator_failure_share_one_budget(tmp_path, maxim
     assert len({row['owner'] for row in rows}) == 1
     assert len({row['execution_id'] for row in rows}) == 1
     for row in rows[1:]:
-        assert row['argv'] == rows[0]['argv'] + ['--skip-combination', 'full&knn&default&0']
+        assert row['argv'] == rows[0]['argv'] + ['--skip-combinations', 'full&knn&default&0']
     assert len([event for event in events if event['event'] == 'confirmed_oom']) == 1
     assert events[-1]['event'] == ('recovered' if expected_status == 0 else 'retry_exhausted')
 
@@ -253,7 +253,7 @@ def test_handoff_exit_is_neither_early_completion_nor_permission_to_ignore_cance
     assert len(rows) == count
     assert not any(event['event'] == 'completed' for event in events)
     if status == 0:
-        assert rows[1]['argv'] == rows[0]['argv'] + ['--skip-combination', 'full&knn&default&0']
+        assert rows[1]['argv'] == rows[0]['argv'] + ['--skip-combinations', 'full&knn&default&0']
         assert events[-1]['event'] == 'recovered'
     else:
         assert not any(event['event'] == 'recovered' for event in events)
@@ -350,7 +350,7 @@ def test_run_selection_replayed_verbatim_after_coordinator_oom(tmp_path):
     assert [row["attempt"] for row in rows] == [0, 1]
     assert rows[0]["argv"] == rows[1]["argv"]
     assert rows[1]["argv"][1:5] == list(arguments)
-    assert "--skip-combination" not in rows[1]["argv"]
+    assert "--skip-combinations" not in rows[1]["argv"]
     assert events[-1]["event"] == "recovered"
 
 

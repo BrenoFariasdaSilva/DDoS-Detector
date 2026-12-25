@@ -92,7 +92,10 @@ def validate_stacking_handoff(payload: dict, argv: list[str], cwd: str, attempt:
     ):
         raise ValueError('invalid native OOM handoff')
     added = updated[len(argv) :]
-    if not added or len(added) % 2 or any(added[index] != '--skip-combination' for index in range(0, len(added), 2)):
+    if not added or len(added) % 2 or any(
+        added[index] not in ('--skip-combinations', '--skip-combination')
+        for index in range(0, len(added), 2)
+    ):
         raise ValueError('native OOM handoff may only append skip rules')
     exact = added[-1].split('&')
     if (

@@ -362,14 +362,14 @@ def test_reboot_consumes_pending_shared_handoff_before_first_child(registry, tmp
             'os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"]]))\n'
         ),
     )
-    argv = record['context']['argv'] + ['--skip-combination', 'full&knn&default&0']
+    argv = record['context']['argv'] + ['--skip-combinations', 'full&knn&default&0']
     registry.update(
         record['run_id'],
         handoff={'argv': argv, 'cwd': str(tmp_path), 'attempt': 1, 'delay': 0, 'owner': 'shared'},
     )
     assert recovery.run_record(registry, record['run_id'], replay=True) == 0
     invocation, attempt = json.loads(output.read_text())
-    assert invocation[-2:] == ['--skip-combination', 'full&knn&default&0']
+    assert invocation[-2:] == ['--skip-combinations', 'full&knn&default&0']
     assert attempt == '1'
     final = registry.read(record['run_id'])
     assert final['oom_attempt'] == 1
@@ -383,7 +383,7 @@ def test_invalid_pending_shared_handoff_blocks_without_launch(registry, tmp_path
     output = tmp_path / 'must-not-start'
     record = enroll(registry, tmp_path, code=f'pathlib.Path({str(output)!r}).touch()\n')
     handoff = {
-        'argv': record['context']['argv'] + ['--skip-combination', 'full&knn&default&0'],
+        'argv': record['context']['argv'] + ['--skip-combinations', 'full&knn&default&0'],
         'cwd': str(tmp_path),
         'attempt': 1,
         'delay': 0,

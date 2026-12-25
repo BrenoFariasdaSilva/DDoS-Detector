@@ -175,9 +175,9 @@ def test_argv_transform_preserves_non_skip_arguments():
     assert result['previous_skip_count'] == 1
     assert result['updated_skip_count'] == 2
     assert result['updated_argv'][-4:] == [
-        '--skip-combination',
+        '--skip-combinations',
         'pca&svm&default&0',
-        '--skip-combination',
+        '--skip-combinations',
         'full&knn&default&0',
     ]
 

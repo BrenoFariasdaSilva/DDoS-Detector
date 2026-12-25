@@ -87,10 +87,10 @@ def remove_skip_tokens(tokens: list[str]) -> list[str]:  # Remove repeated skip 
     index = 0  # Track current token index.
     while index < len(tokens):  # Walk every token.
         token = tokens[index]  # Read current token.
-        if token == "--skip-combination":  # Remove split skip option and value.
+        if token in ("--skip-combinations", "--skip-combination"):  # Remove split skip option and value.
             index += 2  # Skip option and value.
             continue  # Continue scanning.
-        if token.startswith("--skip-combination="):  # Remove equals-form skip option.
+        if token.startswith(("--skip-combinations=", "--skip-combination=")):  # Remove equals-form skip option.
             index += 1  # Skip this token.
             continue  # Continue scanning.
         result.append(token)  # Preserve all other tokens.
@@ -110,11 +110,11 @@ def extract_skip_values(tokens: list[str]) -> list[str]:  # Extract skip-combina
     index = 0  # Track current token index.
     while index < len(tokens):  # Walk every token.
         token = tokens[index]  # Read current token.
-        if token == "--skip-combination" and index + 1 < len(tokens):  # Read split skip option.
+        if token in ("--skip-combinations", "--skip-combination") and index + 1 < len(tokens):  # Read split skip option.
             values.append(tokens[index + 1])  # Store following value.
             index += 2  # Skip option and value.
             continue  # Continue scanning.
-        if token.startswith("--skip-combination="):  # Read equals-form skip option.
+        if token.startswith(("--skip-combinations=", "--skip-combination=")):  # Read equals-form skip option.
             values.append(token.split("=", 1)[1])  # Store attached value.
         index += 1  # Advance token index.
     return values  # Return ordered values.
@@ -135,7 +135,7 @@ def transform_argv_with_skip_rule(
     added = ([] if existing_cli_values else list(effective_rule_texts)) + [new_rule]
     updated_argv = list(argv)
     for value in added:
-        updated_argv.extend(("--skip-combination", value))
+        updated_argv.extend(("--skip-combinations", value))
     updated_canonical = {canonicalize_rule(value) for value in existing_cli_values + added}
     return {
         "ok": True,

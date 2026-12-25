@@ -102,7 +102,7 @@ def run_fixture(tmp_path, mode, entry='pca'):
             if mode == 'worker_then_boot' and count == 0:
                 from utils.oom_restart import capture_execution_context, schedule_detached_restart
                 command = capture_execution_context(__file__)
-                schedule_detached_restart(command['argv'] + ['--skip-combination', 'full&knn&default&0'],
+                schedule_detached_restart(command['argv'] + ['--skip-combinations', 'full&knn&default&0'],
                                           command['cwd'], 1, 0)
                 raise RuntimeError('native worker OOM handoff')
             if mode == 'worker_then_boot' and count == 1:
@@ -278,7 +278,7 @@ def test_stacking_nested_owners_preserve_skip_and_separate_boot_budget(tmp_path,
     assert [row['native_attempt'] for row in proof['rows']] == ([0, 0, 1] if mode == 'boot_then_oom' else [0, 1, 1])
     assert len({row['run_id'] for row in proof['rows']}) == 1
     if mode == 'worker_then_boot':
-        assert all(row['argv'][-2:] == ['--skip-combination', 'full&knn&default&0'] for row in proof['rows'][1:])
+        assert all(row['argv'][-2:] == ['--skip-combinations', 'full&knn&default&0'] for row in proof['rows'][1:])
         assert '"event": "confirmed_oom"' not in stderr
     else:
         assert stderr.count('"event": "confirmed_oom"') == 1
