@@ -478,6 +478,7 @@ def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed,
         pools[k] = pool
         cache[k].clear()
     capacity = {k: min(counts[k], len(pools[k].order)) for k in counts}
+    record["floor_probes"] = []
     start = max(record["coverage_bound"], min(limit, record["search_start"]))
     for size in sorted({start, limit}):
         floors = {k: b["minimum_rows"] for k, b in zip(counts, record["quota_bounds"])}
@@ -516,6 +517,18 @@ def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed,
                 # the tier, grow for large distortions (> one conservative
                 # binomial count standard deviation, sqrt(size)/2).
                 goal = min(capacity[k], goal)
+                # A feature period can be much larger than the additional
+                # coverage needed. Probe smaller increments before making a
+                # large transfer. The proposal itself remains a fallback.
+                if goal - q > np.sqrt(size) / 2:
+                    for probe in sorted({q + 1, q + max(1, q // 2), 2 * q}):
+                        if probe >= goal:
+                            break
+                        _, check = trial(k, probe, True)
+                        record["floor_probes"].append(check)
+                        if check["passed"]:
+                            goal = probe
+                            break
                 proportional_size = (goal * n + counts[k] // 2) // counts[k]
                 if proportional_size <= limit or goal - q > np.sqrt(size) / 2:
                     expanded = min(limit, max(size, proportional_size))

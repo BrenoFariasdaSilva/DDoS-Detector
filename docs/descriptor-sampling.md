@@ -56,7 +56,11 @@ records. Require an aligned target column. No pseudo-labels are derived.
    Where possible try the next multiple of one plus peak squared deviation
    divided by class variance for the limiting feature. For a sparse binary flag
    this estimates the period needed to represent one occurrence. Before
-   displacing passing classes, grow the total to fund the proposed floor
+   transferring more than sqrt(current size)/2 seats, probe smaller
+   floors at one extra row, 1.5 times the quota rounded down and twice
+   the quota, stopping at the first measured pass below the proposal.
+   These class-only tests appear in `floor_probes`. Before displacing
+   passing classes, grow the total to fund the proposed floor
    at population prevalence when feasible. Otherwise grow to the tier
    cap if the increase exceeds sqrt(current size)/2, the upper bound on
    a binomial count standard deviation. This is a distortion heuristic,

@@ -71,3 +71,18 @@ def test_impossible_single_spike_never_publishes(tmp_path):
     assert result["plots"] == result["selected"] == result["passed"] == 0
     assert result["agreement"] == 0 and result["reason"]
     assert result["attempts"] > 0 and result["scans"] == 3
+
+
+@pytest.mark.parametrize("seed", [0, 2, 9])
+def test_large_feature_period_does_not_force_avoidable_share_drift(seed):
+    from Scripts.descriptor_benchmark import fixture, verify_rows
+    from utils.descriptor_sampling import sample_stream
+
+    frame = fixture("tails")
+    audit: dict = {}
+    sample, labels = sample_stream(lambda: [(frame.drop(columns="Label"), frame.Label)], 128, seed, audit, 320)
+    verify_rows(frame, audit, sample, labels)
+    # The previous jump to 82/320 produced 0.242 total variation. Require
+    # better fidelity than a full 11-row census of the rare class at 128.
+    assert audit["floor_probes"]
+    assert audit["best_candidate"]["total_variation"] < 11 / 128
