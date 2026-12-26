@@ -176,7 +176,6 @@ def _run_separate_dataset(
     _runtime,
 ) -> None:
     """Prepare, execute and publish a single dataset grid with its own failure boundary."""
-
     rerun_cached_experiments = rerun_count > 0
     grid_progress = None  # Initialize shared progress state for safe cleanup
     contexts = ExitStack()

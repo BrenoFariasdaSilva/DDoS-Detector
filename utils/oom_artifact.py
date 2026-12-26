@@ -27,8 +27,13 @@ def file_sha256(path: Path) -> str:
         return sha256_stream(stream)
 
 
-# Only exact reviewed notification-only source revisions retain their previous identity.
+# Only exact reviewed operational source revisions retain their previous identity.
 _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
+    # Formatting and type annotations preserve the descriptor's current sampling policy.
+    (
+        'dataset_descriptor.py',
+        '3dd38283a00dfdfa02c1ba57ee09444db0df4fa7b36147ed2f0ff67856950fc4',
+    ): '7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134',
     (
         'main.py',
         '352b77cf690b451f25c18e2e04572dfc431b0d57fc895010322e4312fe106d9a',
@@ -73,7 +78,7 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
 
 
 def scientific_source_sha256(path: Path) -> str:
-    """Preserve native cache identities only for exact reviewed notification edits."""
+    """Preserve native cache identities only for exact reviewed operational edits."""
     digest = file_sha256(path)
     return _SCIENTIFIC_SOURCE_COMPATIBILITY.get((path.name, digest), digest)
 

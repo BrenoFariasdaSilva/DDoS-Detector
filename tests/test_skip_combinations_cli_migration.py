@@ -1,4 +1,5 @@
 """Regression coverage for the plural CLI and legacy recovery arguments."""
+
 import argparse
 
 import pytest
@@ -17,8 +18,18 @@ def test_plural_and_legacy_cli_options_share_destination():
 
 
 def test_mixed_recovery_arguments_preserve_original_prefix():
-    argv = ['python', 'stacking.py', '--skip-combination', 'svm', '--skip-combinations=optimized',
-            '--skip-combination=0', '--skip-combinations', 'pca', '--dataset-path', 'data set']
+    argv = [
+        'python',
+        'stacking.py',
+        '--skip-combination',
+        'svm',
+        '--skip-combinations=optimized',
+        '--skip-combination=0',
+        '--skip-combinations',
+        'pca',
+        '--dataset-path',
+        'data set',
+    ]
     assert extract_skip_values(argv) == ['svm', 'optimized', '0', 'pca']
     assert remove_skip_tokens(argv) == ['python', 'stacking.py', '--dataset-path', 'data set']
     rule = 'full&knn&default&0'

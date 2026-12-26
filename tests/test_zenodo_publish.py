@@ -219,7 +219,7 @@ class PublisherTests(unittest.TestCase):
 
     def test_reference_validation(self):
         for extra in ([], [" "], "paper", [1]):
-            blockers = []
+            blockers: list[str] = []
             cli.citations.references(["Unknown"], {"references": extra}, blockers)
             self.assertTrue(blockers)
         blockers = []

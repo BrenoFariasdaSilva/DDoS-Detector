@@ -110,7 +110,7 @@ def extract_skip_values(tokens: list[str]) -> list[str]:  # Extract skip-combina
     index = 0  # Track current token index.
     while index < len(tokens):  # Walk every token.
         token = tokens[index]  # Read current token.
-        if token in ("--skip-combinations", "--skip-combination") and index + 1 < len(tokens):  # Read split skip option.
+        if token in ("--skip-combinations", "--skip-combination") and index + 1 < len(tokens):  # Split option.
             values.append(tokens[index + 1])  # Store following value.
             index += 2  # Skip option and value.
             continue  # Continue scanning.
