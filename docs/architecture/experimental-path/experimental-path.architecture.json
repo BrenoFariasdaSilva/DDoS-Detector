@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "67ab4a2347595027c0d2b214a830c432c49a5d3b"
+      "revision": "c257d759d97834fc1a0cd4026f3e88c186d11bab"
     }
   },
   "layout": {
@@ -580,22 +580,22 @@
       "to": "control",
       "label": "First registration",
       "variant": "security",
-      "detail": "New Linux accounts contact the temporary Mac registry. Candidates reserve their relay port during registration. The first committed claim wins. Restarts and queue inspection use the pinned producer without contacting the Mac. Manual providers remain available.",
+      "detail": "Run make telegram-registry on one prepared private host. New accounts contact it during setup. The first committed claim elects the relay. To use the same Linux account for both roles, enroll it first. Pinned accounts resume without the registry process.",
       "citations": [
         {
-          "path": "utils/telegram_election.py",
-          "line": 143,
-          "end_line": 210
+          "path": "Makefile",
+          "line": 376,
+          "end_line": 380
         },
         {
           "path": "utils/telegram_registry.py",
-          "line": 99,
-          "end_line": 133
+          "line": 128,
+          "end_line": 171
         },
         {
-          "path": "utils/telegram_delivery.py",
-          "line": 251,
-          "end_line": 268
+          "path": "utils/telegram_election.py",
+          "line": 180,
+          "end_line": 227
         }
       ]
     },
