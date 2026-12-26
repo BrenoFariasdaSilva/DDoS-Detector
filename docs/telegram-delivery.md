@@ -122,7 +122,8 @@ Create `~/.config/ddos-telegram/relay.json` with real authorized destination IDs
   "bots": {
     "research": {
       "token_env": "TELEGRAM_API_KEY",
-      "default_chat_id": "DESTINATION_ID"
+      "default_chat_id": "DESTINATION_ID",
+      "control_users": {"DESTINATION_ID": ["AUTHORIZED_USER_ID"]}
     }
   },
   "producers": {
@@ -170,15 +171,17 @@ DDOS_TELEGRAM_RELAY_PRODUCER=host-a
 DDOS_TELEGRAM_RELAY_SECRET_FILE=/home/USER/.config/ddos-telegram/producer.secret
 DDOS_TELEGRAM_RELAY_CA_FILE=/home/USER/.config/ddos-telegram/relay.crt
 DDOS_TELEGRAM_RELAY_BOT=research
+DDOS_TELEGRAM_CONTROL_MODE=shared
 PTB_TIMEDELTA=true
 ```
 
 Host B uses `DDOS_TELEGRAM_RELAY_PRODUCER=host-b`. Both hosts use the same alias
 and authorized destination. The experiment Make targets automatically load the selected producer environment before
 launching the original script, so routing does not depend on the calling shell.
-Direct `python script.py` invocations bypass Make; export this environment or use
-the explicit dotenv provider for those launches. Producer records contain no bot token,
-and the protocol transmits only the bot alias; the existing producer API still
+Direct `python script.py` invocations bypass Make. Use the guarded launcher below
+for automatic boot replay. Shell-only routing without a captured private provider
+blocks boot replay to prevent local polling after a reboot. Producer records contain no bot token,
+and control requests bind the alias to a keyed digest of the request. The existing producer API still
 resolves its bot credential to preserve configuration compatibility.
 
 ### Automatic user service setup
@@ -309,26 +312,153 @@ content and identity. There is no automatic inference of messages from logs.
 
 ## Inbound runtime control
 
-Outbound dispatch and inbound `getUpdates` ownership are separate. The default
-shared notification bot supports inbound runtime control on one designated host;
-its existing local authenticated fan-out remains available to that host's runs.
-A local polling lock does not coordinate different machines. Do not start inbound
-pollers for the same token on multiple hosts. HPO remains outbound-only.
+One fixed relay per bot owns all its chats. Each top-level stacking controller
+opens an outbound HTTPS connection to that relay to register, pull and acknowledge
+commands. Workers, detached outbox drainers, HPO and recovery notifications never
+register. No public client port, shared filesystem or running laptop is needed.
+A token grants access to Telegram but provides no coordination between independent
+machines. Only the designated relay may use that token for polling. Treat every
+machine with the bot credential as trusted with the bot itself.
 
-For runtime control on several hosts, provision a distinct control bot per host
-and set that host's `DDOS_TELEGRAM_CONTROL_API_KEY` privately. Keep
-`TELEGRAM_API_KEY` identical for the shared outbound notification bot. Existing
-strict chat authorization, execution targeting, update IDs and skip parsing still
-apply. Control bots do not bypass outbound rate coordination and are not extra
-notification senders. This is an explicit nonconflicting topology, not
-cross-host command fan-out from one shared poller. Verify each control bot is
-authorized for the configured chat before planned experiment restart.
+### Start and verify
+
+Use the private files above on the authority and on each SSH host. Replace the
+destination and sender placeholders with **numeric IDs as strings**. For a group,
+use the signed group ID and list each permitted individual sender under that chat.
+Authorize only trusted hosts in `destinations`. Each producer authorized for that
+bot and chat can register its own sessions. Give every host a different secret.
+Enable normal message delivery to the bot in that chat before testing.
+
+On the authority, after the cutover checks below, start the service and check
+for a fresh successful poll. Replace USER and use the same absolute state root
+as in authority.env.
+
+```sh
+cd "$HOME/src/DDoS-Detector"
+make services-setup
+systemctl --user list-units --all '*telegram*'
+venv/bin/python -m utils.telegram_relay control-status \
+  --state-dir /home/USER/.local/state/ddos-telegram-authority/relay
+```
+
+A healthy result has `relay_running=true`, one `ok` poller per enabled token
+and a Unix `last_success` less than 60 seconds old. During startup, cooldown,
+poll failure or stale health this check returns nonzero. The report includes
+historical bot fingerprints. Reconcile retired tokens separately. Inspect the
+printed unit using `journalctl --user -u UNIT -n 100`. Check pending, offered,
+uncertain and expired counts, queue disk usage and offline registrations.
+
+On **each** producer (host-a and host-b), use its own producer.env, trusted
+certificate and secret. Set `telegram.enabled: true` in config.yaml. Keep the
+checkout's private .env consistent with the selected provider when verification
+is enabled. With environment-only credentials use `telegram.verify_env: false`
+and remove conflicting Telegram settings from any checkout .env. Use the same
+reviewed release on all participants. The following starts a normal experiment
+only on the last line. Supply the usual dataset and experiment options.
+
+```sh
+cd "$HOME/src/DDoS-Detector"
+chmod 600 "$HOME/.config/ddos-telegram/producer.env" "$HOME/.config/ddos-telegram/producer.secret"
+make services-setup
+venv/bin/python -m utils.telegram_delivery --env-file "$HOME/.config/ddos-telegram/producer.env" status
+venv/bin/python -m utils.service_setup run-experiment ./stacking.py
+```
+
+On Linux the guarded launcher selects the private provider. Repeat the final
+command in other terminals for independent jobs with their own normal work
+locations. For a supervised foreground service instead of automatic setup, run
+**only** the matching command below, with no existing unit for that role.
+
+```sh
+venv/bin/python -m utils.service_setup run-telegram --role relay --env-file "$HOME/.config/ddos-telegram/authority.env"
+venv/bin/python -m utils.service_setup run-telegram --role producer --env-file "$HOME/.config/ddos-telegram/producer.env"
+```
+
+### Address commands and reconcile failures
+
+Wait for the registered target notice. Allow at least one full second after
+registration and keep the authority clock synchronized. Use the exact target
+from that run, for example `skip execution=ABC@0123456789abcdef0123456789abcdef combination=7`.
+The metadata form also accepts that target. Short IDs work only when unique in
+the chat's retained history. A restart, including recovery, has a new session
+even if the scientific execution ID is unchanged. Other text fans out to runs
+registered before the message timestamp and still open when the update commits.
+Stacking consumes only its existing skip grammar during feature-process scheduling.
+Other text has no stacking effect. Unauthorized senders and chats receive no reply.
+Same-second messages cannot safely establish membership. Wait and retarget if rejected.
+
+The relay commits each batch, its recipient list and next offset together.
+Each run has one outstanding delivery. A disconnected run can reconnect within
+24 hours of its last heartbeat. Clients stop releasing queued commands one minute before that deadline. After 60 seconds it is reported offline. A
+finish or expiry marks pending work expired and offered work uncertain. Inspect
+`control_deliveries` in relay.sqlite3 and the private producer *.control.sqlite3
+`deliveries` table by session and update ID. A dispatched row alone cannot prove
+application. Compare the combination registry, cancellation logs, durable reply
+and experiment results before deciding whether a fresh command is needed.
+Never copy a pending skip onto a replacement plan. Acknowledgement records
+consumer completion and local acceptance of a requested reply. Cancellation
+acceptance does not prove worker termination. Relay acceptance and Telegram
+confirmation remain separate. Keep both journals private as they contain
+commands and identifiers. Retain backups and provision disk for retained history.
+Storage failure can stall progress without permitting an offset advance.
+
+A process lock per token and a state-directory lock protect a single authority
+account using one fixed local state root. A graceful stop joins outstanding
+polls. After an unanswered request, recovery waits 16 seconds before repolling
+to outlast the five-second Telegram poll and bounded transport delay. This
+requires bounded request arrival and server expiry. Independent state roots,
+unbounded delays or another deployment cannot be fenced by these locks.
+There is no automatic failover. On a partition keep clients retrying against
+the same endpoint. A conflicting webhook or external poller stops that poll
+loop. The conflict stays blocked across restarts. Confirm the external owner has
+stopped or the webhook owner has completed a deliberate migration. Stop the
+relay, use its reported eight-character fingerprint, then restart and check
+health. Never drop pending updates.
+
+```sh
+systemctl --user stop UNIT
+venv/bin/python -m utils.telegram_relay clear-conflict \
+  --state-dir /home/USER/.local/state/ddos-telegram-authority/relay --fingerprint FINGERPRINT
+systemctl --user start UNIT
+```
+
+Telegram retention limits recovery during prolonged outages.
+
+### Offline acceptance on macOS
+
+From the repository root with pinned core and development dependencies and
+OpenSSL available, run `make telegram-queue-test`. The process suite uses
+temporary host homes, synthetic credentials, loopback TLS and a fake Bot API.
+Expect a forced conflict in the isolated legacy case and none among shared
+clients. Check six runs, including repeated local IDs and a stalled receiver,
+then the crash, authorization and retry cases. No production rollout is tested.
+
+### Other supported roles
+
+Without relay settings or shared intent, one host retains its local authenticated
+bus. For an explicit dedicated bot, set a distinct
+`DDOS_TELEGRAM_CONTROL_API_KEY` per host and omit `DDOS_TELEGRAM_CONTROL_MODE`.
+Keep outbound routing unchanged. Omit `control_users` for outbound-only relay
+bots. A producer without a dedicated key always uses shared control and cannot
+elect itself during a relay outage. Missing **all** routing settings and the
+mode marker is indistinguishable from intentional local operation. Keep the
+marker with each shared producer and never start an unconfigured checkout.
 
 ## Safe cutover, migration and rollback
 
 Do not interrupt active experiments for this change. Plan the cutover when the
 user can stop/restart workloads normally. Already-running Python processes keep
 their old code and configuration; pulling a revision does not upgrade them.
+
+The legacy listener is a thread inside the experiment. Stopping the outbound
+unit does not stop it. There is no supported remote hot reload. Let old jobs
+finish or use an existing application-owned listener shutdown that also stops
+all takeover attempts. If that cannot be guaranteed, defer cutover. Disable old
+automatic relaunches during maintenance, drain and verify all receipts, then
+stop the exact old units with `systemctl --user stop UNIT`. Confirm every old
+poller has exited before starting a relay, including after rollback. On transfer,
+fence the old machine first, wait for outstanding requests to expire and restore
+the complete consistent private state at the same paths before starting once.
 
 1. Record the running revision and effective notification settings on each host.
 2. Read surviving legacy queues with `legacy-audit`, without replaying logs.
