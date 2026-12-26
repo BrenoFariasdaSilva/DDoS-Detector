@@ -199,3 +199,21 @@ def test_malformed_completed_metadata_is_a_cache_miss(inputs):
     row["attempts"] = []
     records[0].write_text(json.dumps(row))
     assert not _reusable(BadCheckpoint(), 100, False)
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_ugr_binary_requires_positive_evidence_even_with_benign_labels(inputs, configured):
+    paths, config, renders = inputs
+    for csv in (paths[2], paths[1] / "b.csv"):
+        csv.write_text(
+            csv.read_text().replace("Normal", "background").replace(",A,", ",blacklist,").replace("\nB,", "\nba,")
+        )
+    if configured:
+        config["dataset_descriptor"]["benign_labels"] = {"UGR-16": ["background"]}
+    run_group("UGR-16", paths, config, descriptor)
+    record = _read(paths[0], "binary")
+    assert record["outcome"] == "unavailable"
+    assert record["class_mapping"] == {}
+    assert record["observed_classes"] == ["ba", "background", "blacklist"]
+    assert "ground truth" in record["reason"]
+    assert renders == [{"background": 40, "blacklist": 20, "ba": 40}]

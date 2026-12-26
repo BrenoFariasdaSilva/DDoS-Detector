@@ -101,7 +101,8 @@ def test_unrecognized_categorical_target_requires_explicit_label(tmp_path, setti
 
 def test_reduced_cap_skip_is_retried_and_stale_plot_blocks_reuse(tmp_path, settings, monkeypatch):
     source = tmp_path / "rare.csv"
-    source.write_text("x,Label\n" + "1,B\n" * 99 + "2,A\n")
+    # A unique outlier cannot be represented within the cap, even with adaptive quotas.
+    source.write_text("x,Label\n" + "1,B\n" * 98 + "2,B\n2,A\n")
     original = d._DescriptorCSV.sample
 
     def reduced(self, initial, seed, record):
@@ -123,3 +124,49 @@ def test_reduced_cap_skip_is_retried_and_stale_plot_blocks_reuse(tmp_path, setti
     monkeypatch.setattr(d._DescriptorCSV, "statistics", lambda *args: pytest.fail("stale plot triggered recompute"))
     with pytest.raises(pytest.fail.Exception, match="stale plot triggered recompute"):
         d.generate_dataset_report(str(source), config=settings)
+
+
+def test_staged_render_failure_preserves_pair_and_retries_adaptive_sample(tmp_path, settings, monkeypatch):
+    from utils.descriptor_retry import _verified_sample
+
+    source = tmp_path / "skew.csv"
+    source.write_text("x,Label\n" + "1,Normal\n" * 99 + "2,Rare\n")
+    plots = tmp_path / "Data_Separability"
+    plots.mkdir()
+    pair = [plots / f"TSNE_{dim}D_skew.png" for dim in (2, 3)]
+    for old in pair:
+        old.write_bytes(b"prior")
+    titles = []
+
+    def render(embedding, labels, path, title):
+        titles.append(title)
+        Image.new("RGB", (3, 3)).save(path)
+
+    def fail(*args):
+        raise RuntimeError("interrupted 3D")
+
+    monkeypatch.setattr(d, "initialize_and_fit_tsne", lambda x, **kwargs: x)
+    monkeypatch.setattr(d, "save_tsne_plot", render)
+    monkeypatch.setattr(d, "save_tsne_3d_plot", fail)
+    with pytest.raises(RuntimeError, match="interrupted 3D"):
+        d.generate_tsne_plot(source, config=settings, raise_on_failure=True)
+    assert all(p.read_bytes() == b"prior" for p in pair)
+    metadata = plots / "TSNE_sampling_skew.json"
+    failed = json.loads(metadata.read_bytes())
+    assert failed["outcome"] == "failed" and "plots" not in failed
+
+    monkeypatch.setattr(d, "save_tsne_3d_plot", render)
+    d.generate_tsne_plot(source, config=settings, raise_on_failure=True)
+    audit = json.loads(metadata.read_bytes())
+    assert audit["positions_sha256"] == failed["positions_sha256"]
+    assert audit["plot_sha256"] == {p.name: d.file_sha256(p) for p in pair}
+    assert audit["allocation"] == "constrained"
+    assert len(titles) == 3 and all("prevalence" in title for title in titles)
+    assert _verified_sample(audit, 40)
+    assert not _verified_sample(dict(audit, positions_sha256="a" * 64), 40)
+    assert not _verified_sample(dict(audit, allocation="proportional"), 40)
+    audit["best_candidate"]["classes"][0]["relative_error"] = 0.05
+    audit["attempts"][-1] = audit["best_candidate"]
+    assert _verified_sample(audit, 40)
+    audit["best_candidate"]["classes"][0]["relative_error"] = 0.050001
+    assert not _verified_sample(audit, 40)

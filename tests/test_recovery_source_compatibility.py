@@ -84,11 +84,11 @@ SOURCE_BASELINES = {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
         'ast': '21839a587bcb24d37d5dd6c033d2cd8dd79466386d3924761ccfb6e09fb7df93',
     },
-    # Pin reviewed descriptor sampling defaults and 95% variance criterion.
+    # Pin constrained sampling, live workspace checks and paired publication.
     # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': 'b1a8e244884564803671e8dcced3c5cbcee1159f1f50241d5ba332c11c856572',
+        'ast': '96cc1062097986f6c58a5f69112bd5dacd5183a084026fed0169ad8f97611abd',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -362,13 +362,15 @@ def test_notification_guards_and_call_arguments_require_exact_review():
 def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, tmp_path):
     source = ROOT / name
     if name == "dataset_descriptor.py":
-        # Preserve the typed revision’s immediate predecessor, never the older sampling policy.
+        # Constrained allocation changes the selected rows. Do not alias
+        # this source to either predecessor, even for a notification-only retry.
+        assert oom_artifact.scientific_source_sha256(source) == oom_artifact.file_sha256(source)
         assert (
             oom_artifact.scientific_source_sha256(source)
-            == "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
+            != "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == "3dd38283a00dfdfa02c1ba57ee09444db0df4fa7b36147ed2f0ff67856950fc4"
+        assert oom_artifact.file_sha256(source) == "c4eacfa7c3870476efc7f9125256e6c1f150aa6cd1b94567ff90df507ebd3a3f"
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -514,8 +516,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
-        # Pin the typed descriptor with the reviewed sampling and PNG changes.
-        expected = '86c0f828747d7231e55ee7e25efdd35ae2ec8daf8c69512c811a96b2f6c8b22c'
+        # Pin adaptive allocation, cgroup limits and audited paired views.
+        expected = '3cca279ecbdf8b48ff29efcdf2ba38cf0bb106d7d5b5c23fe6e5eecdc3607af6'
     assert _digest(restored) == expected
 
 

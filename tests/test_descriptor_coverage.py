@@ -139,9 +139,11 @@ def test_full_run_writes_one_decision_per_file_and_mode(tmp_path, monkeypatch):
     assert json.loads(excluded) == ["unused"]
     assert len(list(source.rglob("TSNE_*.png"))) == 4
     monkeypatch.setattr(d, "generate_tsne_plot", lambda *args, **kwargs: pytest.fail("unexpected recomputation"))
-    before = summary.read_bytes()
+    assert inventory.outcome.to_dict() == {"file": "generated", "binary": "generated", "multiclass": "not_applicable"}
     d.main()
-    assert summary.read_bytes() == before
+    reused = pd.read_csv(summary).set_index("mode")
+    assert reused.outcome.to_dict() == {"file": "reused", "binary": "reused", "multiclass": "not_applicable"}
+    pd.testing.assert_frame_equal(inventory.drop(columns="outcome"), reused.drop(columns="outcome"))
 
 
 def test_secondary_comment_prefixed_target_is_excluded(tmp_path):
@@ -151,3 +153,44 @@ def test_secondary_comment_prefixed_target_is_excluded(tmp_path):
     stream.statistics(True)
     assert stream.label == "Label"
     assert stream.predictors == ["x"]
+
+
+def test_workspace_width_and_cgroup_parent_limit(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    assert d._sample_limit({}, 80, dict(tsne_max_samples=2000000)) == 1094166
+    assert d._sample_limit({}, 82, dict(tsne_max_samples=2000000)) == 1076612
+    root = Path("/sys/fs/cgroup")
+    monkeypatch.setattr(d.psutil, "virtual_memory", lambda: SimpleNamespace(available=8000))
+    monkeypatch.setattr(d, "read_cgroup_paths", lambda: [root / "parent/child"])
+    readings = {root / "parent/memory.max": "5000", root / "parent/memory.current": "4200"}
+    monkeypatch.setattr(Path, "read_text", lambda path: readings.get(path, "max"))
+    assert d._descriptor_available() == 800
+
+
+def test_failed_search_inventory_uses_best_measured_attempt_and_preserves_errors(tmp_path):
+    best = dict(
+        size=50, allocation="constrained", classes=[dict(relative_error=0.08, limiting_feature="x", passed=False)]
+    )
+    later = dict(
+        size=70, allocation="proportional", classes=[dict(relative_error=0.3, limiting_feature="y", passed=False)]
+    )
+    metadata = tmp_path / "failure.json"
+    metadata.write_text(
+        json.dumps(
+            dict(status="skipped", outcome="search_exhausted", best_candidate=best, attempts=[best, later], selected=0)
+        )
+    )
+    summary = SamplingSummary(tmp_path / "summary.csv")
+    summary.add("demo", metadata)
+    with pytest.raises(ValueError, match="bad input"):
+        with summary.track_failure("other", "bad.csv"):
+            raise ValueError("bad input")
+    result = pd.read_csv(summary.path).set_index("dataset")
+    assert result.loc["demo", "worst_class_agreement"] == pytest.approx(0.92)
+    assert result.loc["demo", "best_size"] == 50
+    assert result.loc["demo", "selected"] == 0
+    assert result.loc["demo", "allocation"] == "constrained"
+    assert json.loads(str(result.loc["demo", "limiting_features"])) == ["x"]
+    assert result.outcome.to_dict() == {"demo": "search_exhausted", "other": "failed"}

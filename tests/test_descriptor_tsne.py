@@ -2,6 +2,7 @@
 
 import json
 import threading
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -78,7 +79,7 @@ def test_small_target_and_constant_features_produce_both_plots(tmp_path, capsys)
 
 
 def test_limit_is_tested_and_unqualified_sample_is_never_embedded(tmp_path, monkeypatch, capsys):
-    frame = pd.DataFrame({"x": [0] * 99 + [1000], "Label": ["a"] * 98 + ["b"] * 2})
+    frame = pd.DataFrame({"x": [0] * 3999 + [1000], "Label": ["a"] * 3900 + ["b"] * 100})
     called = []
     monkeypatch.setattr(descriptor, "generate_and_save_tsne_embeddings", lambda *args: called.append(args))
     report: dict[str, Any] = {}
@@ -97,7 +98,8 @@ def test_limit_is_tested_and_unqualified_sample_is_never_embedded(tmp_path, monk
     assert meta["status"] == report["t-SNE Status"] == "skipped"
     assert "95%" in report["t-SNE Reason"]
     assert meta["selected"] == 0
-    assert [a["size"] for a in meta["attempts"]] == [32, 47]
+    assert [a["size"] for a in meta["attempts"][:2]] == [32, 47]
+    assert meta["best_candidate"]["classes"][1]["relative_error"] == 1
     for attempt in meta["attempts"]:
         assert sum(c["selected"] for c in attempt["classes"]) == attempt["size"]
         assert attempt["classes"][1]["relative_error"] == 1
@@ -112,7 +114,9 @@ def test_cap_cannot_drop_rare_class():
     result = descriptor.downsample_with_class_awareness(
         pd.DataFrame({"x": [1] * 1000}), labels, 2000, 1, sampling=audit
     )
-    assert result == (None, None)
+    assert len(result[0]) == 33
+    assert result[1].value_counts().to_dict() == {"a": 32, "b": 1}
+    assert audit["allocation"] == "constrained"
     assert audit["attempts"][0]["classes"][1]["selected"] == 0
     assert not audit["attempts"][0]["classes"][1]["passed"]
 
@@ -140,8 +144,12 @@ def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeyp
             return np.zeros((len(X), self.dim))
 
     monkeypatch.setattr(descriptor, "TSNE", FakeTSNE)
-    monkeypatch.setattr(descriptor, "save_tsne_plot", lambda *args: None)
-    monkeypatch.setattr(descriptor, "save_tsne_3d_plot", lambda *args: None)
+
+    def save_plot(embedded, labels, path, title):
+        Path(path).write_bytes(embedded.tobytes())
+
+    monkeypatch.setattr(descriptor, "save_tsne_plot", save_plot)
+    monkeypatch.setattr(descriptor, "save_tsne_3d_plot", save_plot)
     descriptor.generate_tsne_plot(source, config=config, output_dir=tmp_path, n_iter=321, raise_on_failure=True)
     meta = json.loads((tmp_path / "TSNE_sampling_file.json").read_text())
     assert meta["selected"] == 40 and meta["label_column"] == "Outcome"
@@ -204,7 +212,7 @@ def test_skipped_sampling_metadata_is_tracked_in_report_bundle(tmp_path, monkeyp
     from PIL import Image
 
     source = tmp_path / "rare.csv"
-    pd.DataFrame({"x": [0] * 99 + [1000], "Label": ["a"] * 98 + ["b"] * 2}).to_csv(source, index=False)
+    pd.DataFrame({"x": [0] * 3999 + [1000], "Label": ["a"] * 3900 + ["b"] * 100}).to_csv(source, index=False)
     config = descriptor.get_default_config()
     config["dataset_descriptor"]["tsne_max_samples"] = 40
     monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
