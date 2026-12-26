@@ -18,6 +18,8 @@ import ssl
 import subprocess
 import tempfile
 
+from utils import telegram_diagnostics as diagnostics
+
 JOIN = 'DDOS_TELEGRAM_RELAY_JOIN'
 CERT = 'DDOS_TELEGRAM_RELAY_CERT'
 KEY = 'DDOS_TELEGRAM_ENROLLMENT_KEY'
@@ -51,7 +53,7 @@ def _write(path: Path, value: str) -> None:
 
 def _environment(values: Mapping[str, str]) -> str:
     if not all(re.fullmatch(r'[A-Za-z0-9_./,:=+@-]+', v) for v in values.values()):
-        raise ValueError('invalid provider value')
+        raise diagnostics.SetupProblem('invalid provider value', diagnostics.ROLE)
     return ''.join(f'{k}={v}\n' for k, v in values.items())
 
 
@@ -63,7 +65,7 @@ def host_credential(values: Mapping[str, str], *, create: bool = False) -> str:
     path = identity_path()
     parent = path.parent
     if parent.resolve() != parent:
-        raise ValueError('identity path must be canonical')
+        raise diagnostics.SetupProblem('identity path must be canonical', diagnostics.IDENTITY)
     if create:
         base = parent.parent
         telegram_queue._private_directory(base)
@@ -78,10 +80,10 @@ def host_credential(values: Mapping[str, str], *, create: bool = False) -> str:
                     telegram_queue._sync_directory(parent)
     info = parent.stat()
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError('identity directory must be private')
+        raise diagnostics.SetupProblem('identity directory must be private', diagnostics.IDENTITY)
     secret = _private_text(path)
     if not re.fullmatch('[a-f0-9]{64}', secret):
-        raise ValueError('invalid producer identity')
+        raise diagnostics.SetupProblem('invalid producer identity', diagnostics.IDENTITY)
     origin = values.get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
     return hmac.new(secret.encode(), (parent.name + '/' + origin).encode(), 'sha256').hexdigest()
 
@@ -94,13 +96,13 @@ def portable_client(values: Mapping[str, str], *, create: bool = False) -> tuple
         'DDOS_TELEGRAM_RELAY_CA_FILE',
         'DDOS_TELEGRAM_CONTROL_API_KEY',
     }.intersection(values):
-        raise ValueError('portable and manual providers cannot be combined')
+        raise diagnostics.SetupProblem('portable and manual providers cannot be combined', diagnostics.ROUTING)
     key = values.get(JOIN, '')
     if values.get('DDOS_TELEGRAM_CONTROL_MODE') != 'shared' or not re.fullmatch('[a-f0-9]{64}', key):
-        raise ValueError('invalid shared enrollment')
+        raise diagnostics.SetupProblem('invalid shared enrollment', diagnostics.ROLE)
     data = base64.b64decode(values.get(CERT, ''), validate=True)
     if not data:
-        raise ValueError('missing relay certificate')
+        raise diagnostics.SetupProblem('missing relay certificate', diagnostics.ROLE)
     context = ssl.create_default_context(cadata=data)
     nonce = host_credential(values, create=create)
     return producer_id(nonce), nonce + '.' + proof(key, nonce), context
@@ -127,7 +129,10 @@ def _address() -> str:
     if len(peer) == 4 and peer[2] in addresses:
         return peer[2]
     if len(addresses) != 1:
-        raise ValueError('expected exactly one active private IPv4 address')
+        raise diagnostics.SetupProblem(
+            'expected exactly one active private IPv4 address',
+            'Connect over SSH to the intended private relay address and verify the interface is active.',
+        )
     return addresses.pop()
 
 
@@ -135,7 +140,7 @@ def seed(values: Mapping[str, str]) -> dict[str, str]:
     """Export only the Telegram credentials, with local polling explicitly disabled."""
     token, chat = values.get('TELEGRAM_API_KEY', ''), values.get('CHAT_ID', '')
     if not re.fullmatch(r'[0-9]+:[\w-]+', token, re.ASCII) or not re.fullmatch(r'-?[1-9][0-9]{0,18}', chat):
-        raise ValueError('invalid Telegram credentials')
+        raise diagnostics.SetupProblem('invalid Telegram credentials', diagnostics.CREDENTIALS)
     return {'TELEGRAM_API_KEY': token, 'CHAT_ID': chat, 'DDOS_TELEGRAM_CONTROL_MODE': 'shared'}
 
 
@@ -175,12 +180,15 @@ def initialize(
     common = seed(values)
     chat = common['CHAT_ID']
     if dict(values) != common:
-        raise ValueError('use a clean Telegram seed for first installation')
+        raise diagnostics.SetupProblem('use a clean Telegram seed for first installation', diagnostics.ROLE)
     users = users or [chat]
     if not all(re.fullmatch('[1-9][0-9]{0,18}', uid) for uid in users):
-        raise ValueError('group chats require explicit authorized user IDs')
+        raise diagnostics.SetupProblem(
+            'group chats require explicit authorized user IDs',
+            'Pass --user NUMERIC_ID once for each authorized sender when preparing the authority.',
+        )
     if directory.resolve() != directory or directory.exists():
-        raise ValueError('refusing to replace existing service configuration')
+        raise diagnostics.SetupProblem('refusing to replace existing service configuration', diagnostics.ROLE)
     address = _address()
     with socket.socket() as listener:
         listener.bind((address, 0))
@@ -189,7 +197,9 @@ def initialize(
     alias = 'bot-' + secrets.token_hex(8)
     root = Path.home() / '.local' / 'state' / 'ddos-telegram-authority'
     if root.exists() or root.resolve() != root:
-        raise ValueError('existing or redirected authority state requires manual reconciliation')
+        raise diagnostics.SetupProblem(
+            'existing or redirected authority state requires manual reconciliation', diagnostics.OWNERSHIP
+        )
     authority = {
         'TELEGRAM_API_KEY': common['TELEGRAM_API_KEY'],
         'CHAT_ID': chat,
@@ -248,7 +258,7 @@ def main() -> int:
             print('Authority prepared. Copy only ddos-telegram/transfer/.env to trusted producers.')
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print('Setup blocked:', str(error) if type(error) is ValueError else type(error).__name__)
+        print(json.dumps(diagnostics.blocked('telegram ' + args.action, error)))
         return 1
 
 

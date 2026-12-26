@@ -208,6 +208,28 @@ before expiry or address changes. There is no automatic renewal, owner
 replacement or migration from a manual provider. Follow the rollback guidance
 below and verify the old owner has stopped before establishing a new group.
 
+### When setup reports BLOCKED
+
+Read the JSON output immediately above the Make error. The stage identifies
+the failed step. For registry connection errors, `attempts` numbers endpoints
+from 1 in the order listed in `DDOS_TELEGRAM_REGISTRY`. Keep addresses, tokens,
+certificates and the contents of private files out of support requests.
+
+| Observation | Next step |
+| --- | --- |
+| Connection refused or timeout | On the prepared registration host, run `make telegram-registry` if stopped. Keep the terminal open. If it is already running, verify the configured port, VPN, routes and incoming firewall permission. A timeout alone does not identify the cause. |
+| Name resolution failed or no route | Verify the joining account can resolve and reach the configured private host. |
+| TLS or certificate verification failed | Check the registry certificate, endpoint, clocks and expiry. Keep certificate verification enabled. |
+| Registry refused authentication | Compare the bearer credential privately with the current registration group. A running registry logs individual requests as `REJECTED` and continues listening. |
+| Owner authentication or candidate mismatch | Restore the matching group settings and original state. Stop if ownership is uncertain. |
+| User service preflight or installation failed | Check `systemctl --user is-system-running`, `loginctl show-user "$USER" -p Linger` and the relevant unit journal. |
+
+After correcting the cause, retry `make services-setup` on the joining host.
+A lost reply to a claim can mean the registry already committed it. Keep the
+candidate and retry against the same database. Never use preparation as a
+retry, delete a pin or start another registry. Normal experiment targets
+already invoke setup. Registered accounts can read queue status offline.
+
 ## Alternative with a designated Linux authority
 
 Use this option for a new installation on a trusted private network. Every
