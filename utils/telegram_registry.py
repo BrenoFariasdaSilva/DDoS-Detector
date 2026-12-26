@@ -16,9 +16,12 @@ import selectors
 import sqlite3
 import ssl
 import subprocess
+import sys
 import tempfile
 from typing import Any, cast
 
+from utils import telegram_bootstrap as bootstrap
+from utils import telegram_handoff as handoff
 from utils import telegram_diagnostics as diagnostics
 from utils import telegram_election as election
 from utils import telegram_setup as setup
@@ -32,7 +35,7 @@ def _database(directory: Path) -> sqlite3.Connection:
     return sqlite3.connect((directory / 'registry.sqlite3').as_uri() + '?mode=rw', uri=True, timeout=5)
 
 
-def prepare(directory: Path, values: dict[str, str], users: list[str]) -> None:
+def prepare(directory: Path, values: dict[str, str], users: list[str], *, staging: bool = False) -> None:
     """Generate one private transfer file offline. Never replace an existing registry."""
     if directory.resolve() != directory or directory.exists():
         raise diagnostics.SetupProblem(
@@ -61,9 +64,11 @@ def prepare(directory: Path, values: dict[str, str], users: list[str]) -> None:
         common[election.CERT] = base64.b64encode(ssl.PEM_cert_to_DER_cert((work / 'relay.crt').read_text())).decode()
         common[election.USERS] = ','.join(users)
         setup._write(work / '.env', setup._environment(common))
+        if staging:
+            setup._write(work / 'origin', bootstrap._intent(values, common))
         setup._write(work / 'registry.sqlite3', '')
         with closing(_database(work)) as db, db:
-            db.execute('CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1), record BLOB NOT NULL)')
+            db.execute(handoff.OWNER_SCHEMA)
         for path in work.iterdir():
             with path.open('rb') as stream:
                 os.fsync(stream.fileno())
@@ -83,6 +88,8 @@ class Registry(BoundedTLSServer):
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(directory / 'relay.crt', directory / 'relay.key', password=lambda: '')
         with closing(_database(directory)) as db:
+            if handoff.retired(db):
+                raise diagnostics.SetupProblem('retired registry', diagnostics.OWNERSHIP)
             owner = db.execute('SELECT record FROM owner').fetchone()
             if owner is not None:
                 election._decode(values, owner[0])
@@ -170,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         self._handle(True)
 
 
-def serve(directory: Path) -> None:
+def serve(directory: Path, *, receiving: bool = False) -> None:
     """Listen only on the saved private interfaces currently present on this host."""
     from utils.service_setup import _provider
 
@@ -206,36 +213,62 @@ def serve(directory: Path) -> None:
             ' joining hosts. Stop with Ctrl-C after new hosts join.',
             flush=True,
         )
+        if receiving:
+            selector.register(sys.stdin, selectors.EVENT_READ, None)
         while True:
             for key, _ in selector.select():
+                if key.data is None:
+                    return
                 key.data.handle_request()
 
 
 def main() -> int:
-    """Keep preparation separate from starting the registration service."""
+    """Prepare or resume the selected registry and report safe recovery steps."""
     from utils.service_setup import _provider
 
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
     actions.add_parser('prepare').add_argument('--user', action='append', default=[])
     actions.add_parser('serve')
+    actions.add_parser('join')
     args = parser.parse_args()
     directory = Path.home() / '.config' / 'ddos-telegram-registration'
+    target = os.environ.get('DDOS_REGISTRY_TARGET', '')
+    receiving = os.environ.get('DDOS_REGISTRY_RECEIVE') == '1'
     try:
-        if args.action == 'prepare':
-            values = _provider(CHECKOUT_ENV)
-            users = args.user or (values[election.USERS].split(',') if election.USERS in values else [])
-            prepare(directory, values, users)
-            print(
-                'Merge the Telegram settings from ~/.config/ddos-telegram-registration/.env into the checkout .env'
-                ' before serving.'
-            )
-        else:
-            serve(directory)
+        with bootstrap.exclusive(directory):
+            if args.action == 'prepare':
+                values = _provider(CHECKOUT_ENV)
+                if not directory.exists():
+                    bootstrap.unused()
+                    if os.path.lexists(directory.with_suffix('.pending')) or {
+                        election.CERT,
+                        election.ACCESS,
+                        election.REGISTRY,
+                    }.intersection(values):
+                        raise diagnostics.SetupProblem(
+                            'checkout has existing registration settings or pending setup', bootstrap._FOREIGN
+                        )
+                    bootstrap.check_seed(values)
+                users = args.user or (values[election.USERS].split(',') if election.USERS in values else [])
+                prepare(directory, values, users)
+                print('Prepared a new registry. Run make telegram-registry on this host to activate it.')
+            elif args.action == 'join':
+                handoff.join(directory, CHECKOUT_ENV, target)
+            elif target:
+                settings = election.registration_settings(_provider(CHECKOUT_ENV))
+                bootstrap.unused()
+                handoff.move(directory, settings, target)
+            else:
+                bootstrap.bootstrap(directory, CHECKOUT_ENV, receiving=receiving)
+                serve(directory, receiving=receiving)
     except KeyboardInterrupt:
-        return 0
-    except (ValueError, OSError, sqlite3.Error, KeyError, subprocess.SubprocessError, TypeError) as exc:
-        print(json.dumps(diagnostics.blocked('registry ' + args.action, exc)))
+        return 0 if args.action == 'serve' else 130
+    except (ValueError, OSError, sqlite3.Error, KeyError, subprocess.SubprocessError, TypeError, RuntimeError) as exc:
+        print(
+            json.dumps(diagnostics.blocked('registry ' + args.action, exc)),
+            file=sys.stderr if receiving else sys.stdout,
+        )
         return 1
     return 0
 

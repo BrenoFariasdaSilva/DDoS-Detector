@@ -321,8 +321,10 @@ dashboards-test: dashboard-dependencies
 
 # User-owned Linux recovery management; these targets never install dependencies.
 help:
-	@echo 'make telegram-registry  Serve the prepared private Telegram registry in the foreground'
-	@echo 'make telegram-registry-prepare  Prepare a new registry once, before enrolling any accounts'
+	@echo 'make telegram-registry  Prepare once and serve the private Telegram registry'
+	@echo 'make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH'
+	@echo 'make telegram-registry-join TARGET=user@private-ip  Join the verified successor after relay enrollment'
+	@echo 'make telegram-registry-prepare  Optional offline preparation for a fresh group'
 	@echo 'make zenodo-publish  Open the Zenodo publisher (ARGS="--help" for CLI options)'
 	@echo 'make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required)'
 	@echo 'make stop-all-experiments  Stop all managed runs in this checkout (no arguments)'
@@ -376,8 +378,14 @@ boot-recovery-test:
 telegram-registry-prepare:
 	@"$(PYTHON)" -m utils.telegram_registry prepare $(ARGS)
 
+telegram-registry telegram-registry-join: export DDOS_REGISTRY_TARGET := $(if $(filter command line,$(origin TARGET)),$(value TARGET))
+telegram-registry: export DDOS_REGISTRY_RECEIVE := $(if $(filter command line,$(origin REGISTRY_RECEIVE)),$(value REGISTRY_RECEIVE))
 telegram-registry:
 	@"$(PYTHON)" -m utils.telegram_registry serve
+
+telegram-registry-join:
+	@"$(PYTHON)" -m utils.telegram_registry join
+	@$(MAKE) services-setup
 
 telegram-queue-status:
 	@"$(PYTHON)" -m utils.telegram_delivery status $(ARGS)
@@ -411,4 +419,4 @@ zenodo-publish: ARGS :=
 zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
-.PHONY: all help stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+.PHONY: all help stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish

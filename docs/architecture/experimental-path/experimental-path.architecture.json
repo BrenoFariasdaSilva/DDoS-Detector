@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "c257d759d97834fc1a0cd4026f3e88c186d11bab"
+      "revision": "1793b92db8d8d3939c6b202e24d565fc3a602b43"
     }
   },
   "layout": {
@@ -580,22 +580,22 @@
       "to": "control",
       "label": "First registration",
       "variant": "security",
-      "detail": "Run make telegram-registry on one prepared private host. New accounts contact it during setup. The first committed claim elects the relay. To use the same Linux account for both roles, enroll it first. Pinned accounts resume without the registry process.",
+      "detail": "make telegram-registry prepares one private host and updates its checkout settings. Moving an unused registry over SSH permanently blocks old claims before activation. Enroll the intended relay first. Joining accounts verify the elected relay and pin it for later starts.",
       "citations": [
         {
-          "path": "Makefile",
-          "line": 376,
-          "end_line": 380
+          "path": "utils/telegram_bootstrap.py",
+          "line": 176,
+          "end_line": 224
         },
         {
-          "path": "utils/telegram_registry.py",
-          "line": 128,
-          "end_line": 171
+          "path": "utils/telegram_handoff.py",
+          "line": 88,
+          "end_line": 120
         },
         {
           "path": "utils/telegram_election.py",
-          "line": 180,
-          "end_line": 227
+          "line": 225,
+          "end_line": 272
         }
       ]
     },
