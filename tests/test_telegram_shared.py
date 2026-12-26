@@ -177,6 +177,10 @@ def guard(event, args):
         if host != "127.0.0.1":
             os._exit(91)
 sys.addaudithook(guard)
+def crash_boundary():
+    # Keep this thread parked until the parent observes the marker and kills us.
+    print("reached crash boundary " + os.environ["CRASH"], flush=True)
+    threading.Event().wait()
 import telegram_bot as tb
 tb.Bot = functools.partial(tb.Bot, base_url=os.environ["BASE"])
 from utils import oom_notifications
@@ -267,10 +271,10 @@ if "CRASH" in os.environ:
     persist = telegram_authority.ControlAuthority._persist
     def crash(self, bot, users, batch):
         if batch and os.environ["CRASH"] == "before":
-            os.kill(os.getpid(), 9)
+            crash_boundary()
         persist(self, bot, users, batch)
         if batch:
-            os.kill(os.getpid(), 9)
+            crash_boundary()
     telegram_authority.ControlAuthority._persist = crash
 sender.start()
 try:
@@ -310,10 +314,10 @@ from utils import telegram_relay
 record = SharedControl._record
 def checkpoint(self, update_id, status):
     if status == "dispatched" and os.environ.get("CRASH") == "before":
-        os.kill(os.getpid(), 9)
+        crash_boundary()
     result = record(self, update_id, status)
     if os.environ.get("CRASH") == status:
-        os.kill(os.getpid(), 9)
+        crash_boundary()
     return result
 SharedControl._record = checkpoint
 exchange = telegram_relay.control_exchange
@@ -340,7 +344,7 @@ def witness(msg, reply=None):
         print(json.dumps([msg["update_id"], msg["text"]]), file=effects, flush=True)
         os.fsync(effects.fileno())
     if os.environ.get("CRASH") == "effect":
-        os.kill(os.getpid(), 9)
+        crash_boundary()
     complete(msg, reply=reply)
 bot.complete_inbound_message = witness
 assert bot.start_inbound_listener()
@@ -688,6 +692,9 @@ def test_authority_kill_and_handover(cluster, point):
         worker.kill()
     else:
         api.publish(update(12, "unauthorized", user=3))
+        marker = f"reached crash boundary {point}"
+        wait(lambda: marker in (cluster.authority / "first.log").read_text(), cluster.diagnostics)
+        worker.kill()
     assert worker.wait(timeout=DEADLINE) == -signal.SIGKILL
     expected = [(12,)] if point == "after" else []
     assert rows(cluster.db, "SELECT update_id FROM control_updates") == expected
@@ -738,6 +745,9 @@ def test_client_kills_and_replacement_do_not_replay_effects(cluster):
     batch = [update(i, text) for i, text in enumerate(commands.values(), 1)]
     c.api.publish(*batch, update(33, "follow up"))
     for key, worker in clients.items():
+        marker = f"reached crash boundary {key}"
+        wait(lambda: marker in (c.root / "east" / f"{key}.log").read_text(), c.diagnostics)
+        worker.kill()
         assert worker.wait(timeout=DEADLINE) == -signal.SIGKILL, c.diagnostics()
         observed = c.effects("east", key)
         assert len(observed) == int(key not in ("before", "dispatched"))
