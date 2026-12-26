@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "71b80487affa4cda721cb02c61df779027cf6345"
+      "revision": "b1e1bfc97d1de8e4172c9be7881a7f3f049633c2"
     }
   },
   "layout": {
@@ -170,7 +170,7 @@
       "type": "messagebus",
       "label": "Telegram relay",
       "sublabel": "Optional · one poller per bot",
-      "detail": "The fixed authority checks sender and chat, then commits each batch, recipient obligations and next offset together in SQLite. A polling conflict blocks further polls until an operator clears it. Outbound notices and replies use the durable sender.",
+      "detail": "The fixed authority checks sender and chat, then commits each batch, recipient obligations and next offset together in SQLite. A polling conflict blocks further polls until an operator clears it. Outbound notices and replies use the durable sender. Registration alone does not establish polling health.",
       "sources": [
         {
           "path": "utils/telegram_authority.py",
