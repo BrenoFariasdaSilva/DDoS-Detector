@@ -421,7 +421,9 @@ def test_selected_notifications_are_owned_and_correlated(inputs, monkeypatch, ca
         assert f"[RUN {run}][PLANNING]" in output
         assert f"[RUN {run}][EVALUATION]" in output
     starts = [(ctx.run_id, ctx.identity) for ctx, line in notices if "[TRAINING START]" in line]
+    assert any("[ACTIVE] | Dataset: fixture | combined_files | " in line for _, line in notices)
     assert Counter(starts) == fits
+    assert all(" | Dataset: fixture | combined_files | " in line for ctx, line in notices if ctx.identity)
     assert current() is None
 
     notices.clear()
@@ -711,6 +713,7 @@ def test_real_main_reports_partial_across_separate_files(inputs, monkeypatch, ca
     (partial,) = [e for e in events if e["state"] == "partial"]
     assert partial["committed"] == 1 and partial["recovered"] == 0
     assert partial["eligible"] == 2 and partial["verified"] == partial["pending"] == partial["unsupported"] == 1
+    assert any("[INCOMPLETE] | Dataset: fixture | separate_files | " in text for _, text in notices)
     assert any(run == 6 and "Experiment Run: 6" in text and "Pending: 1" in text for run, text in notices)
     assert any(run == 0 and "Incomplete Stacking execution" in text and "Verified: 1" in text for run, text in notices)
     assert not any("Finished Classifiers" in text for _, text in notices)
@@ -1087,3 +1090,104 @@ def test_backfill_candidates_preserve_dependencies_and_bound_lookahead(barrier):
     work = Mock(spec=run_dispatch.Evaluation, pending=pending, members=members)
     eligible = list(run_dispatch._independent_candidates(work, tasks))
     assert eligible == pending[:2] + ([] if barrier else pending[4:9])
+
+
+@pytest.mark.parametrize("mode", ["separate_files", "combined_files", "both"])
+def test_resolved_dataset_follows_dispatch(inputs, monkeypatch, mode):
+    """A CLI directory override owns every file and both concrete execution modes."""
+    from types import SimpleNamespace
+
+    from utils.stacking.cli_config import apply_execution_overrides
+    from utils.stacking.run_context import current, telegram_message
+
+    cfg, source, _ = inputs
+    cfg["dataset"] = {"datasets": {"Ignored": ["elsewhere"]}}
+    cfg["evaluation"]["experiment_run_workers"] = {2: 1}
+    cfg["stacking"]["methods"]["augmentation"] = False
+    cfg["telegram"]["enabled"] = True
+    other = source.with_name("attack.csv")
+    other.write_bytes(source.read_bytes())
+    args = SimpleNamespace(
+        dataset_path=str(source.parent), both=mode == "both", combined_files_flag=mode != "separate_files"
+    )
+    apply_execution_overrides(cfg, args)
+    resolved = stacking.validate_and_resolve_dataset_path(cfg["execution"]["dataset_path"], cfg)
+    assert list(resolved) == ["CICDDoS2019"]
+    headers = []
+    original = stacking.orchestrate_all_combinations
+    files = []
+
+    def track(file, **kwargs):
+        files.append(Path(file).name)
+        return original(file, **kwargs)
+
+    monkeypatch.setattr(stacking, "orchestrate_all_combinations", track)
+
+    def capture(*args, **kwargs):
+        context = current()
+        if context and context.identity:
+            headers.append(telegram_message(""))
+        return True
+
+    monkeypatch.setattr(stacking, "TELEGRAM_BOT", object())
+    monkeypatch.setattr(stacking, "_accept_telegram_message", capture)
+    monkeypatch.setattr(stacking, "_send_telegram_message", capture)
+    for name, paths in resolved.items():
+        stacking.process_dataset_paths(name, paths, config=cfg)
+    expected = ["separate_files", "combined_files"] if mode == "both" else [mode]
+    assert sorted(files) == ([] if mode == "combined_files" else ["attack.csv", "flows.csv"])
+    assert list(dict.fromkeys(header.split(" | ")[3] for header in headers)) == expected
+    assert all(header.split(" | ")[2] == "Dataset: CICDDoS2019" for header in headers)
+    assert current() is None
+
+
+def _render_worker_notice(task):
+    from utils.stacking.run_context import current, scope, task_scope, telegram_message
+
+    assert current() is None
+    with scope(run_id=2, attempt=2, dataset="unrelated"):
+        with pytest.raises(ValueError), task_scope(task, None, stacking) as context:
+            notice = telegram_message("retry")
+            raise ValueError("fixture")
+        assert current() is not context
+    assert current() is None
+    return os.getpid(), context.identity, notice
+
+
+def test_feature_worker_reuse_keeps_display_metadata_out_of_resume_key(tmp_path, monkeypatch):
+    """Send identical combinations through one spawned worker after their original scopes close."""
+    from concurrent.futures import ProcessPoolExecutor
+    import multiprocessing
+
+    from utils.stacking.run_context import grid_scope
+
+    monkeypatch.chdir(tmp_path)
+    tasks = []
+    names = ["LATAM DDoS IoT", "UGR-16"]
+    for name in names:
+        with grid_scope({"stacking": {"experiment_run": 2}}, True, name, "separate_files"):
+            tasks.extend(
+                stacking.build_feature_process_plan(
+                    [("GA Features", False, None, "KNN")],
+                    {"GA Features": {"feature_count": 1, "feature_names": ["x"]}},
+                    100,
+                    "private/attack.csv",
+                    "separate_files",
+                    2,
+                )
+            )
+    legacy = dict(tasks[0])
+    del legacy["notification_dataset"]
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        results = list(pool.map(_render_worker_notice, [tasks[1], tasks[0], legacy]))
+    assert len({pid for pid, _, _ in results}) == 1
+    for (_, identity, notice), name in zip(results, [names[1], names[0], "unavailable"], strict=True):
+        assert (
+            identity.encode()
+            == b'["separate_files","Original","original_only","0.0","None","default","GA Features","KNN"]'
+        )
+        assert (
+            notice
+            == f"Experiment Run: 2 | [EVALUATION] | Dataset: {name} | separate_files | GA Features | KNN | default"
+            " | 0% | Attempt 2 | retry"
+        )

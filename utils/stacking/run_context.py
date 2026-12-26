@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -87,6 +88,8 @@ def task_scope(task: dict, attacks: list | None, runtime: Any) -> Iterator[RunCo
     parent = current() or RunContext()
     run = task.get("experiment_run") or parent.run_id
     identity = parent.identity if run == parent.run_id else ""
+    # Sequential callbacks inherit the active fit. A complete worker task owns both fields.
+    dataset = parent.dataset if identity else ""
     if hasattr(runtime, "build_resume_cache_key") and all(
         field in task
         for field in ("execution_mode", "data_source_label", "experiment_mode", "feature_set", "classifier_name")
@@ -103,7 +106,8 @@ def task_scope(task: dict, attacks: list | None, runtime: Any) -> Iterator[RunCo
                 task.get("hyperparameters_enabled", False),
             )
         )
-    with scope(run_id=int(run), identity=identity, phase="evaluation") as bound:
+        dataset = task.get("notification_dataset", "")
+    with scope(run_id=int(run), identity=identity, phase="evaluation", dataset=dataset) as bound:
         yield bound
 
 
@@ -146,6 +150,23 @@ def local_message(text: str) -> str:
     return f"[{label}]{phase} {_description(value)}{text}"
 
 
+def _dataset_label(name: str | None) -> str:
+    """Keep a single plain-text field within the relay's repeated header budget."""
+    if not isinstance(name, str) or "/" in name or "\\" in name:
+        return "unavailable"
+    label = "".join(
+        " " if char == "|" or unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} else char for char in name
+    ).strip()
+    if label.casefold() in {"", ".", "..", "converted"} or label.casefold().endswith(".csv"):
+        return "unavailable"
+    return label if len(label) <= 256 else label[:255].rstrip() + "…"
+
+
+def telegram_dataset_field(name: str | None) -> str:
+    """Prefix a combination or lifecycle execution mode before Markdown escaping."""
+    return f"Dataset: {_dataset_label(name)} | "
+
+
 def telegram_message(text: str) -> str:
     """Add scope before escaping and splitting. The transport supplies the execution ID."""
     value = current()
@@ -153,7 +174,8 @@ def telegram_message(text: str) -> str:
         return text
     label = f"Experiment Run: {value.run_id}" if value.run_id else "[COORDINATOR]"
     phase = f"[{value.phase.upper()}] | " if value.phase else ""
-    return f"{label} | {phase}{_description(value)}{text}"
+    dataset = telegram_dataset_field(value.dataset) if value.identity else ""
+    return f"{label} | {phase}{dataset}{_description(value)}{text}"
 
 
 def _candidate(event: dict, details: dict) -> list[str]:
