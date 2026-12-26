@@ -188,6 +188,7 @@ class ControlAuthority:
     """Bind long polls, registrations and ordered delivery receipts to one relay database."""
 
     def __init__(self, path: Path, config: dict[str, Any]):
+        """Validate routing and initialize persistent polling state for each enabled bot."""
         validate_control(config)
         self.path = path
         self.config = config

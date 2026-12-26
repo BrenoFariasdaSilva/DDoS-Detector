@@ -33,6 +33,7 @@ class BotAPI:
     """A token-wide poll barrier and externally observed acknowledgement ledger."""
 
     def __init__(self):
+        """Start with an empty update stream and no injected faults."""
         self.cv = threading.Condition()
         self.pending: list[dict[str, Any]] = []
         self.offsets: list[int] = []
@@ -48,11 +49,13 @@ class BotAPI:
         self.send_times: list[float] = []
 
     def publish(self, *updates):
+        """Append updates and wake any outstanding long poll."""
         with self.cv:
             self.pending.extend(updates)
             self.cv.notify_all()
 
     def poll(self, caller, form):
+        """Apply offset confirmations and detect competing requests for the same bot."""
         with self.cv:
             self.callers.add(caller)
             self.active += 1
@@ -92,6 +95,8 @@ class BotAPI:
 
 
 def handler(api):
+    """Build an HTTP handler backed by the shared fake bot."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -144,6 +149,7 @@ def handler(api):
 
 @contextmanager
 def bot_service():
+    """Serve the simulated Bot API on a temporary loopback port."""
     api = BotAPI()
     with ThreadingHTTPServer((LOOPBACK, 0), handler(api)) as server:
         thread = threading.Thread(target=server.serve_forever)
@@ -201,6 +207,7 @@ bot.stop_inbound_listener()
 
 @contextmanager
 def process(home, caller, port, script, **settings):
+    """Run a child interpreter with isolated state and capture its diagnostics."""
     home = home.resolve()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = {
@@ -353,6 +360,7 @@ SECRETS = {host: host + "x" * 40 for host in HOSTS}
 
 
 def update(number, text, chat=101, user=77):
+    """Construct a synthetic Telegram text update with an explicit identity."""
     return {
         "update_id": number,
         "message": {
@@ -366,6 +374,7 @@ def update(number, text, chat=101, user=77):
 
 
 def wait(predicate, details, timeout=DEADLINE):
+    """Wait for observable progress and report the last state on timeout."""
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:
@@ -374,6 +383,7 @@ def wait(predicate, details, timeout=DEADLINE):
 
 
 def rows(path, sql):
+    """Read a journal snapshot, allowing for schema creation during startup."""
     if not path.exists():
         return []
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
@@ -389,6 +399,7 @@ class Cluster:
     """Each host gets its own state, provider, trust roots and child interpreters."""
 
     def __init__(self, directory, api, port, stack):
+        """Create a private authority configuration and certificate for this test."""
         self.root = directory.resolve()
         self.api = api
         self.api_port = port
@@ -435,6 +446,7 @@ class Cluster:
         self.workers: dict[str, subprocess.Popen] = {}
 
     def serve(self, name="relay", **settings):
+        """Start a relay process with optional fault injection."""
         worker = self.stack.enter_context(
             process(self.authority, name, self.api_port, AUTHORITY, PORT=str(self.port), **SECRETS, **settings)
         )
@@ -442,6 +454,7 @@ class Cluster:
         return worker
 
     def run(self, host, execution, name, **settings):
+        """Launch an independent controller with its host credentials."""
         home = self.root / host
         home.mkdir(mode=0o700, exist_ok=True)
         secret = home / "secret"
@@ -465,6 +478,7 @@ class Cluster:
         return worker
 
     def diagnostics(self):
+        """Collect recent process, API and routing evidence for failed assertions."""
         return {
             "workers": {name: worker.poll() for name, worker in self.workers.items()},
             "logs": {p.name: p.read_text()[-500:] for p in self.root.glob("*/*.log")},
@@ -476,16 +490,20 @@ class Cluster:
         }
 
     def runs(self):
+        """Read registered host, execution and session identities."""
         return rows(self.db, "SELECT producer,execution,session FROM control_runs")
 
     def deliveries(self):
+        """Read per-session delivery states in update order."""
         return rows(self.db, "SELECT session,update_id,state FROM control_deliveries ORDER BY update_id")
 
     def effects(self, host, name):
+        """Read the observed effects recorded by one controller."""
         path = self.root / host / (name + ".effects")
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def reject(self, payload, producer, secret, code):
+        """Check the HTTP status of a rejected control request over TLS."""
         from utils.telegram_relay import _binding
 
         req = request.Request(
@@ -505,6 +523,7 @@ class Cluster:
             assert response.code == code
 
     def outbox(self):
+        """Read the persisted outbound events from the authority."""
         return [
             json.loads(line)
             for path in self.authority.rglob("*.jsonl")
@@ -513,6 +532,7 @@ class Cluster:
         ]
 
     def shutdown(self):
+        """Stop controllers before the relay and check poll cleanup and log redaction."""
         for worker in self.workers.values():
             if worker.poll() is None:
                 if worker is self.workers["relay"]:
@@ -530,6 +550,7 @@ class Cluster:
 
 @pytest.fixture
 def cluster(tmp_path):
+    """Keep the fake API alive until every child process exits."""
     with bot_service() as (api, port), ExitStack() as stack:
         yield Cluster(tmp_path, api, port, stack)
 
@@ -615,6 +636,7 @@ def test_shared_delivery_and_skip_effects(cluster):
 
 @pytest.mark.parametrize("fault", ["external poller", "webhook"])
 def test_conflict_stops_until_operator_restart(cluster, fault):
+    """Verify that a polling conflict survives restart until explicitly cleared."""
     cluster.api.faults = [fault]
     worker = cluster.serve("conflict")
     wait(lambda: rows(cluster.db, "SELECT health FROM control_poll") == [(fault,)], cluster.diagnostics)
@@ -643,6 +665,7 @@ def test_conflict_stops_until_operator_restart(cluster, fault):
 
 @pytest.mark.parametrize("fault", ["429", "503", "disconnect", "timeout"])
 def test_bot_api_failure_preserves_backlog_and_backs_off(cluster, fault):
+    """Verify retry delays and eventual delivery of pending updates."""
     api = cluster.api
     api.faults = [fault]
     api.publish(update(17, "not for this chat", chat=2))
@@ -657,6 +680,7 @@ def test_bot_api_failure_preserves_backlog_and_backs_off(cluster, fault):
 
 @pytest.mark.parametrize("point", ["before", "after", "poll"])
 def test_authority_kill_and_handover(cluster, point):
+    """Check exclusive ownership and offset recovery after a forced exit."""
     api = cluster.api
     worker = cluster.serve("first", CRASH=point)
     wait(lambda: api.active == 1, cluster.diagnostics)
@@ -679,6 +703,7 @@ def test_authority_kill_and_handover(cluster, point):
 
 
 def test_storage_failure_rolls_back_entire_batch(cluster):
+    """Verify that failed persistence leaves the batch available for replay."""
     cluster.serve()
     wait(lambda: cluster.api.active == 1, cluster.diagnostics)
     with closing(sqlite3.connect(cluster.db)) as db, db:

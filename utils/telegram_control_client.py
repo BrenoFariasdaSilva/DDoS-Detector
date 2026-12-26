@@ -36,6 +36,7 @@ class SharedControl:
         deliver: Callable[[dict[str, Any]], None],
         reply: Callable[[str, str], bool],
     ) -> None:
+        """Bind a fresh session to this process, provider and command callbacks."""
         self.session = uuid.uuid4().hex
         # Recovery IDs may be lowercase UUIDs. The command grammar normalizes IDs to uppercase.
         self.execution = execution.upper()
