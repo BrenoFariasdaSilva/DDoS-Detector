@@ -27,16 +27,9 @@ _URL = 'DDOS_TELEGRAM_RELAY_URL'
 _BOT = 'DDOS_TELEGRAM_RELAY_BOT'
 
 
-def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None:
-    """Use only the pinned Mac certificate, including when trying a second interface."""
-    access = values.get(ACCESS, '')
-    certificate = base64.b64decode(values.get(CERT, ''), validate=True)
-    if not certificate or not re.fullmatch('[a-f0-9]{64}', access):
-        raise ValueError('private registry credentials required')
-    context = ssl.create_default_context(cadata=certificate)
-    headers = {'Authorization': 'Bearer ' + access, 'Cache-Control': 'no-store'}
-    if data is not None:
-        headers.update({'If-None-Match': '*', 'Content-Type': 'application/json'})
+def registry_addresses(values: dict[str, str]) -> list[tuple[str, int]]:
+    """Require the same HTTPS owner endpoints on the registry and its clients."""
+    addresses = []
     endpoints = values[REGISTRY].split(',')
     if not 1 <= len(endpoints) <= 8:
         raise ValueError('invalid registry interface count')
@@ -52,9 +45,24 @@ def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None
             or not origin.port
         ):
             raise ValueError('invalid registry address')
-        connection = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=5, context=context)
+        addresses.append((origin.hostname, origin.port))
+    return addresses
+
+
+def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None:
+    """Use only the pinned Mac certificate, including when trying a second interface."""
+    access = values.get(ACCESS, '')
+    certificate = base64.b64decode(values.get(CERT, ''), validate=True)
+    if not certificate or not re.fullmatch('[a-f0-9]{64}', access):
+        raise ValueError('private registry credentials required')
+    context = ssl.create_default_context(cadata=certificate)
+    headers = {'Authorization': 'Bearer ' + access, 'Cache-Control': 'no-store'}
+    if data is not None:
+        headers.update({'If-None-Match': '*', 'Content-Type': 'application/json'})
+    for host, port in registry_addresses(values):
+        connection = http.client.HTTPSConnection(host, port, timeout=5, context=context)
         try:
-            connection.request('GET' if data is None else 'PUT', origin.path, body=data, headers=headers)
+            connection.request('GET' if data is None else 'PUT', '/owner', body=data, headers=headers)
             with connection.getresponse() as response:
                 if data is not None and response.status in (201, 412):
                     return None
@@ -140,12 +148,9 @@ def _publish(path: Path, text: str) -> None:
         telegram_queue._sync_directory(path)
 
 
-def roles(
-    values: dict[str, str], directory: Path, *, provision: bool, check: Callable[[Path, Path], None] | None = None
-) -> list[tuple[str, Path]]:
-    """Discover or resume one owner. Launches use only the locally pinned result."""
-    from utils.boot_registry import host_identity
-    from utils.service_setup import _private_text, telegram_settings
+def registration_settings(values: dict[str, str]) -> dict[str, str]:
+    """Validate the shared registration settings on both sides of enrollment."""
+    from utils.service_setup import telegram_settings
 
     values = telegram_settings(values)
     if not MARKERS.issubset(values) or not values.get(REGISTRY) or values.get('DDOS_TELEGRAM_CONTROL_MODE') != 'shared':
@@ -155,6 +160,18 @@ def roles(
     users = values[USERS].split(',')
     if not all(re.fullmatch('[1-9][0-9]{0,18}', user) for user in users):
         raise ValueError('group chats require an explicit sender allowlist')
+    return values
+
+
+def roles(
+    values: dict[str, str], directory: Path, *, provision: bool, check: Callable[[Path, Path], None] | None = None
+) -> list[tuple[str, Path]]:
+    """Discover or resume one owner. Launches use only the locally pinned result."""
+    from utils.boot_registry import host_identity
+    from utils.service_setup import _private_text
+
+    values = registration_settings(values)
+    users = values[USERS].split(',')
     local = directory / 'election' / (host_identity() + '-' + str(os.getuid()))
     if local.resolve() != local:
         raise ValueError('noncanonical configuration directory')

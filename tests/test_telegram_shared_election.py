@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @contextmanager
 def _listen(directory, port=0):
-    with registry.Registry((LOOPBACK, port), directory) as server:
+    with registry.Registry((LOOPBACK, port), directory, _provider(directory, port)) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -135,6 +135,8 @@ def test_first_writer_wins_and_fresh_hosts_follow(installation):
         record = election._registry(values)
         assert record and TOKEN.encode() not in record and values[election.ACCESS].encode() not in record
         assert b'PRIVATE KEY' not in record
+    with pytest.raises(ValueError, match='owner authentication'):
+        registry.Registry((LOOPBACK, 0), installation, {**values, 'CHAT_ID': '456'})
     assert [_run(h) for h in homes[:3]] == roles
     with _listen(installation, port):
         roles.append(_run(homes[3]))
@@ -375,3 +377,51 @@ def test_registration_rejects_mixed_routing_before_election(installation, key):
     with pytest.raises(ValueError, match='first-start configuration'):
         election.roles({**values, key: '', 'ZENODO_ACCESS_TOKEN': 'fixture-only'}, directory, provision=True)
     assert not directory.exists()
+
+
+@pytest.mark.parametrize('stale', [False, True])
+def test_serve_only_uses_private_checkout(installation, monkeypatch, stale):
+    transfer = installation / '.env'
+    settings = service_setup._provider(transfer)
+    transfer.unlink()
+    if stale:
+        setup._write(transfer, 'TELEGRAM_API_KEY=stale\n')
+    checkout = installation.parent / '.env'
+    monkeypatch.setattr(registry, 'CHECKOUT_ENV', checkout)
+    monkeypatch.chdir(installation)
+    with pytest.raises(FileNotFoundError):
+        registry.serve(installation)
+    content = setup._environment(settings) + 'ZENODO_ACCESS_TOKEN=private\n'
+    setup._write(checkout, content)
+    checkout.chmod(0o644)
+    with pytest.raises(ValueError, match='0600'):
+        registry.serve(installation)
+    checkout.chmod(0o600)
+
+    listener = registry.Registry
+    monkeypatch.setattr(registry, 'Registry', lambda address, path, values: listener((address[0], 0), path, values))
+
+    def inspect_listener(selector, timeout=None):
+        server = next(iter(selector.get_map().values())).data
+        assert server.values == settings
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(registry.selectors.DefaultSelector, 'select', inspect_listener)
+    with pytest.raises(KeyboardInterrupt):
+        registry.serve(installation)
+    assert checkout.read_text() == content
+    assert transfer.exists() == stale
+
+
+@pytest.mark.parametrize(
+    'key', [election.REGISTRY, election.CERT, election.ACCESS, election.USERS, 'DDOS_TELEGRAM_CONTROL_MODE']
+)
+def test_serve_rejects_invalid_checkout(installation, monkeypatch, key):
+    checkout = installation.parent / '.env'
+    monkeypatch.setattr(registry, 'CHECKOUT_ENV', checkout)
+    values = service_setup._provider(installation / '.env')
+    invalid = 'http://127.0.0.1:12345/wrong' if key == election.REGISTRY else 'AAAA'
+    setup._write(checkout, setup._environment({**values, key: invalid}))
+    monkeypatch.setattr(registry, 'Registry', lambda *args: pytest.fail('unexpected listener'))
+    with pytest.raises(ValueError):
+        registry.serve(installation)
