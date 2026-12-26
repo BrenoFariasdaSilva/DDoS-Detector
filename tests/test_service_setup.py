@@ -509,3 +509,14 @@ def test_dependencies_provision_after_install_and_propagate_failures(tmp_path, f
     lines = (repo / 'Makefile').read_text().splitlines()
     assert sum(line.startswith('.PHONY:') for line in lines) == 1
     assert lines[-1].startswith('.PHONY:') and 'services-setup' in lines[-1].split()
+
+
+def test_local_provider_cannot_clear_shared_intent(tmp_path, monkeypatch):
+    """A missing producer file must not silently switch the Make launcher to local polling."""
+    monkeypatch.setattr(service_setup.sys, 'platform', 'linux')
+    monkeypatch.setenv('DDOS_TELEGRAM_CONTROL_MODE', 'shared')
+    local = private_env(tmp_path / 'local.env', 'TELEGRAM_API_KEY=private\nCHAT_ID=123\n')
+    monkeypatch.setattr(service_setup, 'configured_services', lambda *_: [('local', local)])
+    script = Path(__file__).resolve().parents[1] / 'stacking.py'
+    with pytest.raises(ValueError, match='refusing to replace'):
+        service_setup.run_experiment([str(script)])

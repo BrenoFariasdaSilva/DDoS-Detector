@@ -119,3 +119,23 @@ def test_legacy_equal_text_without_event_ids_is_not_proven_duplicate(provider, m
     monkeypatch.setattr(sys, 'stdin', io.StringIO((json.dumps(event) + '\n') * 2))
     notices._run_worker()
     assert len(queued_messages()) == 2
+
+
+def test_checkout_routing_selected_before_worker_launch(provider, monkeypatch):
+    """A recovery event from a direct launch must use the same producer namespace as its worker."""
+    directory, _ = provider
+    with (directory / '.env').open('a') as stream:
+        stream.write('DDOS_TELEGRAM_RELAY_URL=https://relay.invalid\nDDOS_TELEGRAM_RELAY_PRODUCER=file\n')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_PRODUCER', 'shell')
+    seen = []
+
+    def launch(cwd, credentials):
+        env = telegram_queue.environment()
+        seen.append((env['DDOS_TELEGRAM_RELAY_URL'], env['DDOS_TELEGRAM_RELAY_PRODUCER']))
+        assert queued_messages()
+
+    monkeypatch.setattr(notices, '_kick_drainer', launch)
+    callback = notices.build_oom_notification_callback({}, 'stacking', str(directory))
+    assert callback and callback({'event': 'confirmed_oom', 'execution_id': 'ABC'})
+    assert seen == [('https://relay.invalid', 'shell')]
+    assert not queued_messages()

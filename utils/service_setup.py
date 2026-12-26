@@ -26,6 +26,7 @@ import yaml
 from utils.boot_backend import Backend, BackendError
 
 ROUTING_VARIABLES = {
+    'DDOS_TELEGRAM_CONTROL_MODE',
     'DDOS_TELEGRAM_RELAY_URL',
     'DDOS_TELEGRAM_RELAY_PRODUCER',
     'DDOS_TELEGRAM_RELAY_SECRET_FILE',
@@ -179,6 +180,10 @@ def telegram_arguments(role: str, env_file: Path) -> list[str]:
         if state is not None and (not state or not Path(state).is_absolute()):
             raise ValueError('service state must be absolute')
         if role == 'producer':
+            if values.get('DDOS_TELEGRAM_CONTROL_MODE', 'shared') != 'shared':
+                raise ValueError('unsupported Telegram control mode')
+            if 'DDOS_TELEGRAM_CONTROL_MODE' in values and values.get('DDOS_TELEGRAM_CONTROL_API_KEY'):
+                raise ValueError('choose shared control or a dedicated control bot')
             secret = Path(values.get('DDOS_TELEGRAM_RELAY_SECRET_FILE', ''))
             if not secret.is_absolute():
                 raise ValueError('producer secret path must be absolute')
@@ -502,6 +507,8 @@ def run_experiment(arguments: list[str]) -> int:
             raise ValueError('coordinator experiments require a separate producer environment')
         os.execv(sys.executable, [sys.executable, *arguments])
         return 0
+    if role == 'local' and ROUTING_VARIABLES.intersection(os.environ):
+        raise ValueError('refusing to replace producer routing with a local provider')
     provider = providers[role]
     telegram_arguments(role, provider)
     with service_environment(provider, preserve_scientific=True):

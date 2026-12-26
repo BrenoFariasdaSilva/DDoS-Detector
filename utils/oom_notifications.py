@@ -226,6 +226,19 @@ def prepare_attempt(reason: str, attempt: int, max_attempts: int, previous_pid: 
         _diagnostic('attempt context unavailable; scientific execution continues')
 
 
+def _checkout_environment(cwd: str) -> dict[str, str]:
+    """Resolve direct-launch delivery settings before picking an outbox or starting a worker."""
+    from dotenv import dotenv_values
+
+    values = dict(telegram_queue.environment())
+    provider = Path(cwd) / '.env'
+    if 'DDOS_TELEGRAM_ENV_FILE' not in values and provider.is_file():
+        for key, value in dotenv_values(provider).items():
+            if key in ('CHAT_ID', 'TELEGRAM_API_KEY', 'XDG_STATE_HOME') or key.startswith('DDOS_TELEGRAM_'):
+                values.setdefault(key, value or '')
+    return values
+
+
 def _credentials(cwd: str) -> tuple[str, str] | None:
     delivery = telegram_queue.environment()
     if delivery.get('TELEGRAM_API_KEY') and delivery.get('CHAT_ID'):
@@ -386,8 +399,13 @@ class OomNotificationCallback:
         self.sent: set[str] = set()
 
     def __call__(self, event: dict[str, Any]) -> bool:
-        with telegram_queue.delivery_environment(self.environment):
-            return self._publish(event)
+        try:
+            provider = self.environment if self.environment is not None else _checkout_environment(self.cwd)
+            with telegram_queue.delivery_environment(provider):
+                return self._publish(event)
+        except (OSError, ValueError):
+            _diagnostic('notification provider unavailable; notice not queued')
+            return False
 
     def _publish(self, event: dict[str, Any]) -> bool:
         try:
@@ -647,7 +665,10 @@ def _drain_worker() -> None:
     wakeup = None
     try:
         wakeup = WorkerWakeup(token, chat)
-        bot = telegram_bot.TelegramBot()
+        # The parent already selected a provider and leased this exact queue.
+        bot = (
+            telegram_bot.TelegramBot(env_file=os.devnull) if raw_descriptor is not None else telegram_bot.TelegramBot()
+        )
         while True:
             due = worker_next_due(token, chat, descriptor)
             if due is None:
@@ -670,6 +691,8 @@ def _drain_worker() -> None:
 
 
 if __name__ == '__main__':
+    if 'DDOS_DETECTOR_TELEGRAM_DRAIN_FD' not in os.environ:
+        os.environ.update(_checkout_environment(os.getcwd()))
     if sys.argv[1:] == ['--worker']:
         _run_worker()
     elif sys.argv[1:] == ['--drain']:
