@@ -268,25 +268,27 @@ def test_saved_candidate_requires_free_port_until_claim(installation, monkeypatc
     root = installation.parent / 'host'
     original = election._registry
 
+    addresses: list[tuple[str, int]] = []
+
     def interrupt(authority, provider):
-        nonlocal address
         settings = service_setup._provider(authority)
-        address = (settings['DDOS_TELEGRAM_RELAY_LISTEN_HOST'], int(settings['DDOS_TELEGRAM_RELAY_LISTEN_PORT']))
+        addresses.append(
+            (settings['DDOS_TELEGRAM_RELAY_LISTEN_HOST'], int(settings['DDOS_TELEGRAM_RELAY_LISTEN_PORT']))
+        )
         raise InterruptedError
 
     def observe(values, data=None):
         if data is not None:
             with socket.socket() as contender, pytest.raises(OSError):
-                contender.bind(address)
+                contender.bind(addresses[0])
         return original(values, data)
 
-    address = None
     with _listen(installation) as port:
         values = _provider(installation, port)
         with pytest.raises(InterruptedError):
             election.roles(values, root, provision=True, check=interrupt)
         with socket.socket() as busy:
-            busy.bind(address)
+            busy.bind(addresses[0])
             with pytest.raises(OSError):
                 election.roles(values, root, provision=True)
             assert original(values) is None
