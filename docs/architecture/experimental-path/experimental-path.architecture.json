@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "b1e1bfc97d1de8e4172c9be7881a7f3f049633c2"
+      "revision": "0eae610ac7adac82c6081344461d942d0a13caee"
     }
   },
   "layout": {
@@ -179,13 +179,13 @@
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 326,
-          "end_line": 346
+          "line": 327,
+          "end_line": 347
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 378,
-          "end_line": 406
+          "line": 379,
+          "end_line": 407
         }
       ]
     },
@@ -589,8 +589,8 @@
         },
         {
           "path": "utils/telegram_control_client.py",
-          "line": 110,
-          "end_line": 144
+          "line": 111,
+          "end_line": 145
         },
         {
           "path": "utils/telegram_relay.py",
@@ -607,8 +607,8 @@
       "citations": [
         {
           "path": "utils/telegram_authority.py",
-          "line": 245,
-          "end_line": 269
+          "line": 246,
+          "end_line": 270
         },
         {
           "path": "utils/stacking/worker_lifecycle.py",
