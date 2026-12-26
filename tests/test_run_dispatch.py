@@ -461,6 +461,7 @@ def _deny(monkeypatch, predicate, *, preparation=False, reason="memory"):
 
 @pytest.mark.parametrize("ratio", [None, 0.25, 0.5])
 def test_only_unaffordable_group_is_deferred(inputs, monkeypatch, capfd, ratio):
+    """Defer only the group that exceeds the available budget."""
     from utils.stacking.run_budget import AdmissionError
 
     cfg, source, _ = inputs
@@ -582,6 +583,7 @@ def test_incomplete_plan_rejects_stale_dashboard_metrics_until_resume(inputs, mo
 
 
 def test_concurrent_commit_supersedes_persistent_refusal(inputs, monkeypatch, capfd):
+    """Honor a concurrently committed result despite a persistent refusal."""
     cfg, source, _ = inputs
     cfg["evaluation"]["experiment_run_workers"] = {6: 1}
     cfg["stacking"]["methods"].update(augmentation=False)
@@ -612,6 +614,7 @@ def test_concurrent_commit_supersedes_persistent_refusal(inputs, monkeypatch, ca
 
 @pytest.mark.parametrize("failure", ["corrupt", "publish", "probe", "cancel"])
 def test_unrelated_failures_never_become_deferrals(inputs, monkeypatch, capfd, failure):
+    """Propagate failures unrelated to resource admission."""
     from utils.stacking.run_budget import AdmissionError
 
     cfg, source, _ = inputs
@@ -648,6 +651,7 @@ def test_unrelated_failures_never_become_deferrals(inputs, monkeypatch, capfd, f
 
 
 def test_transient_isolated_pressure_gets_one_fresh_retry(inputs, monkeypatch, capfd):
+    """Retry isolated transient pressure once with a fresh estimate."""
     cfg, source, _ = inputs
     cfg["evaluation"]["experiment_run_workers"] = {2: 1}
     cfg["stacking"]["methods"].update(augmentation=False)
@@ -668,6 +672,7 @@ def test_transient_isolated_pressure_gets_one_fresh_retry(inputs, monkeypatch, c
 
 
 def test_real_main_reports_partial_across_separate_files(inputs, monkeypatch, capfd):
+    """Report partial completion across independent input files."""
     from unittest.mock import Mock
     from utils.stacking.run_context import current, telegram_message
     from utils.stacking.run_outcome import PartialExit
@@ -717,6 +722,7 @@ def test_real_main_reports_partial_across_separate_files(inputs, monkeypatch, ca
 
 
 def test_spawned_refusal_only_affects_the_matching_run(inputs, monkeypatch, capfd):
+    """Limit a spawned refusal to the affected run."""
     from utils.stacking.run_budget import AdmissionError
 
     cfg, source, _ = inputs
@@ -734,6 +740,7 @@ def test_spawned_refusal_only_affects_the_matching_run(inputs, monkeypatch, capf
 
 
 def test_lost_commit_on_retry_is_fatal(inputs, monkeypatch, capfd):
+    """Fail if a verified commit disappears during a retry."""
     cfg, source, _ = inputs
     cfg["evaluation"]["experiment_run_workers"] = {6: 1}
     cfg["stacking"].update(augmentation_ratios=[0.25], sort_pending_by_elapsed_time=False)

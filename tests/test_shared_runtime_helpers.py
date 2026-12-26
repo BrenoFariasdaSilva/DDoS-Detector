@@ -25,7 +25,13 @@ def descriptor_csv_helpers(read_csv=None):
     import pandas as pd
 
     path = Path(__file__).resolve().parents[1] / 'dataset_descriptor.py'
-    names = {'_read_csv_frames', 'load_dataset', 'load_dataset_in_batches', 'count_csv_rows', '_count_csv_rows_and_encoding'}
+    names = {
+        '_read_csv_frames',
+        'load_dataset',
+        'load_dataset_in_batches',
+        'count_csv_rows',
+        '_count_csv_rows_and_encoding',
+    }
     tree = ast.parse(path.read_text(encoding='utf-8'))
     functions: list[ast.stmt] = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {
