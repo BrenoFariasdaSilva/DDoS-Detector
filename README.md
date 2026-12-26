@@ -560,7 +560,11 @@ least one slot and cannot enforce a shared limit across runs.
 
 The coordinator owns shared staging and notification delivery. A planning message for Run 6
 means its grid is being resolved. A run starts only after admission. Local lines identify
-the run, and Telegram includes the experiment run alongside the execution ID. The first RFE
+the run, and Telegram includes the experiment run alongside the execution ID. Mode-bearing
+Telegram headers show the resolved dataset immediately before the mode, for example
+`[EVALUATION] | Dataset: LATAM DDoS IoT | separate_files | GA Features`. The `both` option
+runs separate files first and then the combined dataset. Each message names its concrete mode.
+Older tasks without a dataset label show `Dataset: unavailable`. The first RFE
 artifact row is a selector choice independent of the experiment run. Training stages count
 units in the current fit. Pending duration estimates the work remaining in serial order.
 
