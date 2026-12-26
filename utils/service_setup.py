@@ -23,17 +23,21 @@ from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 import yaml
 
-from utils import telegram_setup
+from utils import telegram_election, telegram_setup
 from utils.boot_backend import Backend, BackendError
 
-ROUTING_VARIABLES = telegram_setup.PORTABLE | {
-    'DDOS_TELEGRAM_CONTROL_MODE',
-    'DDOS_TELEGRAM_RELAY_URL',
-    'DDOS_TELEGRAM_RELAY_PRODUCER',
-    'DDOS_TELEGRAM_RELAY_SECRET_FILE',
-    'DDOS_TELEGRAM_RELAY_CA_FILE',
-    'DDOS_TELEGRAM_RELAY_BOT',
-}
+ROUTING_VARIABLES = (
+    telegram_election.MARKERS
+    | telegram_setup.PORTABLE
+    | {
+        'DDOS_TELEGRAM_CONTROL_MODE',
+        'DDOS_TELEGRAM_RELAY_URL',
+        'DDOS_TELEGRAM_RELAY_PRODUCER',
+        'DDOS_TELEGRAM_RELAY_SECRET_FILE',
+        'DDOS_TELEGRAM_RELAY_CA_FILE',
+        'DDOS_TELEGRAM_RELAY_BOT',
+    }
+)
 ROLES = {'local', 'producer', 'relay'}
 ENV_FILE_MARKER = 'DDOS_TELEGRAM_ENV_FILE'
 STARTUP_TIMEOUT = 5.0
@@ -146,7 +150,7 @@ def service_environment(env_file: Path, *, preserve_scientific: bool = False) ->
         os.environ.update(original)
 
 
-def configured_services(repo: Path, config_home: Path) -> list[tuple[str, Path]]:
+def configured_services(repo: Path, config_home: Path, provision: bool = False) -> list[tuple[str, Path]]:
     """Select explicit roles, or infer one role from a private checkout provider."""
     directory = Path(config_home) / 'ddos-telegram'
     selected = [
@@ -154,6 +158,9 @@ def configured_services(repo: Path, config_home: Path) -> list[tuple[str, Path]]
         for role, filename in (('relay', 'authority.env'), ('producer', 'producer.env'), ('local', 'local.env'))
         if (directory / filename).exists() or (directory / filename).is_symlink()
     ]
+    enrolled = (directory / 'election').exists()
+    if enrolled and (selected or not (repo / '.env').is_file()):
+        raise ValueError('existing first-start registration requires its original checkout settings')
     if any(role == 'local' for role, _ in selected) and len(selected) != 1:
         raise ValueError('local delivery conflicts with distributed roles')
     if selected:
@@ -162,6 +169,8 @@ def configured_services(repo: Path, config_home: Path) -> list[tuple[str, Path]]
         if checkout.is_file():
             with checkout.open(encoding='utf-8') as source:
                 keys = {item.key for item in parse_stream(source) if item.key}
+        if telegram_election.MARKERS.intersection(keys):
+            raise ValueError('first-start mode conflicts with an existing service provider')
         if selected[0][0] == 'local' and ROUTING_VARIABLES.intersection(keys):
             raise ValueError('conflicting local service and shared checkout')
         if telegram_setup.PORTABLE.intersection(keys):
@@ -177,6 +186,15 @@ def configured_services(repo: Path, config_home: Path) -> list[tuple[str, Path]]
     fallback = Path(repo) / '.env'
     if fallback.exists() or fallback.is_symlink():
         values = _provider(fallback)
+        if telegram_election.MARKERS.intersection(values):
+            return telegram_election.roles(
+                values,
+                directory,
+                provision=provision,
+                check=lambda authority, producer: _check_candidate(repo, config_home, authority, producer),
+            )
+        if enrolled:
+            raise ValueError('refusing local fallback after first-start registration')
         return [('producer' if ROUTING_VARIABLES.intersection(values) else 'local', fallback)]
     return []
 
@@ -389,6 +407,22 @@ class TelegramService(Backend):
         return {'role': self.role, 'unit': self.unit_name, 'active': True, 'started': started, 'boot_proven': False}
 
 
+def _check_candidate(repo: Path, config_home: Path, authority: Path, producer: Path) -> None:
+    """Check the local manager and service ownership before publishing a permanent claim."""
+    from utils import boot_registry
+
+    host = boot_registry.host_identity()
+    state = boot_registry.state_path(repo, host)
+    boot_registry.bind_state_root(state, host, create=False)
+    scope = boot_registry.scope_identity(repo, host)
+    for role, path in [('relay', authority), ('producer', producer)]:
+        service = TelegramService(
+            repo, state / 'telegram' / role, scope, host, role=role, env_file=path, config_home=config_home
+        )
+        service.preflight()
+    service._systemd_capability(enable_linger=True)
+
+
 def _boot_choice(config: dict[str, Any]) -> str | None:
     from utils.boot_policy import resolve_boot_policy
     from utils.boot_recovery import EXPERIMENTS
@@ -430,7 +464,7 @@ def setup(repo: Path) -> int:
         config_home = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
         if not config_home.is_absolute():
             raise ValueError('configuration directory must be absolute')
-        selected = configured_services(repo, config_home) if telegram.get('enabled', True) else []
+        selected = configured_services(repo, config_home, True) if telegram.get('enabled', True) else []
         # Create only the host credential before validation. No service starts until all checks pass.
         for role, env_file in selected:
             if role == 'producer':

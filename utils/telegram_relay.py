@@ -273,22 +273,18 @@ def validate_config(config: Any) -> dict[str, Any]:
     return config
 
 
-class RelayHTTPServer(ThreadingHTTPServer):
-    """TLS-only restricted relay with bounded request size and socket lifetime."""
+class BoundedTLSServer(ThreadingHTTPServer):
+    """Bound simultaneous client requests, including incomplete TLS handshakes."""
 
     request_queue_size = 64
     daemon_threads = False
     block_on_close = True
 
-    def __init__(self, address: tuple[str, int], store: RelayStore, config: dict[str, Any], context: ssl.SSLContext):
-        self.store = store
-        self.config = validate_config(config)
-        self.control = ControlAuthority(store.path, self.config)
-        self.wake = threading.Event()
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], context: ssl.SSLContext):
+        """Limit each private listener to 32 concurrent requests."""
         self.tls_context = context
-        self.next_warning = 0.0
         self.request_slots = threading.BoundedSemaphore(32)
-        super().__init__(address, RelayHandler)
+        super().__init__(address, handler)
 
     def process_request(self, request, client_address):
         if not self.request_slots.acquire(blocking=False):
@@ -306,12 +302,6 @@ class RelayHTTPServer(ThreadingHTTPServer):
         finally:
             self.request_slots.release()
 
-    def handle_error(self, request, client_address):
-        """Keep malformed requests and disconnects out of credential-bearing tracebacks."""
-        if time.monotonic() >= self.next_warning:
-            self.next_warning = time.monotonic() + 60
-            print('Telegram relay request failed. Check client connectivity and server storage.', flush=True)
-
     def get_request(self):
         connection, address = super().get_request()
         connection.settimeout(10)
@@ -320,6 +310,24 @@ class RelayHTTPServer(ThreadingHTTPServer):
         except BaseException:
             connection.close()
             raise
+
+
+class RelayHTTPServer(BoundedTLSServer):
+    """TLS-only restricted relay with bounded request size and socket lifetime."""
+
+    def __init__(self, address: tuple[str, int], store: RelayStore, config: dict[str, Any], context: ssl.SSLContext):
+        self.store = store
+        self.config = validate_config(config)
+        self.control = ControlAuthority(store.path, self.config)
+        self.wake = threading.Event()
+        self.next_warning = 0.0
+        super().__init__(address, RelayHandler, context)
+
+    def handle_error(self, request, client_address):
+        """Keep malformed requests and disconnects out of credential-bearing tracebacks."""
+        if time.monotonic() >= self.next_warning:
+            self.next_warning = time.monotonic() + 60
+            print('Telegram relay request failed. Check client connectivity and server storage.', flush=True)
 
 
 class RelayHandler(BaseHTTPRequestHandler):

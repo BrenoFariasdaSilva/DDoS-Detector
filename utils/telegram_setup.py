@@ -50,7 +50,7 @@ def _write(path: Path, value: str) -> None:
 
 
 def _environment(values: Mapping[str, str]) -> str:
-    if not all(re.fullmatch(r'[A-Za-z0-9_./:=+@-]+', v) for v in values.values()):
+    if not all(re.fullmatch(r'[A-Za-z0-9_./,:=+@-]+', v) for v in values.values()):
         raise ValueError('invalid provider value')
     return ''.join(f'{k}={v}\n' for k, v in values.items())
 
@@ -106,7 +106,8 @@ def portable_client(values: Mapping[str, str], *, create: bool = False) -> tuple
     return producer_id(nonce), nonce + '.' + proof(key, nonce), context
 
 
-def _address() -> str:
+def private_addresses() -> list[str]:
+    """List active private IPv4 interfaces without contacting other machines."""
     import psutil
 
     active = psutil.net_if_stats()
@@ -117,6 +118,14 @@ def _address() -> str:
         for entry in entries
         if entry.family == socket.AF_INET and any(ipaddress.IPv4Address(entry.address) in net for net in _PRIVATE)
     }
+    return sorted(addresses)
+
+
+def _address() -> str:
+    addresses = private_addresses()
+    peer = os.environ.get('SSH_CONNECTION', '').split()
+    if len(peer) == 4 and peer[2] in addresses:
+        return peer[2]
     if len(addresses) != 1:
         raise ValueError('expected exactly one active private IPv4 address')
     return addresses.pop()
@@ -130,7 +139,38 @@ def seed(values: Mapping[str, str]) -> dict[str, str]:
     return {'TELEGRAM_API_KEY': token, 'CHAT_ID': chat, 'DDOS_TELEGRAM_CONTROL_MODE': 'shared'}
 
 
-def initialize(values: Mapping[str, str], directory: Path, users: list[str]) -> None:
+def create_certificate(work: Path, addresses: list[str]) -> None:
+    """Generate a private TLS key and matching IP certificate in the staging directory."""
+    subprocess.run(
+        [
+            'openssl',
+            'req',
+            '-x509',
+            '-newkey',
+            'rsa:3072',
+            '-nodes',
+            '-days',
+            '365',
+            '-keyout',
+            'relay.key',
+            '-out',
+            'relay.crt',
+            '-subj',
+            '/CN=Telegram relay',
+            '-addext',
+            'subjectAltName=' + ','.join('IP:' + addr for addr in addresses),
+        ],
+        cwd=work,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    (work / 'relay.key').chmod(0o600)
+
+
+def initialize(
+    values: Mapping[str, str], directory: Path, users: list[str], *, enrollment_key: str | None = None
+) -> None:
     """Prepare a new authority in one atomic directory installation without starting it."""
     common = seed(values)
     chat = common['CHAT_ID']
@@ -145,7 +185,7 @@ def initialize(values: Mapping[str, str], directory: Path, users: list[str]) -> 
     with socket.socket() as listener:
         listener.bind((address, 0))
         port = str(listener.getsockname()[1])
-    key = secrets.token_hex(32)
+    key = enrollment_key or secrets.token_hex(32)
     alias = 'bot-' + secrets.token_hex(8)
     root = Path.home() / '.local' / 'state' / 'ddos-telegram-authority'
     if root.exists() or root.resolve() != root:
@@ -167,31 +207,7 @@ def initialize(values: Mapping[str, str], directory: Path, users: list[str]) -> 
     with tempfile.TemporaryDirectory(dir=directory.parent) as stage:
         work = Path(stage) / 'ddos-telegram'
         work.mkdir(mode=0o700)
-        subprocess.run(
-            [
-                'openssl',
-                'req',
-                '-x509',
-                '-newkey',
-                'rsa:3072',
-                '-nodes',
-                '-days',
-                '365',
-                '-keyout',
-                'relay.key',
-                '-out',
-                'relay.crt',
-                '-subj',
-                '/CN=Telegram relay',
-                '-addext',
-                f'subjectAltName=IP:{address}',
-            ],
-            cwd=work,
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
-        (work / 'relay.key').chmod(0o600)
+        create_certificate(work, [address])
         _write(work / 'authority.env', _environment(authority))
         _write(work / 'relay.json', json.dumps(config))
         common.update(

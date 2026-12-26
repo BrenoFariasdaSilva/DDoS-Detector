@@ -1,0 +1,259 @@
+"""Exercise automatic first-start ownership over isolated loopback TLS."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from utils import service_setup, telegram_election as election, telegram_registry as registry, telegram_setup as setup
+
+LOOPBACK = '127.0.0.1'
+TOKEN = '991:synthetic-test'
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def _listen(directory, port=0):
+    with registry.Registry((LOOPBACK, port), directory) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
+@pytest.fixture
+def installation(tmp_path, monkeypatch):
+    """Prepare synthetic credentials without binding a registry to a real interface."""
+    root = tmp_path.resolve()
+    monkeypatch.setenv('HOME', str(root))
+    monkeypatch.setattr(setup, 'private_addresses', lambda: [LOOPBACK])
+    monkeypatch.setattr(setup, '_address', lambda: LOOPBACK)
+    directory = root / 'registration'
+    source = {'TELEGRAM_API_KEY': TOKEN, 'CHAT_ID': '123', 'EXTRA': 'never export'}
+    registry.prepare(directory, source, [])
+    with pytest.raises(ValueError, match='replace'):
+        registry.prepare(directory, source, [])
+    assert 'EXTRA' not in service_setup._provider(directory / '.env')
+    assert (directory / '.env').stat().st_mode & 0o777 == 0o600
+    return directory
+
+
+def _provider(directory, port):
+    values = service_setup._provider(directory / '.env')
+    values[election.REGISTRY] = f'https://{LOOPBACK}:{port}/owner'
+    return values
+
+
+_CHILD = """
+import os,sys,json
+from pathlib import Path
+def guard(name,args):
+    if name in ('socket.connect','socket.getaddrinfo'):
+        address = args[1][0] if name=='socket.connect' else args[0]
+        if address != '127.0.0.1':
+            raise AssertionError('unexpected network access')
+sys.addaudithook(guard)
+from utils import boot_registry,service_setup,telegram_setup,telegram_election
+home=Path.cwd()
+boot_registry.host_identity=lambda:home.name
+service_setup._check_candidate=lambda *args:None
+telegram_setup._address=lambda:'127.0.0.1'
+if os.environ.get('BARRIER'):
+    original=telegram_election._registry
+    def synchronize(values,data=None):
+        result=original(values,data)
+        if data is None and result is None:
+            print('claim',flush=True)
+            input()
+        return result
+    telegram_election._registry=synchronize
+roles=service_setup.configured_services(home,home/'.config',True)
+assert roles==service_setup.configured_services(home,home/'.config')
+for role,provider in roles:
+    if role=='producer':
+        values=service_setup._provider(provider)
+        identity=telegram_setup.portable_client(values,create=True)[0]
+    service_setup.telegram_arguments(role,provider)
+print(json.dumps([[role for role,_ in roles],identity]))
+"""
+
+
+def _run(home, barrier=None):
+    env = dict(HOME=str(home), PATH=os.environ['PATH'], PYTHONPATH=str(ROOT))
+    if barrier:
+        env['BARRIER'] = '1'
+    with subprocess.Popen(
+        [sys.executable, '-B', '-W', 'error', '-c', _CHILD],
+        cwd=home,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as worker:
+        try:
+            if barrier:
+                import select
+
+                assert worker.stdout is not None
+                assert select.select([worker.stdout], [], [], 30)[0]
+                assert worker.stdout.readline().strip() == 'claim'
+                barrier.wait(timeout=30)
+            output, err = worker.communicate('\n', timeout=45)
+            assert worker.returncode == 0 and not err, err
+            return json.loads(output)
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+
+
+def test_first_writer_wins_and_fresh_hosts_follow(installation):
+    """Race first-time hosts and repeat offline without transferring another provider."""
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        common = setup._environment(values)
+        homes = [installation.parent / f'host-{i}' for i in range(4)]
+        for home in homes:
+            home.mkdir(mode=0o700)
+            setup._write(home / '.env', common)
+        barrier = threading.Barrier(3)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            roles = list(pool.map(lambda home: _run(home, barrier), homes[:3]))
+        assert sum('relay' in result[0] for result in roles) == 1
+        assert all('producer' in result[0] for result in roles)
+        record = election._registry(values)
+        assert record and TOKEN.encode() not in record and values[election.ACCESS].encode() not in record
+        assert b'PRIVATE KEY' not in record
+    assert [_run(h) for h in homes[:3]] == roles
+    with _listen(installation, port):
+        roles.append(_run(homes[3]))
+        assert roles[-1][0] == ['producer']
+        assert len({item[1] for item in roles}) == 4
+        assert election._registry(values) == record
+    assert all((h / '.env').read_text() == common for h in homes)
+
+
+def test_lost_claim_reply_and_partition_do_not_promote(installation, monkeypatch):
+    """Recover a committed claim after response loss and reject a disconnected newcomer."""
+    from utils import boot_registry
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'owner')
+    root = installation.parent / 'host'
+    original = election._registry
+
+    def lost(values, data=None):
+        result = original(values, data)
+        if data is not None:
+            raise ConnectionError('lost reply')
+        return result
+
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        monkeypatch.setattr(election, '_registry', lost)
+        with pytest.raises(ConnectionError):
+            election.roles(values, root, provision=True)
+        monkeypatch.setattr(election, '_registry', original)
+        roles = election.roles(values, root, provision=True)
+        assert [role for role, _ in roles] == ['relay', 'producer']
+        with pytest.raises(ValueError, match='refused'):
+            original({**values, election.ACCESS: '0' * 64})
+        with pytest.raises(ValueError, match='authentication'):
+            election.roles({**values, 'TELEGRAM_API_KEY': '991:wrong'}, root, provision=True)
+    assert election.roles(values, root, provision=True) == roles
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'later')
+    with pytest.raises(ConnectionError):
+        election.roles(values, root, provision=True)
+    assert not list((root / 'election' / f'later-{os.getuid()}').rglob('authority.env'))
+
+
+def test_unfit_candidate_cannot_publish_or_change_identity(installation, monkeypatch):
+    """Refuse a stale retry, lost leader files and stripped checkout settings."""
+    from utils import boot_registry
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'stable')
+    root = installation.parent / 'checkout'
+    root.mkdir()
+    config = root / '.config'
+    directory = config / 'ddos-telegram'
+
+    def reject(*args):
+        raise ValueError('failed preflight')
+
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        with pytest.raises(ValueError, match='failed preflight'):
+            election.roles(values, directory, provision=True, check=reject)
+        assert election._registry(values) is None
+        with pytest.raises(ValueError, match='stale candidate'):
+            election.roles({**values, election.USERS: '456'}, directory, provision=True)
+        assert election._registry(values) is None
+        roles = election.roles(values, directory, provision=True)
+        roles[0][1].parent.rename(root / 'detached')
+        with pytest.raises(ValueError, match='restore'):
+            election.roles(values, directory, provision=True)
+    setup._write(root / '.env', f'TELEGRAM_API_KEY={TOKEN}\nCHAT_ID=123\n')
+    with pytest.raises(ValueError, match='fallback'):
+        service_setup.configured_services(root, config)
+
+
+def test_interrupted_producer_pin_is_retryable(installation, monkeypatch):
+    """A partial staging file must never appear as a successfully installed pin."""
+    from utils import boot_registry
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'stable')
+    root = installation.parent / 'host'
+    original = setup._write
+
+    def fail(path, text):
+        if path.name == 'new':
+            original(path, text[:4])
+            raise OSError('interrupted pin')
+        original(path, text)
+
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        monkeypatch.setattr(setup, '_write', fail)
+        with pytest.raises(OSError, match='interrupted pin'):
+            election.roles(values, root, provision=True)
+        assert not list(root.rglob('producer.conf'))
+        monkeypatch.setattr(setup, '_write', original)
+        assert election.roles(values, root, provision=True)[0][0] == 'relay'
+
+
+def test_setup_uses_the_cached_registration_without_a_live_registry(installation, monkeypatch):
+    """Exercise the Make setup entry point with account service installation intercepted."""
+    from utils import boot_registry
+    from utils import boot_recovery
+
+    calls = []
+    monkeypatch.setattr(service_setup, '_boot_choice', lambda _: None)
+    monkeypatch.setattr(service_setup.sys, 'platform', 'linux')
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'a' * 64)
+    monkeypatch.setattr(service_setup.TelegramService, 'preflight', lambda self: None)
+    monkeypatch.setattr(service_setup.TelegramService, '_systemd_capability', lambda self, **kw: None)
+
+    def install(service):
+        calls.append(service.role)
+        return {}
+
+    monkeypatch.setattr(service_setup.TelegramService, 'install', install)
+    monkeypatch.setattr(boot_recovery, 'management', lambda *_: pytest.fail('unexpected boot action'))
+    root = installation.parent / 'checkout'
+    root.mkdir()
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(root / '.config'))
+    (root / 'config.yaml').write_text('telegram:\n  enabled: true\n')
+    with _listen(installation) as port:
+        setup._write(root / '.env', setup._environment(_provider(installation, port)))
+        assert service_setup.setup(root) == 0
+    assert service_setup.setup(root) == 0
+    assert calls == ['relay', 'producer'] * 2

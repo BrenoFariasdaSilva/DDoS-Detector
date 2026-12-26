@@ -1,0 +1,202 @@
+"""Claim one persistent Telegram relay during setup, before any polling starts."""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Callable
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import tempfile
+from urllib.parse import urlsplit
+
+from utils import telegram_queue, telegram_setup
+
+REGISTRY = 'DDOS_TELEGRAM_REGISTRY'
+ACCESS = 'DDOS_TELEGRAM_REGISTRY_BEARER'
+CERT = 'DDOS_TELEGRAM_REGISTRY_CERT'
+USERS = 'DDOS_TELEGRAM_AUTHORIZED_USERS'
+MARKERS = {REGISTRY, ACCESS, CERT, USERS}
+_LIMIT = 16384
+_URL = 'DDOS_TELEGRAM_RELAY_URL'
+_BOT = 'DDOS_TELEGRAM_RELAY_BOT'
+
+
+def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None:
+    """Use only the pinned Mac certificate, including when trying a second interface."""
+    access = values.get(ACCESS, '')
+    certificate = base64.b64decode(values.get(CERT, ''), validate=True)
+    if not certificate or not re.fullmatch('[a-f0-9]{64}', access):
+        raise ValueError('private registry credentials required')
+    context = ssl.create_default_context(cadata=certificate)
+    headers = {'Authorization': 'Bearer ' + access, 'Cache-Control': 'no-store'}
+    if data is not None:
+        headers.update({'If-None-Match': '*', 'Content-Type': 'application/json'})
+    endpoints = values[REGISTRY].split(',')
+    if not 1 <= len(endpoints) <= 8:
+        raise ValueError('invalid registry interface count')
+    for endpoint in endpoints:
+        origin = urlsplit(endpoint)
+        if (
+            origin.scheme != 'https'
+            or not origin.hostname
+            or origin.username is not None
+            or origin.query
+            or origin.fragment
+            or origin.path != '/owner'
+            or not origin.port
+        ):
+            raise ValueError('invalid registry address')
+        connection = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=5, context=context)
+        try:
+            connection.request('GET' if data is None else 'PUT', origin.path, body=data, headers=headers)
+            with connection.getresponse() as response:
+                if data is not None and response.status in (201, 412):
+                    return None
+                if data is None:
+                    if response.status == 404:
+                        return None
+                    if response.status == 200:
+                        return response.read(_LIMIT + 1)
+                raise ValueError('registry refused conditional operation')
+        except (OSError, http.client.HTTPException):
+            continue
+        finally:
+            connection.close()
+    raise ConnectionError('first enrollment requires the trusted Mac registry')
+
+
+def _mac(values: dict[str, str], purpose: str, body: str) -> str:
+    context = [purpose, values['CHAT_ID'], values.get(USERS, ''), values.get(CERT, ''), body]
+    return hmac.new(values['TELEGRAM_API_KEY'].encode(), json.dumps(context).encode(), 'sha256').hexdigest()
+
+
+def _claim(values: dict[str, str], candidate: Path) -> bytes:
+    from utils.service_setup import _provider, _private_text, telegram_arguments
+
+    private = _provider(candidate / 'transfer' / '.env')
+    authority = _provider(candidate / 'authority.env')
+    alias = private[_BOT]
+    expected = telegram_setup.seed(values)
+    chat = expected['CHAT_ID']
+    key = _mac(values, 'join-v1', '')
+    users = values.get(USERS, chat).split(',')
+    url = 'https://' + authority['DDOS_TELEGRAM_RELAY_LISTEN_HOST'] + ':' + authority['DDOS_TELEGRAM_RELAY_LISTEN_PORT']
+    cert = base64.b64encode(ssl.PEM_cert_to_DER_cert((candidate / 'relay.crt').read_text())).decode()
+    config = json.loads(_private_text(candidate / 'relay.json'))
+    if (
+        private != {**expected, _URL: url, _BOT: alias, telegram_setup.CERT: cert, telegram_setup.JOIN: key}
+        or authority['TELEGRAM_API_KEY'] != expected['TELEGRAM_API_KEY']
+        or authority['CHAT_ID'] != chat
+        or authority[telegram_setup.KEY] != key
+        or config['bots']
+        != {alias: {'token_env': 'TELEGRAM_API_KEY', 'default_chat_id': chat, 'control_users': {chat: users}}}
+        or config['producers']
+        or config['enrollment']['destinations'] != {alias: [chat]}
+    ):
+        raise ValueError('stale candidate configuration')
+    telegram_arguments('relay', candidate / 'authority.env')
+    payload = json.dumps({k: private[k] for k in (_URL, _BOT, telegram_setup.CERT)}, sort_keys=True)
+    return json.dumps([payload, _mac(values, 'owner-v1', payload)]).encode('ascii')
+
+
+def _decode(values: dict[str, str], record: bytes) -> dict[str, str]:
+    if not 0 < len(record) <= _LIMIT:
+        raise ValueError('invalid registry record size')
+    body, tag = json.loads(record)
+    if (
+        not isinstance(body, str)
+        or not isinstance(tag, str)
+        or not hmac.compare_digest(tag, _mac(values, 'owner-v1', body))
+    ):
+        raise ValueError('registry owner authentication failed')
+    settings = json.loads(body)
+    if not isinstance(settings, dict) or set(settings) != {_URL, _BOT, telegram_setup.CERT}:
+        raise ValueError('invalid owner settings')
+    return {**telegram_setup.seed(values), **settings, telegram_setup.JOIN: _mac(values, 'join-v1', '')}
+
+
+def _durable(candidate: Path) -> None:
+    """Order local private-key persistence before publication of its public certificate."""
+    for path in candidate.rglob('*'):
+        if path.is_file():
+            with path.open('rb') as stream:
+                os.fsync(stream.fileno())
+    for path in (candidate / 'transfer' / '.env', candidate / 'authority.env', candidate):
+        telegram_queue._sync_directory(path)
+
+
+def _publish(path: Path, text: str) -> None:
+    """Expose a complete local record or leave no destination on interruption."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+        pending = Path(stage) / 'new'
+        telegram_setup._write(pending, text)
+        os.link(pending, path)
+        telegram_queue._sync_directory(path)
+
+
+def roles(
+    values: dict[str, str], directory: Path, *, provision: bool, check: Callable[[Path, Path], None] | None = None
+) -> list[tuple[str, Path]]:
+    """Discover or resume one owner. Launches use only the locally pinned result."""
+    from utils.boot_registry import host_identity
+    from utils.service_setup import _private_text
+
+    if not MARKERS.issubset(values) or not values.get(REGISTRY) or values.get('DDOS_TELEGRAM_CONTROL_MODE') != 'shared':
+        raise ValueError('incomplete first-start configuration')
+    if set(values) - MARKERS != set(telegram_setup.seed(values)):
+        raise ValueError('first-start configuration must contain only Telegram seed and registry settings')
+    users = values[USERS].split(',')
+    if not all(re.fullmatch('[1-9][0-9]{0,18}', user) for user in users):
+        raise ValueError('group chats require an explicit sender allowlist')
+    local = directory / 'election' / (host_identity() + '-' + str(os.getuid()))
+    if local.resolve() != local:
+        raise ValueError('noncanonical configuration directory')
+    if provision:
+        telegram_queue._private_directory(local)
+    candidate = local / 'candidate'
+    pinned = local / 'owner.json'
+    provider = local / 'producer.conf'
+    with telegram_queue.locked(str(local / 'setup.lock')):
+        if pinned.exists():
+            saved = json.loads(_private_text(pinned))
+            record = saved['record'].encode('ascii')
+            common = _decode(values, record)
+            owner = saved['leader']
+            if type(owner) is not bool or (owner and (not candidate.is_dir() or _claim(values, candidate) != record)):
+                raise ValueError('restore the elected relay state before restarting')
+        else:
+            if not provision:
+                raise ValueError('run service setup before launching experiments')
+            record = _registry(values)
+            if record is None:
+                if not candidate.exists():
+                    telegram_setup.initialize(
+                        telegram_setup.seed(values), candidate, users, enrollment_key=_mac(values, 'join-v1', '')
+                    )
+                claim = _claim(values, candidate)
+                telegram_setup.portable_client(_decode(values, claim), create=True)
+                if check:
+                    check(candidate / 'authority.env', provider)
+                _durable(candidate)
+                _registry(values, claim)
+                record = _registry(values)
+            if not record:
+                raise ValueError('missing owner after conditional creation')
+            common = _decode(values, record)
+            owner = candidate.exists() and _claim(values, candidate) == record
+            if not provider.exists():
+                _publish(provider, telegram_setup._environment(common))
+            if _private_text(provider) != telegram_setup._environment(common):
+                raise ValueError('incomplete producer installation')
+            _publish(pinned, json.dumps({'record': record.decode('ascii'), 'leader': owner}))
+        if _private_text(provider) != telegram_setup._environment(common):
+            raise ValueError('producer settings have changed')
+        services = [('producer', provider)]
+        if owner:
+            services.insert(0, ('relay', candidate / 'authority.env'))
+        return services
