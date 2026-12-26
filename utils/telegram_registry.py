@@ -147,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(directory: Path) -> None:
-    """Listen only on the saved private interfaces currently present on this Mac."""
+    """Listen only on the saved private interfaces currently present on this host."""
     from utils.service_setup import _provider
 
     values = election.registration_settings(_provider(CHECKOUT_ENV))
@@ -183,7 +183,9 @@ def main() -> int:
     directory = Path.home() / '.config' / 'ddos-telegram-registration'
     try:
         if args.action == 'prepare':
-            prepare(directory, _provider(CHECKOUT_ENV), args.user)
+            values = _provider(CHECKOUT_ENV)
+            users = args.user or (values[election.USERS].split(',') if election.USERS in values else [])
+            prepare(directory, values, users)
             print(
                 'Merge the Telegram settings from ~/.config/ddos-telegram-registration/.env into the checkout .env'
                 ' before serving.'

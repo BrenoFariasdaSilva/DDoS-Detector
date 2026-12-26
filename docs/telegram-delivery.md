@@ -80,42 +80,59 @@ cannot be repaired by a delivery protocol. Pending events are not automatically
 expired or purged. Confirmed receipts currently remain indefinitely; plan disk
 capacity and inspect it periodically.
 
-## Automatic first start with one Mac file
+## Automatic first start with one private registry
+
+Choose one trusted Linux server or Mac with a stable private address for
+registration. The registry records the winner. The relay polls Telegram.
+Hosting the registry does not by itself select a relay. To use the same Linux
+account for both, run step 3 there first in a second SSH session. Verify relay
+health before configuring other accounts. Leave the foreground command running
+until all accounts have joined. Both registry targets use the checkout virtual
+environment directly, so they can run before service setup.
+
+When replacing an **unused** registry, stop its listener, verify its owner
+table is empty and check every host for existing pins, candidates and pollers.
+If any ownership is uncertain, stop and reconcile before proceeding. Keep the
+old state offline. Prepare on the new host and update all checkout registration
+settings together. Never reuse the old address list or distribute private keys.
 
 For a fresh group of mutually trusted Linux accounts, use the same reviewed
 checkout everywhere. Stop legacy pollers and complete the cutover checks below
 first. Use private local storage, a user systemd manager with linger available,
 and OpenSSL with support for `-addext`. All participants must be able to reach
 the eventual winner on its private IPv4 address and generated TCP port. Each
-new account must also be able to reach the Mac during registration. The software
+new account also needs access to the registry during enrollment. The software
 does not configure routing or firewalls.
 
-1. **Prepare once on the Mac.** Skip this step if already prepared. From the
+1. **Prepare once on the registration host.** Skip this step if already prepared. From the
    repository with a private mode 0600 source `.env` containing the bot token
    and numeric chat ID, run
 
    ```sh
-   venv/bin/python -m utils.telegram_registry prepare
+   make telegram-registry-prepare
    ```
 
-   For a group, append one `--user NUMERIC_ID` per authorized sender. A private
+   Preparation reuses `DDOS_TELEGRAM_AUTHORIZED_USERS` from the checkout.
+   To override it, pass `ARGS="--user NUMERIC_ID"` with one `--user` per sender.
+   Without a configured list or explicit senders, a private
    chat defaults to its owner. Preparation starts no listener. It saves the
    currently active private IPv4 addresses, a random port, a TLS certificate
    and an access credential. It refuses to replace an existing registry.
 
    Merge the seven generated Telegram assignments from
-   `~/.config/ddos-telegram-registration/.env` into the Mac checkout's
+   `~/.config/ddos-telegram-registration/.env` into the registration host checkout's
    private `.env` once. Replace matching assignments and preserve unrelated
    settings. This generated file is a transfer copy only. Existing installations
-   with all seven settings in the checkout can go directly to step 2.
+   with all seven settings from this same prepared registry in the checkout
+   can go directly to step 2.
    If only the transfer copy has the settings, merge them before upgrading.
    Never repeat preparation to recover missing credentials.
 
-2. **For each batch of new hosts**, run this in the foreground on the Mac
+2. **For each batch of new hosts**, run this in the foreground on the registration host
    and keep it open through setup
 
    ```sh
-   venv/bin/python -m utils.telegram_registry serve
+   make telegram-registry
    ```
 
    The registry reads the checkout `.env` once at startup. It never reads
@@ -135,23 +152,24 @@ does not configure routing or firewalls.
    `DDOS_TELEGRAM_*`, `PTB_TIMEDELTA` or `XDG_STATE_HOME` assignments in that
    file still conflict with automatic registration. Keep the file mode 0600.
 
-3. On every Linux host, including the first, run
+3. On each Linux host, including the first, register without starting an experiment
 
    ```sh
-   make stacking
+   make services-setup
    ```
 
-   The first eligible account to commit its claim in the Mac database becomes
+   Experiment targets also run service setup through `dependencies`.
+   The first eligible account to commit its claim in the registry database becomes
    the relay and a producer. Concurrent candidates read the same winning claim.
    Setup prefers the private SSH destination if active locally, otherwise it
-   requires a single active private IPv4 address for a candidate. The Mac
+   requires a single active private IPv4 address for a candidate. The registry
    checks the authenticated claim but cannot prove peer reachability. Check
    service status and delivery as described below. Stop registration with
    Ctrl-C after all new accounts have joined. Repeat step 2 for future hosts.
 
 After setup, use a shell without exported Telegram settings in the same
 checkout. These commands resolve the pinned producer locally without contacting
-the Mac or starting a poller.
+the registration host or starting a poller.
 
 ```sh
 venv/bin/python -m utils.telegram_delivery --env-file .env status
@@ -174,9 +192,10 @@ require a resolved producer environment.
 
 Setup pins the result under `$XDG_CONFIG_HOME/ddos-telegram/election` (default
 `~/.config/ddos-telegram/election`) by machine and account. Keep the checkout
-file and local settings intact. Registered hosts resume without the Mac. A
-newcomer without a trusted registry stops before launch. If setup was interrupted,
-retry with the same state and Mac registry. Setup reserves the saved TCP port
+file and local settings intact. Registered accounts can resume without the
+registry process. Keep the relay host and user services online for delivery
+and polling. A newcomer without a trusted registry stops before launch. If setup was interrupted,
+retry with the same state and registry. Setup reserves the saved TCP port
 through the claim. If the address is no longer local or the port is busy, restore
 the address or free the port before retrying. A conflict can still occur between
 release of the reservation and systemd startup. If the winner fails after committing,

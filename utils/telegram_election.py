@@ -50,7 +50,7 @@ def registry_addresses(values: dict[str, str]) -> list[tuple[str, int]]:
 
 
 def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None:
-    """Use only the pinned Mac certificate, including when trying a second interface."""
+    """Use only the pinned registry certificate, including when trying a second interface."""
     access = values.get(ACCESS, '')
     certificate = base64.b64decode(values.get(CERT, ''), validate=True)
     if not certificate or not re.fullmatch('[a-f0-9]{64}', access):
@@ -76,7 +76,7 @@ def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None
             continue
         finally:
             connection.close()
-    raise ConnectionError('first enrollment requires the trusted Mac registry')
+    raise ConnectionError('first enrollment requires the trusted registration host')
 
 
 def _mac(values: dict[str, str], purpose: str, body: str) -> str:
