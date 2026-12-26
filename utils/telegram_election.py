@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import ssl
 import tempfile
 from urllib.parse import urlsplit
@@ -179,12 +180,19 @@ def roles(
                         telegram_setup.seed(values), candidate, users, enrollment_key=_mac(values, 'join-v1', '')
                     )
                 claim = _claim(values, candidate)
-                telegram_setup.portable_client(_decode(values, claim), create=True)
+                proposed = _decode(values, claim)
+                telegram_setup.portable_client(proposed, create=True)
                 if check:
                     check(candidate / 'authority.env', provider)
-                _durable(candidate)
-                _registry(values, claim)
-                record = _registry(values)
+                address = urlsplit(proposed[_URL])
+                if not address.hostname or not address.port:
+                    raise ValueError('invalid candidate origin')
+                # A previous preflight may have stopped after selecting an ephemeral port.
+                with socket.socket() as reservation:
+                    reservation.bind((address.hostname, address.port))
+                    _durable(candidate)
+                    _registry(values, claim)
+                    record = _registry(values)
             if not record:
                 raise ValueError('missing owner after conditional creation')
             common = _decode(values, record)

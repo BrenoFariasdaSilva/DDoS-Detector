@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import os
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -257,3 +258,62 @@ def test_setup_uses_the_cached_registration_without_a_live_registry(installation
         assert service_setup.setup(root) == 0
     assert service_setup.setup(root) == 0
     assert calls == ['relay', 'producer'] * 2
+
+
+def test_saved_candidate_requires_free_port_until_claim(installation, monkeypatch):
+    """Refuse a stale port, then hold it until the registry commits the winner."""
+    from utils import boot_registry
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'retry')
+    root = installation.parent / 'host'
+    original = election._registry
+
+    def interrupt(authority, provider):
+        nonlocal address
+        settings = service_setup._provider(authority)
+        address = (settings['DDOS_TELEGRAM_RELAY_LISTEN_HOST'], int(settings['DDOS_TELEGRAM_RELAY_LISTEN_PORT']))
+        raise InterruptedError
+
+    def observe(values, data=None):
+        if data is not None:
+            with socket.socket() as contender, pytest.raises(OSError):
+                contender.bind(address)
+        return original(values, data)
+
+    address = None
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        with pytest.raises(InterruptedError):
+            election.roles(values, root, provision=True, check=interrupt)
+        with socket.socket() as busy:
+            busy.bind(address)
+            with pytest.raises(OSError):
+                election.roles(values, root, provision=True)
+            assert original(values) is None
+        monkeypatch.setattr(election, '_registry', observe)
+        assert election.roles(values, root, provision=True)[0][0] == 'relay'
+
+
+def test_registration_cli_reads_the_active_queue_offline(installation, monkeypatch, capsys):
+    """Refuse raw submissions and inspect exactly the enrolled service's pending event."""
+    from utils import boot_registry, telegram_delivery, telegram_queue
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'reader')
+    root = installation.parent / 'checkout'
+    root.mkdir()
+    monkeypatch.chdir(root)
+    config = root / '.config'
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(config))
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        setup._write(root / '.env', setup._environment(values))
+        provider = dict(election.roles(values, config / 'ddos-telegram', provision=True))['producer']
+    with telegram_queue.delivery_environment(values), pytest.raises(ValueError, match='resolve'):
+        telegram_queue.enqueue(TOKEN, '123', ['unresolved'])
+    with service_setup.service_environment(provider):
+        assert telegram_queue.enqueue(TOKEN, '123', ['pending'])
+    for command in ('status', 'logs'):
+        with monkeypatch.context() as clean:
+            clean.setattr(os, 'environ', {k: os.environ[k] for k in ('HOME', 'XDG_CONFIG_HOME')})
+            assert telegram_delivery.main(['--env-file', '.env', command]) == 0
+            assert json.loads(capsys.readouterr().out)['counts'] == {'pending': 1}

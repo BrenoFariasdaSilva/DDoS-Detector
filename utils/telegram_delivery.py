@@ -249,11 +249,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.env_file:
-            from dotenv import load_dotenv
+            from dotenv import dotenv_values, load_dotenv
+            from utils import service_setup, telegram_election
             from utils.telegram_relay import _private_text
 
             _private_text(args.env_file)
-            load_dotenv(args.env_file, override=False)
+            source = Path(args.env_file).absolute()
+            if telegram_election.MARKERS.intersection(dotenv_values(source, interpolate=False)):
+                if source.name != '.env' or any(
+                    name == 'CHAT_ID' or name.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')) for name in os.environ
+                ):
+                    raise ValueError('select the enrolled checkout without conflicting shell credentials')
+                config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+                source = dict(service_setup.configured_services(source.parent, config))['producer']
+            load_dotenv(source, override=False)
         token, chat = _credentials()
         if args.command in ('status', 'logs'):
             print(json.dumps(queue_status(token, chat), ensure_ascii=True, sort_keys=True, indent=2))

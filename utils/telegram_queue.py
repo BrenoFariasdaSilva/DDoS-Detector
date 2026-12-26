@@ -93,7 +93,10 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     """Resolve the existing outbound queue in private host/account-scoped state."""
     if not token or not chat_id:
         raise ValueError('Telegram queue requires configured credentials')
-    from utils import telegram_setup
+    from utils import telegram_election, telegram_setup
+
+    if telegram_election.MARKERS.intersection(environment()) and not telegram_setup.PORTABLE.issubset(environment()):
+        raise ValueError('resolve first-start registration before accessing the producer queue')
 
     # Portable services and experiments must see one outbox even under different login environments.
     portable = bool(telegram_setup.PORTABLE.intersection(environment()))
