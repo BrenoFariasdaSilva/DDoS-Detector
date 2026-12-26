@@ -16,6 +16,7 @@ from sklearn.preprocessing import LabelEncoder
 from utils import dataset_preprocessing
 from utils.artifact_integrity import sha256_stream
 from utils.feature_payloads import decode_feature_payload
+from utils.extra_trees_artifact import selected_rows, validate_dataset
 from utils.feature_names import sanitize_feature_names
 
 PROTOCOL = 'hpo-fold-train-v1'
@@ -265,24 +266,7 @@ def select_rfe(frame, proof):
 
 
 def select_extra_trees(frame, proof):
-    if frame.feature_name.duplicated().any():
-        raise ValueError('Duplicate Extra Trees feature names')
-    flags = frame.selected.astype(str).str.strip().str.lower()
-    if not flags.isin(['true', 'false', '1', '0']).all():
-        raise ValueError('Invalid Extra Trees selected flags')
-    ranked = frame.assign(rank=pd.to_numeric(frame.importance_rank, errors='raise'))
-    if ranked['rank'].duplicated().any() or not np.isfinite(ranked['rank']).all() or (ranked['rank'] < 1).any():
-        raise ValueError('Invalid or duplicate Extra Trees ranks')
-    importance = pd.to_numeric(frame.extra_trees_importance, errors='raise')
-    if not np.isfinite(importance).all() or (importance < 0).any():
-        raise ValueError('Invalid Extra Trees importance')
-    selected = ranked[flags.isin(['true', '1'])].sort_values('rank').feature_name.tolist()
-    if (
-        'actual_selected_feature_count' in frame
-        and not (pd.to_numeric(frame.actual_selected_feature_count, errors='raise') == len(selected)).all()
-    ):
-        raise ValueError('Extra Trees selected count mismatch')
-    return selected
+    return selected_rows(frame).feature_name.tolist()
 
 
 def select_pca(frame, proof):
@@ -328,6 +312,8 @@ def resolve_representation(dataset, strategy, explicit=(), artifact_paths=None):
         frame = pd.read_csv(path)
         if frame.empty or file_digest(path) != content:
             raise ValueError('Empty or changing artifact')
+        if strategy == "extra_trees":
+            validate_dataset(frame, dataset.path)
         values = READERS[strategy](frame, proof)
         if strategy == 'pca':
             if values > min(len(predictors), min(len(a) for a, _ in dataset.folds)):

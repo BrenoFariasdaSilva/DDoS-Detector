@@ -322,7 +322,7 @@ extra_trees:
     random_state: 42 # Seed used for the training/test split before feature ranking
 
   selection:
-    n_features_to_select: 20 # Default Extra-Trees-20 selected-feature count
+    n_features_to_select: 20 # Maximum requested for new Extra Trees rankings
 
   cross_validation:
     enabled: true # Enable training-partition CV diagnostics for the selector model
@@ -452,7 +452,7 @@ stacking: # Stacking experiment settings
     use_pca: true # Enable PCA Components strategy (dimensionality reduction)
     use_rfe: true # Enable RFE Features strategy (recursive feature elimination)
     use_ga: true # Enable GA Features strategy (genetic algorithm selection)
-    use_extra_trees: true # Enable Extra Trees Features strategy (Extra-Trees-20 feature selection)
+    use_extra_trees: true # Enable Extra Trees Features strategy
     explicit_features: [] # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
 
   knn_performance: # Experimental inference tuning; validate on the target workload before enabling.

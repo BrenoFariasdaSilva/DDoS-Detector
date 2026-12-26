@@ -46,10 +46,10 @@ ALLOCATION_GUARDS = {
         15,
     ),
     'utils/stacking/feature_artifact_loading.py': (
-        '0b4c5782b9c1e5c10cafdc05afc544c45b69a1c27246229d6df117f418b1cabb',
+        'ad7d1e928b71daaa6fd0c2cea798f8f6bf4b31fa6fbf8b472649a0b603d7d166',
         6,
     ),
-    'utils/stacking/feature_sets.py': ('8c3686303b28b828be9f351f6feaf5e1ffd1a08e79b6cb5a4fd731ed387481a7', 1),
+    'utils/stacking/feature_sets.py': ('7b0d8315f67900e6f72cfb91f321cd228cc07a4dae9d71e6320fc8a5fa813cfc', 1),
     'utils/stacking/feature_visualization.py': ('4e1849bbd3cf1716b930ac31541ed1b65aeb376623a9f26f96de0d109bdfa732', 4),
     'utils/stacking/historical_model_recovery.py': (
         '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
@@ -100,7 +100,7 @@ SOURCE_BASELINES = {
     },
     'extratrees.py': {
         'raw': 'ac181bb8ebcaeb2e4988660584bb515fc280b2b687d9e0a3f345ede10f2408e8',
-        'ast': 'a485fbfd7367ec794c1083e44510d749f0e06400c12db397c94d98cb573e636b',
+        'ast': '2d0fa77fab242ed05b655053d1972405857f42cf36efcb338f57d794c8d12261',
     },
     'genetic_algorithm.py': {
         'raw': 'ff1dbc5cc47ba8b047ef667e6c1456ada43f5d322368a27e34c6b49eb6d234a2',
@@ -489,6 +489,9 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         if name == 'genetic_algorithm.py'
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
+    if name == 'extratrees.py':
+        # The capped selection and eligibility checks are independent of notification delivery.
+        expected = 'c8f2405fd4063173c2fbfec526291ecd4a94d51e11cdd6b87bca6b4b78854838'
     if name == 'utils/stacking/classifier_execution.py':
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'

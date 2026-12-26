@@ -131,7 +131,7 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
             "use_pca": True,  # Enable PCA Components strategy (dimensionality reduction)
             "use_rfe": True,  # Enable RFE Features strategy (recursive feature elimination)
             "use_ga": True,  # Enable GA Features strategy (genetic algorithm selection)
-            "use_extra_trees": True,  # Enable Extra Trees Features strategy (Extra-Trees-20 selection)
+            "use_extra_trees": True,  # Enable Extra Trees Features strategy
             # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set
             # alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must
             # put features common between the datasets.

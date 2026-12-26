@@ -10,6 +10,7 @@ from collections.abc import Callable
 from utils.stacking.run_artifacts import read_artifact
 from typing import Any, Protocol
 
+from utils.extra_trees_artifact import selected_rows as ranked_selection, validate_dataset
 from utils.feature_payloads import decode_feature_payload
 
 
@@ -768,8 +769,8 @@ def extract_extra_trees_features(
         extra_trees_config = config.get("extra_trees", {})  # Read Extra Trees configuration
         selection_config = extra_trees_config.get("selection", {})  # Read selected-count configuration
         export_config = extra_trees_config.get("export", {})  # Read Extra Trees export configuration
-        expected_count = int(selection_config.get("n_features_to_select", 20))  # Resolve expected Extra-Trees-20 count
-        if expected_count < 1:  # Reject invalid selected-feature counts before artifact loading
+        configured_count = selection_config.get("n_features_to_select", 20)  # Current generation request
+        if type(configured_count) is not int or configured_count < 1:
             raise ValueError(
                 "extra_trees.selection.n_features_to_select must be greater than or equal to 1"
             )  # Raise selected-count validation error
@@ -787,129 +788,13 @@ def extract_extra_trees_features(
 
         low_memory = config.get("execution", {}).get("low_memory", False)  # Read low-memory CSV mode
         df = read_artifact(
-            _runtime.pd.read_csv, extra_trees_results_path, low_memory=low_memory
+            _runtime.pd.read_csv, extra_trees_results_path, low_memory=low_memory, dtype=str
         )  # Load the ranked Extra Trees result file
         df.columns = df.columns.str.strip()  # Normalize result column names
 
-        required_columns = [
-            "feature_name",
-            "extra_trees_importance",
-            "importance_rank",
-            "selected",
-        ]  # Define required named schema
-        missing_columns = [
-            column for column in required_columns if column not in df.columns
-        ]  # Identify missing schema columns
-        if missing_columns:  # Reject malformed results instead of positional fallback
-            raise ValueError(
-                f"Extra Trees results file missing required columns: {missing_columns}"
-            )  # Raise schema error
-        if df.empty:  # Reject empty ranked result files
-            raise ValueError(f"Extra Trees results file is empty: {extra_trees_results_path}")  # Raise empty-file error
-
-        if df["feature_name"].isna().any():  # Reject missing selected-feature names
-            raise ValueError("Extra Trees results contain missing feature_name values")  # Raise feature-name error
-        if df["extra_trees_importance"].isna().any():  # Reject missing importance values
-            raise ValueError(
-                "Extra Trees results contain missing extra_trees_importance values"
-            )  # Raise importance error
-        if df["importance_rank"].isna().any():  # Reject missing rank values
-            raise ValueError("Extra Trees results contain missing importance_rank values")  # Raise rank error
-        if df["selected"].isna().any():  # Reject missing selected-state values
-            raise ValueError("Extra Trees results contain missing selected values")  # Raise selected-mask error
-
-        df = df.copy()  # Copy ranked rows before normalization
-        df["feature_name"] = df["feature_name"].astype(str).str.strip()  # Normalize feature-name strings
-        if (df["feature_name"] == "").any():  # Reject empty feature names
-            raise ValueError("Extra Trees results contain empty feature_name values")  # Raise empty-name error
-        df["extra_trees_importance"] = _runtime.pd.to_numeric(
-            df["extra_trees_importance"], errors="raise"
-        )  # Normalize importance values
-        df["importance_rank"] = _runtime.pd.to_numeric(df["importance_rank"], errors="raise").astype(
-            int
-        )  # Normalize integer ranks
-        selected_text = df["selected"].astype(str).str.strip().str.lower()  # Normalize selected-state strings
-        valid_selected_values = {
-            "true",
-            "false",
-            "1",
-            "0",
-            "yes",
-            "no",
-            "selected",
-            "not selected",
-        }  # Define supported selected-state values
-        invalid_selected_values = (
-            set(selected_text.unique()) - valid_selected_values
-        )  # Identify unsupported selected-state values
-        if invalid_selected_values:  # Reject ambiguous selected-state encoding
-            raise ValueError(
-                f"Extra Trees results contain invalid selected values: {sorted(invalid_selected_values)}"
-            )  # Raise selected-mask schema error
-        df["selected"] = selected_text.isin(
-            {"true", "1", "yes", "selected"}
-        )  # Convert selected-state values to boolean mask
-
-        if "dataset_path" in df.columns:  # Verify dataset-path ownership when available
-            stored_paths = [
-                str(value).strip() for value in df["dataset_path"].dropna().unique() if str(value).strip()
-            ]  # Collect stored dataset paths
-            if stored_paths:  # Apply ownership validation only when metadata exists
-                file_resolved = _runtime.Path(file_path).expanduser().resolve()  # Resolve active dataset path
-                ownership_valid = False  # Track whether any stored path matches the active dataset scope
-                for stored_path in stored_paths:  # Compare every stored dataset path
-                    stored_resolved = (
-                        _runtime.Path(stored_path).expanduser().resolve()
-                    )  # Resolve stored dataset path relative to cwd
-                    if stored_resolved == file_resolved or stored_resolved.is_relative_to(
-                        file_resolved if file_resolved.is_dir() else file_resolved.parent
-                    ):  # Accept same file or file under active directory
-                        ownership_valid = True  # Mark metadata ownership as valid
-                        break  # Stop after first valid ownership match
-                if not ownership_valid:  # Reject results from another dataset scope
-                    raise ValueError(
-                        f"Extra Trees results belong to {stored_paths}, not {file_path}"
-                    )  # Raise ownership mismatch
-        elif "dataset" in df.columns:  # Fall back to dataset stem validation when path metadata is absent
-            expected_names = {
-                _runtime.Path(file_path).stem,
-                _runtime.Path(file_path).name,
-                _runtime.Path(file_path).parent.name,
-            }  # Resolve accepted dataset identity tokens
-            dataset_names = {
-                str(value).strip() for value in df["dataset"].dropna().unique() if str(value).strip()
-            }  # Collect stored dataset identifiers
-            if dataset_names and dataset_names.isdisjoint(expected_names):  # Reject mismatched dataset identities
-                raise ValueError(
-                    f"Extra Trees results dataset values {sorted(dataset_names)} do not match {sorted(expected_names)}"
-                )  # Raise ownership mismatch
-
-        selected_rows = df[df["selected"]].sort_values(
-            ["importance_rank", "extra_trees_importance"], ascending=[True, False], kind="mergesort"
-        )  # Preserve ranked selected-feature order
-        actual_count = int(len(selected_rows))  # Count selected rows
-        if actual_count != expected_count:  # Enforce exact configured selection size
-            raise ValueError(
-                f"Extra Trees selected {actual_count} features but expected {expected_count}"
-            )  # Raise selection-count mismatch
-        if (
-            "actual_selected_feature_count" in df.columns
-            and int(_runtime.pd.to_numeric(df["actual_selected_feature_count"].dropna().iloc[0], errors="raise"))
-            != actual_count
-        ):  # Validate recorded actual count when present
-            raise ValueError(
-                "Extra Trees actual_selected_feature_count does not match selected rows"
-            )  # Raise recorded-count mismatch
-        if (
-            "configured_selected_feature_count" in df.columns
-            and int(_runtime.pd.to_numeric(df["configured_selected_feature_count"].dropna().iloc[0], errors="raise"))
-            != expected_count
-        ):  # Validate recorded configured count when present
-            raise ValueError(
-                "Extra Trees configured_selected_feature_count does not match configuration"
-            )  # Raise configured-count mismatch
-
-        selected_features = selected_rows["feature_name"].tolist()  # Convert selected names to ordered list
+        validate_dataset(df, file_path, config.get("stacking", {}).get("combined_files_evaluation", False))
+        selected_rows = ranked_selection(df, legacy_flags=True)
+        selected_features = selected_rows["feature_name"].tolist()
         extra_trees_runtime_seconds = _runtime.selected_row_runtime_seconds(
             selected_rows.iloc[0], ["elapsed_run_time", "feature_extraction_time_s"]
         )  # Resolve timing from one selected row without summing duplicated ranked rows.
@@ -923,27 +808,10 @@ def extract_extra_trees_features(
             _runtime.record_feature_selection_runtime(
                 config, "Extra Trees Features", extra_trees_runtime_seconds
             )  # Store Extra Trees timing for this dataset context.
-        if len(selected_features) != len(set(selected_features)):  # Reject duplicate selected features
-            raise ValueError("Extra Trees selected features contain duplicates")  # Raise duplicate-feature error
-        excluded_names = {
-            "unnamed 0",
-            "unnamed_0",
-            "flow id",
-            "flow_id",
-            "source ip",
-            "source_ip",
-            "destination ip",
-            "destination_ip",
-            "timestamp",
-        }  # Define leakage-prone selected-name identities
-        blocked_features = [
-            feature for feature in selected_features if _runtime.sanitize_feature_name(feature) in excluded_names
-        ]  # Identify selected metadata columns
-        if blocked_features:  # Reject leakage-prone selected columns
-            raise ValueError(
-                f"Extra Trees selected excluded metadata columns: {blocked_features}"
-            )  # Raise leakage-column error
-
+        print(
+            f"[INFO] Extra Trees configured request: {configured_count} | Ranked predictors: {len(df)}"
+            f" | Artifact-selected features: {len(selected_features)}"
+        )
         _runtime.verbose_output(
             f"{_runtime.BackgroundColors.GREEN}Extra Trees Features successfully loaded for"
             f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(str(file_path))}{
