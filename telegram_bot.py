@@ -60,6 +60,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 from utils import notification_context, runtime_logging, telegram_queue
 from utils.stacking import run_context, run_sinks
+from utils.telegram_control_client import SharedControl
 import atexit  # For playing a sound when the program finishes
 import argparse
 import asyncio  # For asynchronous operations
@@ -160,6 +161,8 @@ class TelegramBot:
         self.inbound_messages: queue.Queue[Any] = (
             queue.Queue()
         )  # Store validated inbound messages for application-owned consumers
+        self._shared_control: SharedControl | None = None
+        self._control_mode = 'blocked'
         self._inbound_listener_thread = None  # Holds the single listener thread owned by this bot instance
         self._inbound_listener_stop_event = threading.Event()  # Signals the listener loop to stop
         self._inbound_listener_lock = threading.Lock()  # Prevents duplicate listener startup in one process
@@ -187,6 +190,8 @@ class TelegramBot:
         self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_API_KEY")  # Get the Telegram bot token
         self.CHAT_ID = os.getenv("CHAT_ID")  # Get the chat ID
         self._control_bot_token = os.getenv("DDOS_TELEGRAM_CONTROL_API_KEY")
+
+        self._control_mode = self._resolve_control_mode()
 
         missing_vars = []  # List to track missing variables
         if not self.TELEGRAM_BOT_TOKEN:  # If TELEGRAM_API_KEY is missing
@@ -281,6 +286,61 @@ class TelegramBot:
 
         return await asyncio.wait_for(request(), timeout=30)
 
+    def _resolve_control_mode(self) -> str:
+        """Require an explicit distinct token for host-local control on a producer."""
+        mode = telegram_queue.environment().get('DDOS_TELEGRAM_CONTROL_MODE')
+        dedicated = self._control_token() != self.TELEGRAM_BOT_TOKEN
+        if dedicated and str(self._control_token()).split(':')[0] == str(self.TELEGRAM_BOT_TOKEN).split(':')[0]:
+            return 'blocked'
+        if mode is not None:
+            return 'shared' if mode == 'shared' and not dedicated else 'blocked'
+        if not dedicated and telegram_queue.relay_selected():
+            return 'shared'
+        return 'local'
+
+    def _local_control(self) -> bool:
+        """Reject local polling after a routing change until the coordinator restarts."""
+        return self._control_mode == 'local' and self._resolve_control_mode() == 'local'
+
+    def _start_shared_control(self, callback) -> bool:
+        """Start a pull client without initializing the host-local bus or poller."""
+        if self._control_mode != 'shared' or self._resolve_control_mode() != 'shared' or not EXECUTION_ID:
+            print('Telegram control blocked. Check shared mode, credentials and coordinator execution ID.')
+            return False
+
+        def deliver(message):
+            if callback is None:
+                self.inbound_messages.put(message)
+            else:
+                callback(message)
+                self.complete_inbound_message(message)
+
+        # Never carry a previous incarnation's queued commands into a restarted listener.
+        self.inbound_messages = queue.Queue(maxsize=1)
+        self._shared_control = SharedControl(
+            str(self.TELEGRAM_BOT_TOKEN),
+            str(self.CHAT_ID),
+            EXECUTION_ID,
+            deliver,
+            lambda text, event: accept_telegram_message(self, text, event_id=event),
+        )
+        self._inbound_listener_stop_event.clear()
+        self._inbound_listener_owner_pid = os.getpid()
+        self._inbound_listener_thread = threading.Thread(
+            target=run_sinks.owned_thread(self._shared_control.run, 'Telegram', shared=True),
+            args=(self._inbound_listener_stop_event,),
+            name='telegram-shared-control',
+            daemon=True,
+        )
+        self._inbound_listener_thread.start()
+        return True
+
+    def complete_inbound_message(self, message, reply=None):
+        """Release a shared command for acknowledgement after the consumer returns."""
+        if self._shared_control is None:
+            raise ValueError('No shared control session')
+        self._shared_control.complete(message, reply)
+
     def start_inbound_listener(self, callback=None, poll_timeout_seconds=10, retry_delay_seconds=5):
         """
         Start one non-blocking Telegram getUpdates listener for configured chat text messages.
@@ -300,6 +360,8 @@ class TelegramBot:
                 self._inbound_listener_thread is not None and self._inbound_listener_thread.is_alive()
             ):  # Listener already active
                 return True  # Report the existing listener
+            if not self._local_control():
+                return self._start_shared_control(callback)
             self._initialize_inbound_bus_paths()  # Prepare shared local fan-out before deciding poll ownership.
             self._inbound_bus_offset = self._get_inbound_bus_size()  # Ignore historical local bus entries on startup.
             self._inbound_listener_callback = callback  # Store application delivery callback for this process.
@@ -340,12 +402,24 @@ class TelegramBot:
         if thread is not threading.current_thread():  # Avoid joining the current listener thread
             thread.join(timeout_seconds)  # Wait for bounded long-poll shutdown
         with self._inbound_listener_lock:  # Clear stopped thread state
+            if self._shared_control is not None and thread.is_alive():
+                print('Telegram control shutdown still pending. Check the relay for outstanding work.')
             if (
                 self._inbound_listener_thread is thread and thread is not None and not thread.is_alive()
             ):  # Clear only the stopped listener
                 self._inbound_listener_thread = None  # Mark listener stopped
                 self._inbound_listener_owner_pid = None  # Clear owner identity
                 self._release_inbound_polling_lock()  # Release per-machine getUpdates ownership.
+
+    def _inbound_ready(self):
+        """Keep stale or inherited commands out of both public consumers."""
+        return self._shared_control is None or (
+            self._shared_control.current()
+            and self._inbound_listener_owner_pid == os.getpid()
+            and self._inbound_listener_thread is not None
+            and self._inbound_listener_thread.is_alive()
+            and not self._inbound_listener_stop_event.is_set()
+        )
 
     def get_inbound_message(self, timeout=None):
         """
@@ -356,9 +430,10 @@ class TelegramBot:
         """
 
         try:  # Read without exposing queue exceptions to callers
-            if timeout is None:  # Blocking read
-                return self.inbound_messages.get()  # Return one validated inbound message
-            return self.inbound_messages.get(timeout=timeout)  # Return one message within timeout
+            if self._shared_control is not None and self._inbound_listener_owner_pid != os.getpid():
+                return None
+            value = self.inbound_messages.get(timeout=timeout)
+            return value if self._inbound_ready() else None
         except queue.Empty:  # No message available before timeout
             return None  # Preserve narrow, simple consumer API
 
@@ -369,12 +444,16 @@ class TelegramBot:
         :return: List of message dictionaries
         """
 
+        if not self._inbound_ready():
+            return []
         messages = []  # Accumulate currently queued messages
         while True:  # Drain without blocking
             try:  # Read one queued message
                 messages.append(self.inbound_messages.get_nowait())  # Add message to result list
             except queue.Empty:  # Queue drained
                 break  # Continue with local bus drain when applicable.
+        if not self._local_control():
+            return messages
         self._maybe_take_over_inbound_polling()  # Let a sibling become poller if the previous local owner exited.
         if (
             self._inbound_listener_owner_pid != os.getpid()
@@ -479,6 +558,8 @@ class TelegramBot:
         :return: None.
         """
 
+        if not self._local_control():
+            return
         if self._inbound_listener_owner_pid == os.getpid():  # This process already owns polling.
             return
         now = time.monotonic()
@@ -589,6 +670,8 @@ class TelegramBot:
         :return: None
         """
 
+        if not self._local_control():
+            return
         control_token = self._control_token()
         assert control_token is not None
         polling_bot = Bot(
@@ -1044,6 +1127,7 @@ def drain_telegram_queue(bot: TelegramBot) -> bool:
             control["streams"][stream] = control["sequence"]
             if isinstance(failure, RetryAfter):
                 control["bot_not_before"] = max(control["bot_not_before"], item["next_attempt_at"])
+                control["retry_after"] = item["next_attempt_at"]
             if isinstance(failure, InvalidToken):
                 control["credential_blocked"] = True
             with telegram_queue.locked(lock_path):

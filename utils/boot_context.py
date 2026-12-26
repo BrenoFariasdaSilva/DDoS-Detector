@@ -792,6 +792,12 @@ def capture_context(
     provider_manifest = {str(path): _sha256(path) if path.exists() else None for path in providers}
     provider_manifest.update(auxiliary_providers)
     provider_manifest.update(_notification_provider_snapshot())
+    if TELEGRAM_PROVIDER_ENV not in environment:
+        from utils.service_setup import ROUTING_VARIABLES
+
+        if (ROUTING_VARIABLES | {'DDOS_TELEGRAM_CONTROL_API_KEY'}).intersection(os.environ):
+            # Replay strips transient credentials. Losing this selection could start a local poller.
+            unsafe_reason = 'Telegram routing requires a private provider for boot replay'
     config_file = _path(config_path, cwd)
     untracked = _git(repo, 'ls-files', '--others', '--exclude-standard', '-z', '--', '*.py')
     if untracked:

@@ -662,3 +662,15 @@ def test_selected_stacking_replay_authenticates_inputs_and_preserves_output_owne
     for context in (first, second):
         with pytest.raises(boot_context.ContextError, match='provider changed'):
             boot_context.validate_context(context, checkout)
+
+
+@pytest.mark.parametrize('setting', ['CONTROL_MODE', 'RELAY_URL', 'CONTROL_API_KEY'])
+def test_transient_control_selection_blocks_unsafe_replay(checkout, monkeypatch, setting):
+    """Losing even a partial routing configuration must not enable a local poller after reboot."""
+    monkeypatch.delenv(boot_context.TELEGRAM_PROVIDER_ENV, raising=False)
+    monkeypatch.setenv('DDOS_TELEGRAM_' + setting, 'synthetic-routing-value')
+    context = capture(checkout)
+    assert 'synthetic-routing-value' not in json.dumps(context)
+    assert context['unsafe_reason'] == 'Telegram routing requires a private provider for boot replay'
+    with pytest.raises(boot_context.ContextError, match='private provider'):
+        boot_context.validate_context(context, checkout)

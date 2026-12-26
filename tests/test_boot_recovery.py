@@ -1376,3 +1376,36 @@ def test_stop_all_refuses_foreign_account(registry, tmp_path, monkeypatch):
         with pytest.raises(ValueError, match='owned by this account'):
             recovery._stop_experiments(registry, set(), all_runs=True)
     assert registry.read(key) == original
+
+
+def test_reconcile_checkout_wakes_only_the_producer_outbox(tmp_path, monkeypatch):
+    """Boot reconciliation must use the same provider as direct recovery notices."""
+    from unittest.mock import Mock
+
+    from utils import oom_notifications, telegram_queue
+
+    for name in list(os.environ):
+        if name.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')) or name == 'CHAT_ID':
+            monkeypatch.delenv(name)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    (tmp_path / '.env').write_text(
+        'TELEGRAM_API_KEY=100:fixture\nCHAT_ID=123\nDDOS_TELEGRAM_CONTROL_MODE=shared\n'
+        'DDOS_TELEGRAM_RELAY_URL=https://relay.invalid\nDDOS_TELEGRAM_RELAY_PRODUCER=one\n'
+    )
+    notice = {oom_notifications.CONTEXT_ENV: json.dumps({'telegram_enabled': True})}
+    registry = Mock(spec=Registry)
+    registry.records.return_value = [{'context': {'cwd': str(tmp_path), 'environment': notice}, 'attempts': 0}]
+    start = Mock()
+    monkeypatch.setattr(oom_notifications.subprocess, 'Popen', start)
+    monkeypatch.setattr(oom_notifications, '_DRAINER', None)
+    telegram_queue.enqueue('100:fixture', '123', ['old local record'])
+    recovery.reconcile_notifications(registry)
+    start.assert_not_called()
+    with telegram_queue.delivery_environment(oom_notifications._checkout_environment(str(tmp_path))):
+        telegram_queue.enqueue('100:fixture', '123', ['producer record'])
+    recovery.reconcile_notifications(registry)
+    start.assert_called_once()
+    env = start.call_args.kwargs['env']
+    assert env['DDOS_TELEGRAM_RELAY_PRODUCER'] == 'one'
+    assert env['DDOS_TELEGRAM_CONTROL_MODE'] == 'shared'

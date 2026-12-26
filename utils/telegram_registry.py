@@ -1,0 +1,194 @@
+"""Prepare or explicitly serve a private, write-once Telegram registration record."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from contextlib import ExitStack, closing
+import hmac
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+import os
+import re
+import secrets
+import selectors
+import sqlite3
+import ssl
+import tempfile
+from typing import Any, cast
+from urllib.parse import urlsplit
+
+from utils import telegram_election as election
+from utils import telegram_setup as setup
+from utils import telegram_queue
+from utils.telegram_relay import BoundedTLSServer
+
+
+def _database(directory: Path) -> sqlite3.Connection:
+    return sqlite3.connect((directory / 'registry.sqlite3').as_uri() + '?mode=rw', uri=True, timeout=5)
+
+
+def prepare(directory: Path, values: dict[str, str], users: list[str]) -> None:
+    """Generate one private transfer file offline. Never replace an existing registry."""
+    if directory.resolve() != directory or directory.exists():
+        raise ValueError('refusing to replace an existing registry')
+    common = setup.seed(values)
+    users = users or [common['CHAT_ID']]
+    if not all(re.fullmatch('[1-9][0-9]{0,18}', uid) for uid in users):
+        raise ValueError('group chats require explicit sender IDs')
+    addresses = setup.private_addresses()
+    if not 1 <= len(addresses) <= 8:
+        raise ValueError('expected one to eight active private IPv4 addresses')
+    port = 49152 + secrets.randbelow(16384)
+    directory.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
+        work = Path(temp) / 'registry'
+        work.mkdir(mode=0o700)
+        setup.create_certificate(work, addresses)
+        common[election.REGISTRY] = ','.join(f'https://{ip}:{port}/owner' for ip in addresses)
+        common[election.ACCESS] = secrets.token_hex(32)
+        common[election.CERT] = base64.b64encode(ssl.PEM_cert_to_DER_cert((work / 'relay.crt').read_text())).decode()
+        common[election.USERS] = ','.join(users)
+        setup._write(work / '.env', setup._environment(common))
+        setup._write(work / 'registry.sqlite3', '')
+        with closing(_database(work)) as db, db:
+            db.execute('CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1), record BLOB NOT NULL)')
+        for path in work.iterdir():
+            with path.open('rb') as stream:
+                os.fsync(stream.fileno())
+        telegram_queue._sync_directory(work / '.env')
+        work.rename(directory)
+        telegram_queue._sync_directory(directory)
+
+
+class Registry(BoundedTLSServer):
+    """Serialize claims in SQLite across concurrent private listeners."""
+
+    def __init__(self, address: tuple[str, int], directory: Path):
+        """Load the private server key and validate the existing database before listening."""
+        from utils.service_setup import _provider
+
+        self.directory = directory
+        self.values = _provider(directory / '.env')
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.context.load_cert_chain(directory / 'relay.crt', directory / 'relay.key', password=lambda: '')
+        with closing(_database(directory)) as db:
+            db.execute('SELECT record FROM owner').fetchone()
+        super().__init__(address, Handler, self.context)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Keep request contents out of logs."""
+        print('Registration request failed.')
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Expose only authenticated read and conditional create on one record."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Omit access logging to protect private deployment information."""
+
+    def _reply(self, code: int, body: bytes = b'') -> None:
+        self.send_response(code)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _handle(self, write: bool) -> None:
+        server = cast(Registry, self.server)
+        auth = self.headers.get('Authorization', '')
+        if (
+            self.path != '/owner'
+            or not auth.isascii()
+            or not hmac.compare_digest(auth, 'Bearer ' + server.values[election.ACCESS])
+        ):
+            self._reply(403)
+            return
+        try:
+            with closing(_database(server.directory)) as db:
+                if not write:
+                    row = db.execute('SELECT record FROM owner WHERE id=1').fetchone()
+                    if row:
+                        self._reply(200, row[0])
+                    else:
+                        self._reply(404)
+                    return
+                size = int(self.headers.get('Content-Length', '0'))
+                if (
+                    self.headers.get('If-None-Match') != '*'
+                    or self.headers.get('Transfer-Encoding')
+                    or not 0 < size <= election._LIMIT
+                ):
+                    self._reply(400)
+                    return
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    raise ValueError('incomplete registration')
+                election._decode(server.values, body)
+                db.execute('PRAGMA synchronous=EXTRA')
+                with db:
+                    created = db.execute('INSERT OR IGNORE INTO owner VALUES (1,?)', (body,)).rowcount
+                self._reply(201 if created else 412)
+        except (TypeError, ValueError, KeyError):
+            self._reply(400)
+        except sqlite3.Error:
+            self._reply(503)
+
+    def do_GET(self) -> None:
+        """Read the existing claim without changing ownership."""
+        self._handle(False)
+
+    def do_PUT(self) -> None:
+        """Accept the first authenticated claim only."""
+        self._handle(True)
+
+
+def serve(directory: Path) -> None:
+    """Listen only on the saved private interfaces currently present on this Mac."""
+    from utils.service_setup import _provider
+
+    values = _provider(directory / '.env')
+    available = setup.private_addresses()
+    with ExitStack() as stack:
+        selector = stack.enter_context(selectors.DefaultSelector())
+        for endpoint in values[election.REGISTRY].split(','):
+            origin = urlsplit(endpoint)
+            if origin.hostname and origin.hostname in available and origin.port:
+                server = stack.enter_context(Registry((origin.hostname, origin.port), directory))
+                selector.register(server, selectors.EVENT_READ, server)
+        if not selector.get_map():
+            raise ValueError('no prepared private address available')
+        print('Registration is available. Stop with Ctrl-C after new hosts join.', flush=True)
+        while True:
+            for key, _ in selector.select():
+                key.data.handle_request()
+
+
+def main() -> int:
+    """Keep preparation separate from starting the registration service."""
+    from utils.service_setup import _provider
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest='action', required=True)
+    actions.add_parser('prepare').add_argument('--user', action='append', default=[])
+    actions.add_parser('serve')
+    args = parser.parse_args()
+    directory = Path.home() / '.config' / 'ddos-telegram-registration'
+    try:
+        if args.action == 'prepare':
+            prepare(directory, _provider(Path.cwd() / '.env'), args.user)
+            print('Prepared ~/.config/ddos-telegram-registration/.env. No service started.')
+        else:
+            serve(directory)
+    except KeyboardInterrupt:
+        return 0
+    except (ValueError, OSError, sqlite3.Error, KeyError) as exc:
+        print('Registration unavailable. Check private files, network and existing state.', type(exc).__name__)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

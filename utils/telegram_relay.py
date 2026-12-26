@@ -16,6 +16,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sqlite3
 import signal
 import ssl
@@ -26,7 +27,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from utils import telegram_queue
+from utils import telegram_queue, telegram_setup
+from utils.telegram_authority import ControlAuthority, producer_destinations, validate_control
 
 MAX_REQUEST_BYTES = 1024 * 1024
 IMMUTABLE_FIELDS = (
@@ -231,20 +233,35 @@ def _credentials(config: dict[str, Any], producer: str) -> tuple[str, dict[str, 
 
 def validate_config(config: Any) -> dict[str, Any]:
     """Resolve only named private environment credentials; no tokens enter event records."""
-    if not isinstance(config, dict) or set(config) != {'bots', 'producers'}:
+    if not isinstance(config, dict) or set(config) - {'enrollment'} != {'bots', 'producers'}:
         raise ValueError('invalid relay configuration')
     if not isinstance(config['bots'], dict) or not config['bots'] or not isinstance(config['producers'], dict):
         raise ValueError('relay requires bots and producers')
     for alias, bot in config['bots'].items():
         _identifier(alias, 'bot alias')
-        if not isinstance(bot, dict) or set(bot) != {'token_env', 'default_chat_id'}:
+        if not isinstance(bot, dict) or set(bot) - {'control_users'} != {'token_env', 'default_chat_id'}:
             raise ValueError('invalid relay bot configuration')
         if not telegram_queue.environment().get(bot['token_env']):
             raise ValueError('relay bot credential unavailable')
         _identifier(bot['default_chat_id'], 'default destination')
-    for producer in config['producers']:
-        _identifier(producer, 'producer')
-        _, entry = _credentials(config, producer)
+    secrets: set[str] = set()
+    entries = list(config['producers'].items())
+    if 'enrollment' in config:
+        enrollment = config['enrollment']
+        if not isinstance(enrollment, dict) or enrollment.get('secret_env') != telegram_setup.KEY:
+            raise ValueError('invalid enrollment policy')
+        if not re.fullmatch('[a-f0-9]{64}', telegram_queue.environment().get(telegram_setup.KEY, '')):
+            raise ValueError('missing enrollment key')
+        entries.append((None, enrollment))
+    for producer, entry in entries:
+        if producer is None:
+            secret = telegram_queue.environment()[telegram_setup.KEY]
+        else:
+            _identifier(producer, 'producer')
+            secret, entry = _credentials(config, producer)
+        if secret in secrets:
+            raise ValueError('each producer requires an independent secret')
+        secrets.add(secret)
         if set(entry) != {'secret_env', 'destinations'} or not isinstance(entry['destinations'], dict):
             raise ValueError('invalid producer authorization')
         for alias, destinations in entry['destinations'].items():
@@ -252,22 +269,22 @@ def validate_config(config: Any) -> dict[str, Any]:
                 raise ValueError('invalid destination authorization')
             for destination in destinations:
                 _identifier(destination, 'authorized destination')
+    validate_control(config)
     return config
 
 
-class RelayHTTPServer(ThreadingHTTPServer):
-    """TLS-only restricted relay with bounded request size and socket lifetime."""
+class BoundedTLSServer(ThreadingHTTPServer):
+    """Bound simultaneous client requests, including incomplete TLS handshakes."""
 
+    request_queue_size = 64
     daemon_threads = False
     block_on_close = True
 
-    def __init__(self, address: tuple[str, int], store: RelayStore, config: dict[str, Any], context: ssl.SSLContext):
-        self.store = store
-        self.config = validate_config(config)
-        self.wake = threading.Event()
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], context: ssl.SSLContext):
+        """Limit each private listener to 32 concurrent requests."""
         self.tls_context = context
         self.request_slots = threading.BoundedSemaphore(32)
-        super().__init__(address, RelayHandler)
+        super().__init__(address, handler)
 
     def process_request(self, request, client_address):
         if not self.request_slots.acquire(blocking=False):
@@ -289,10 +306,28 @@ class RelayHTTPServer(ThreadingHTTPServer):
         connection, address = super().get_request()
         connection.settimeout(10)
         try:
-            return self.tls_context.wrap_socket(connection, server_side=True), address
+            return self.tls_context.wrap_socket(connection, server_side=True, do_handshake_on_connect=False), address
         except BaseException:
             connection.close()
             raise
+
+
+class RelayHTTPServer(BoundedTLSServer):
+    """TLS-only restricted relay with bounded request size and socket lifetime."""
+
+    def __init__(self, address: tuple[str, int], store: RelayStore, config: dict[str, Any], context: ssl.SSLContext):
+        self.store = store
+        self.config = validate_config(config)
+        self.control = ControlAuthority(store.path, self.config)
+        self.wake = threading.Event()
+        self.next_warning = 0.0
+        super().__init__(address, RelayHandler, context)
+
+    def handle_error(self, request, client_address):
+        """Keep malformed requests and disconnects out of credential-bearing tracebacks."""
+        if time.monotonic() >= self.next_warning:
+            self.next_warning = time.monotonic() + 60
+            print('Telegram relay request failed. Check client connectivity and server storage.', flush=True)
 
 
 class RelayHandler(BaseHTTPRequestHandler):
@@ -312,8 +347,16 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def _producer(self) -> str:
         producer = self.headers.get('X-Producer-ID', '')
-        secret, _ = _credentials(self.server.config, producer)
+        config = self.server.config
         supplied = self.headers.get('Authorization', '')
+        if producer not in config['producers'] and 'enrollment' in config:
+            match = re.fullmatch(r'Bearer ([a-f0-9]{64})[.]([a-f0-9]{64})', supplied)
+            if match and producer == telegram_setup.producer_id(match[1]):
+                key = telegram_queue.environment().get(telegram_setup.KEY, '')
+                if key and hmac.compare_digest(match[2], telegram_setup.proof(key, match[1])):
+                    return producer
+            raise PermissionError('unauthorized producer')
+        secret, _ = _credentials(config, producer)
         if not hmac.compare_digest(supplied, 'Bearer ' + secret):
             raise PermissionError('unauthorized producer')
         return producer
@@ -342,15 +385,31 @@ class RelayHandler(BaseHTTPRequestHandler):
                 self.server.wake.set()
                 self._reply(200, {'item_id': item_id, 'status': 'retry_requested'})
                 return
-            if self.path != '/v1/events' or self.headers.get('Transfer-Encoding'):
+            if self.path not in ('/v1/events', '/v1/control') or self.headers.get('Transfer-Encoding'):
                 self._reply(400, {'error': 'invalid request'})
                 return
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= MAX_REQUEST_BYTES:
                 self._reply(413, {'error': 'invalid request size'})
                 return
-            event = validate_event(json.loads(self.rfile.read(size)))
-            allowed = self.server.config['producers'][producer]['destinations']
+            payload = json.loads(self.rfile.read(size))
+            allowed = producer_destinations(self.server.config, producer)
+            if self.path == '/v1/control':
+                if not isinstance(payload, dict):
+                    raise ValueError('invalid control request')
+                alias = _identifier(payload.get('bot'), 'bot alias')
+                chat = _identifier(payload.get('chat_id'), 'chat')
+                if chat not in allowed.get(alias, []):
+                    raise PermissionError('destination unauthorized')
+                bot = self.server.config['bots'][alias]
+                token = telegram_queue.environment()[bot['token_env']]
+                proof = self.headers.get('X-Bot-Binding', '')
+                if chat not in bot.get('control_users', {}) or not hmac.compare_digest(proof, _binding(token, payload)):
+                    raise PermissionError('control unavailable')
+                result = self.server.control.exchange(producer, payload)
+                self._reply(200, {'request': _digest(payload), 'producer': producer, 'result': result})
+                return
+            event = validate_event(payload)
             if event['chat_id'] not in allowed.get(event['bot'], []):
                 raise PermissionError('destination unauthorized')
             receipt = self.server.store.accept(producer, event)
@@ -433,6 +492,8 @@ def _client_settings() -> tuple[str, str, str, ssl.SSLContext]:
         raise ValueError('relay URL must use authenticated HTTPS')
     if parsed.path or parsed.query or parsed.fragment:
         raise ValueError('relay URL must be an HTTPS origin')
+    if telegram_setup.PORTABLE.intersection(telegram_queue.environment()):
+        return url, *telegram_setup.portable_client(telegram_queue.environment())
     producer = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_PRODUCER'), 'producer')
     secret = _private_text(telegram_queue.environment()['DDOS_TELEGRAM_RELAY_SECRET_FILE']).strip()
     if len(secret) < 32:
@@ -448,6 +509,40 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _open_request(request: Request, context: ssl.SSLContext):
     return build_opener(HTTPSHandler(context=context), _NoRedirect()).open(request, timeout=15)
+
+
+def _binding(token: str, payload: dict[str, Any]) -> str:
+    """Detect alias/token mismatches without sending a bot credential to the relay."""
+    return hmac.new(token.encode(), _canonical(payload).encode(), hashlib.sha256).hexdigest()
+
+
+def control_exchange(token: str, chat_id: str, request: dict[str, Any]) -> dict[str, Any]:
+    """Exchange one command or receipt over authenticated TLS from the listener thread."""
+    url, producer, secret, context = _client_settings()
+    alias = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias')
+    payload = dict(request, bot=alias, chat_id=str(chat_id))
+    operation = Request(
+        url + '/v1/control',
+        data=_canonical(payload).encode(),
+        method='POST',
+        headers={
+            'Authorization': 'Bearer ' + secret,
+            'X-Producer-ID': producer,
+            'Content-Type': 'application/json',
+            'X-Bot-Binding': _binding(token, payload),
+        },
+    )
+    with _open_request(operation, context) as response:
+        receipt = json.loads(response.read(MAX_REQUEST_BYTES + 1))
+        if (
+            response.status != 200
+            or not isinstance(receipt, dict)
+            or receipt.get('request') != _digest(payload)
+            or receipt.get('producer') != producer
+            or not isinstance(receipt.get('result'), dict)
+        ):
+            raise ValueError('control receipt mismatch')
+        return receipt['result']
 
 
 def submit_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -587,6 +682,39 @@ def forward_pending(store: RelayStore, config: dict[str, Any]) -> int:
     return count
 
 
+def control_status(directory: Path) -> dict[str, Any]:
+    """Read poll health and obligation counts without exposing messages or loading credentials."""
+    from utils.telegram_delivery import _owned_process
+
+    path = directory / 'relay.sqlite3'
+    if path.resolve() != path or not path.is_file():
+        raise ValueError('expected absolute relay state directory')
+    active = _owned_process(str(path) + '.authority.lock')
+    reports = []
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+        db.execute('BEGIN')
+        for bot, health, success, retry in db.execute('SELECT bot,health,last_success,retry_after FROM control_poll'):
+            counts = dict(
+                db.execute('SELECT state,count(*) FROM control_deliveries WHERE bot=? GROUP BY state', (bot,))
+            )
+            live, offline = db.execute(
+                'SELECT count(*),count(CASE WHEN seen<? THEN 1 END) FROM control_runs WHERE bot=? AND finished IS NULL',
+                (time.time() - 60, bot),
+            ).fetchone()
+            reports.append(
+                dict(
+                    bot=bot[:8],
+                    health=health,
+                    last_success=success,
+                    retry_after=retry,
+                    registered=live,
+                    offline=offline,
+                    deliveries=counts,
+                )
+            )
+    return {'relay_running': active, 'pollers': reports}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest='command', required=True)
@@ -599,7 +727,44 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument('--key', required=True)
     inspect = subparsers.add_parser('status', help='read a relay receipt without sending Telegram messages')
     inspect.add_argument('item_id')
+    health = subparsers.add_parser('control-status', help='inspect local pollers and command obligations')
+    health.add_argument('--state-dir', type=Path, required=True)
+    clear = subparsers.add_parser('clear-conflict', help='release one poller after verifying exclusive ownership')
+    clear.add_argument('--state-dir', type=Path, required=True)
+    clear.add_argument('--fingerprint', required=True)
     args = parser.parse_args(argv)
+    if args.command == 'clear-conflict':
+        path = args.state_dir / 'relay.sqlite3'
+        if path.resolve() != path or not path.is_file():
+            parser.error('expected existing private relay directory')
+        telegram_queue._private_directory(path.parent)
+        with telegram_queue.locked(str(path) + '.authority.lock', blocking=False) as lease:
+            if lease is None:
+                parser.error('stop the relay before clearing a conflict')
+            with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)) as db, db:
+                db.execute('PRAGMA synchronous=EXTRA')
+                changed = db.execute(
+                    "UPDATE control_poll SET health='starting' WHERE substr(bot,1,8)=?"
+                    " AND health IN ('external poller','webhook')",
+                    (args.fingerprint,),
+                ).rowcount
+                if changed != 1:
+                    parser.error('expected one conflicting bot fingerprint')
+        return 0
+    if args.command == 'control-status':
+        try:
+            report = control_status(args.state_dir)
+        except (OSError, sqlite3.Error, ValueError):
+            parser.error('cannot read control state. Check the directory, schema and storage')
+        print(_canonical(report))
+        healthy = (
+            report['relay_running']
+            and report['pollers']
+            and all(
+                row['health'] == 'ok' and time.time() - (row['last_success'] or 0) < 60 for row in report['pollers']
+            )
+        )
+        return 0 if healthy else 1
     if args.command == 'status':
         url, producer, secret, context = _client_settings()
         request = Request(
@@ -619,7 +784,7 @@ def main(argv: list[str] | None = None) -> int:
     with telegram_queue.locked(str(store.path) + '.authority.lock', blocking=False) as owner:
         if owner is None:
             parser.error('this authority state directory already has an active relay')
-        with RelayHTTPServer((args.host, args.port), store, config, context) as server:
+        with RelayHTTPServer((args.host, args.port), store, config, context) as server, server.control.running():
             thread = threading.Thread(target=server.serve_forever, name='telegram-relay-http')
             thread.start()
             stop = threading.Event()

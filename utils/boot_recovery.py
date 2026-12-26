@@ -207,7 +207,7 @@ def boot_notice(
 
 def reconcile_notifications(registry: Registry) -> None:
     """Retry durable progress evidence and wake the same outbound queue after boot."""
-    from utils.oom_notifications import CONTEXT_ENV, _kick_drainer
+    from utils.oom_notifications import CONTEXT_ENV, _checkout_environment, _kick_drainer
 
     from utils.boot_context import TELEGRAM_PROVIDER_ENV, replay_environment
     from utils.telegram_queue import delivery_environment
@@ -234,7 +234,8 @@ def reconcile_notifications(registry: Registry) -> None:
             _notice_diagnostic('notification_unavailable', run_id=record.get('run_id'))
     for (directory, _, _), environment in directories.items():
         try:
-            with delivery_environment(environment):
+            provider_env = environment if environment is not None else _checkout_environment(directory)
+            with delivery_environment(provider_env):
                 _kick_drainer(directory)
         except Exception:
             _notice_diagnostic('notification_unavailable', reason='pending outbound queue remains durable')

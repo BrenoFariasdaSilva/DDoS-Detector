@@ -93,14 +93,24 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     """Resolve the existing outbound queue in private host/account-scoped state."""
     if not token or not chat_id:
         raise ValueError('Telegram queue requires configured credentials')
-    raw_root = environment().get('XDG_STATE_HOME')
+    from utils import telegram_election, telegram_setup
+
+    if telegram_election.MARKERS.intersection(environment()) and not telegram_setup.PORTABLE.issubset(environment()):
+        raise ValueError('resolve first-start registration before accessing the producer queue')
+
+    # Portable services and experiments must see one outbox even under different login environments.
+    portable = bool(telegram_setup.PORTABLE.intersection(environment()))
+    raw_root = None if portable else environment().get('XDG_STATE_HOME')
     root = Path(raw_root) if raw_root else Path(environment().get('HOME', str(Path.home()))) / '.local' / 'state'
     if not root.is_absolute():
         raise ValueError('Telegram state directory must be absolute')
     scope = hashlib.sha256(f'{_host_identity()}\0{_uid()}'.encode()).hexdigest()[:24]
     relay_url = environment().get('DDOS_TELEGRAM_RELAY_URL')
     if relay_selected():
-        producer_scope = f'{relay_url}\0{environment().get("DDOS_TELEGRAM_RELAY_PRODUCER", "")}'
+        producer = environment().get('DDOS_TELEGRAM_RELAY_PRODUCER', '')
+        if portable:
+            producer = telegram_setup.producer_id(telegram_setup.host_credential(environment()))
+        producer_scope = f'{relay_url}\0{producer}'
         scope += '-producer-' + hashlib.sha256(producer_scope.encode()).hexdigest()[:16]
     directory = root / 'ddos-detector' / 'telegram' / scope
     for owned in (root / 'ddos-detector', root / 'ddos-detector' / 'telegram', directory):
@@ -114,6 +124,13 @@ def relay_selected() -> bool:
     return any(
         name in environment()
         for name in (
+            'DDOS_TELEGRAM_REGISTRY',
+            'DDOS_TELEGRAM_REGISTRY_BEARER',
+            'DDOS_TELEGRAM_REGISTRY_CERT',
+            'DDOS_TELEGRAM_AUTHORIZED_USERS',
+            'DDOS_TELEGRAM_RELAY_CERT',
+            'DDOS_TELEGRAM_RELAY_JOIN',
+            'DDOS_TELEGRAM_CONTROL_MODE',
             'DDOS_TELEGRAM_RELAY_URL',
             'DDOS_TELEGRAM_RELAY_PRODUCER',
             'DDOS_TELEGRAM_RELAY_SECRET_FILE',

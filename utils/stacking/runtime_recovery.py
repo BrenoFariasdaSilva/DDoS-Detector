@@ -6,6 +6,7 @@ mutable process state, and tests retain their existing semantics.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 import os
 import sys
 from typing import Any, List, Optional, Protocol
@@ -830,22 +831,33 @@ def handle_feature_process_runtime_skip_message(
 ):
     """Handle one configured-chat Telegram skip command for pending or safely cancellable active combinations."""
 
+    def reply(bot, text):
+        if '_shared_session' in message:
+            bot.complete_inbound_message(message, reply=text)
+        else:
+            _runtime.send_telegram_message(bot, text)
+
     text = str(message.get("text", "")).strip()
     if not text.startswith("skip "):
+        if '_shared_session' in message:
+            _runtime.TELEGRAM_BOT.complete_inbound_message(message)
         return
     try:
         command = _runtime.parse_skip_command(text)
+        if '_shared_session' in message and command.execution_id == execution_id.upper():
+            # Preserve the exact registry key assigned by the OOM or boot supervisor.
+            command = replace(command, execution_id=execution_id)
         target, outcome = _runtime.resolve_runtime_skip_command_target(command, execution_id)
         if outcome == "foreign_execution":
             return
         if outcome == "not_found":
-            _runtime.send_telegram_message(
+            reply(
                 _runtime.TELEGRAM_BOT,
                 _runtime.format_skip_ack("Unknown combination", command.execution_id, command.combination_id),
             )
             return
         if outcome == "ambiguous":
-            _runtime.send_telegram_message(
+            reply(
                 _runtime.TELEGRAM_BOT,
                 _runtime.format_skip_ack(
                     "Ambiguous metadata target", command.execution_id, detail="Use combination=<global_id>"
@@ -855,30 +867,22 @@ def handle_feature_process_runtime_skip_message(
         global_id = int(target["global_combination_id"])
         lifecycle_state = target.get("lifecycle_state")
         if lifecycle_state == _runtime.REGISTRY_SKIPPED:
-            _runtime.send_telegram_message(
-                _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already skipped", execution_id, global_id)
-            )
+            reply(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already skipped", execution_id, global_id))
             return
         if lifecycle_state == _runtime.REGISTRY_COMPLETED:
-            _runtime.send_telegram_message(
-                _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already completed", execution_id, global_id)
-            )
+            reply(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already completed", execution_id, global_id))
             return
         if lifecycle_state == _runtime.REGISTRY_FAILED:
-            _runtime.send_telegram_message(
-                _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already failed", execution_id, global_id)
-            )
+            reply(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Already failed", execution_id, global_id))
             return
         if active_cancel_global_ids is not None and global_id in active_cancel_global_ids:
-            _runtime.send_telegram_message(
-                _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Cancellation in progress", execution_id, global_id)
-            )
+            reply(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Cancellation in progress", execution_id, global_id))
             return
         if lifecycle_state in {_runtime.REGISTRY_STARTING, _runtime.REGISTRY_ACTIVE}:
             if lifecycle_state == _runtime.REGISTRY_ACTIVE and not _runtime.feature_process_active_cancel_supported(
                 target
             ):
-                _runtime.send_telegram_message(
+                reply(
                     _runtime.TELEGRAM_BOT,
                     _runtime.format_skip_ack(
                         "Unsupported immediate cancellation", execution_id, global_id, detail="Execution continuing"
@@ -886,7 +890,7 @@ def handle_feature_process_runtime_skip_message(
                 )
                 return
             if not _runtime.mark_feature_process_runtime_skip(skip_state, global_id):
-                _runtime.send_telegram_message(
+                reply(
                     _runtime.TELEGRAM_BOT,
                     _runtime.format_skip_ack(
                         "Internal cancellation failure", execution_id, global_id, detail="Execution continuing"
@@ -902,7 +906,7 @@ def handle_feature_process_runtime_skip_message(
                 worker_pid=target.get("worker_pid"),
                 last_event="telegram_active_cancel_requested",
             )
-            _runtime.send_telegram_message(
+            reply(
                 _runtime.TELEGRAM_BOT,
                 _runtime.format_skip_ack(
                     "Cancellation accepted", execution_id, global_id, detail="Cancellation in progress"
@@ -910,7 +914,7 @@ def handle_feature_process_runtime_skip_message(
             )
             return
         if lifecycle_state != "pending":
-            _runtime.send_telegram_message(
+            reply(
                 _runtime.TELEGRAM_BOT,
                 _runtime.format_skip_ack(
                     "Combination is not pending or active", execution_id, global_id, detail="Execution continuing"
@@ -918,20 +922,18 @@ def handle_feature_process_runtime_skip_message(
             )
             return
         if not _runtime.mark_feature_process_runtime_skip(skip_state, global_id):
-            _runtime.send_telegram_message(
+            reply(
                 _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Unable to mark pending skip", execution_id, global_id)
             )
             return
         _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(
             execution_id, global_id, _runtime.REGISTRY_SKIPPED, last_event="telegram_skip_requested"
         )
-        _runtime.send_telegram_message(
+        reply(
             _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Removed from pending execution", execution_id, global_id)
         )
     except ValueError as error:
-        _runtime.send_telegram_message(
-            _runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Invalid command", execution_id, detail=str(error))
-        )
+        reply(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Invalid command", execution_id, detail=str(error)))
 
 
 def drain_feature_process_runtime_skip_messages(

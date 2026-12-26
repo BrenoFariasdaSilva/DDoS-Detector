@@ -396,3 +396,155 @@ def test_relay_commit_requests_directory_durable_sqlite_mode(tmp_path):
     store = relay.RelayStore(str(tmp_path / 'relay'))
     with closing(store._connect()) as connection:
         assert connection.execute('PRAGMA synchronous').fetchone() == (3,)
+
+
+def test_control_authentication_and_health(monkeypatch, tmp_path, tls_files, credentials, capsys):
+    """An idle TLS peer cannot stall registrations. Bind each request to its host, token and chat."""
+    settings = config()
+    settings['bots']['research']['control_users'] = {'1': ['7']}
+    settings['producers']['host-b'] = settings['producers']['host-a']
+    with pytest.raises(ValueError, match='independent secret'):
+        relay.validate_config(settings)
+    del settings['producers']['host-b']
+    monkeypatch.setattr(sys.modules[__name__], 'config', lambda: settings)
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        token = os.environ['RELAY_TEST_BOT']
+        request = {'action': 'pull', 'execution': 'A', 'session': 'a' * 32}
+        with socket.create_connection(server.server_address) as idle:
+            idle.sendall(b'\x16')
+            for key, chat in [(token, '2'), ('wrong', '1')]:
+                with pytest.raises(HTTPError) as error:
+                    relay.control_exchange(key, chat, request)
+                with error.value as response:
+                    assert response.code == 403
+            assert relay.control_exchange(token, '1', request)['status'] == 'active'
+        assert relay.main(['control-status', '--state-dir', str(store.path.parent)]) == 1
+        output = capsys.readouterr().out
+        assert token not in output and SECRET not in output
+        assert json.loads(output)['pollers'][0]['registered'] == 1
+
+
+def test_portable_provider_enrolls_independent_hosts(tmp_path, monkeypatch):
+    """Use byte-identical providers on three hosts and verify TLS owner isolation."""
+    from concurrent.futures import ThreadPoolExecutor
+    from utils import boot_registry, service_setup, telegram_setup
+
+    root = tmp_path.resolve()
+    monkeypatch.setenv('HOME', str(root))
+    monkeypatch.setattr(telegram_setup, '_address', lambda: '127.0.0.1')
+    token = '100:synthetic'
+    seed = telegram_setup.seed({'TELEGRAM_API_KEY': token, 'CHAT_ID': '1', 'UNRELATED': 'private'})
+    assert set(seed) == {'TELEGRAM_API_KEY', 'CHAT_ID', 'DDOS_TELEGRAM_CONTROL_MODE'}
+    directory = root / 'config' / 'ddos-telegram'
+    telegram_setup.initialize(seed, directory, [])
+    with pytest.raises(ValueError, match='replace'):
+        telegram_setup.initialize(seed, directory, [])
+    authority = service_setup._provider(directory / 'authority.env')
+    common = directory / 'transfer' / '.env'
+    values = service_setup._provider(common)
+    assert 'DDOS_TELEGRAM_RELAY_PRODUCER' not in values
+    assert telegram_setup.KEY not in values and 'UNRELATED' not in values
+    assert values[telegram_setup.JOIN] == authority[telegram_setup.KEY]
+    for name, value in authority.items():
+        monkeypatch.setenv(name, value)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(directory / 'relay.crt', directory / 'relay.key')
+    store = relay.RelayStore(str(root / 'state'))
+    policy = json.loads((directory / 'relay.json').read_text())
+    address = ('127.0.0.1', int(authority['DDOS_TELEGRAM_RELAY_LISTEN_PORT']))
+    with relay.RelayHTTPServer(address, store, policy, context) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            identities = []
+            for idx in range(3):
+                host = str(idx)
+                monkeypatch.setattr(boot_registry, 'host_identity', lambda: host)
+                checkout = root / host
+                checkout.mkdir()
+                path = checkout / '.env'
+                path.write_bytes(common.read_bytes())
+                path.chmod(0o600)
+                assert service_setup.configured_services(checkout, checkout / 'config') == [('producer', path)]
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    ids = list(pool.map(lambda _: telegram_setup.portable_client(values, create=True)[0], range(4)))
+                assert len(set(ids)) == 1
+                identities.append(ids[0])
+                assert service_setup.telegram_arguments('producer', path)[-1] == 'producer'
+                _, manifest = service_setup.provider_snapshot(path)
+                assert str(telegram_setup.identity_path()) in manifest
+                with telegram_queue.delivery_environment(values):
+                    receipt = relay.submit_event(dict(event('same-id'), bot=values['DDOS_TELEGRAM_RELAY_BOT']))
+                    assert receipt['producer'] == ids[0]
+                    session = f'{idx:032x}'
+                    request = {'session': session, 'execution': 'R', 'action': 'pull'}
+                    assert relay.control_exchange(token, '1', request)['status'] == 'active'
+                    if idx:
+                        with pytest.raises(HTTPError) as rejected:
+                            relay.control_exchange(token, '1', dict(request, session='0' * 32))
+                        rejected.value.close()
+                        assert rejected.value.code == 403
+                assert telegram_setup.portable_client(values)[0] == ids[0]
+            assert len(set(identities)) == len(store.pending()) == 3
+            with telegram_queue.delivery_environment({**values, telegram_setup.JOIN: '0' * 64}):
+                with pytest.raises(HTTPError) as denied:
+                    relay.submit_event(dict(event(), bot=values['DDOS_TELEGRAM_RELAY_BOT']))
+                denied.value.close()
+                assert denied.value.code == 403
+            with pytest.raises(ValueError, match='combined'):
+                telegram_setup.portable_client({**values, 'DDOS_TELEGRAM_RELAY_PRODUCER': 'override'})
+            with pytest.raises(ValueError, match='certificate'):
+                telegram_setup.portable_client({**values, telegram_setup.CERT: ''})
+            with pytest.raises(ValueError, match='conflicting'):
+                _conflicting(checkout)
+            assert service_setup.configured_services(checkout, directory.parent)[-1] == ('producer', path)
+            rotated = {**values, telegram_setup.JOIN: '1' * 64}
+            assert telegram_setup.portable_client(rotated)[0] == identities[-1]
+            with telegram_queue.delivery_environment(values):
+                original_path = telegram_queue.queue_paths(token, '1')
+            with telegram_queue.delivery_environment(rotated):
+                assert telegram_queue.queue_paths(token, '1') == original_path
+            with telegram_queue.delivery_environment({**values, 'XDG_STATE_HOME': str(root / 'other')}):
+                assert telegram_queue.queue_paths(token, '1') == original_path
+            telegram_setup.identity_path().unlink()
+            with pytest.raises(FileNotFoundError):
+                telegram_setup.portable_client(values, create=True)
+            telegram_setup.identity_path().write_text('broken')
+            telegram_setup.identity_path().chmod(0o600)
+            with pytest.raises(ValueError, match='invalid producer identity'):
+                telegram_setup.portable_client(values, create=True)
+            with pytest.raises(ValueError, match='changed'):
+                service_setup.load_provider_environment(path, base={}, expected_manifest=manifest)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def _conflicting(checkout):
+    from utils import service_setup
+
+    private = checkout / 'config' / 'ddos-telegram'
+    private.mkdir(parents=True)
+    (private / 'local.env').touch(mode=0o600)
+    return service_setup.configured_services(checkout, checkout / 'config')
+
+
+def test_automatic_relay_fails_closed_on_ambiguity(tmp_path, monkeypatch):
+    """Disallow arbitrary interfaces and unsigned group sender selection."""
+    import psutil
+    from types import SimpleNamespace
+    from utils import telegram_setup
+
+    group = telegram_setup.seed({'TELEGRAM_API_KEY': '100:fixture', 'CHAT_ID': '-1'})
+    with pytest.raises(ValueError, match='authorized'):
+        telegram_setup.initialize(group, tmp_path.resolve() / 'relay', [])
+    monkeypatch.setattr(psutil, 'net_if_stats', lambda: {'net': SimpleNamespace(isup=True)})
+    for addresses in ([], ['127.0.0.1', '192.0.2.1'], ['10.0.0.1', '192.168.1.2']):
+        monkeypatch.setattr(
+            psutil,
+            'net_if_addrs',
+            lambda: {'net': [SimpleNamespace(address=a, family=socket.AF_INET) for a in addresses]},
+        )
+        with pytest.raises(ValueError, match='exactly one'):
+            telegram_setup._address()

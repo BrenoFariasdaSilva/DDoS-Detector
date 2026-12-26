@@ -384,7 +384,7 @@ telegram-queue-legacy-audit:
 	@"$(PYTHON)" -m utils.telegram_delivery legacy-audit $(ARGS)
 
 telegram-queue-test:
-	@"$(PYTHON)" -m pytest -ra -W error tests/test_telegram_delivery.py tests/test_telegram_relay.py tests/test_telegram_delivery_cli.py
+	@"$(PYTHON)" -m pytest -ra -W error tests/test_telegram_delivery.py tests/test_telegram_relay.py tests/test_telegram_delivery_cli.py tests/test_telegram_shared*.py tests/test_telegram_control_client.py
 
 telegram-queue-service:
 	@"$(PYTHON)" -m utils.telegram_delivery serve $(ARGS)
