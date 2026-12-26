@@ -2,6 +2,7 @@
 
 import json
 import threading
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -45,6 +46,7 @@ def test_outlier_requires_census(unlabeled):
     if unlabeled:
         assert classes is None
     else:
+        assert labels is not None
         pd.testing.assert_series_equal(classes, labels)
 
 
@@ -79,7 +81,7 @@ def test_limit_is_tested_and_unqualified_sample_is_never_embedded(tmp_path, monk
     frame = pd.DataFrame({"x": [0] * 99 + [1000], "Label": ["a"] * 98 + ["b"] * 2})
     called = []
     monkeypatch.setattr(descriptor, "generate_and_save_tsne_embeddings", lambda *args: called.append(args))
-    report = {}
+    report: dict[str, Any] = {}
     result = descriptor.generate_tsne_plot(
         "rare.csv",
         df=frame,
@@ -106,7 +108,7 @@ def test_limit_is_tested_and_unqualified_sample_is_never_embedded(tmp_path, monk
 
 def test_cap_cannot_drop_rare_class():
     labels = pd.Series(["a"] * 999 + ["b"])
-    audit = {"tsne_max_samples": 33}
+    audit: dict[str, Any] = {"tsne_max_samples": 33}
     result = descriptor.downsample_with_class_awareness(
         pd.DataFrame({"x": [1] * 1000}), labels, 2000, 1, sampling=audit
     )
@@ -120,18 +122,21 @@ def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeyp
     frame = pd.DataFrame({"x": [0] * 300 + [1] * 100, "Outcome": [11] * 300 + [21] * 100})
     frame.to_csv(source, index=False)
     config = {"dataset_descriptor": {"tsne_max_samples": 40, "tsne_jobs": 2, "class_column_name": "outcome"}}
-    calls = []
+    dimensions: list[int] = []
+    calls: list[tuple[int, dict[str, Any], np.ndarray]] = []
 
     class FakeTSNE:
         def __init__(self, max_iter, n_components, **kwargs):
             self.dim = n_components
-            calls.append((max_iter, kwargs))
+            dimensions.append(n_components)
+            self.max_iter = max_iter
+            self.kwargs = kwargs
 
         def fit_transform(self, X):
             assert X.shape == (40, 1)
             assert np.unique(X, return_counts=True)[1].tolist() == [30, 10]
             assert json.loads((tmp_path / "TSNE_sampling_file.json").read_text())["status"] == "fitting"
-            calls[-1] += (X.copy(),)
+            calls.append((self.max_iter, self.kwargs, X.copy()))
             return np.zeros((len(X), self.dim))
 
     monkeypatch.setattr(descriptor, "TSNE", FakeTSNE)
@@ -143,6 +148,7 @@ def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeyp
     assert meta["features"] == ["x"] and meta["tsne_max_iter"] == 321
     assert meta["source_sha256"] == descriptor.file_sha256(source)
     assert len(meta["positions_sha256"]) == 64
+    assert sorted(dimensions) == [2, 3]
     assert len(calls) == 2
     assert all(it == 321 and kw["n_jobs"] == 2 and kw["verbose"] == 2 for it, kw, _ in calls)
     np.testing.assert_array_equal(calls[0][2], calls[1][2])

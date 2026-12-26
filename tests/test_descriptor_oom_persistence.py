@@ -301,7 +301,7 @@ def test_descriptor_publishes_table_png_and_tracks_both_artifacts(name, tmp_path
     frame = pd.DataFrame({"File": ["a.csv", "b.csv"], "Rows": [4, 2]})
     csv = tmp_path / f"{name}.csv"
     png = csv.with_suffix(".png")
-    artifacts = []
+    artifacts: list[Path] = []
     descriptor.generate_csv_and_image(frame, str(csv), artifacts=artifacts)
     assert artifacts == [csv, png]
     pd.testing.assert_frame_equal(pd.read_csv(csv), frame)
@@ -313,6 +313,7 @@ def test_descriptor_publishes_table_png_and_tracks_both_artifacts(name, tmp_path
 @pytest.mark.parametrize("size", [(16585, 432), (432, 16585), (14555, 432)])
 def test_descriptor_caps_extreme_table_sizes_before_resizing(size):
     width, height = descriptor._table_image_size(*size)
+    assert Image.MAX_IMAGE_PIXELS is not None
     assert width * height <= min(7680 * 4320, Image.MAX_IMAGE_PIXELS)
     assert width >= size[0] and height >= size[1]
     assert abs(width * size[1] - height * size[0]) <= max(size)

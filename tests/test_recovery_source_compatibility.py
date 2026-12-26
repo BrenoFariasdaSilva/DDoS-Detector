@@ -88,7 +88,7 @@ SOURCE_BASELINES = {
     # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': 'e47e66f6c580a683d7a15195909e763a9bd25849492399a3e091561c8a4e70ac',
+        'ast': 'b1a8e244884564803671e8dcced3c5cbcee1159f1f50241d5ba332c11c856572',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -362,13 +362,13 @@ def test_notification_guards_and_call_arguments_require_exact_review():
 def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, tmp_path):
     source = ROOT / name
     if name == "dataset_descriptor.py":
-        # Scientific changes must not alias the previous recovery identity.
-        assert oom_artifact.scientific_source_sha256(source) == oom_artifact.file_sha256(source)
-        assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == (
-            "7d61c012538373f39f2d5a8bfeaf663c2"
-            "e4cf2951d8c61147ff5078d94814134"
+        # Preserve the typed revision’s immediate predecessor, never the older sampling policy.
+        assert (
+            oom_artifact.scientific_source_sha256(source)
+            == "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
+        assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
+        assert oom_artifact.file_sha256(source) == "3dd38283a00dfdfa02c1ba57ee09444db0df4fa7b36147ed2f0ff67856950fc4"
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -439,16 +439,34 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
     ]:
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == IDENTITY_FUNCTIONS[name])
         scope = {**shared, "file_sha256": file_hash, "scientific_source_sha256": oom_artifact.scientific_source_sha256}
-        functions = [node]
+        functions: list[ast.stmt] = [node]
         if name == "dataset_descriptor.py":
             import dataset_descriptor as descriptor
 
-            scope.update({key: vars(descriptor)[key] for key in (
-                "sys", "FileCheckpoint", "sample_stream", "stream_statistics", "np", "pd", "sklearn",
-                "get_augmented_sample_count", "run_group", "build_graph", "restore_file",
-            )})
-            functions.extend(n for n in tree.body if isinstance(n, ast.FunctionDef)
-                             and n.name in {"_descriptor_code_digest", "_input_stamp"})
+            scope.update(
+                {
+                    key: vars(descriptor)[key]
+                    for key in (
+                        "sys",
+                        "cast",
+                        "FileCheckpoint",
+                        "sample_stream",
+                        "stream_statistics",
+                        "np",
+                        "pd",
+                        "sklearn",
+                        "get_augmented_sample_count",
+                        "run_group",
+                        "build_graph",
+                        "restore_file",
+                    )
+                }
+            )
+            functions.extend(
+                n
+                for n in tree.body
+                if isinstance(n, ast.FunctionDef) and n.name in {"_descriptor_code_digest", "_input_stamp"}
+            )
         exec(compile(ast.Module(body=copy.deepcopy(functions), type_ignores=[]), str(script), "exec"), scope)
         scopes.append(scope)
 
@@ -496,8 +514,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
-        # Descriptor sampling and PNG styling changed independently of notification edits.
-        expected = '971156d75b337e56030bfdb9981d290d64174347be3f37ec8b5015212751b348'
+        # Pin the typed descriptor with the reviewed sampling and PNG changes.
+        expected = '86c0f828747d7231e55ee7e25efdd35ae2ec8daf8c69512c811a96b2f6c8b22c'
     assert _digest(restored) == expected
 
 
