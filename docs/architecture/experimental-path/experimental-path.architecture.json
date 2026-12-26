@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0eae610ac7adac82c6081344461d942d0a13caee"
+      "revision": "1882a07f89bb4a66bbbd4eef06539dc9a118ab25"
     }
   },
   "layout": {
@@ -174,18 +174,18 @@
       "sources": [
         {
           "path": "utils/telegram_authority.py",
-          "line": 116,
-          "end_line": 147
+          "line": 124,
+          "end_line": 155
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 327,
-          "end_line": 347
+          "line": 339,
+          "end_line": 359
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 379,
-          "end_line": 407
+          "line": 391,
+          "end_line": 419
         }
       ]
     },
@@ -576,6 +576,30 @@
       ]
     },
     {
+      "from": "config",
+      "to": "control",
+      "label": "Optional enrollment",
+      "variant": "security",
+      "detail": "One designated Linux authority generates a portable provider with a private HTTPS address, certificate and group enrollment key. Each producer creates a persistent account credential. The relay checks the resulting host identity before allowing commands or outbound events. Manual providers remain supported.",
+      "citations": [
+        {
+          "path": "utils/telegram_setup.py",
+          "line": 133,
+          "end_line": 210
+        },
+        {
+          "path": "utils/service_setup.py",
+          "line": 430,
+          "end_line": 441
+        },
+        {
+          "path": "utils/telegram_relay.py",
+          "line": 340,
+          "end_line": 355
+        }
+      ]
+    },
+    {
       "from": "runner",
       "to": "control",
       "label": "Pull and acknowledge",
@@ -594,8 +618,8 @@
         },
         {
           "path": "utils/telegram_relay.py",
-          "line": 489,
-          "end_line": 516
+          "line": 511,
+          "end_line": 537
         }
       ]
     },
@@ -607,8 +631,8 @@
       "citations": [
         {
           "path": "utils/telegram_authority.py",
-          "line": 246,
-          "end_line": 270
+          "line": 235,
+          "end_line": 283
         },
         {
           "path": "utils/stacking/worker_lifecycle.py",

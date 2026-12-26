@@ -80,7 +80,75 @@ cannot be repaired by a delivery protocol. Pending events are not automatically
 expired or purged. Confirmed receipts currently remain indefinitely; plan disk
 capacity and inspect it periodically.
 
-## Non-root Linux setup
+## One portable file for Linux producers
+
+Use this option for a new installation on a trusted private network. Every
+producer receives the same Telegram-only `.env`. A single designated authority
+generates its address, port, bot alias, TLS certificate and enrollment key.
+Identical credentials alone cannot elect an authority across isolated machines.
+No producer scans the network or promotes itself when the relay is unavailable.
+
+1. On the workstation, run the following once from the checkout containing the
+   private, mode 0600 source file. It stays unchanged. The export contains only
+   the bot token, numeric chat ID and shared-mode marker.
+
+   ```sh
+   venv/bin/python -m utils.telegram_setup export
+   ```
+
+2. Transfer `~/.config/ddos-telegram-seed/.env` securely to a fresh checkout
+   as `.env` on **one** designated Linux authority. Preserve mode 0600. Use
+   the same reviewed source on every host. Complete the cutover checks below
+   before starting any service. From the authority checkout run
+
+   ```sh
+   venv/bin/python -m utils.telegram_setup authority
+   make services-setup
+   venv/bin/python -m utils.telegram_relay control-status --state-dir "$HOME/.local/state/ddos-telegram-authority/relay"
+   ```
+
+   A positive private chat ID authorizes that user. For a group, append
+   `--user NUMERIC_USER_ID` to the authority command once per trusted sender.
+   An absent group allowlist blocks setup. The bootstrap needs OpenSSL and
+   exactly one active RFC 1918 IPv4 address. It selects an available port
+   once and records it. Verify the chosen address and port are stable and
+   reachable from the producers over the approved network. For ambiguous
+   interfaces, existing installations or fixed network policies use the
+   manual procedure below. Setup refuses to replace an existing configuration.
+   Check for a fresh successful poll before starting producers.
+
+3. Copy **only** the new
+   `${XDG_CONFIG_HOME:-$HOME/.config}/ddos-telegram/transfer/.env`
+   from the authority over a trusted channel to the checkout on each producer,
+   preserving mode 0600. Do not distribute the seed as the producer file,
+   the authority directory, its private key or a producer's state directory.
+   To run experiments on the authority too, use this same transfer file
+   in place of its checkout seed after preserving the seed privately.
+   Run the usual installation or repeat service setup from each checkout.
+
+   ```sh
+   make services-setup
+   venv/bin/python -m utils.telegram_delivery --env-file .env status
+   ```
+
+   Use the normal Make experiment targets. The first setup creates a private
+   account credential under `~/.local/state/ddos-telegram` keyed by machine
+   identity and UID. Subsequent runs reuse it. Portable queues use the home
+   state directory regardless of inherited XDG settings. Back up both identity
+   and queues. Restore missing state before retrying uncertain deliveries.
+
+The portable file grants bot access and enrollment for its configured chat.
+Any holder can create new producers, so distribute it only to trusted accounts.
+The relay verifies the private host credential and enrollment proof over TLS,
+and binds each session to that producer. Automatic sessions share a 512-active-session
+limit per bot. Use the manual option for independently revocable credentials.
+Plan coordinated renewal before the one-year certificate expires. To rotate
+the group key, pause producers, preserve journals, replace the enrollment
+key in the authority provider and all transfer copies together, reconcile
+boot provider fingerprints, and restart the roles deliberately. Keep the
+same endpoint and host identity to retain the existing producer namespace.
+
+## Manual non-root Linux setup
 
 These are user-side setup commands, not commands run automatically by experiments.
 They use placeholders; choose an already approved private network address and
