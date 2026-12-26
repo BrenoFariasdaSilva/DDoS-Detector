@@ -145,12 +145,13 @@ def roles(
 ) -> list[tuple[str, Path]]:
     """Discover or resume one owner. Launches use only the locally pinned result."""
     from utils.boot_registry import host_identity
-    from utils.service_setup import _private_text
+    from utils.service_setup import _private_text, telegram_settings
 
+    values = telegram_settings(values)
     if not MARKERS.issubset(values) or not values.get(REGISTRY) or values.get('DDOS_TELEGRAM_CONTROL_MODE') != 'shared':
         raise ValueError('incomplete first-start configuration')
     if set(values) - MARKERS != set(telegram_setup.seed(values)):
-        raise ValueError('first-start configuration must contain only Telegram seed and registry settings')
+        raise ValueError('first-start configuration conflicts with additional Telegram service settings')
     users = values[USERS].split(',')
     if not all(re.fullmatch('[1-9][0-9]{0,18}', user) for user in users):
         raise ValueError('group chats require an explicit sender allowlist')

@@ -66,6 +66,15 @@ def _provider(env_file: Path) -> dict[str, str]:
     return {name: value for name, value in parsed.items() if value is not None}
 
 
+def telegram_settings(values: dict[str, str]) -> dict[str, str]:
+    """Select the service namespace without changing a shared checkout environment."""
+    return {
+        key: value
+        for key, value in values.items()
+        if key.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')) or key in {'CHAT_ID', 'PTB_TIMEDELTA', 'XDG_STATE_HOME'}
+    }
+
+
 def provider_snapshot(path: Path) -> tuple[dict[str, str], dict[str, str]]:
     """Read immutable notification inputs without changing the calling thread's environment."""
     from utils.boot_registry import digest
@@ -91,11 +100,7 @@ def provider_snapshot(path: Path) -> tuple[dict[str, str], dict[str, str]]:
         identity = telegram_setup.identity_path()
         _private_text(identity)
         manifest[str(identity)] = digest(identity)
-    selected = {
-        key: value
-        for key, value in values.items()
-        if key.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')) or key in {'CHAT_ID', 'PTB_TIMEDELTA', 'XDG_STATE_HOME'}
-    }
+    selected = telegram_settings(values)
     selected[ENV_FILE_MARKER] = str(path)
     return selected, manifest
 

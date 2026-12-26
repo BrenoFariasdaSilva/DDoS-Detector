@@ -114,6 +114,12 @@ does not configure routing or firewalls.
    Mac to the checkout root as `.env` on each server. Preserve mode 0600.
    Every recipient has the bot token and can enroll machines. Never distribute
    the source checkout file, registry database, private key or Linux state.
+   Existing private server checkouts can keep unrelated assignments such as
+   `ZENODO_ACCESS_TOKEN` alongside the registration fields. Registration reads
+   only service settings and leaves the checkout file unchanged. Changing an
+   unrelated token does not require re-enrollment. Additional `TELEGRAM_*`,
+   `DDOS_TELEGRAM_*`, `PTB_TIMEDELTA` or `XDG_STATE_HOME` assignments in that
+   file still conflict with automatic registration. Keep the file mode 0600.
 
 3. On every Linux host, including the first, run
 
