@@ -199,3 +199,48 @@ def test_malformed_completed_metadata_is_a_cache_miss(inputs):
     row["attempts"] = []
     records[0].write_text(json.dumps(row))
     assert not _reusable(BadCheckpoint(), 100, False)
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_ugr_binary_requires_positive_evidence_even_with_benign_labels(inputs, configured):
+    paths, config, renders = inputs
+    for csv in (paths[2], paths[1] / "b.csv"):
+        csv.write_text(
+            csv.read_text().replace("Normal", "background").replace(",A,", ",blacklist,").replace("\nB,", "\nba,")
+        )
+    if configured:
+        config["dataset_descriptor"]["benign_labels"] = {"UGR-16": ["background"]}
+    run_group("UGR-16", paths, config, descriptor)
+    record = _read(paths[0], "binary")
+    assert record["outcome"] == "unavailable"
+    assert record["class_mapping"] == {}
+    assert record["observed_classes"] == ["ba", "background", "blacklist"]
+    assert "ground truth" in record["reason"]
+    assert renders == [{"background": 40, "blacklist": 20, "ba": 40}]
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+def test_multiclass_failure_keeps_verified_binary_decision(inputs, monkeypatch, reuse):
+    from utils.descriptor_summary import SamplingSummary
+
+    paths, config, _ = inputs
+    if reuse:
+        run_group("group", paths, config, descriptor)
+        next(paths[0].rglob("*_multiclass.png")).write_bytes(b"invalid")
+    original = descriptor.generate_tsne_plot
+    summary = SamplingSummary(paths[0].parent / "summary.csv")
+
+    def interrupt(logical, **kwargs):
+        if logical.stem.endswith("_multiclass"):
+            assert pd.read_csv(summary.path)["mode"].tolist() == ["binary"]
+            raise RuntimeError("second mode")
+        return original(logical, **kwargs)
+
+    monkeypatch.setattr(descriptor, "generate_tsne_plot", interrupt)
+    with pytest.raises(RuntimeError, match="second mode"):
+        with summary.track_failure("group", "pooled", "pooled") as decision:
+            run_group("group", paths, config, descriptor, decision=decision)
+    inventory = pd.read_csv(summary.path).set_index("mode")
+    assert inventory.outcome.to_dict() == {"binary": "reused" if reuse else "generated", "multiclass": "failed"}
+    assert inventory.loc["multiclass", "reason"] == "RuntimeError"
+    assert len(inventory) == 2

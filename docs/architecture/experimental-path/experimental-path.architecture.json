@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "018e191ea94a4af61b64579fe5be46872ba8bd98"
+      "revision": "67ab4a2347595027c0d2b214a830c432c49a5d3b"
     }
   },
   "layout": {
@@ -518,22 +518,22 @@
       "type": "backend",
       "label": "Dataset descriptor",
       "sublabel": "File and pooled samples",
-      "detail": "Reads configured CSVs using verified labels. If no rows survive, an optional projection retry excludes only fully missing predictors. Pooled modes share common numeric fields, record empty inputs and skip unsupported label counts. Supervised retries can keep verified files.",
+      "detail": "Streams cleaned files and optionally retries empty inputs without fully missing predictors. Pools common features by verified labels. Binary UGR-16 stays unavailable without ground truth. Multiclass requires three observed classes.",
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4760,
-          "end_line": 4815
+          "line": 4952,
+          "end_line": 4988
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2422,
-          "end_line": 2440
+          "line": 2487,
+          "end_line": 2502
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 61,
-          "end_line": 104
+          "line": 108,
+          "end_line": 146
         }
       ]
     },
@@ -541,23 +541,23 @@
       "id": "diagnostics",
       "type": "database",
       "label": "Descriptor reports",
-      "sublabel": "Plots and sampling audit",
-      "detail": "Tests minimum class quotas before selecting rows. Searches expand within row and memory limits. Each class must meet the 5% standardized variance error limit for both views. JSON explains skips and feature errors. A consolidated CSV inventories current decisions, including reused results.",
+      "sublabel": "Paired views and sampling audit",
+      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Probe smaller floors and grow the total to reduce distortion. Publish each verified decision before continuing.",
       "sources": [
         {
-          "path": "dataset_descriptor.py",
-          "line": 2320,
-          "end_line": 2357
+          "path": "utils/descriptor_sampling.py",
+          "line": 479,
+          "end_line": 543
         },
         {
-          "path": "utils/descriptor_sampling.py",
-          "line": 272,
-          "end_line": 311
+          "path": "dataset_descriptor.py",
+          "line": 2693,
+          "end_line": 2716
         },
         {
           "path": "utils/descriptor_summary.py",
-          "line": 36,
-          "end_line": 80
+          "line": 48,
+          "end_line": 79
         }
       ]
     }
@@ -903,8 +903,8 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 666,
-          "end_line": 691
+          "line": 667,
+          "end_line": 692
         }
       ],
       "detail": "After a worker exits, reconcile changed results against the run’s pending identities. Keep the original order for remaining work and reject lost commit evidence."
@@ -986,13 +986,13 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 607,
-          "end_line": 636
+          "line": 608,
+          "end_line": 637
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 774,
-          "end_line": 790
+          "line": 775,
+          "end_line": 792
         }
       ],
       "detail": "For elapsed-time scheduling with reusable combined splits, check the head and up to eight later slots. Only independent CPU fits qualify. Stop at PCA, LSTM or an ensemble group. Each phase still requires admission."
@@ -1172,39 +1172,39 @@
         {
           "path": "utils/descriptor_statistics.py",
           "line": 16,
-          "end_line": 50
+          "end_line": 49
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2462,
-          "end_line": 2498
+          "line": 2535,
+          "end_line": 2570
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 121,
-          "end_line": 141
+          "line": 61,
+          "end_line": 104
         }
       ]
     },
     {
       "from": "descriptor",
       "to": "diagnostics",
-      "label": "Save or reuse verified files",
+      "label": "Validate rows and paired plots",
       "citations": [
         {
           "path": "utils/descriptor_retry.py",
-          "line": 87,
-          "end_line": 136
+          "line": 25,
+          "end_line": 86
         },
         {
           "path": "utils/descriptor_groups.py",
           "line": 224,
-          "end_line": 271
+          "end_line": 292
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4795,
-          "end_line": 4815
+          "line": 2340,
+          "end_line": 2419
         }
       ]
     }

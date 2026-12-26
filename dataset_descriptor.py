@@ -117,6 +117,7 @@ import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
 from inspect import signature  # For inspecting function signatures and verifying generator objects
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from tempfile import TemporaryDirectory
 from pathlib import Path  # For handling file paths
 from PIL import Image  # For verifying image dimensions and upscaling if necessary
 from sklearn.manifold import TSNE  # For t-SNE dimensionality reduction
@@ -131,7 +132,8 @@ from utils.descriptor_checkpoint import FileCheckpoint
 from utils.descriptor_groups import run_group
 from utils.descriptor_neighbors import build_graph
 from utils.descriptor_retry import restore_file
-from utils.descriptor_sampling import sample_stream
+from utils.descriptor_sampling import _rank, sample_stream
+from utils.oom_restart import read_cgroup_paths
 from utils.descriptor_statistics import resolve_label, sampling_diagnostics, stream_statistics
 from utils.descriptor_summary import SamplingSummary
 from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record
@@ -2282,7 +2284,9 @@ def _use_sparse_graph(rows, perplexity):
     return rows >= 50_000 and int(3 * perplexity + 1) <= 256
 
 
-def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n_iter, random_state, jobs, interval):
+def generate_and_save_tsne_embeddings(
+    X, labels, base, output_dir, perplexity, n_iter, random_state, jobs, interval, *, constrained=False
+):
     """Use the identical validated sample for both projections."""
     names = []
     sparse = _use_sparse_graph(len(X), perplexity)
@@ -2302,7 +2306,10 @@ def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n
                 precomputed=sparse,
             )
         with _descriptor_stage(base, f"render-{dimension}D", interval):
-            render(embedded, labels, os.path.join(output_dir, name), f"t-SNE {dimension}D: {base}")
+            title = f"t-SNE {dimension}D: {base}"
+            if constrained:
+                title += "\nStratified sample • counts do not show prevalence"
+            render(embedded, labels, os.path.join(output_dir, name), title)
         names.append(name)
     return tuple(names)
 
@@ -2328,6 +2335,31 @@ def resolve_tsne_output_directory(filepath, output_dir, config):
         )  # Build the output path relative to the dataset's directory
     os.makedirs(output_dir, exist_ok=True)  # Create the output directory and any missing parents if they do not exist
     return output_dir  # Return the resolved and created output directory path
+
+
+def _descriptor_available():
+    """Bound host availability by visible unified cgroup limits, including parents."""
+    available = psutil.virtual_memory().available
+    root = Path("/sys/fs/cgroup")
+    for group in set(read_cgroup_paths() + [root]):
+        while group == root or root in group.parents:
+            try:
+                maximum = (group / "memory.max").read_text().strip()
+                if maximum != "max":
+                    current = int((group / "memory.current").read_text())
+                    # Sequential scans populate the page cache. Count only
+                    # clean inactive file pages as potentially reclaimable.
+                    try:
+                        stats = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+                        clean = int(stats["inactive_file"]) - int(stats["file_dirty"]) - int(stats["file_writeback"])
+                    except (OSError, KeyError, ValueError):
+                        clean = 0
+                    working = current - min(current, max(0, clean))
+                    available = min(available, max(0, int(maximum) - working))
+            except FileNotFoundError:
+                pass
+            group = group.parent
+    return available
 
 
 def _sample_limit(config, width, record):
@@ -2367,15 +2399,19 @@ def _sample_with_budget(batches, initial, seed, record, config, budget, width, p
             return None, None
         trial = dict(record)
         result = sample_stream(batches, initial, seed, trial, limit)
+        if result[0] is None and last_search and "best_candidate" in last_search:
+            previous = last_search["best_candidate"]
+            if "best_candidate" not in trial or _rank(previous) < _rank(trial["best_candidate"]):
+                trial.update(best_candidate=previous, allocation=previous["allocation"])
         last_search = trial
         tiers.append({"limit": limit, "attempts": trial["attempts"], "reason": trial.get("reason")})
         if result[0] is not None or limit >= upper or not trial["attempts"]:
             record.update(trial)
             record["search_tiers"] = tiers
             return result
-        lower = trial.get("minimum_sample_bound", 0)
+        lower = trial.get("coverage_bound", 0)
         if lower > upper:
-            trial["reason"] = f"Proportional quotas require at least {lower} rows, available limit={upper}"
+            trial["reason"] = f"Minimum class coverage requires at least {lower} rows, available limit={upper}"
             record.update(trial)
             record["search_tiers"] = tiers
             return result
@@ -2396,7 +2432,7 @@ class _DescriptorCSV:
         self.encoding = "utf-8"
         self.proc = psutil.Process()
         self.start_rss = self.proc.memory_info().rss
-        self.budget = min(section.get("descriptor_memory_mb", 24576) * 2**20, psutil.virtual_memory().available // 4)
+        self.budget = min(section.get("descriptor_memory_mb", 24576) * 2**20, _descriptor_available() // 4)
         self._check_pressure()
         try:
             header = pd.read_csv(self.path, nrows=0, encoding=self.encoding).columns
@@ -2425,7 +2461,7 @@ class _DescriptorCSV:
 
     def _check_pressure(self):
         used = self.proc.memory_info().rss - self.start_rss
-        available = psutil.virtual_memory().available
+        available = _descriptor_available()
         if self.budget < 64 * 2**20 or used > self.budget or available < 128 * 2**20:
             message = (
                 f"[DESCRIPTOR] memory pressure file={self.path} growth={used // 2**20}MiB "
@@ -2556,8 +2592,8 @@ def generate_tsne_plot(
     downsampling (if needed), computes 2D and 3D t-SNE embeddings, and saves both
     as PNG scatter plots with per-class coloring (if labels are detected).
 
-    Grow the initial target until proportional sampling meets the per-class
-    variance tolerance or the configured row limit.
+    Try proportional and constrained allocations within the row limit. Both
+    views must use the same verified rows.
 
     :param filepath: path to CSV file
     :param low_memory: whether to use low-memory mode when loading CSV
@@ -2595,6 +2631,17 @@ def generate_tsne_plot(
 
     def publish(status):
         record["status"] = status
+        if status == "skipped":
+            if "deferred_limit" in record:
+                record["outcome"] = "insufficient_memory"
+            elif record.get("best_candidate"):
+                record["outcome"] = "search_exhausted"
+            elif record.get("quota_infeasible") or record.get("reason", "").startswith("More classes"):
+                record["outcome"] = "insufficient_budget"
+            else:
+                record["outcome"] = "unavailable"
+        else:
+            record["outcome"] = "generated" if status == "completed" else status
         payload = json.dumps(record, indent=2, allow_nan=False) + "\n"
         atomic_write(metadata, lambda path: Path(path).write_text(payload, encoding="utf-8"))
         if report_info is not None:
@@ -2640,14 +2687,31 @@ def generate_tsne_plot(
             if stream is not None
             else min(
                 (config or {}).get("dataset_descriptor", {}).get("descriptor_memory_mb", 24576) * 2**20,
-                psutil.virtual_memory().available // 4,
+                _descriptor_available() // 4,
             )
         )
         # The pinned stubs describe the generator before its contextmanager decorator.
-        with cast(ContextManager[None], sklearn.config_context(working_memory=max(1, workspace // (16 * 2**20)))):
+        with (
+            cast(ContextManager[None], sklearn.config_context(working_memory=max(1, workspace // (16 * 2**20)))),
+            TemporaryDirectory(dir=directory) as staging,
+        ):
             names = generate_and_save_tsne_embeddings(
-                X, labels, base, directory, perplexity, n_iter, random_state, options["tsne_jobs"], interval
+                X,
+                labels,
+                base,
+                staging,
+                perplexity,
+                n_iter,
+                random_state,
+                options["tsne_jobs"],
+                interval,
+                constrained=record.get("allocation") == "constrained",
             )
+            # The completed JSON is the commit marker. A failed second render cannot
+            # mix new and old views. An interruption during replacement leaves "fitting".
+            record["plot_sha256"] = {name: file_sha256(Path(staging) / name) for name in names}
+            for name in names:
+                (Path(staging) / name).replace(directory / name)
         record["plots"] = names
         publish("completed")
         return names
@@ -4235,15 +4299,25 @@ def _descriptor_report_identity(config, input_files, output, low_memory, manifes
 
 
 def generate_dataset_report(
-    input_path, file_extension=".csv", low_memory=None, output_filename: str | None = None, config: dict | None = None
+    input_path,
+    file_extension=".csv",
+    low_memory=None,
+    output_filename: str | None = None,
+    config: dict | None = None,
+    *,
+    decision=None,
 ):
     """Reuse only a complete report bundle with matching source bytes and settings."""
     if os.environ.get(SUPERVISED_ENV) != "1":
-        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+        return _generate_dataset_report_unlocked(
+            input_path, file_extension, low_memory, output_filename, config, decision=decision
+        )
     cfg = config or get_default_config()
     files, base_dir = collect_report_input_files(input_path, file_extension, cfg)
     if not files:
-        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+        return _generate_dataset_report_unlocked(
+            input_path, file_extension, low_memory, output_filename, config, decision=decision
+        )
     name = resolve_output_filename(output_filename, cfg)
     report = Path(base_dir) / cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description") / name
     with output_lock(report):
@@ -4258,10 +4332,16 @@ def generate_dataset_report(
                 print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
             else:
                 print(f"[DESCRIPTOR] Reusing completed dataset report: {report}")
+            if decision is not None:
+                directory = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
+                for source in map(Path, files):
+                    decision(
+                        source, metadata=source.parent / directory / f"TSNE_sampling_{source.stem}.json", reused=True
+                    )
             return True
         artifacts: list[Path | None] = []
         success = _generate_dataset_report_unlocked(
-            input_path, file_extension, low_memory, output_filename, cfg, artifacts, manifest
+            input_path, file_extension, low_memory, output_filename, cfg, artifacts, manifest, decision
         )
         if success:
             with _descriptor_stage(input_path, "verify-outputs", interval):
@@ -4284,6 +4364,7 @@ def _generate_dataset_report_unlocked(
     config: dict | None = None,
     artifacts: list[Path | None] | None = None,
     manifest=None,
+    decision=None,
 ):
     """
     Generate a CSV report for the specified input path.
@@ -4373,6 +4454,8 @@ def _generate_dataset_report_unlocked(
 
             interval = _tsne_options(cfg)["tsne_heartbeat_seconds"]
             source = Path(filepath)
+            if decision is not None:
+                decision(source)
             plot_dir = source.parent / cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
             with _descriptor_stage(display_path, "verify-file", interval):
                 if manifest is None:
@@ -4400,6 +4483,8 @@ def _generate_dataset_report_unlocked(
                     else None
                 )
             if restored is not None:
+                if decision is not None:
+                    decision(source, metadata=checkpoint.metadata, reused=True)
                 info, metrics = restored
                 print(f"[DESCRIPTOR] Reusing verified file {file_basename}", flush=True)
                 report_rows.append(info)
@@ -4437,6 +4522,8 @@ def _generate_dataset_report_unlocked(
                             raise RuntimeError(f"Input changed during descriptor scan: {source}")
                         if checkpoint.save(info, metrics):
                             print(f"[DESCRIPTOR] Checkpoint saved {file_basename}", flush=True)
+            if decision is not None:
+                decision(source, metadata=checkpoint.metadata)
             report_rows.append(info)
             preprocessing_metrics.extend(metrics)
 
@@ -4834,6 +4921,8 @@ def main():
         )  # Resolve output CSV suffix from config
 
         summary = SamplingSummary(Path(runtime["results_dir"]) / "TSNE_sampling_summary.csv")
+        # Never present a previous run's successes after an interrupted restart.
+        summary.publish()
         for dataset_name, paths in datasets.items():  # Iterate over configured dataset entries
             dataset_name = str(dataset_name).strip()  # Normalize dataset name by removing leading/trailing spaces
             verbose_output(
@@ -4860,9 +4949,15 @@ def main():
                     summary.unavailable(dataset_name, dir_path, "Missing input path")
                     continue  # Skip non-existing paths without aborting the full run
 
-                success = generate_dataset_report(
-                    dir_path, file_extension=".csv", low_memory=low_memory, output_filename=None, config=effective
-                )  # Generate dataset report for this path
+                with summary.track_failure(dataset_name, dir_path) as decision:
+                    success = generate_dataset_report(
+                        dir_path,
+                        file_extension=".csv",
+                        low_memory=low_memory,
+                        output_filename=None,
+                        config=effective,
+                        decision=decision,
+                    )
                 if not success:  # Verify whether report generation succeeded
                     complete = False
                     summary.unavailable(dataset_name, dir_path, "Report unavailable")
@@ -4871,8 +4966,6 @@ def main():
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
                     )  # Report failure for this path
                 else:  # Report generation succeeded
-                    files, _ = collect_report_input_files(dir_path, ".csv", effective)
-                    summary.files(dataset_name, files, effective)
                     print(
                         f"{BackgroundColors.GREEN}Report saved for"
                         f" {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} ->"
@@ -4880,17 +4973,18 @@ def main():
                     )  # Confirm successful report save
 
             if paths and effective["dataset_descriptor"].get("dataset_tsne", True):
-                records = run_group(
-                    dataset_name,
-                    [str(path).strip() for path in paths],
-                    effective,
-                    sys.modules[__name__],
-                    complete=complete,
-                )
+                with summary.track_failure(dataset_name, "pooled", mode="pooled") as decision:
+                    records = run_group(
+                        dataset_name,
+                        [str(path).strip() for path in paths],
+                        effective,
+                        sys.modules[__name__],
+                        complete=complete,
+                        decision=decision,
+                    )
                 if not records:
-                    summary.unavailable(dataset_name, "pooled", "Incomplete dataset inputs")
-                for metadata in records:
-                    summary.add(dataset_name, metadata)
+                    for mode in ("binary", "multiclass"):
+                        summary.unavailable(dataset_name, "pooled", "Incomplete dataset inputs", mode)
             summary.publish()
 
         if (

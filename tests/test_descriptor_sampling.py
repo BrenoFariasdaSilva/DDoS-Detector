@@ -66,10 +66,10 @@ def test_extreme_outside_random_pool_is_available():
 
 def test_rejects_dropped_class_and_unrepresentable_extreme():
     frame = pd.DataFrame({"x": [0.0] * 999 + [1.0]})
-    for labels in (None, pd.Series(["a"] * 999 + ["b"])):
+    for labels in (None, pd.Series(["a"] * 1000)):
         record: dict[str, Any] = {}
         assert sample_stream(_batches(frame, labels), 40, 2, record, 63) == (None, None)
-        assert [a["size"] for a in record["attempts"]] == [40, 63]
+        assert [a["size"] for a in record["attempts"]] == [40, 63, 40, 63]
         assert "95%" in record["reason"]
         assert record["selected"] == 0
         assert not record["attempts"][-1]["classes"][-1]["passed"]
@@ -166,15 +166,20 @@ def test_nonconstant_rare_class_requires_two_rows_before_second_scan():
         yield frame, labels
 
     record: dict[str, Any] = {}
-    assert sample_stream(batches, 2000, 42, record, 7000) == (None, None)
+    assert sample_stream(batches, 2, 42, {}, 2) == (None, None)
     assert calls == [1]
+    sample, groups = sample_stream(batches, 2000, 42, record, 7000)
+    assert calls == [1, 1, 1]
+    assert len(sample) == 2000 and sum(groups == "rare") == 2
+    assert record["allocation"] == "constrained"
+    assert all(c["passed"] for c in record["attempts"][-1]["classes"])
     assert record["quota_infeasible"]
     assert record["minimum_sample_bound"] == 7500
     rare = record["quota_bounds"][1]
     assert rare["minimum_rows"] == 2 and rare["maximum_rows"] == 1
-    assert record["attempts"][-1]["quota_only"]
-    assert record["attempts"][-1]["classes"][0]["reason"] == "not tested"
-    assert record["attempts"][-1]["classes"][1]["relative_error"] == 1
+    assert record["attempts"][1]["quota_only"]
+    assert record["attempts"][1]["classes"][0]["reason"] == "not tested"
+    assert record["attempts"][1]["classes"][1]["relative_error"] == 1
     json.dumps(record, allow_nan=False)
 
 
@@ -210,3 +215,49 @@ def test_heavy_tailed_feature_quantiles_and_component_diagnostics():
         column = int(entry["feature"])
         assert entry["expected"] == pytest.approx(1)
         assert entry["observed"] == pytest.approx(sample[column].var(ddof=0) / frame[column].var(ddof=0))
+
+
+def test_boundary_and_nonmonotone_ranking():
+    from types import SimpleNamespace
+
+    from utils.descriptor_sampling import _rank, _verify
+
+    # Population variance 20, selected variance 19 exactly from integer rows.
+    pool = SimpleNamespace(rows=np.array([[-6.0], [6.0], [-2.0], [2.0], [-6.0], [6.0], [0.0], [0.0]]))
+    stats = SimpleNamespace(n_samples_seen_=16, mean_=np.zeros(1), var_=np.array([20.0]))
+    result = _verify(pool, np.arange(8), stats, np.ones(1), ["x"])
+    assert result["relative_error"] == 0.05 and result["passed"]
+    stats.var_[0] += 1e-6
+    assert not _verify(pool, np.arange(8), stats, np.ones(1), ["x"])["passed"]
+
+    def score(error, deviation, size):
+        return _rank(dict(classes=[dict(relative_error=error)], total_variation=deviation, size=size))
+
+    assert score(0.06, 0.1, 90) < score(0.07, 0, 100)
+    assert score(0.06, 0, 100) < score(0.06, 0.1, 90)
+    assert score(0.06, 0, 90) < score(0.06, 0, 100)
+
+
+def test_constrained_coverage_exact_budget_and_replay():
+    labels = pd.Series(["bulk"] * 10000 + [f"rare{i}" for i in range(30)])
+    frame = pd.DataFrame({"x": np.zeros(len(labels))})
+    assert sample_stream(_batches(frame, labels), 30, 42, {}, 30) == (None, None)
+    audits: list[dict] = []
+    for chunk in (513, 11000):
+        audit: dict = {}
+        rows, groups = sample_stream(_batches(frame, labels, chunk), 31, 42, audit, 31)
+        assert len(rows) == groups.nunique() == 31
+        assert audit["quota_infeasible"] and audit["coverage_bound"] == 31
+        assert audit["allocation"] == "constrained"
+        audits.append(audit)
+    assert audits[0] == audits[1]
+
+
+def test_grow_total_before_displacing_a_passing_class():
+    frame = pd.DataFrame({"x": np.r_[np.arange(1000) % 100 == 0, np.zeros(1001)]})
+    labels = pd.Series(["a"] * 1000 + ["b"] * 1000 + ["c"])
+    audit: dict = {}
+    sample, groups = sample_stream(_batches(frame, labels), 100, 42, audit, 320)
+    assert len(sample) == 200
+    assert groups.value_counts().to_dict() == {"a": 100, "b": 99, "c": 1}
+    assert audit["best_candidate"]["total_variation"] < 0.005

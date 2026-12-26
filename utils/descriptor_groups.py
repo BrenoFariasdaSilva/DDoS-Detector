@@ -107,7 +107,13 @@ class _Group:
 
     def prepare(self, mode):
         benign = self.config["dataset_descriptor"].get("benign_labels", {}).get(self.name)
-        self.mapping, reason = _mapping(sorted(self.classes), mode, benign)
+        if mode == "binary" and re.sub("[^a-z0-9]", "", self.name.casefold()) == "ugr16":
+            # The background and blacklist categories alone cannot establish ground
+            # truth. A benign allowlist would classify every unknown row as attack.
+            self.mapping = {}
+            reason = "UGR-16 requires verified binary ground truth for every category. benign_labels alone is unsafe"
+        else:
+            self.mapping, reason = _mapping(sorted(self.classes), mode, benign)
         self.details = dict(
             dataset=self.name,
             mode=mode,
@@ -115,6 +121,7 @@ class _Group:
             excluded_empty_inputs=self.excluded,
             excluded_empty_predictors=self.excluded_predictors,
             class_mapping=self.mapping,
+            observed_classes=sorted(self.classes),
             workspace_bytes=self.budget,
             targets=[s.label for s in self.streams],
             features=self.features,
@@ -159,7 +166,7 @@ def _reusable(cache, ceiling, retry):
         return False
 
 
-def run_group(name, paths, config, descriptor, *, complete=True):
+def run_group(name, paths, config, descriptor, *, complete=True, decision=None):
     """Produce one independently sampled pair per supported class scheme."""
     files = _sources(paths, config, descriptor) if complete else []
     first = Path(paths[0]).resolve()
@@ -214,10 +221,14 @@ def run_group(name, paths, config, descriptor, *, complete=True):
         identity = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()
         for mode in modes:
             logical = directory / f"{slug}_{mode}.csv"
+            if decision is not None:
+                decision(logical, mode)
             cache = FileCheckpoint(logical, directory / "group", identity, directory)
             records.append(cache.metadata)
             if _reusable(cache, options["tsne_max_samples"], retry):
                 verify_inputs()
+                if decision is not None:
+                    decision(logical, mode, metadata=cache.metadata, reused=True)
                 print(f"[DESCRIPTOR] Reusing verified {mode} dataset projection for {name}", flush=True)
                 continue
             if group is None:
@@ -234,6 +245,11 @@ def run_group(name, paths, config, descriptor, *, complete=True):
                         source=str(logical),
                         implementation_sha256=code_digest,
                         status="skipped",
+                        outcome=(
+                            "not_applicable"
+                            if not group.reason and len(group.classes) < (3 if mode == "multiclass" else 2)
+                            else "unavailable"
+                        ),
                         reason=reason,
                         selected=0,
                         attempts=[],
@@ -259,6 +275,10 @@ def run_group(name, paths, config, descriptor, *, complete=True):
                         report_info=info,
                     )
                 verify_inputs()
+                # Publish metadata last. Retire the prior completion marker before
+                # either view changes, including during a transition to skipped.
+                if cache.metadata.is_file():
+                    cache.metadata.replace(cache.metadata.with_suffix(".json.previous"))
                 for plot in cache.plots:
                     if info["t-SNE Status"] == "completed":
                         (Path(staging) / plot.name).replace(plot)
@@ -268,4 +288,6 @@ def run_group(name, paths, config, descriptor, *, complete=True):
                 (Path(staging) / cache.metadata.name).replace(cache.metadata)
                 if not cache.save(info, []):
                     raise RuntimeError("Dataset projection artifacts incomplete")
+                if decision is not None:
+                    decision(logical, mode, metadata=cache.metadata)
     return records

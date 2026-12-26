@@ -48,6 +48,11 @@ class FileCheckpoint:
                 raise ValueError("Incorrect plot names")
             for path in self.plots:
                 artifacts[path.name] = file_sha256(path)
+                if (
+                    record.get("algorithm") == "adaptive-v2"
+                    and artifacts[path.name] != record["plot_sha256"][path.name]
+                ):
+                    raise ValueError("Plot does not match the accepted sample record")
         elif tuple(info["t-SNE Plot"]) != (None, None) or any(p.exists() or p.is_symlink() for p in self.plots):
             raise ValueError("Stale plots for skipped input")
         return artifacts

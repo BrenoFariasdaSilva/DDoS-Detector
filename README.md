@@ -173,7 +173,7 @@ See [Stacking training augmentation](#stacking-training-augmentation) for the or
 
 ## Features/Capabilities
 
-- **Dataset engineering** includes tabular conversion, optional PCAP and STATS ingestion, dataset profiles, t-SNE plots and compatibility reports. [Check the four output formats and reader limitations](docs/dataset-compatibility.md).
+- **Dataset engineering** includes tabular conversion, optional PCAP and STATS ingestion, dataset profiles, [t-SNE plots](docs/descriptor-sampling.md) and compatibility reports. [Check the four output formats and reader limitations](docs/dataset-compatibility.md).
 - **Feature selection:** Full features, PCA, RFE, Genetic Algorithm (GA), Extra Trees and explicit feature lists.
 - **Hyperparameter optimization (HPO):** Feature-set-aware grid search and default-versus-optimized classifier evaluation. See [HPO configuration](config.yaml.example).
 - **AutoML and stacking:** Optuna-based model and ensemble search; out-of-fold stacking with a default Random Forest meta-estimator and SVM excluded from base estimators.
