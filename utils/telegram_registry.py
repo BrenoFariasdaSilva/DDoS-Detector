@@ -16,12 +16,13 @@ import sqlite3
 import ssl
 import tempfile
 from typing import Any, cast
-from urllib.parse import urlsplit
 
 from utils import telegram_election as election
 from utils import telegram_setup as setup
 from utils import telegram_queue
 from utils.telegram_relay import BoundedTLSServer
+
+CHECKOUT_ENV = Path(__file__).resolve().parents[1] / '.env'
 
 
 def _database(directory: Path) -> sqlite3.Connection:
@@ -64,17 +65,17 @@ def prepare(directory: Path, values: dict[str, str], users: list[str]) -> None:
 class Registry(BoundedTLSServer):
     """Serialize claims in SQLite across concurrent private listeners."""
 
-    def __init__(self, address: tuple[str, int], directory: Path):
+    def __init__(self, address: tuple[str, int], directory: Path, values: dict[str, str]):
         """Load the private server key and validate the existing database before listening."""
-        from utils.service_setup import _provider
-
         self.directory = directory
-        self.values = _provider(directory / '.env')
+        self.values = values
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(directory / 'relay.crt', directory / 'relay.key', password=lambda: '')
         with closing(_database(directory)) as db:
-            db.execute('SELECT record FROM owner').fetchone()
+            owner = db.execute('SELECT record FROM owner').fetchone()
+            if owner is not None:
+                election._decode(values, owner[0])
         super().__init__(address, Handler, self.context)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
@@ -149,14 +150,18 @@ def serve(directory: Path) -> None:
     """Listen only on the saved private interfaces currently present on this Mac."""
     from utils.service_setup import _provider
 
-    values = _provider(directory / '.env')
+    values = election.registration_settings(_provider(CHECKOUT_ENV))
+    certificate = ssl.PEM_cert_to_DER_cert((directory / 'relay.crt').read_text())
+    if base64.b64decode(values[election.CERT], validate=True) != certificate:
+        raise ValueError('checkout certificate differs from the prepared registry')
+    if not re.fullmatch('[a-f0-9]{64}', values[election.ACCESS]):
+        raise ValueError('invalid registry credential')
     available = setup.private_addresses()
     with ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
-        for endpoint in values[election.REGISTRY].split(','):
-            origin = urlsplit(endpoint)
-            if origin.hostname and origin.hostname in available and origin.port:
-                server = stack.enter_context(Registry((origin.hostname, origin.port), directory))
+        for host, port in election.registry_addresses(values):
+            if host in available:
+                server = stack.enter_context(Registry((host, port), directory, values))
                 selector.register(server, selectors.EVENT_READ, server)
         if not selector.get_map():
             raise ValueError('no prepared private address available')
@@ -178,8 +183,11 @@ def main() -> int:
     directory = Path.home() / '.config' / 'ddos-telegram-registration'
     try:
         if args.action == 'prepare':
-            prepare(directory, _provider(Path.cwd() / '.env'), args.user)
-            print('Prepared ~/.config/ddos-telegram-registration/.env. No service started.')
+            prepare(directory, _provider(CHECKOUT_ENV), args.user)
+            print(
+                'Merge the Telegram settings from ~/.config/ddos-telegram-registration/.env into the checkout .env'
+                ' before serving.'
+            )
         else:
             serve(directory)
     except KeyboardInterrupt:

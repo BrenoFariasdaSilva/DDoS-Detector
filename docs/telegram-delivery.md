@@ -103,6 +103,14 @@ does not configure routing or firewalls.
    currently active private IPv4 addresses, a random port, a TLS certificate
    and an access credential. It refuses to replace an existing registry.
 
+   Merge the seven generated Telegram assignments from
+   `~/.config/ddos-telegram-registration/.env` into the Mac checkout's
+   private `.env` once. Replace matching assignments and preserve unrelated
+   settings. This generated file is a transfer copy only. Existing installations
+   with all seven settings in the checkout can go directly to step 2.
+   If only the transfer copy has the settings, merge them before upgrading.
+   Never repeat preparation to recover missing credentials.
+
 2. **For each batch of new hosts**, run this in the foreground on the Mac
    and keep it open through setup
 
@@ -110,8 +118,14 @@ does not configure routing or firewalls.
    venv/bin/python -m utils.telegram_registry serve
    ```
 
-   Securely copy only `~/.config/ddos-telegram-registration/.env` from the
-   Mac to the checkout root as `.env` on each server. Preserve mode 0600.
+   The registry reads the checkout `.env` once at startup. It never reads
+   the transfer copy. Keep `relay.crt`, `relay.key` and `registry.sqlite3` in
+   `~/.config/ddos-telegram-registration/`. A mismatched certificate or an
+   existing claim that cannot be authenticated blocks startup.
+
+   Securely provision only the seven matching Telegram assignments in each
+   server checkout's private `.env`. Use the transfer copy only if current.
+   No copy is required for servers already configured. Preserve mode 0600.
    Every recipient has the bot token and can enroll machines. Never distribute
    the source checkout file, registry database, private key or Linux state.
    Existing private server checkouts can keep unrelated assignments such as
