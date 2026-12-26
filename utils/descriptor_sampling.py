@@ -1,7 +1,9 @@
 """Bounded, replayable sampling against complete cleaned population moments."""
 
+import base64
 import hashlib
 import random
+import zlib
 
 import numpy as np
 import pandas as pd
@@ -214,7 +216,7 @@ def _targeted_pairs(pool, chosen, spare, stats, column, residual):
     return np.repeat(outgoing, k), np.concatenate(incoming)
 
 
-def _choose(pool, size, stats, scale, rng, *, targeted):
+def _choose(pool, size, stats, scale, rng, *, targeted, jitter=False):
     """Stratify by squared radius, then improve errors via bounded row swaps.
 
     Optimize only within a class. Each trial is a one-for-one swap, leaving
@@ -225,6 +227,10 @@ def _choose(pool, size, stats, scale, rng, *, targeted):
     if size == stats.n_samples_seen_:
         return np.arange(size)
     chosen = pool.order[(2 * np.arange(size) + 1) * len(pool.order) // (2 * size)]
+    if jitter:
+        # One independent draw per disjoint energy stratum, without replacement.
+        edges = np.arange(size + 1) * len(pool.order) // size
+        chosen = pool.order[rng.integers(edges[:-1], edges[1:])]
     expected = stats.var_ / scale
     total = expected.sum()
     if total > 0 and size > 1:
@@ -283,13 +289,15 @@ def _verify(pool, chosen, stats, scale, columns):
     difference = np.abs(observed - expected)
     total = expected.sum()
     loss = difference.sum()
+    shift = float(np.linalg.norm((sample.mean_ - stats.mean_) / np.sqrt(scale)))
     if loss == 0:
-        return dict(relative_error=0.0, passed=True)
+        return dict(relative_error=0.0, passed=True, mean_shift=shift)
     error = float(loss / total) if total > 0 else None
     if error is not None and not np.isfinite(error):
         error = None
     i = int(difference.argmax())
     result = dict(
+        mean_shift=shift,
         relative_error=error,
         passed=error is not None and error <= 0.05,
         limiting_feature=str(columns[i]),
@@ -311,35 +319,96 @@ def _verify(pool, chosen, stats, scale, columns):
     return result
 
 
-def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
+def _constrained(counts, floors, target):
+    """Freeze underrepresented classes and reapportion seats among the rest."""
+    remaining = dict(counts)
+    fixed: dict = {}
+    while remaining:
+        quotas = _quotas(remaining, target - sum(fixed.values()))
+        deficient = [k for k in remaining if quotas[k] < floors[k]]
+        if not deficient:
+            return {**fixed, **quotas}
+        for k in deficient:
+            fixed[k] = floors[k]
+            del remaining[k]
+    return fixed
+
+
+def _rank(attempt):
+    errors = [c["relative_error"] for c in attempt["classes"]]
+    return (
+        max((float("inf") if e is None else e for e in errors)),
+        attempt["total_variation"],
+        attempt["size"],
+    )
+
+
+def _measure(record, counts, picks, checks):
+    n = sum(counts.values())
+    size = sum(map(len, picks.values()))
+    proportional = _quotas(counts, size)
+    method = "proportional" if all(len(picks[k]) == proportional[k] for k in counts) else "constrained"
+    classes = []
+    for k, check in zip(counts, checks):
+        share = len(picks[k]) / size
+        classes.append(
+            dict(
+                check,
+                quota=len(picks[k]),
+                population_share=counts[k] / n,
+                sample_share=share,
+                share_deviation=share - counts[k] / n,
+            )
+        )
+    attempt = dict(
+        size=size,
+        classes=classes,
+        allocation=method,
+        total_variation=sum(abs(c["share_deviation"]) for c in classes) / 2,
+    )
+    record["attempts"].append(attempt)
+    passed = all(c["passed"] for c in classes)
+    if passed or "best_candidate" not in record or _rank(attempt) < _rank(record["best_candidate"]):
+        record.update(best_candidate=attempt, allocation=method)
+    return passed
+
+
+def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed, record):
     """Probe classes independently. Re-test each actual, integer global allocation."""
     n = sum(counts.values())
     cache: dict = {key: {} for key in counts}
     seeds = {key: int(v) for key, v in zip(counts, np.random.default_rng(seed).bit_generator.random_raw(len(counts)))}
 
-    def trial(key, size):
-        if size not in cache[key]:
+    refined = set()
+
+    def trial(key, size, refine=False):
+        refine = refine and (key, size) not in refined
+        if refine:
+            refined.add((key, size))
+        if size not in cache[key] or (refine and not cache[key][size][1]["passed"]):
             pool = pools[key]
             # Quantile swaps and seeded random swaps can settle in different
             # local minima. Retain the better measured result for each quota.
-            best_error = np.inf
-            for targeted in (True, False):
-                rng = np.random.default_rng([seeds[key], size])
-                indices = _choose(pool, size, stats[key], scale, rng, targeted=targeted)
+            best_score = (np.inf, np.inf)
+            for variant in range(4 if refine else 2):
+                targeted = variant != 1
+                rng = np.random.default_rng([seeds[key], size] + ([variant] if variant >= 2 else []))
+                indices = _choose(pool, size, stats[key], scale, rng, targeted=targeted, jitter=variant >= 2)
                 indices = indices[np.argsort(pool.positions[indices])]
                 check = _verify(pool, indices, stats[key], scale, columns)
                 error = check["relative_error"]
-                if targeted or error is not None and error < best_error:
+                score = (error if error is not None else np.inf, check.get("mean_shift", 0.0))
+                if variant == 0 or score < best_score:
                     chosen, result = indices, check
-                    best_error = error if error is not None else np.inf
+                    best_score = score
                 if check["passed"] or size <= 1:
                     break
             label = None if key is None else str(key)
             cache[key][size] = (chosen, dict(label=label, population=counts[key], selected=size, **result))
         return cache[key][size]
 
-    targets = [target]
-    while targets[-1] < limit:
+    targets = [] if record["quota_infeasible"] else [target]
+    while targets and targets[-1] < limit:
         targets.append(min(2 * targets[-1], limit))
     ladder = [_quotas(counts, size) for size in targets]
     record["class_search"] = []
@@ -383,11 +452,11 @@ def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
             if left + increase < right:
                 extra.add(left + increase)
                 break
-    for size in sorted(set(targets + [min(proposal, limit)]) | extra):
+    for size in sorted(set(targets + [min(proposal, limit)]) | extra) if targets else []:
         print(f"[t-SNE] candidate={size}/{n} limit={limit}", flush=True)
         picks = {}
         classes: list[dict] = []
-        record["attempts"].append({"size": size, "classes": classes})
+
         for key, quota in _quotas(counts, size).items():
             picks[key], check = trial(key, quota)
             classes.append(check)
@@ -398,8 +467,57 @@ def _search(counts, pools, stats, scale, columns, target, limit, seed, record):
                 f"pass={check['passed']} limiting_feature={check.get('limiting_feature')!r}",
                 flush=True,
             )
-        if all(c["passed"] for c in classes):
+        if _measure(record, counts, picks, classes):
             return picks
+
+    # Start again at the requested size. Grow only failing floors, keeping
+    # successful classes near their population shares. A final round at the
+    # cap also tries independent stratified starts for majority failures.
+    for k, pool in reserves.items():
+        pool.prepare(np.random.default_rng(seeds[k]), stats[k].mean_, scale)
+        pools[k] = pool
+        cache[k].clear()
+    capacity = {k: min(counts[k], len(pools[k].order)) for k in counts}
+    start = max(record["coverage_bound"], min(limit, record["search_start"]))
+    for size in sorted({start, limit}):
+        floors = {k: b["minimum_rows"] for k, b in zip(counts, record["quota_bounds"])}
+        for step in range(9):
+            quotas = _constrained(counts, floors, size)
+            if any(q > capacity[k] for k, q in quotas.items()):
+                break
+            checks = []
+            picks = {}
+            for k in counts:
+                picks[k], check = trial(k, quotas[k], True)
+                checks.append(check)
+            print(f"[t-SNE] adaptive candidate={size} round={step} limit={limit}", flush=True)
+            if _measure(record, counts, picks, checks):
+                return picks
+            failing = [k for k, c in zip(counts, checks) if not c["passed"] and quotas[k] < capacity[k]]
+            if not failing or len(counts) == 1:
+                break
+            failing.sort(key=lambda k: cache[k][quotas[k]][1]["relative_error"] or np.inf, reverse=True)
+            free = size - sum(floors.values())
+            changed = False
+            for k in failing:
+                # Double coverage, or census when only a small remainder
+                # would be left. Preserve every other class minimum.
+                q = quotas[k]
+                goal = counts[k] if counts[k] <= 3 * q else 2 * q
+                feature = cache[k][q][1].get("limiting_index")
+                if feature is not None and stats[k].var_[feature] > 0:
+                    period = 1 + pools[k].peak[feature] / stats[k].var_[feature]
+                    if np.isfinite(period) and period >= 2:
+                        aligned = round((int(q // period) + 1) * period)
+                        if q < aligned <= capacity[k]:
+                            goal = aligned
+                new = min(capacity[k], goal, floors[k] + free)
+                if new > q:
+                    free -= new - floors[k]
+                    floors[k] = new
+                    changed = True
+            if not changed:
+                break
     return None
 
 
@@ -430,6 +548,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
     seed = int(seed)
     record.update(
         attempts=[],
+        algorithm="adaptive-v2",
         selected=0,
         population=0,
         seed=seed,
@@ -472,13 +591,25 @@ def sample_stream(batches, initial, seed, record, max_rows):
     scale = np.where(overall.var_ > 0, overall.var_, 1.0)
     target = min(limit, max(initial, len(stats)))
     lower = _quota_bounds(counts, stats, limit, record)
+    coverage = sum(b["minimum_rows"] for b in record["quota_bounds"])
+    record.update(coverage_bound=coverage, search_start=target)
     if lower > limit:
         _reject_quotas(counts, target, limit, record)
-        return None, None
+        if coverage > limit:
+            record["reason"] = f"95% requires minimum class coverage of {coverage} rows, limit={limit}"
+            return None, None
+        record.pop("reason")
     target = max(target, lower)
     random_rows = random.Random(seed)
     rng = np.random.default_rng(seed)
     pools = {k: _Pool(count, (count * limit + n - 1) // n, len(columns), random_rows) for k, count in counts.items()}
+    # Reserve at most one additional tier across all minority classes.
+    # Keep the original random draws for the proportional fast path.
+    reserves = {}
+    for k, count in counts.items():
+        if len(pools[k].rows) < min(count, limit // len(counts)):
+            quota = min(count, limit // len(counts))
+            reserves[k] = _Pool(count, (quota + 2) // 3, len(columns), random_rows)
     print(f"[t-SNE] Streaming candidates population={n} limit={limit}", flush=True)
     offset = 0
     for frame, labels in _fixed_batches(batches):
@@ -491,6 +622,8 @@ def sample_stream(batches, initial, seed, record, max_rows):
             if key not in pools:
                 raise ValueError("Population changed between t-SNE passes")
             pools[key].add(values[rows], rows + offset, stats[key], scale)
+            if key in reserves:
+                reserves[key].add(values[rows], rows + offset, stats[key], scale)
         offset += len(frame)
     if any(a.digest() != b.digest() for a, b in zip(first, second)):
         raise ValueError("Population changed between t-SNE passes")
@@ -499,17 +632,20 @@ def sample_stream(batches, initial, seed, record, max_rows):
             raise ValueError("Population changed between t-SNE passes")
         pool.prepare(rng, stats[key].mean_, scale)
 
-    picks = _search(counts, pools, stats, scale, columns.map(str), target, limit, seed, record)
+    picks = _search(counts, pools, reserves, stats, scale, columns.map(str), target, limit, seed, record)
     if picks is None:
-        record["reason"] = "No tested proportional sample met 95% for every class within the row limit"
+        record["reason"] = "No tested sample met 95% for every class within the row limit"
         return None, None
     target = sum(map(len, picks.values()))
-    if target > limit or {k: len(idx) for k, idx in picks.items()} != _quotas(counts, target):
-        raise RuntimeError("Invalid proportional sample")
+    if target > limit or set(picks) != set(counts) or not all(map(len, picks.values())):
+        raise RuntimeError("Invalid sample coverage")
     positions = np.concatenate([pools[k].positions[idx] for k, idx in picks.items()])
     order = np.argsort(positions)
     if np.any(np.diff(positions[order]) <= 0):
         raise RuntimeError("Duplicate cleaned row in t-SNE sample")
+    record["positions_zlib_base64"] = base64.b64encode(
+        zlib.compress(positions[order].astype("<i8", copy=False), 1)
+    ).decode("ascii")
     record["positions_sha256"] = hashlib.sha256(positions[order].astype("<i8", copy=False)).hexdigest()
     record["selected"] = target
     print(f"[t-SNE] selected={target}/{n} all classes verified", flush=True)

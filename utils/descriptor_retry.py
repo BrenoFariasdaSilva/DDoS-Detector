@@ -1,8 +1,10 @@
 """Conservative reuse of verified per-file t-SNE successes during a retry."""
 
+import base64
 import hashlib
 import json
 import re
+import zlib
 from copy import copy
 
 import numpy as np
@@ -33,6 +35,28 @@ def _verified_sample(record, ceiling):
     classes = attempt["classes"]
     if attempt["size"] != selected or not isinstance(classes, list) or not classes:
         return False
+    adaptive = record.get("algorithm") == "adaptive-v2"
+    if adaptive:
+        if record["best_candidate"] != attempt or selected > record["effective_limit"]:
+            return False
+        # Bound decompression to one int64 per claimed row, even on corrupted input.
+        inflater = zlib.decompressobj()
+        try:
+            payload = inflater.decompress(
+                base64.b64decode(record["positions_zlib_base64"], validate=True), 8 * selected + 1
+            )
+        except zlib.error:
+            return False
+        if not inflater.eof or inflater.unused_data or len(payload) != 8 * selected:
+            return False
+        positions = np.frombuffer(payload, dtype="<i8")
+        if (
+            hashlib.sha256(payload).hexdigest() != record["positions_sha256"]
+            or positions[0] < 0
+            or positions[-1] >= record["population"]
+            or np.any(positions[1:] <= positions[:-1])
+        ):
+            return False
     counts = {}
     allocation = {}
     for item in classes:
@@ -48,12 +72,18 @@ def _verified_sample(record, ceiling):
             or not 0 < size <= population
             or item["passed"] is not True
             or type(error) not in (float, int)
-            or not 0 <= error <= 0.01
+            or not 0 <= error <= (0.05 if adaptive else 0.01)
+            or (adaptive and item["quota"] != size)
         ):
             return False
         counts[label] = population
         allocation[label] = size
-    return sum(counts.values()) == record["population"] and allocation == _quotas(counts, selected)
+    if sum(counts.values()) != record["population"] or sum(allocation.values()) != selected:
+        return False
+    proportional = allocation == _quotas(counts, selected)
+    if adaptive:
+        return record["allocation"] == attempt["allocation"] == ("proportional" if proportional else "constrained")
+    return proportional
 
 
 def _previous_settings(section, record, code_digest):
@@ -111,7 +141,7 @@ def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, aug
             or record["requested_label"] != section.get("class_column_name", "Label")
             or record["tsne_max_iter"] != section.get("tsne_max_iter", 1000)
             or record["tsne_jobs"] != section.get("tsne_jobs", 1)
-            or not _verified_sample(record, section.get("tsne_max_samples", 50000))
+            or not _verified_sample(record, section.get("tsne_max_samples", 2000000))
         ):
             return None
         candidate = copy(checkpoint)
