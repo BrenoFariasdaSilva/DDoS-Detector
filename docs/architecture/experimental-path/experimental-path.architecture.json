@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "68e9aba9791cc126c67a175471dc7d10f67549af"
+      "revision": "71b80487affa4cda721cb02c61df779027cf6345"
     }
   },
   "layout": {
@@ -162,6 +162,30 @@
           "path": "stacking.py",
           "line": 11693,
           "end_line": 11697
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "messagebus",
+      "label": "Telegram relay",
+      "sublabel": "Optional · one poller per bot",
+      "detail": "The fixed authority checks sender and chat, then commits each batch, recipient obligations and next offset together in SQLite. A polling conflict blocks further polls until an operator clears it. Outbound notices and replies use the durable sender.",
+      "sources": [
+        {
+          "path": "utils/telegram_authority.py",
+          "line": 116,
+          "end_line": 147
+        },
+        {
+          "path": "utils/telegram_authority.py",
+          "line": 326,
+          "end_line": 346
+        },
+        {
+          "path": "utils/telegram_authority.py",
+          "line": 378,
+          "end_line": 406
         }
       ]
     },
@@ -548,6 +572,53 @@
           "path": "stacking.py",
           "line": 11917,
           "end_line": 11923
+        }
+      ]
+    },
+    {
+      "from": "runner",
+      "to": "control",
+      "label": "Pull and acknowledge",
+      "variant": "security",
+      "detail": "Shared mode opens authenticated HTTPS from the top-level controller. Each incarnation journals dispatch locally and acknowledges completion after queuing any reply. A relay failure never selects local polling. Single-host and dedicated control can still use the local listener.",
+      "citations": [
+        {
+          "path": "telegram_bot.py",
+          "line": 289,
+          "end_line": 339
+        },
+        {
+          "path": "utils/telegram_control_client.py",
+          "line": 110,
+          "end_line": 144
+        },
+        {
+          "path": "utils/telegram_relay.py",
+          "line": 489,
+          "end_line": 516
+        }
+      ]
+    },
+    {
+      "from": "control",
+      "to": "runner",
+      "label": "Authorized commands",
+      "detail": "The relay returns ordered work to its registered owner. Feature-process scheduling drains messages before launch and while monitoring workers. Existing skip and cancellation rules decide each effect. An uncertain old session requires reconciliation, even after recovery.",
+      "citations": [
+        {
+          "path": "utils/telegram_authority.py",
+          "line": 245,
+          "end_line": 269
+        },
+        {
+          "path": "utils/stacking/worker_lifecycle.py",
+          "line": 570,
+          "end_line": 577
+        },
+        {
+          "path": "utils/stacking/runtime_recovery.py",
+          "line": 916,
+          "end_line": 953
         }
       ]
     },
