@@ -114,6 +114,7 @@ def relay_selected() -> bool:
     return any(
         name in environment()
         for name in (
+            'DDOS_TELEGRAM_CONTROL_MODE',
             'DDOS_TELEGRAM_RELAY_URL',
             'DDOS_TELEGRAM_RELAY_PRODUCER',
             'DDOS_TELEGRAM_RELAY_SECRET_FILE',
