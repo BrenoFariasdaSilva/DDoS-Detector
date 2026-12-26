@@ -23,6 +23,7 @@ from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 import yaml
 
+from utils import telegram_diagnostics as diagnostics
 from utils import telegram_election, telegram_setup
 from utils.boot_backend import Backend, BackendError
 
@@ -47,22 +48,31 @@ STARTUP_STABILITY = 1.0
 def _private_text(path: Path) -> str:
     from utils.boot_registry import private_open
 
-    with os.fdopen(private_open(path, os.O_RDONLY), encoding='utf-8') as stream:
+    try:
+        descriptor = private_open(path, os.O_RDONLY)
+    except ValueError as exc:
+        raise diagnostics.SetupProblem(
+            'private service file requires mode 0600',
+            'Check that the provider is an owned regular file with mode 0600. For the checkout, run chmod 600 .env.',
+        ) from exc
+    with os.fdopen(descriptor, encoding='utf-8') as stream:
         content = stream.read(1024 * 1024 + 1)
     if len(content) > 1024 * 1024:
-        raise ValueError('private service configuration exceeds supported size')
+        raise diagnostics.SetupProblem('private service configuration exceeds supported size', diagnostics.PROVIDER)
     return content
 
 
 def _provider(env_file: Path) -> dict[str, str]:
     if not env_file.is_absolute() or env_file.resolve() != env_file:
-        raise ValueError('service environment must be absolute without symlinks')
+        raise diagnostics.SetupProblem('service environment must be absolute without symlinks', diagnostics.PROVIDER)
     content = _private_text(env_file)
     if any(binding.error for binding in parse_stream(StringIO(content))):
-        raise ValueError('malformed service environment; routing must not be discarded')
+        raise diagnostics.SetupProblem(
+            'malformed service environment; routing must not be discarded', diagnostics.PROVIDER
+        )
     parsed = dotenv_values(stream=StringIO(content), interpolate=False)
     if any(value is None for value in parsed.values()):
-        raise ValueError('service environment entries require explicit values')
+        raise diagnostics.SetupProblem('service environment entries require explicit values', diagnostics.PROVIDER)
     return {name: value for name, value in parsed.items() if value is not None}
 
 
@@ -83,18 +93,22 @@ def provider_snapshot(path: Path) -> tuple[dict[str, str], dict[str, str]]:
     before = digest(path)
     values = _provider(path)
     if digest(path) != before:
-        raise ValueError('notification provider changed while being read')
+        raise diagnostics.SetupProblem('notification provider changed while being read', diagnostics.PROVIDER)
     manifest = {str(path): before}
     for key in ('DDOS_TELEGRAM_RELAY_SECRET_FILE', 'DDOS_TELEGRAM_RELAY_CA_FILE'):
         if values.get(key):
             source = Path(values[key])
             if not source.is_absolute() or source.resolve() != source:
-                raise ValueError('notification provider references must be canonical absolute files')
+                raise diagnostics.SetupProblem(
+                    'notification provider references must be canonical absolute files', diagnostics.PROVIDER
+                )
             fingerprint = digest(source)
             if key == 'DDOS_TELEGRAM_RELAY_SECRET_FILE':
                 _private_text(source)
             if digest(source) != fingerprint:
-                raise ValueError('notification provider input changed while being read')
+                raise diagnostics.SetupProblem(
+                    'notification provider input changed while being read', diagnostics.PROVIDER
+                )
             manifest[str(source)] = fingerprint
     if telegram_setup.PORTABLE.intersection(values):
         identity = telegram_setup.identity_path()
@@ -113,10 +127,14 @@ def load_provider_environment(
         from utils.boot_registry import digest
 
         if expected_manifest.get(str(path)) != digest(path):
-            raise ValueError('notification provider changed; explicit recovery review required')
+            raise diagnostics.SetupProblem(
+                'notification provider changed; explicit recovery review required', diagnostics.PROVIDER
+            )
     values, manifest = provider_snapshot(path)
     if expected_manifest is not None and any(expected_manifest.get(key) != value for key, value in manifest.items()):
-        raise ValueError('notification provider changed; explicit recovery review required')
+        raise diagnostics.SetupProblem(
+            'notification provider changed; explicit recovery review required', diagnostics.PROVIDER
+        )
     result = {
         key: value
         for key, value in base.items()
@@ -165,9 +183,11 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
     ]
     enrolled = (directory / 'election').exists()
     if enrolled and (selected or not (repo / '.env').is_file()):
-        raise ValueError('existing first-start registration requires its original checkout settings')
+        raise diagnostics.SetupProblem(
+            'existing first-start registration requires its original checkout settings', diagnostics.OWNERSHIP
+        )
     if any(role == 'local' for role, _ in selected) and len(selected) != 1:
-        raise ValueError('local delivery conflicts with distributed roles')
+        raise diagnostics.SetupProblem('local delivery conflicts with distributed roles', diagnostics.ROUTING)
     if selected:
         checkout = repo / '.env'
         keys = set()
@@ -175,9 +195,11 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
             with checkout.open(encoding='utf-8') as source:
                 keys = {item.key for item in parse_stream(source) if item.key}
         if telegram_election.MARKERS.intersection(keys):
-            raise ValueError('first-start mode conflicts with an existing service provider')
+            raise diagnostics.SetupProblem(
+                'first-start mode conflicts with an existing service provider', diagnostics.ROUTING
+            )
         if selected[0][0] == 'local' and ROUTING_VARIABLES.intersection(keys):
-            raise ValueError('conflicting local service and shared checkout')
+            raise diagnostics.SetupProblem('conflicting local service and shared checkout', diagnostics.ROUTING)
         if telegram_setup.PORTABLE.intersection(keys):
             transfer = directory / 'transfer' / '.env'
             if (
@@ -185,7 +207,9 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
                 or not transfer.is_file()
                 or (_provider(transfer) != _provider(checkout))
             ):
-                raise ValueError('conflicting service providers for portable enrollment')
+                raise diagnostics.SetupProblem(
+                    'conflicting service providers for portable enrollment', diagnostics.ROUTING
+                )
             selected.append(('producer', checkout))
         return selected
     fallback = Path(repo) / '.env'
@@ -199,7 +223,9 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
                 check=lambda authority, producer: _check_candidate(repo, config_home, authority, producer),
             )
         if enrolled:
-            raise ValueError('refusing local fallback after first-start registration')
+            raise diagnostics.SetupProblem(
+                'refusing local fallback after first-start registration', diagnostics.OWNERSHIP
+            )
         return [('producer' if ROUTING_VARIABLES.intersection(values) else 'local', fallback)]
     return []
 
@@ -207,45 +233,47 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
 def telegram_arguments(role: str, env_file: Path) -> list[str]:
     """Validate a role without sending or starting services; return runtime argv."""
     if role not in ROLES:
-        raise ValueError('unknown Telegram service role')
+        raise diagnostics.SetupProblem('unknown Telegram service role', diagnostics.ROLE)
     env_file = Path(env_file)
     with service_environment(env_file) as values:
         from utils.telegram_relay import _client_settings, validate_config
 
         if not values.get('TELEGRAM_API_KEY') or not values.get('CHAT_ID'):
-            raise ValueError('Telegram credentials are required')
+            raise diagnostics.SetupProblem('Telegram credentials are required', diagnostics.CREDENTIALS)
         from utils.telegram_queue import validate_destination
 
         validate_destination(values['CHAT_ID'])
         configured_routing = bool(ROUTING_VARIABLES.intersection(values))
         if configured_routing != (role == 'producer'):
-            raise ValueError('Telegram service role conflicts with routing configuration')
+            raise diagnostics.SetupProblem(
+                'Telegram service role conflicts with routing configuration', diagnostics.ROUTING
+            )
         state = values.get('XDG_STATE_HOME')
         if state is not None and (not state or not Path(state).is_absolute()):
-            raise ValueError('service state must be absolute')
+            raise diagnostics.SetupProblem('service state must be absolute', diagnostics.ROLE)
         if role == 'producer':
             if values.get('DDOS_TELEGRAM_CONTROL_MODE', 'shared') != 'shared':
-                raise ValueError('unsupported Telegram control mode')
+                raise diagnostics.SetupProblem('unsupported Telegram control mode', diagnostics.ROLE)
             if 'DDOS_TELEGRAM_CONTROL_MODE' in values and values.get('DDOS_TELEGRAM_CONTROL_API_KEY'):
-                raise ValueError('choose shared control or a dedicated control bot')
+                raise diagnostics.SetupProblem('choose shared control or a dedicated control bot', diagnostics.ROLE)
             if not telegram_setup.PORTABLE.intersection(values):
                 secret = Path(values.get('DDOS_TELEGRAM_RELAY_SECRET_FILE', ''))
                 if not secret.is_absolute():
-                    raise ValueError('producer secret path must be absolute')
+                    raise diagnostics.SetupProblem('producer secret path must be absolute', diagnostics.ROLE)
                 _private_text(secret)
             _client_settings()
             if not values.get('DDOS_TELEGRAM_RELAY_BOT', '').strip():
-                raise ValueError('producer bot alias is required')
+                raise diagnostics.SetupProblem('producer bot alias is required', diagnostics.ROLE)
         if role != 'relay':
             return ['-m', 'utils.telegram_delivery', 'serve', '--role', role]
         if state is None:
-            raise ValueError('authority state must be explicit')
+            raise diagnostics.SetupProblem('authority state must be explicit', diagnostics.ROLE)
         host = values.get('DDOS_TELEGRAM_RELAY_LISTEN_HOST', '')
         if not host or not re.fullmatch(r'[A-Za-z0-9_.:%-]+', host):
-            raise ValueError('authority listen host is required')
+            raise diagnostics.SetupProblem('authority listen host is required', diagnostics.ROLE)
         raw_port = values.get('DDOS_TELEGRAM_RELAY_LISTEN_PORT', '')
         if not raw_port.isdecimal() or not 1024 <= int(raw_port) <= 65535:
-            raise ValueError('authority listen port must be unprivileged')
+            raise diagnostics.SetupProblem('authority listen port must be unprivileged', diagnostics.ROLE)
         directory = env_file.parent
         configuration, certificate, key = (directory / name for name in ('relay.json', 'relay.crt', 'relay.key'))
         validate_config(json.loads(_private_text(configuration)))
@@ -277,12 +305,12 @@ class TelegramService(Backend):
 
     def __init__(self, *args: Any, role: str, env_file: Path, **kwargs: Any) -> None:
         if role not in ROLES:
-            raise ValueError('unknown Telegram service role')
+            raise diagnostics.SetupProblem('unknown Telegram service role', diagnostics.ROLE)
         super().__init__(*args, **kwargs)
         self.role = role
         self.env_file = Path(env_file)
         if not self.env_file.is_absolute():
-            raise ValueError('service environment must be absolute')
+            raise diagnostics.SetupProblem('service environment must be absolute', diagnostics.ROLE)
         suffix = hashlib.sha256(f'{self.uid}:{self.host}:{self.scope}'.encode()).hexdigest()[:24]
         self.unit_name = f'ddos-telegram-{role}-{suffix}.service'
         self.unit_path = self.unit_path.with_name(self.unit_name)
@@ -441,7 +469,7 @@ def _boot_choice(config: dict[str, Any]) -> str | None:
             requested.append(policy.backend)
     explicit = set(requested) - {'auto'}
     if len(explicit) > 1:
-        raise ValueError('requested boot backends conflict')
+        raise diagnostics.SetupProblem('requested boot backends conflict', diagnostics.CONFIG)
     return next(iter(explicit), 'auto') if requested else None
 
 
@@ -455,28 +483,35 @@ def setup(repo: Path) -> int:
     if not config_file.is_file():
         print(json.dumps({'status': 'SKIP', 'reason': 'repository configuration is unavailable'}))
         return 0
+    stage = 'configuration'
     try:
         from utils import boot_recovery, boot_registry
 
         with config_file.open(encoding='utf-8') as stream:
             config = yaml.safe_load(stream)
         if not isinstance(config, dict):
-            raise ValueError('configuration must be a mapping')
+            raise diagnostics.SetupProblem('configuration must be a mapping', diagnostics.CONFIG)
         boot_choice = _boot_choice(config)
         telegram = config.get('telegram', {})
         if not isinstance(telegram, dict) or type(telegram.get('enabled', True)) is not bool:
-            raise ValueError('Telegram enabled must be boolean')
+            raise diagnostics.SetupProblem('Telegram enabled must be boolean', diagnostics.CONFIG)
         config_home = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
         if not config_home.is_absolute():
-            raise ValueError('configuration directory must be absolute')
+            raise diagnostics.SetupProblem(
+                'configuration directory must be absolute',
+                'Check HOME and XDG_CONFIG_HOME for absolute paths without symlinks on this account.',
+            )
+        stage = 'telegram provider selection and registration'
         selected = configured_services(repo, config_home, True) if telegram.get('enabled', True) else []
         # Create only the host credential before validation. No service starts until all checks pass.
         for role, env_file in selected:
+            stage = f'telegram {role} validation'
             if role == 'producer':
                 values = _provider(env_file)
                 if telegram_setup.PORTABLE.intersection(values):
                     telegram_setup.portable_client(values, create=True)
         for role, env_file in selected:
+            stage = f'telegram {role} validation'
             telegram_arguments(role, env_file)
         services = []
         providers = {role: env_file for role, env_file in selected}
@@ -492,11 +527,13 @@ def setup(repo: Path) -> int:
             if experiment_provider is not None:
                 os.environ['XDG_CONFIG_HOME'] = str(config_home)
             if boot_choice is not None or selected:
+                stage = 'boot and service state'
                 host = boot_registry.host_identity()
                 state = boot_registry.state_path(repo, host)
                 boot_registry.bind_state_root(state, host, create=False)
                 scope = boot_registry.scope_identity(repo, host)
                 for role, env_file in selected:
+                    stage = f'telegram {role} preflight'
                     service = TelegramService(
                         repo,
                         state / 'telegram' / role,
@@ -507,15 +544,25 @@ def setup(repo: Path) -> int:
                         config_home=config_home,
                     )
                     service.preflight()
-                    services.append(service)
+                    services.append((role, service))
             if boot_choice is not None:
+                stage = 'boot installation'
                 registry = boot_registry.Registry(state, repo, host)
                 if registry.control()['maintenance']:
                     print(json.dumps({'service': 'boot', 'status': 'SKIP', 'reason': 'maintenance pause retained'}))
                 else:
                     result = boot_recovery.management(['install', '--backend', boot_choice])
                     if result:
-                        print(json.dumps({'service': 'boot', 'status': 'BLOCKED', 'reason': 'backend unavailable'}))
+                        print(
+                            json.dumps(
+                                {
+                                    'service': 'boot',
+                                    'status': 'BLOCKED',
+                                    'reason': 'backend unavailable',
+                                    'action': 'Check make boot-recovery-status and user service availability.',
+                                }
+                            )
+                        )
                         return result
         if not selected:
             print(
@@ -531,19 +578,12 @@ def setup(repo: Path) -> int:
                     }
                 )
             )
-        for service in services:
+        for role, service in services:
+            stage = f'telegram {role} installation'
             print(json.dumps({'service': 'telegram', 'status': 'ACTIVE', **service.install()}, sort_keys=True))
         return 0
     except Exception as error:
-        print(
-            json.dumps(
-                {
-                    'status': 'BLOCKED',
-                    'reason': str(error) if isinstance(error, BackendError) else type(error).__name__,
-                    'action': 'inspect private configuration, ownership and user-service prerequisites',
-                }
-            )
-        )
+        print(json.dumps(diagnostics.blocked(stage, error)))
         return 2
 
 
@@ -562,7 +602,7 @@ def run_experiment(arguments: list[str]) -> int:
     config_path = repo / 'config.yaml'
     config = yaml.safe_load(config_path.read_text(encoding='utf-8')) if config_path.is_file() else {}
     if not isinstance(config, dict) or not isinstance(config.get('telegram', {}), dict):
-        raise ValueError('configuration must contain valid mappings')
+        raise diagnostics.SetupProblem('configuration must contain valid mappings', diagnostics.CONFIG)
     if config.get('telegram', {}).get('enabled', True) is False:
         os.execv(sys.executable, [sys.executable, *arguments])
         return 0
@@ -572,11 +612,15 @@ def run_experiment(arguments: list[str]) -> int:
     role = 'producer' if 'producer' in providers else 'local' if 'local' in providers else None
     if role is None:
         if providers:
-            raise ValueError('coordinator experiments require a separate producer environment')
+            raise diagnostics.SetupProblem(
+                'coordinator experiments require a separate producer environment', diagnostics.ROUTING
+            )
         os.execv(sys.executable, [sys.executable, *arguments])
         return 0
     if role == 'local' and ROUTING_VARIABLES.intersection(os.environ):
-        raise ValueError('refusing to replace producer routing with a local provider')
+        raise diagnostics.SetupProblem(
+            'refusing to replace producer routing with a local provider', diagnostics.ROUTING
+        )
     provider = providers[role]
     telegram_arguments(role, provider)
     with service_environment(provider, preserve_scientific=True):
@@ -606,15 +650,7 @@ def main(argv: list[str] | None = None) -> int:
                 from utils.telegram_delivery import main as dispatch
             return dispatch(arguments[2:])
     except Exception as error:
-        print(
-            json.dumps(
-                {
-                    'status': 'BLOCKED',
-                    'reason': str(error) if isinstance(error, BackendError) else type(error).__name__,
-                    'action': 'inspect private Telegram provider and retained state',
-                }
-            )
-        )
+        print(json.dumps(diagnostics.blocked(args.command, error)))
         return 2
 
 

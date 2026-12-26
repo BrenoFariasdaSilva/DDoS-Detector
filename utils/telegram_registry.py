@@ -6,6 +6,7 @@ import argparse
 import base64
 from contextlib import ExitStack, closing
 import hmac
+import json
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 import os
@@ -14,9 +15,11 @@ import secrets
 import selectors
 import sqlite3
 import ssl
+import subprocess
 import tempfile
 from typing import Any, cast
 
+from utils import telegram_diagnostics as diagnostics
 from utils import telegram_election as election
 from utils import telegram_setup as setup
 from utils import telegram_queue
@@ -32,14 +35,21 @@ def _database(directory: Path) -> sqlite3.Connection:
 def prepare(directory: Path, values: dict[str, str], users: list[str]) -> None:
     """Generate one private transfer file offline. Never replace an existing registry."""
     if directory.resolve() != directory or directory.exists():
-        raise ValueError('refusing to replace an existing registry')
+        raise diagnostics.SetupProblem(
+            'refusing to replace an existing registry',
+            'Inspect the existing database and keys. If this is the intended prepared registry, run make'
+            ' telegram-registry instead.',
+        )
     common = setup.seed(values)
     users = users or [common['CHAT_ID']]
     if not all(re.fullmatch('[1-9][0-9]{0,18}', uid) for uid in users):
-        raise ValueError('group chats require explicit sender IDs')
+        raise diagnostics.SetupProblem('group chats require explicit sender IDs', diagnostics.SENDERS)
     addresses = setup.private_addresses()
     if not 1 <= len(addresses) <= 8:
-        raise ValueError('expected one to eight active private IPv4 addresses')
+        raise diagnostics.SetupProblem(
+            'expected one to eight active private IPv4 addresses',
+            'Check active private network interfaces and VPN connectivity on the registration host.',
+        )
     port = 49152 + secrets.randbelow(16384)
     directory.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
@@ -80,7 +90,7 @@ class Registry(BoundedTLSServer):
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         """Keep request contents out of logs."""
-        print('Registration request failed.')
+        print('Registration request failed. Check client TLS settings and connectivity.', flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -90,6 +100,20 @@ class Handler(BaseHTTPRequestHandler):
         """Omit access logging to protect private deployment information."""
 
     def _reply(self, code: int, body: bytes = b'') -> None:
+        if code in (400, 403, 503):
+            problem = diagnostics.rejected(code)
+            print(
+                json.dumps(
+                    {
+                        'status': 'REJECTED',
+                        'stage': 'registry request',
+                        'http_status': code,
+                        'detail': problem.detail,
+                        'action': problem.action,
+                    }
+                ),
+                flush=True,
+            )
         self.send_response(code)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
@@ -151,11 +175,19 @@ def serve(directory: Path) -> None:
     from utils.service_setup import _provider
 
     values = election.registration_settings(_provider(CHECKOUT_ENV))
-    certificate = ssl.PEM_cert_to_DER_cert((directory / 'relay.crt').read_text())
-    if base64.b64decode(values[election.CERT], validate=True) != certificate:
-        raise ValueError('checkout certificate differs from the prepared registry')
+    try:
+        certificate = ssl.PEM_cert_to_DER_cert((directory / 'relay.crt').read_text())
+    except ValueError as exc:
+        raise diagnostics.SetupProblem(
+            'invalid prepared registry certificate',
+            'Restore the original relay.crt and matching relay.key on the registration host.',
+        ) from exc
+    if election.registry_certificate(values) != certificate:
+        raise diagnostics.SetupProblem(
+            'checkout certificate differs from the prepared registry', diagnostics.REGISTRY_CREDENTIALS
+        )
     if not re.fullmatch('[a-f0-9]{64}', values[election.ACCESS]):
-        raise ValueError('invalid registry credential')
+        raise diagnostics.SetupProblem('invalid registry credential', diagnostics.REGISTRY_CREDENTIALS)
     available = setup.private_addresses()
     with ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
@@ -164,8 +196,16 @@ def serve(directory: Path) -> None:
                 server = stack.enter_context(Registry((host, port), directory, values))
                 selector.register(server, selectors.EVENT_READ, server)
         if not selector.get_map():
-            raise ValueError('no prepared private address available')
-        print('Registration is available. Stop with Ctrl-C after new hosts join.', flush=True)
+            raise diagnostics.SetupProblem(
+                'no prepared private address available',
+                'Run make telegram-registry on the prepared host with its saved private interface active. Check the VPN'
+                ' and DDOS_TELEGRAM_REGISTRY.',
+            )
+        print(
+            'Registration is available. Run make services-setup on the intended relay first for a new group, then on'
+            ' joining hosts. Stop with Ctrl-C after new hosts join.',
+            flush=True,
+        )
         while True:
             for key, _ in selector.select():
                 key.data.handle_request()
@@ -194,8 +234,8 @@ def main() -> int:
             serve(directory)
     except KeyboardInterrupt:
         return 0
-    except (ValueError, OSError, sqlite3.Error, KeyError) as exc:
-        print('Registration unavailable. Check private files, network and existing state.', type(exc).__name__)
+    except (ValueError, OSError, sqlite3.Error, KeyError, subprocess.SubprocessError, TypeError) as exc:
+        print(json.dumps(diagnostics.blocked('registry ' + args.action, exc)))
         return 1
     return 0
 

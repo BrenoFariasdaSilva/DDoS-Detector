@@ -15,6 +15,7 @@ import ssl
 import tempfile
 from urllib.parse import urlsplit
 
+from utils import telegram_diagnostics as diagnostics
 from utils import telegram_queue, telegram_setup
 
 REGISTRY = 'DDOS_TELEGRAM_REGISTRY'
@@ -32,9 +33,13 @@ def registry_addresses(values: dict[str, str]) -> list[tuple[str, int]]:
     addresses = []
     endpoints = values[REGISTRY].split(',')
     if not 1 <= len(endpoints) <= 8:
-        raise ValueError('invalid registry interface count')
+        raise diagnostics.SetupProblem('invalid registry interface count', diagnostics.ENDPOINTS)
     for endpoint in endpoints:
-        origin = urlsplit(endpoint)
+        try:
+            origin = urlsplit(endpoint)
+            port = origin.port
+        except ValueError as exc:
+            raise diagnostics.SetupProblem('invalid registry address', diagnostics.ENDPOINTS) from exc
         if (
             origin.scheme != 'https'
             or not origin.hostname
@@ -42,23 +47,40 @@ def registry_addresses(values: dict[str, str]) -> list[tuple[str, int]]:
             or origin.query
             or origin.fragment
             or origin.path != '/owner'
-            or not origin.port
+            or not port
         ):
-            raise ValueError('invalid registry address')
-        addresses.append((origin.hostname, origin.port))
+            raise diagnostics.SetupProblem('invalid registry address', diagnostics.ENDPOINTS)
+        addresses.append((origin.hostname, port))
     return addresses
+
+
+def registry_certificate(values: dict[str, str]) -> bytes:
+    """Decode the pinned certificate without reporting its contents."""
+    try:
+        return base64.b64decode(values.get(CERT, ''), validate=True)
+    except ValueError as exc:
+        raise diagnostics.SetupProblem(
+            'invalid registry certificate encoding', 'Restore DDOS_TELEGRAM_REGISTRY_CERT from the prepared group.'
+        ) from exc
 
 
 def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None:
     """Use only the pinned registry certificate, including when trying a second interface."""
     access = values.get(ACCESS, '')
-    certificate = base64.b64decode(values.get(CERT, ''), validate=True)
+    certificate = registry_certificate(values)
     if not certificate or not re.fullmatch('[a-f0-9]{64}', access):
-        raise ValueError('private registry credentials required')
-    context = ssl.create_default_context(cadata=certificate)
+        raise diagnostics.SetupProblem('private registry credentials required', diagnostics.REGISTRY_CREDENTIALS)
+    try:
+        context = ssl.create_default_context(cadata=certificate)
+    except (ValueError, ssl.SSLError) as exc:
+        raise diagnostics.SetupProblem(
+            'invalid registry trust certificate',
+            'Verify DDOS_TELEGRAM_REGISTRY_CERT against the prepared registry certificate.',
+        ) from exc
     headers = {'Authorization': 'Bearer ' + access, 'Cache-Control': 'no-store'}
     if data is not None:
         headers.update({'If-None-Match': '*', 'Content-Type': 'application/json'})
+    failures = []
     for host, port in registry_addresses(values):
         connection = http.client.HTTPSConnection(host, port, timeout=5, context=context)
         try:
@@ -71,12 +93,12 @@ def _registry(values: dict[str, str], data: bytes | None = None) -> bytes | None
                         return None
                     if response.status == 200:
                         return response.read(_LIMIT + 1)
-                raise ValueError('registry refused conditional operation')
-        except (OSError, http.client.HTTPException):
-            continue
+                raise diagnostics.rejected(response.status)
+        except (OSError, http.client.HTTPException) as error:
+            failures.append(diagnostics.transport_failure(error))
         finally:
             connection.close()
-    raise ConnectionError('first enrollment requires the trusted registration host')
+    raise diagnostics.RegistryUnavailable(data is not None, failures)
 
 
 def _mac(values: dict[str, str], purpose: str, body: str) -> str:
@@ -107,7 +129,7 @@ def _claim(values: dict[str, str], candidate: Path) -> bytes:
         or config['producers']
         or config['enrollment']['destinations'] != {alias: [chat]}
     ):
-        raise ValueError('stale candidate configuration')
+        raise diagnostics.SetupProblem('stale candidate configuration', diagnostics.OWNERSHIP)
     telegram_arguments('relay', candidate / 'authority.env')
     payload = json.dumps({k: private[k] for k in (_URL, _BOT, telegram_setup.CERT)}, sort_keys=True)
     return json.dumps([payload, _mac(values, 'owner-v1', payload)]).encode('ascii')
@@ -115,17 +137,17 @@ def _claim(values: dict[str, str], candidate: Path) -> bytes:
 
 def _decode(values: dict[str, str], record: bytes) -> dict[str, str]:
     if not 0 < len(record) <= _LIMIT:
-        raise ValueError('invalid registry record size')
+        raise diagnostics.SetupProblem('invalid registry record size', diagnostics.OWNERSHIP)
     body, tag = json.loads(record)
     if (
         not isinstance(body, str)
         or not isinstance(tag, str)
         or not hmac.compare_digest(tag, _mac(values, 'owner-v1', body))
     ):
-        raise ValueError('registry owner authentication failed')
+        raise diagnostics.SetupProblem('registry owner authentication failed', diagnostics.OWNERSHIP)
     settings = json.loads(body)
     if not isinstance(settings, dict) or set(settings) != {_URL, _BOT, telegram_setup.CERT}:
-        raise ValueError('invalid owner settings')
+        raise diagnostics.SetupProblem('invalid owner settings', diagnostics.OWNERSHIP)
     return {**telegram_setup.seed(values), **settings, telegram_setup.JOIN: _mac(values, 'join-v1', '')}
 
 
@@ -154,12 +176,20 @@ def registration_settings(values: dict[str, str]) -> dict[str, str]:
 
     values = telegram_settings(values)
     if not MARKERS.issubset(values) or not values.get(REGISTRY) or values.get('DDOS_TELEGRAM_CONTROL_MODE') != 'shared':
-        raise ValueError('incomplete first-start configuration')
+        missing = sorted(key for key in MARKERS if not values.get(key))
+        guidance = (
+            'Restore these checkout settings from the prepared group: ' + ', '.join(missing)
+            if missing
+            else 'Set DDOS_TELEGRAM_CONTROL_MODE=shared in the checkout .env.'
+        )
+        raise diagnostics.SetupProblem('incomplete first-start configuration', guidance)
     if set(values) - MARKERS != set(telegram_setup.seed(values)):
-        raise ValueError('first-start configuration conflicts with additional Telegram service settings')
+        raise diagnostics.SetupProblem(
+            'first-start configuration conflicts with additional Telegram service settings', diagnostics.ROUTING
+        )
     users = values[USERS].split(',')
     if not all(re.fullmatch('[1-9][0-9]{0,18}', user) for user in users):
-        raise ValueError('group chats require an explicit sender allowlist')
+        raise diagnostics.SetupProblem('group chats require an explicit sender allowlist', diagnostics.SENDERS)
     return values
 
 
@@ -174,9 +204,17 @@ def roles(
     users = values[USERS].split(',')
     local = directory / 'election' / (host_identity() + '-' + str(os.getuid()))
     if local.resolve() != local:
-        raise ValueError('noncanonical configuration directory')
+        raise diagnostics.SetupProblem(
+            'noncanonical configuration directory',
+            'Check HOME and XDG_CONFIG_HOME for absolute paths without symlinks on this account.',
+        )
     if provision:
         telegram_queue._private_directory(local)
+    elif not local.exists():
+        raise diagnostics.SetupProblem(
+            'no local Telegram registration for this account',
+            'Run make services-setup on this account before checking the queue or launching experiments.',
+        )
     candidate = local / 'candidate'
     pinned = local / 'owner.json'
     provider = local / 'producer.conf'
@@ -187,10 +225,15 @@ def roles(
             common = _decode(values, record)
             owner = saved['leader']
             if type(owner) is not bool or (owner and (not candidate.is_dir() or _claim(values, candidate) != record)):
-                raise ValueError('restore the elected relay state before restarting')
+                raise diagnostics.SetupProblem(
+                    'restore the elected relay state before restarting', diagnostics.OWNERSHIP
+                )
         else:
             if not provision:
-                raise ValueError('run service setup before launching experiments')
+                raise diagnostics.SetupProblem(
+                    'run service setup before launching experiments',
+                    'Run make services-setup on this account before launching the experiment.',
+                )
             record = _registry(values)
             if record is None:
                 if not candidate.exists():
@@ -204,7 +247,7 @@ def roles(
                     check(candidate / 'authority.env', provider)
                 address = urlsplit(proposed[_URL])
                 if not address.hostname or not address.port:
-                    raise ValueError('invalid candidate origin')
+                    raise diagnostics.SetupProblem('invalid candidate origin', diagnostics.OWNERSHIP)
                 # A previous preflight may have stopped after selecting an ephemeral port.
                 with socket.socket() as reservation:
                     reservation.bind((address.hostname, address.port))
@@ -212,16 +255,20 @@ def roles(
                     _registry(values, claim)
                     record = _registry(values)
             if not record:
-                raise ValueError('missing owner after conditional creation')
+                raise diagnostics.SetupProblem(
+                    'missing owner after conditional creation',
+                    'Keep the same candidate and registry database. Check the registry terminal and retry make'
+                    ' services-setup.',
+                )
             common = _decode(values, record)
             owner = candidate.exists() and _claim(values, candidate) == record
             if not provider.exists():
                 _publish(provider, telegram_setup._environment(common))
             if _private_text(provider) != telegram_setup._environment(common):
-                raise ValueError('incomplete producer installation')
+                raise diagnostics.SetupProblem('incomplete producer installation', diagnostics.OWNERSHIP)
             _publish(pinned, json.dumps({'record': record.decode('ascii'), 'leader': owner}))
         if _private_text(provider) != telegram_setup._environment(common):
-            raise ValueError('producer settings have changed')
+            raise diagnostics.SetupProblem('producer settings have changed', diagnostics.OWNERSHIP)
         services = [('producer', provider)]
         if owner:
             services.insert(0, ('relay', candidate / 'authority.env'))

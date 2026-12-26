@@ -18,6 +18,7 @@ import time
 import uuid
 from typing import Any
 
+from utils import telegram_diagnostics as diagnostics
 from utils import telegram_queue
 
 
@@ -297,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
         else:
             return serve(token, chat, args.role)
+    except diagnostics.SetupProblem as error:
+        parser.exit(1, json.dumps(diagnostics.blocked('telegram ' + args.command, error)) + '\n')
     except (OSError, ValueError, KeyError) as error:
         parser.exit(
             1, f'Telegram delivery command failed ({type(error).__name__}); inspect configuration and retained state\n'
