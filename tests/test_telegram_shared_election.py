@@ -254,7 +254,7 @@ def test_setup_uses_the_cached_registration_without_a_live_registry(installation
     monkeypatch.setenv('XDG_CONFIG_HOME', str(root / '.config'))
     (root / 'config.yaml').write_text('telegram:\n  enabled: true\n')
     with _listen(installation) as port:
-        setup._write(root / '.env', setup._environment(_provider(installation, port)))
+        setup._write(root / '.env', setup._environment(_provider(installation, port)) + 'ZENODO_ACCESS_TOKEN=example\n')
         assert service_setup.setup(root) == 0
     assert service_setup.setup(root) == 0
     assert calls == ['relay', 'producer'] * 2
@@ -319,3 +319,59 @@ def test_registration_cli_reads_the_active_queue_offline(installation, monkeypat
             clean.setattr(os, 'environ', {k: os.environ[k] for k in ('HOME', 'XDG_CONFIG_HOME')})
             assert telegram_delivery.main(['--env-file', '.env', command]) == 0
             assert json.loads(capsys.readouterr().out)['counts'] == {'pending': 1}
+
+
+def test_mixed_checkout_keeps_publishing_credentials_private(installation, monkeypatch):
+    from Scripts import zenodo_publish
+    from utils import boot_registry
+
+    root = installation.parent / 'mixed'
+    root.mkdir()
+    monkeypatch.setattr(zenodo_publish, 'ROOT', root)
+    monkeypatch.delenv(zenodo_publish.TOKEN, raising=False)
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'mixed')
+    monkeypatch.setattr(service_setup, '_check_candidate', lambda *_: None)
+    path = root / '.env'
+    config = root / '.config'
+    original = election._registry
+
+    def checked_registry(values, data=None):
+        assert set(values) == election.MARKERS | set(setup.seed(values))
+        return original(values, data)
+
+    monkeypatch.setattr(election, '_registry', checked_registry)
+    with _listen(installation) as port:
+        values = _provider(installation, port)
+        text = setup._environment(values) + 'ZENODO_ACCESS_TOKEN=fixture-only\n'
+        setup._write(path, text)
+        roles = service_setup.configured_services(root, config, provision=True)
+        assert set(dict(roles)) == {'relay', 'producer'}
+    assert path.read_text() == text
+    assert zenodo_publish.token() == 'fixture-only'
+    path.write_text(text.replace('fixture-only', 'rotated') + 'OTHER_SETTING=example\n')
+    assert service_setup.configured_services(root, config) == roles
+    assert service_setup.configured_services(root, config, provision=True) == roles
+    assert zenodo_publish.token() == 'rotated'
+    for file in config.rglob('*'):
+        if file.is_file():
+            content = file.read_bytes()
+            assert b'fixture-only' not in content and b'ZENODO_ACCESS_TOKEN' not in content
+            assert b'OTHER_SETTING' not in content
+
+
+@pytest.mark.parametrize(
+    'key',
+    [
+        'DDOS_TELEGRAM_RELAY_URL',
+        'DDOS_TELEGRAM_CONTROL_API_KEY',
+        'TELEGRAM_BOT_TOKEN',
+        'PTB_TIMEDELTA',
+        'XDG_STATE_HOME',
+    ],
+)
+def test_registration_rejects_mixed_routing_before_election(installation, key):
+    values = service_setup._provider(installation / '.env')
+    directory = installation.parent / 'blocked'
+    with pytest.raises(ValueError, match='first-start configuration'):
+        election.roles({**values, key: '', 'ZENODO_ACCESS_TOKEN': 'fixture-only'}, directory, provision=True)
+    assert not directory.exists()
