@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "d2b56567c62b4e779050bb598d618903d1c76d54"
+      "revision": "68e9aba9791cc126c67a175471dc7d10f67549af"
     }
   },
   "layout": {
@@ -89,15 +89,21 @@
       "sources": [
         {
           "path": "utils/stacking/feature_artifact_loading.py",
-          "line": 47,
-          "end_line": 79
+          "line": 48,
+          "end_line": 80
         },
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1194,
-          "end_line": 1199
+          "path": "utils/extra_trees_artifact.py",
+          "line": 119,
+          "end_line": 153
+        },
+        {
+          "path": "utils/hpo_features.py",
+          "line": 309,
+          "end_line": 322
         }
-      ]
+      ],
+      "detail": "Extra Trees stores the requested count and the actual selection. Stacking and HPO validate the ranking and use the saved features in rank order, even when the current request differs."
     },
     {
       "id": "wgan",
@@ -492,8 +498,8 @@
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4755,
-          "end_line": 4810
+          "line": 4760,
+          "end_line": 4815
         },
         {
           "path": "dataset_descriptor.py",
@@ -522,7 +528,7 @@
         {
           "path": "utils/descriptor_sampling.py",
           "line": 272,
-          "end_line": 308
+          "end_line": 311
         },
         {
           "path": "utils/descriptor_summary.py",
@@ -620,34 +626,46 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "genetic_algorithm.py",
-          "line": 8392,
-          "end_line": 8409
-        },
-        {
-          "path": "pca.py",
-          "line": 2217,
-          "end_line": 2230
+          "path": "extratrees.py",
+          "line": 788,
+          "end_line": 807
         },
         {
           "path": "extratrees.py",
-          "line": 1639,
-          "end_line": 1641
+          "line": 1203,
+          "end_line": 1212
+        },
+        {
+          "path": "extratrees.py",
+          "line": 1614,
+          "end_line": 1616
         }
-      ]
+      ],
+      "detail": "Extra Trees ranks eligible numeric predictors on training data and caps the selection at the available width. An empty predictor set stops generation."
     },
     {
       "from": "featurefiles",
       "to": "plan",
-      "label": "Load if available",
+      "label": "Validate selection",
       "variant": "dashed",
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
           "line": 1194,
           "end_line": 1199
+        },
+        {
+          "path": "utils/stacking/feature_artifact_loading.py",
+          "line": 764,
+          "end_line": 797
+        },
+        {
+          "path": "utils/stacking/feature_sets.py",
+          "line": 61,
+          "end_line": 67
         }
-      ]
+      ],
+      "detail": "When Extra Trees is enabled, stacking checks dataset identity and ranking metadata. Missing or ambiguous selected predictors stop evaluation before worker planning."
     },
     {
       "from": "plan",
@@ -1090,8 +1108,8 @@
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 4790,
-          "end_line": 4810
+          "line": 4795,
+          "end_line": 4815
         }
       ]
     }
