@@ -396,3 +396,30 @@ def test_relay_commit_requests_directory_durable_sqlite_mode(tmp_path):
     store = relay.RelayStore(str(tmp_path / 'relay'))
     with closing(store._connect()) as connection:
         assert connection.execute('PRAGMA synchronous').fetchone() == (3,)
+
+
+def test_control_authentication_and_health(monkeypatch, tmp_path, tls_files, credentials, capsys):
+    """An idle TLS peer cannot stall registrations. Bind each request to its host, token and chat."""
+    settings = config()
+    settings['bots']['research']['control_users'] = {'1': ['7']}
+    settings['producers']['host-b'] = settings['producers']['host-a']
+    with pytest.raises(ValueError, match='independent secret'):
+        relay.validate_config(settings)
+    del settings['producers']['host-b']
+    monkeypatch.setattr(sys.modules[__name__], 'config', lambda: settings)
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        token = os.environ['RELAY_TEST_BOT']
+        request = {'action': 'pull', 'execution': 'A', 'session': 'a' * 32}
+        with socket.create_connection(server.server_address) as idle:
+            idle.sendall(b'\x16')
+            for key, chat in [(token, '2'), ('wrong', '1')]:
+                with pytest.raises(HTTPError) as error:
+                    relay.control_exchange(key, chat, request)
+                with error.value as response:
+                    assert response.code == 403
+            assert relay.control_exchange(token, '1', request)['status'] == 'active'
+        assert relay.main(['control-status', '--state-dir', str(store.path.parent)]) == 1
+        output = capsys.readouterr().out
+        assert token not in output and SECRET not in output
+        assert json.loads(output)['pollers'][0]['registered'] == 1
