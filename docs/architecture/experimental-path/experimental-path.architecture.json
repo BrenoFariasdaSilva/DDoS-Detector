@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "101d0346f563c44dbe2c8b155ffebe7a474531f6"
+      "revision": "67ab4a2347595027c0d2b214a830c432c49a5d3b"
     }
   },
   "layout": {
@@ -542,12 +542,12 @@
       "type": "database",
       "label": "Descriptor reports",
       "sublabel": "Paired views and sampling audit",
-      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Grow the total to reduce distortion. Publish each verified decision before continuing.",
+      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Probe smaller floors and grow the total to reduce distortion. Publish each verified decision before continuing.",
       "sources": [
         {
           "path": "utils/descriptor_sampling.py",
           "line": 479,
-          "end_line": 530
+          "end_line": 543
         },
         {
           "path": "dataset_descriptor.py",
