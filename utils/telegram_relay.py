@@ -16,6 +16,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sqlite3
 import signal
 import ssl
@@ -26,8 +27,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from utils import telegram_queue
-from utils.telegram_authority import ControlAuthority, validate_control
+from utils import telegram_queue, telegram_setup
+from utils.telegram_authority import ControlAuthority, producer_destinations, validate_control
 
 MAX_REQUEST_BYTES = 1024 * 1024
 IMMUTABLE_FIELDS = (
@@ -232,7 +233,7 @@ def _credentials(config: dict[str, Any], producer: str) -> tuple[str, dict[str, 
 
 def validate_config(config: Any) -> dict[str, Any]:
     """Resolve only named private environment credentials; no tokens enter event records."""
-    if not isinstance(config, dict) or set(config) != {'bots', 'producers'}:
+    if not isinstance(config, dict) or set(config) - {'enrollment'} != {'bots', 'producers'}:
         raise ValueError('invalid relay configuration')
     if not isinstance(config['bots'], dict) or not config['bots'] or not isinstance(config['producers'], dict):
         raise ValueError('relay requires bots and producers')
@@ -244,9 +245,20 @@ def validate_config(config: Any) -> dict[str, Any]:
             raise ValueError('relay bot credential unavailable')
         _identifier(bot['default_chat_id'], 'default destination')
     secrets: set[str] = set()
-    for producer in config['producers']:
-        _identifier(producer, 'producer')
-        secret, entry = _credentials(config, producer)
+    entries = list(config['producers'].items())
+    if 'enrollment' in config:
+        enrollment = config['enrollment']
+        if not isinstance(enrollment, dict) or enrollment.get('secret_env') != telegram_setup.KEY:
+            raise ValueError('invalid enrollment policy')
+        if not re.fullmatch('[a-f0-9]{64}', telegram_queue.environment().get(telegram_setup.KEY, '')):
+            raise ValueError('missing enrollment key')
+        entries.append((None, enrollment))
+    for producer, entry in entries:
+        if producer is None:
+            secret = telegram_queue.environment()[telegram_setup.KEY]
+        else:
+            _identifier(producer, 'producer')
+            secret, entry = _credentials(config, producer)
         if secret in secrets:
             raise ValueError('each producer requires an independent secret')
         secrets.add(secret)
@@ -327,8 +339,16 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def _producer(self) -> str:
         producer = self.headers.get('X-Producer-ID', '')
-        secret, _ = _credentials(self.server.config, producer)
+        config = self.server.config
         supplied = self.headers.get('Authorization', '')
+        if producer not in config['producers'] and 'enrollment' in config:
+            match = re.fullmatch(r'Bearer ([a-f0-9]{64})[.]([a-f0-9]{64})', supplied)
+            if match and producer == telegram_setup.producer_id(match[1]):
+                key = telegram_queue.environment().get(telegram_setup.KEY, '')
+                if key and hmac.compare_digest(match[2], telegram_setup.proof(key, match[1])):
+                    return producer
+            raise PermissionError('unauthorized producer')
+        secret, _ = _credentials(config, producer)
         if not hmac.compare_digest(supplied, 'Bearer ' + secret):
             raise PermissionError('unauthorized producer')
         return producer
@@ -365,7 +385,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 self._reply(413, {'error': 'invalid request size'})
                 return
             payload = json.loads(self.rfile.read(size))
-            allowed = self.server.config['producers'][producer]['destinations']
+            allowed = producer_destinations(self.server.config, producer)
             if self.path == '/v1/control':
                 if not isinstance(payload, dict):
                     raise ValueError('invalid control request')
@@ -464,6 +484,8 @@ def _client_settings() -> tuple[str, str, str, ssl.SSLContext]:
         raise ValueError('relay URL must use authenticated HTTPS')
     if parsed.path or parsed.query or parsed.fragment:
         raise ValueError('relay URL must be an HTTPS origin')
+    if telegram_setup.PORTABLE.intersection(telegram_queue.environment()):
+        return url, *telegram_setup.portable_client(telegram_queue.environment())
     producer = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_PRODUCER'), 'producer')
     secret = _private_text(telegram_queue.environment()['DDOS_TELEGRAM_RELAY_SECRET_FILE']).strip()
     if len(secret) < 32:

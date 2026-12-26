@@ -23,9 +23,10 @@ from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 import yaml
 
+from utils import telegram_setup
 from utils.boot_backend import Backend, BackendError
 
-ROUTING_VARIABLES = {
+ROUTING_VARIABLES = telegram_setup.PORTABLE | {
     'DDOS_TELEGRAM_CONTROL_MODE',
     'DDOS_TELEGRAM_RELAY_URL',
     'DDOS_TELEGRAM_RELAY_PRODUCER',
@@ -82,6 +83,10 @@ def provider_snapshot(path: Path) -> tuple[dict[str, str], dict[str, str]]:
             if digest(source) != fingerprint:
                 raise ValueError('notification provider input changed while being read')
             manifest[str(source)] = fingerprint
+    if telegram_setup.PORTABLE.intersection(values):
+        identity = telegram_setup.identity_path()
+        _private_text(identity)
+        manifest[str(identity)] = digest(identity)
     selected = {
         key: value
         for key, value in values.items()
@@ -152,6 +157,22 @@ def configured_services(repo: Path, config_home: Path) -> list[tuple[str, Path]]
     if any(role == 'local' for role, _ in selected) and len(selected) != 1:
         raise ValueError('local delivery conflicts with distributed roles')
     if selected:
+        checkout = repo / '.env'
+        keys = set()
+        if checkout.is_file():
+            with checkout.open(encoding='utf-8') as source:
+                keys = {item.key for item in parse_stream(source) if item.key}
+        if selected[0][0] == 'local' and ROUTING_VARIABLES.intersection(keys):
+            raise ValueError('conflicting local service and shared checkout')
+        if telegram_setup.PORTABLE.intersection(keys):
+            transfer = directory / 'transfer' / '.env'
+            if (
+                [role for role, _ in selected] != ['relay']
+                or not transfer.is_file()
+                or (_provider(transfer) != _provider(checkout))
+            ):
+                raise ValueError('conflicting service providers for portable enrollment')
+            selected.append(('producer', checkout))
         return selected
     fallback = Path(repo) / '.env'
     if fallback.exists() or fallback.is_symlink():
@@ -184,10 +205,11 @@ def telegram_arguments(role: str, env_file: Path) -> list[str]:
                 raise ValueError('unsupported Telegram control mode')
             if 'DDOS_TELEGRAM_CONTROL_MODE' in values and values.get('DDOS_TELEGRAM_CONTROL_API_KEY'):
                 raise ValueError('choose shared control or a dedicated control bot')
-            secret = Path(values.get('DDOS_TELEGRAM_RELAY_SECRET_FILE', ''))
-            if not secret.is_absolute():
-                raise ValueError('producer secret path must be absolute')
-            _private_text(secret)
+            if not telegram_setup.PORTABLE.intersection(values):
+                secret = Path(values.get('DDOS_TELEGRAM_RELAY_SECRET_FILE', ''))
+                if not secret.is_absolute():
+                    raise ValueError('producer secret path must be absolute')
+                _private_text(secret)
             _client_settings()
             if not values.get('DDOS_TELEGRAM_RELAY_BOT', '').strip():
                 raise ValueError('producer bot alias is required')
@@ -289,6 +311,8 @@ class TelegramService(Backend):
         if self.role == 'relay':
             files.extend(self.env_file.parent / name for name in ('relay.json', 'relay.crt', 'relay.key'))
         elif self.role == 'producer':
+            if telegram_setup.PORTABLE.intersection(values):
+                files.append(telegram_setup.identity_path())
             files.extend(
                 Path(values[name])
                 for name in ('DDOS_TELEGRAM_RELAY_SECRET_FILE', 'DDOS_TELEGRAM_RELAY_CA_FILE')
@@ -407,7 +431,12 @@ def setup(repo: Path) -> int:
         if not config_home.is_absolute():
             raise ValueError('configuration directory must be absolute')
         selected = configured_services(repo, config_home) if telegram.get('enabled', True) else []
-        # All provider and ownership checks precede every installation side effect.
+        # Create only the host credential before validation. No service starts until all checks pass.
+        for role, env_file in selected:
+            if role == 'producer':
+                values = _provider(env_file)
+                if telegram_setup.PORTABLE.intersection(values):
+                    telegram_setup.portable_client(values, create=True)
         for role, env_file in selected:
             telegram_arguments(role, env_file)
         services = []

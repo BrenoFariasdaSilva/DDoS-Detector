@@ -520,3 +520,16 @@ def test_local_provider_cannot_clear_shared_intent(tmp_path, monkeypatch):
     script = Path(__file__).resolve().parents[1] / 'stacking.py'
     with pytest.raises(ValueError, match='refusing to replace'):
         service_setup.run_experiment([str(script)])
+
+
+def test_explicit_role_does_not_mask_portable_intent(tmp_path):
+    """Keep unrelated checkout settings separate and refuse local polling with a shared seed."""
+    config = tmp_path / 'config'
+    local = private_env(config / 'ddos-telegram' / 'local.env', 'TELEGRAM_API_KEY=fake\nCHAT_ID=123\n')
+    checkout = tmp_path / '.env'
+    checkout.write_text('UNRELATED=example\n')
+    checkout.chmod(0o644)
+    assert service_setup.configured_services(tmp_path, config) == [('local', local)]
+    checkout.write_text('DDOS_TELEGRAM_CONTROL_MODE=shared\n')
+    with pytest.raises(ValueError, match='conflicting'):
+        service_setup.configured_services(tmp_path, config)

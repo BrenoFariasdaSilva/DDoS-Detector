@@ -777,3 +777,54 @@ def test_lost_send_response_preserves_ambiguous_attempt(cluster):
     receipts = cluster.outbox()
     assert sorted(item["ambiguous_attempts"] for item in receipts) == [0, 1]
     assert all(item["status"] == "delivered" for item in receipts)
+
+
+def test_identical_portable_environment_across_hosts(cluster):
+    """Enroll three private homes from the same file and route to six sessions."""
+    import base64
+
+    c = cluster
+    policy = c.authority / "config.json"
+    config = json.loads(policy.read_text())
+    config["producers"] = {}
+    config["enrollment"] = {"secret_env": "DDOS_TELEGRAM_ENROLLMENT_KEY", "destinations": {"lab": ["101"]}}
+    policy.write_text(json.dumps(config))
+    join = "a" * 64
+    c.serve(DDOS_TELEGRAM_ENROLLMENT_KEY=join)
+    certificate = ssl.PEM_cert_to_DER_cert((c.authority / "cert").read_text())
+    common = (
+        f"TELEGRAM_API_KEY={TOKEN}\nCHAT_ID=101\nDDOS_TELEGRAM_CONTROL_MODE=shared\n"
+        f"DDOS_TELEGRAM_RELAY_URL={c.url}\nDDOS_TELEGRAM_RELAY_BOT=lab\n"
+        f"DDOS_TELEGRAM_RELAY_JOIN={join}\nDDOS_TELEGRAM_RELAY_CERT={base64.b64encode(certificate).decode()}\n"
+    )
+    prepare = """
+from utils import service_setup, telegram_setup, boot_registry
+boot_registry.host_identity = lambda: Path.home().name
+provider = Path.cwd() / ".env"
+telegram_setup.portable_client(service_setup._provider(provider),create=True)
+service_setup.telegram_arguments("producer",provider)
+os.environ.update(service_setup.load_provider_environment(provider,base=dict(os.environ)))
+"""
+    for host in HOSTS:
+        home = c.root / host
+        home.mkdir(mode=0o700)
+        path = home / ".env"
+        path.write_text(common)
+        path.chmod(0o600)
+        for idx in range(2):
+            name = host + str(idx)
+            c.workers[name] = c.stack.enter_context(
+                process(home, name, c.api_port, prepare + RUN, NAME=name, RUN=f"RUN{idx}")
+            )
+    wait(lambda: len(c.runs()) == 6, c.diagnostics)
+    assert sorted(Counter(row[0] for row in c.runs()).values()) == [2, 2, 2]
+    joined = rows(c.db, "SELECT max(joined) FROM control_runs")[0][0]
+    wait(lambda: int(time.time()) > joined, c.diagnostics)
+    c.api.publish(update(91, "broadcast"))
+    wait(lambda: Counter(c.deliveries()) == Counter((s, 91, "acked") for _, _, s in c.runs()), c.diagnostics)
+    wait(lambda: len(c.api.sent) == 12, c.diagnostics, 60)
+    for host in HOSTS:
+        for idx in range(2):
+            assert c.effects(host, host + str(idx)) == [[91, "broadcast"]]
+    assert c.api.callers == {"relay"} and c.api.peak == 1 and c.api.conflicts == 0
+    c.shutdown()

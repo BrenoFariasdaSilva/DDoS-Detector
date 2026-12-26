@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS control_poll (
 """
 
 
+def producer_destinations(config: dict[str, Any], producer: str) -> dict[str, list[str]]:
+    """Resolve destination policy for a producer authenticated by the relay."""
+    entry = config["producers"].get(producer)
+    if entry is None and re.fullmatch("auto-[a-f0-9]{64}", producer):
+        entry = config.get("enrollment")
+    return entry["destinations"] if entry else {}
+
+
 def validate_control(config: dict[str, Any]) -> None:
     """Reject duplicate authority identities and malformed chat/user allowlists."""
     tokens: set[str] = set()
@@ -224,7 +232,7 @@ class ControlAuthority:
             raise ValueError("invalid control action")
         if not re.fullmatch(r"[a-f0-9]{32}", session) or not re.fullmatch(r"[A-Z0-9_.:-]{1,128}", execution):
             raise ValueError("invalid execution identity")
-        destinations = self.config["producers"].get(producer, {}).get("destinations", {})
+        destinations = producer_destinations(self.config, producer)
         if alias not in self.bots or chat not in destinations.get(alias, []):
             raise PermissionError("control destination not authorized")
         bot = self.bots[alias]
@@ -243,6 +251,10 @@ class ControlAuthority:
                 count = db.execute(
                     "SELECT COUNT(*) FROM control_runs WHERE bot=? AND producer=? AND finished IS NULL", (bot, producer)
                 ).fetchone()[0]
+                if producer not in self.config["producers"]:
+                    count = db.execute(
+                        "SELECT COUNT(*) FROM control_runs WHERE bot=? AND finished IS NULL", (bot,)
+                    ).fetchone()[0]
                 if count >= 512:
                     raise ValueError("control session capacity reached")
                 db.execute(
