@@ -45,6 +45,7 @@ def outbox(tmp_path, monkeypatch):
 
 
 def test_pending_plan_notifications_are_run_scoped_and_idempotent(outbox):
+    """Deduplicate planning messages within each run and attempt."""
     bot, read = outbox
     body = "Planning combined files evaluation | Dataset: CICDDoS2019 | Attack types: 13"
     with scope(execution_id="exec-42"):
@@ -68,6 +69,7 @@ def test_pending_plan_notifications_are_run_scoped_and_idempotent(outbox):
 
 
 def test_async_multipart_relay_header_and_retry_identity(outbox):
+    """Preserve the escaped header across multipart relay delivery."""
     bot, read = outbox
     body = telegram_bot.escape_markdown_v2("🛰_!." * 2000)
     with scope(execution_id="exec-42", run_id=6, phase="training", identity=IDENTITY):
@@ -90,6 +92,7 @@ def test_async_multipart_relay_header_and_retry_identity(outbox):
 
 
 def test_real_logger_interleaves_threads_without_fragment_or_scope_leaks(tmp_path):
+    """Keep concurrent log fragments in their originating scopes."""
     barrier = threading.Barrier(2)
     path = tmp_path / "stacking.log"
     logger = Logger(path, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)
@@ -125,6 +128,7 @@ def test_real_logger_interleaves_threads_without_fragment_or_scope_leaks(tmp_pat
 
 
 def test_progress_callbacks_preserve_the_original_fit_across_foreign_threads(outbox):
+    """Retain the original fit context in progress callbacks."""
     bot, read = outbox
     stream = StringIO()
     seen = []
@@ -163,6 +167,7 @@ def test_progress_callbacks_preserve_the_original_fit_across_foreign_threads(out
 
 
 def test_owned_threads_capture_run_but_shared_listener_is_independent():
+    """Isolate the shared listener from run-specific threads."""
     event = threading.Event()
     observations = {}
 
@@ -197,6 +202,7 @@ def test_owned_threads_capture_run_but_shared_listener_is_independent():
 
 
 def test_nested_result_uses_canonical_id_even_when_filtered(outbox):
+    """Use the canonical result position after plan filtering."""
     bot, read = outbox
     task = dict(
         global_id=550,

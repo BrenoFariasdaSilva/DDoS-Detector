@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -29,7 +30,7 @@ def test_two_scans_proportional_moments_and_replay():
         calls.append(1)
         return _batches(frame, labels)()
 
-    record = {}
+    record: dict[str, Any] = {}
     sample, groups = sample_stream(scans, 512, 42, record, 4000)
     assert len(calls) == 2
     assert record["population"] == n and record["label_column"] == "Attack"
@@ -38,7 +39,7 @@ def test_two_scans_proportional_moments_and_replay():
     positions = frame.x.index if len(sample) == n else pd.Index(frame.x).get_indexer(sample.x)
     assert len(np.unique(positions)) == len(sample) and min(positions) >= 0
     pd.testing.assert_series_equal(labels.iloc[positions].reset_index(drop=True), groups)
-    assert hashlib.sha256(positions.astype("<i8")).hexdigest() == record["positions_sha256"]
+    assert hashlib.sha256(np.asarray(positions, dtype="<i8")).hexdigest() == record["positions_sha256"]
     scale = frame.var(ddof=0)
     for row in record["attempts"][-1]["classes"]:
         key = row["label"]
@@ -46,7 +47,7 @@ def test_two_scans_proportional_moments_and_replay():
         actual = sample[groups == key].var(ddof=0) / scale
         error = (actual - expected).abs().sum() / expected.sum()
         assert error <= 0.05 and row["relative_error"] == pytest.approx(error)
-    replay = {}
+    replay: dict[str, Any] = {}
     sample_stream(scans, 512, 42, replay, 4000)
     assert json.dumps(record, allow_nan=False) == json.dumps(replay, allow_nan=False)
 
@@ -66,7 +67,7 @@ def test_extreme_outside_random_pool_is_available():
 def test_rejects_dropped_class_and_unrepresentable_extreme():
     frame = pd.DataFrame({"x": [0.0] * 999 + [1.0]})
     for labels in (None, pd.Series(["a"] * 999 + ["b"])):
-        record = {}
+        record: dict[str, Any] = {}
         assert sample_stream(_batches(frame, labels), 40, 2, record, 63) == (None, None)
         assert [a["size"] for a in record["attempts"]] == [40, 63]
         assert "95%" in record["reason"]
@@ -84,7 +85,7 @@ def test_constant_and_largest_remainder():
 
 def test_census_and_changed_inputs():
     frame = pd.DataFrame({"x": [0.0] * 99 + [1.0]})
-    record = {}
+    record: dict[str, Any] = {}
     sample, _ = sample_stream(_batches(frame, None), 20, 1, record, 100)
     pd.testing.assert_frame_equal(sample, frame)
     scans = iter([[(frame, None)], [(frame.iloc[:-1], None)]])
@@ -118,7 +119,7 @@ def test_independent_probe_finds_rare_flag_between_global_doublings():
     # 128 and 140 cannot reproduce the minority variance within one percent.
     labels = pd.Series(["common"] * 40000 + ["rare"] * 10000, name="kind")
     frame = pd.DataFrame({"flag": [0.0] * 49900 + [1.0] * 100})
-    record = {}
+    record: dict[str, Any] = {}
     sample, classes = sample_stream(_batches(frame, labels, 913), 320, 42, record, 700)
     assert len(sample) == 500
     assert classes.value_counts().to_dict() == {"common": 400, "rare": 100}
@@ -140,10 +141,10 @@ def test_identical_positions_and_diagnostics_across_chunk_sizes():
             "shifted": rng.normal(size=len(labels)) + 1e8,
         }
     )
-    original = {}
+    original: dict[str, Any] = {}
     sample, groups = sample_stream(_batches(frame, labels, 177), 1600, 7, original, 11000)
     assert sample is not None
-    replay = {}
+    replay: dict[str, Any] = {}
     other, other_groups = sample_stream(_batches(frame, labels, 25000), 1600, 7, replay, 11000)
     assert replay == original
     pd.testing.assert_frame_equal(sample, other)
@@ -164,7 +165,7 @@ def test_nonconstant_rare_class_requires_two_rows_before_second_scan():
         calls.append(1)
         yield frame, labels
 
-    record = {}
+    record: dict[str, Any] = {}
     assert sample_stream(batches, 2000, 42, record, 7000) == (None, None)
     assert calls == [1]
     assert record["quota_infeasible"]
@@ -187,7 +188,7 @@ def test_quota_bounds_are_necessary_even_for_nonmonotone_allocations():
     # Class 2 loses its second seat at 10. Rejecting solely
     # based on the allocation at the ceiling would miss a valid option.
     assert _quotas(counts, 10)[2] == 1 and _quotas(counts, 9)[2] == 2
-    record = {}
+    record: dict[str, Any] = {}
     assert _quota_bounds(counts, stats, 10, record) <= 9
     assert not record["quota_infeasible"]
     assert record["quota_bounds"][2]["maximum_rows"] >= 2
@@ -196,7 +197,7 @@ def test_quota_bounds_are_necessary_even_for_nonmonotone_allocations():
 def test_heavy_tailed_feature_quantiles_and_component_diagnostics():
     rng = np.random.default_rng(9)
     frame = pd.DataFrame(rng.lognormal(sigma=1.5, size=(30000, 5)))
-    record = {}
+    record: dict[str, Any] = {}
     sample, _ = sample_stream(_batches(frame, None), 2000, 42, record, 2000)
     assert sample is not None and len(sample) == 2000
     check = record["attempts"][-1]["classes"][0]

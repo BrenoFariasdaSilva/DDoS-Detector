@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 
 def atomic_write(
-    destination: str | Path, writer: Callable[[str], None], validator: Callable[[Path], None] | None = None
+    destination: str | Path, writer: Callable[[str], object], validator: Callable[[Path], None] | None = None
 ) -> None:
     """Write beside the destination and replace it only after successful validation."""
     target = Path(destination)

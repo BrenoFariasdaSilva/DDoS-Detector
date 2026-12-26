@@ -2,6 +2,7 @@
 
 import csv
 import json
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -19,7 +20,7 @@ def test_only_proven_empty_predictors_can_be_removed(tmp_path, monkeypatch):
     path.write_text("x,empty[0],sometimes,Label\n" + "2,,1,Normal\n4,,2,Attack\n" * 20 + "3,,,Attack\n")
     scan = d._DescriptorCSV(path, {}, "test")
     assert scan.statistics(True)["rows_after_preprocessing"] == 0
-    record = {}
+    record: dict[str, Any] = {}
     assert scan.sample(32, 42, record) == (None, None)
     assert record["cleaning"]["all_missing_columns"] == ["empty[0]"]
     cfg = {"dataset_descriptor": options}
@@ -28,7 +29,7 @@ def test_only_proven_empty_predictors_can_be_removed(tmp_path, monkeypatch):
     report = scan.statistics(True)
     assert report["rows_after_preprocessing"] == 0
     assert scan.population == 40
-    audit = dict(tsne_max_samples=40, perplexity=30)
+    audit: dict[str, Any] = dict(tsne_max_samples=40, perplexity=30)
     frame, labels = scan.sample(40, 42, audit)
     assert list(frame.columns) == ["x", "sometimes"]
     assert labels.value_counts().to_dict() == {"Normal": 20, "Attack": 20}
@@ -133,7 +134,9 @@ def test_full_run_writes_one_decision_per_file_and_mode(tmp_path, monkeypatch):
     inventory = pd.read_csv(summary).set_index("mode")
     assert inventory.status.to_dict() == {"file": "completed", "binary": "completed", "multiclass": "skipped"}
     assert inventory.loc["file", "population"] == 40
-    assert json.loads(inventory.loc["file", "excluded_empty_predictors"]) == ["unused"]
+    excluded = inventory.loc["file", "excluded_empty_predictors"]
+    assert isinstance(excluded, str)
+    assert json.loads(excluded) == ["unused"]
     assert len(list(source.rglob("TSNE_*.png"))) == 4
     monkeypatch.setattr(d, "generate_tsne_plot", lambda *args, **kwargs: pytest.fail("unexpected recomputation"))
     before = summary.read_bytes()
