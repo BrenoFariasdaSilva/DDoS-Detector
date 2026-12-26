@@ -5,7 +5,7 @@ Extra Trees Feature Selection Tool (extratrees.py)
 Author      : Breno Farias da Silva
 Created     : 2026-07-31
 Description :
-    Generates an Extra-Trees-20 feature-selection representation for the DDoS
+    Generates a ranked Extra Trees feature-selection representation for the DDoS
     detection pipeline. The selector fits only on the training partition,
     ranks all eligible numeric predictor columns by Extra Trees importance, and
     persists the complete ranked list for downstream stacking.py execution.
@@ -49,8 +49,8 @@ import math  # Validate finite numeric values
 import os  # Resolve filesystem paths
 from pathlib import Path  # Normalize paths
 import platform  # Record hardware platform metadata
-import re  # Sanitize feature names consistently
 import sys  # Provide process exit behavior
+from utils.extra_trees_artifact import reserved_predictor
 import time  # Measure feature extraction duration
 import tempfile
 from collections.abc import Callable
@@ -101,13 +101,6 @@ except Exception:  # Keep Extra Trees usable when Telegram dependencies are unav
     send_telegram_message = None  # Disable Telegram message delivery
 
 
-NON_FEATURE_COLUMNS = (
-    "Unnamed: 0",
-    "Flow ID",
-    "Source IP",
-    "Destination IP",
-    "Timestamp",
-)  # Define leakage-prone metadata columns
 TARGET_COLUMN_ALIASES = (
     "Label",
     "label",
@@ -195,7 +188,7 @@ def get_default_config() -> dict:
         },  # Define execution defaults
         "dataset": {"test_size": 0.2, "random_state": 42},  # Define split defaults
         "extra_trees": {  # Define selector defaults
-            "selection": {"n_features_to_select": 20},  # Define Extra-Trees-20 default representation
+            "selection": {"n_features_to_select": 20},  # Default maximum selection size
             "cross_validation": {"enabled": True, "n_folds": 10},  # Define training-partition CV diagnostics
             "model": {
                 "n_estimators": 200,
@@ -597,20 +590,6 @@ def preprocess_dataframe(dataframe: pd.DataFrame, remove_zero_variance: bool = T
     return dataframe  # Return cleaned dataframe
 
 
-def normalize_feature_name(name: Any) -> str:
-    """
-    Normalize feature names for metadata exclusion.
-
-    :param name: Raw feature name.
-    :return: Normalized feature name.
-    """
-
-    text = str(name)  # Convert feature name to string
-    text = re.sub(r"[\u200b\u200c\u200d\ufeff\u00a0\u2060\u2028\u2029]", "", text)  # Remove invisible characters
-    text = re.sub(r" +", " ", text.strip())  # Normalize visible whitespace
-    return text.lower()  # Return lowercase comparison key
-
-
 def resolve_target_column(columns: list[str]) -> str:
     """
     Resolve target column from dataset columns.
@@ -806,16 +785,12 @@ def prepare_training_data(
         f"{BackgroundColors.GREEN}[SPLIT] Preparing train/test data and eligible feature list.{Style.RESET_ALL}"
     )  # Log split preparation start
     target_column = resolve_target_column(list(dataframe.columns))  # Resolve target column
-    excluded = {
-        normalize_feature_name(column) for column in NON_FEATURE_COLUMNS
-    }  # Build leakage-prone metadata exclusion set
+    excluded = {column for column in dataframe.columns if reserved_predictor(column)}
     excluded_present = [
-        column for column in dataframe.columns if column != target_column and normalize_feature_name(column) in excluded
+        column for column in dataframe.columns if column != target_column and column in excluded
     ]  # Record leakage-prone columns present in source data
     feature_columns = [
-        column
-        for column in dataframe.columns
-        if column != target_column and normalize_feature_name(column) not in excluded
+        column for column in dataframe.columns if column != target_column and column not in excluded
     ]  # Select eligible predictor names
     numeric_columns = [
         column for column in feature_columns if pd.api.types.is_numeric_dtype(dataframe[column])
@@ -828,11 +803,8 @@ def prepare_training_data(
         f" | Numeric eligible features: {BackgroundColors.CYAN}{len(numeric_columns)}{BackgroundColors.GREEN} |"
         f" Requested selected features: {BackgroundColors.CYAN}{requested_count}{Style.RESET_ALL}"
     )  # Log target and feature counts
-    if len(numeric_columns) < requested_count:  # Validate enough eligible features exist
-        raise ValueError(
-            f"Extra Trees requested {requested_count} features but only {len(numeric_columns)} eligible numeric"
-            " features are available"
-        )  # Raise explicit feature-count error
+    if not numeric_columns:
+        raise ValueError("Extra Trees requires at least one eligible numeric predictor")
     y = dataframe[target_column].to_numpy(copy=False)  # Read labels without renaming or grouping
     if np.unique(y).shape[0] < 2:  # Validate classification target
         raise ValueError(
@@ -930,7 +902,9 @@ def fit_extra_trees_rankings(
     requested_count = int(
         config.get("extra_trees", {}).get("selection", {}).get("n_features_to_select", 20)
     )  # Resolve configured selected-feature count
-    selected_indices = set(int(index) for index in order[:requested_count])  # Resolve selected feature indexes
+    selected_indices = set(
+        int(index) for index in order[: min(requested_count, len(feature_names))]
+    )  # Resolve selected feature indexes
     rows = []  # Accumulate full ranked feature rows
     for original_index, feature_name in enumerate(feature_names):  # Preserve original feature index in output rows
         rows.append(
@@ -1230,9 +1204,10 @@ def build_results_dataframe(
         config.get("extra_trees", {}).get("selection", {}).get("n_features_to_select", 20)
     )  # Resolve configured selected-feature count
     actual_count = int(ranked["selected"].sum())  # Count selected rows
-    if actual_count != requested_count:  # Validate exact selection count
+    effective_count = min(requested_count, int(split_metadata["eligible_feature_count"]))
+    if actual_count != effective_count or len(ranked) != split_metadata["eligible_feature_count"]:
         raise ValueError(
-            f"Extra Trees selected {actual_count} features but expected {requested_count}"
+            f"Extra Trees selected {actual_count} features but expected {effective_count}"
         )  # Raise exact-count error
     ranked = ranked.copy()  # Copy ranked rows before metadata assignment
     ranked.insert(0, "timestamp", finished_at.isoformat())  # Store completion timestamp
