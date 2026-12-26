@@ -55,7 +55,12 @@ records. Require an aligned target column. No pseudo-labels are derived.
    relative errors, raising floors toward doubled coverage or a small census.
    Where possible try the next multiple of one plus peak squared deviation
    divided by class variance for the limiting feature. For a sparse binary flag
-   this estimates the period needed to represent one occurrence. Stop when
+   this estimates the period needed to represent one occurrence. Before
+   displacing passing classes, grow the total to fund the proposed floor
+   at population prevalence when feasible. Otherwise grow to the tier
+   cap if the increase exceeds sqrt(current size)/2, the upper bound on
+   a binomial count standard deviation. This is a distortion heuristic,
+   independent of the variance acceptance test. Stop when
    no floor can grow, a pool is insufficient, or a candidate passes.
 4. Start from squared-radius strata, try targeted and random variance-reducing
    swaps (256 steps at most, stop after 12 stalls), then up to two additional
@@ -79,7 +84,8 @@ rounded down. This estimate includes fixed graph and width-dependent array
 workspace. Start at up to 150,000 rows, then double toward the ceiling.
 Each expansion rebuilds pools and rechecks moments. Live workspace is also
 limited to a quarter of available host memory including visible cgroup v2
-headroom. An unaffordable tier is deferred to keep replay deterministic.
+headroom. The working set discounts inactive file cache after subtracting
+dirty and writeback pages when those counters are available. An unaffordable tier is deferred to keep replay deterministic.
 These estimates and pressure checks do not impose a hard process RSS cap.
 Allow for imports, native libraries, concurrent jobs and plotting memory.
 
@@ -92,7 +98,7 @@ zero-based ordinals in the ordered cleaned stream (sorted resolved paths for
 groups). Equal-valued records at different positions remain distinct. Verify
 the uncompressed SHA-256, source identity, ordered positions and plot hashes.
 File reordering can change selection. Completed JSON commits a pair of views.
-Ignore interrupted staging and older files. The CSV distinguishes generated
+Ignore interrupted staging and older files. Each verified projection updates the CSV before the next begins. The CSV distinguishes generated
 from reused results. The original generating record remains unchanged on reuse.
 Explicit retry can retain compatible historical proportional checkpoints
 under their own stricter verification and original identity.

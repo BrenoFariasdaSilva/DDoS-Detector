@@ -166,7 +166,7 @@ def _reusable(cache, ceiling, retry):
         return False
 
 
-def run_group(name, paths, config, descriptor, *, complete=True, reused=None):
+def run_group(name, paths, config, descriptor, *, complete=True, decision=None):
     """Produce one independently sampled pair per supported class scheme."""
     files = _sources(paths, config, descriptor) if complete else []
     first = Path(paths[0]).resolve()
@@ -221,12 +221,14 @@ def run_group(name, paths, config, descriptor, *, complete=True, reused=None):
         identity = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()
         for mode in modes:
             logical = directory / f"{slug}_{mode}.csv"
+            if decision is not None:
+                decision(logical, mode)
             cache = FileCheckpoint(logical, directory / "group", identity, directory)
             records.append(cache.metadata)
             if _reusable(cache, options["tsne_max_samples"], retry):
                 verify_inputs()
-                if reused is not None:
-                    reused.add(cache.metadata)
+                if decision is not None:
+                    decision(logical, mode, metadata=cache.metadata, reused=True)
                 print(f"[DESCRIPTOR] Reusing verified {mode} dataset projection for {name}", flush=True)
                 continue
             if group is None:
@@ -286,4 +288,6 @@ def run_group(name, paths, config, descriptor, *, complete=True, reused=None):
                 (Path(staging) / cache.metadata.name).replace(cache.metadata)
                 if not cache.save(info, []):
                     raise RuntimeError("Dataset projection artifacts incomplete")
+                if decision is not None:
+                    decision(logical, mode, metadata=cache.metadata)
     return records

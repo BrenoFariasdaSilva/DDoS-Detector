@@ -511,7 +511,17 @@ def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed,
                         aligned = round((int(q // period) + 1) * period)
                         if q < aligned <= capacity[k]:
                             goal = aligned
-                new = min(capacity[k], goal, floors[k] + free)
+                # Before displacing other classes, try the total that would
+                # fund this floor at population prevalence. If that exceeds
+                # the tier, grow for large distortions (> one conservative
+                # binomial count standard deviation, sqrt(size)/2).
+                goal = min(capacity[k], goal)
+                proportional_size = (goal * n + counts[k] // 2) // counts[k]
+                if proportional_size <= limit or goal - q > np.sqrt(size) / 2:
+                    expanded = min(limit, max(size, proportional_size))
+                    free += expanded - size
+                    size = expanded
+                new = min(goal, floors[k] + free)
                 if new > q:
                     free -= new - floors[k]
                     floors[k] = new

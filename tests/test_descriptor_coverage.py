@@ -167,6 +167,11 @@ def test_workspace_width_and_cgroup_parent_limit(monkeypatch):
     readings = {root / "parent/memory.max": "5000", root / "parent/memory.current": "4200"}
     monkeypatch.setattr(Path, "read_text", lambda path: readings.get(path, "max"))
     assert d._descriptor_available() == 800
+    stat = root / "parent/memory.stat"
+    readings[stat] = "inactive_file 3000\nfile_dirty 900\nfile_writeback 100"
+    assert d._descriptor_available() == 2800
+    readings[stat] = "inactive_file 9000\nfile_dirty 0\nfile_writeback 0"
+    assert d._descriptor_available() == 5000
 
 
 def test_failed_search_inventory_uses_best_measured_attempt_and_preserves_errors(tmp_path):

@@ -170,3 +170,33 @@ def test_staged_render_failure_preserves_pair_and_retries_adaptive_sample(tmp_pa
     assert _verified_sample(audit, 40)
     audit["best_candidate"]["classes"][0]["relative_error"] = 0.050001
     assert not _verified_sample(audit, 40)
+
+
+def test_second_file_failure_keeps_first_projection_and_ignores_stale_metadata(tmp_path, settings, monkeypatch):
+    from utils.descriptor_summary import SamplingSummary
+
+    source = tmp_path / "raw"
+    source.mkdir()
+    for name in ("a", "b"):
+        (source / f"{name}.csv").write_text("x,Label\n" + "1,normal\n" * 99 + "2,rare\n")
+    summary = SamplingSummary(tmp_path / "summary.csv")
+    original = d._DescriptorCSV.statistics
+
+    def interrupt(self, *args):
+        if self.path.name == "b.csv":
+            assert pd.read_csv(summary.path)["outcome"].tolist() == ["generated"]
+            stale = source / "Data_Separability" / "TSNE_sampling_b.json"
+            stale.write_text(json.dumps(dict(source="b.csv", status="completed", selected=1)))
+            raise ValueError("second file")
+        return original(self, *args)
+
+    monkeypatch.setattr(d._DescriptorCSV, "statistics", interrupt)
+    with pytest.raises(ValueError, match="second file"):
+        with summary.track_failure("demo", source) as decision:
+            d.generate_dataset_report(str(source), config=settings, decision=decision)
+    inventory = pd.read_csv(summary.path)
+    assert inventory["mode"].tolist() == ["file", "file"]
+    assert dict(zip(inventory["input"], inventory["outcome"])) == {
+        str(source / "a.csv"): "generated",
+        str(source / "b.csv"): "failed",
+    }

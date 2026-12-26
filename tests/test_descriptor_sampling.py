@@ -251,3 +251,13 @@ def test_constrained_coverage_exact_budget_and_replay():
         assert audit["allocation"] == "constrained"
         audits.append(audit)
     assert audits[0] == audits[1]
+
+
+def test_grow_total_before_displacing_a_passing_class():
+    frame = pd.DataFrame({"x": np.r_[np.arange(1000) % 100 == 0, np.zeros(1001)]})
+    labels = pd.Series(["a"] * 1000 + ["b"] * 1000 + ["c"])
+    audit: dict = {}
+    sample, groups = sample_stream(_batches(frame, labels), 100, 42, audit, 320)
+    assert len(sample) == 200
+    assert groups.value_counts().to_dict() == {"a": 100, "b": 99, "c": 1}
+    assert audit["best_candidate"]["total_variation"] < 0.005

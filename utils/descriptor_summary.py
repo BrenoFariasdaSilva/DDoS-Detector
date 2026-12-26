@@ -45,14 +45,30 @@ class SamplingSummary:
         self.rows: dict[tuple[str, str], dict] = {}
 
     @contextmanager
-    def track_failure(self, dataset, source):
-        """Preserve completed decisions and surface a fatal stage without masking its error."""
+    def track_failure(self, dataset, source, mode="file"):
+        """Track the active projection and publish only decisions verified in this run."""
+        active = source, mode
+
+        def decision(current, view="file", *, metadata=None, reused=False):
+            nonlocal active
+            active = current, view
+            if metadata is not None:
+                self.add(dataset, metadata, reused=reused)
+                active = source, mode
+                self.publish()
+
         try:
-            yield
+            yield decision
         except Exception as error:
             if not isinstance(error, MemoryError):
-                self.rows[dataset, str(source)] = dict(
-                    dataset=dataset, input=source, status="failed", outcome="failed", reason=type(error).__name__
+                current, view = active
+                self.rows[dataset, f"{view}:{current}"] = dict(
+                    dataset=dataset,
+                    input=current,
+                    mode=view,
+                    status="failed",
+                    outcome="failed",
+                    reason=type(error).__name__,
                 )
                 try:
                     self.publish()

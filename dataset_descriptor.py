@@ -2346,7 +2346,16 @@ def _descriptor_available():
             try:
                 maximum = (group / "memory.max").read_text().strip()
                 if maximum != "max":
-                    available = min(available, max(0, int(maximum) - int((group / "memory.current").read_text())))
+                    current = int((group / "memory.current").read_text())
+                    # Sequential scans populate the page cache. Count only
+                    # clean inactive file pages as potentially reclaimable.
+                    try:
+                        stats = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+                        clean = int(stats["inactive_file"]) - int(stats["file_dirty"]) - int(stats["file_writeback"])
+                    except (OSError, KeyError, ValueError):
+                        clean = 0
+                    working = current - min(current, max(0, clean))
+                    available = min(available, max(0, int(maximum) - working))
             except FileNotFoundError:
                 pass
             group = group.parent
@@ -4296,15 +4305,19 @@ def generate_dataset_report(
     output_filename: str | None = None,
     config: dict | None = None,
     *,
-    reused=None,
+    decision=None,
 ):
     """Reuse only a complete report bundle with matching source bytes and settings."""
     if os.environ.get(SUPERVISED_ENV) != "1":
-        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+        return _generate_dataset_report_unlocked(
+            input_path, file_extension, low_memory, output_filename, config, decision=decision
+        )
     cfg = config or get_default_config()
     files, base_dir = collect_report_input_files(input_path, file_extension, cfg)
     if not files:
-        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+        return _generate_dataset_report_unlocked(
+            input_path, file_extension, low_memory, output_filename, config, decision=decision
+        )
     name = resolve_output_filename(output_filename, cfg)
     report = Path(base_dir) / cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description") / name
     with output_lock(report):
@@ -4319,12 +4332,16 @@ def generate_dataset_report(
                 print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
             else:
                 print(f"[DESCRIPTOR] Reusing completed dataset report: {report}")
-            if reused is not None:
-                reused.update(Path(path).resolve() for path in files)
+            if decision is not None:
+                directory = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
+                for source in map(Path, files):
+                    decision(
+                        source, metadata=source.parent / directory / f"TSNE_sampling_{source.stem}.json", reused=True
+                    )
             return True
         artifacts: list[Path | None] = []
         success = _generate_dataset_report_unlocked(
-            input_path, file_extension, low_memory, output_filename, cfg, artifacts, manifest, reused
+            input_path, file_extension, low_memory, output_filename, cfg, artifacts, manifest, decision
         )
         if success:
             with _descriptor_stage(input_path, "verify-outputs", interval):
@@ -4347,7 +4364,7 @@ def _generate_dataset_report_unlocked(
     config: dict | None = None,
     artifacts: list[Path | None] | None = None,
     manifest=None,
-    reused=None,
+    decision=None,
 ):
     """
     Generate a CSV report for the specified input path.
@@ -4437,6 +4454,8 @@ def _generate_dataset_report_unlocked(
 
             interval = _tsne_options(cfg)["tsne_heartbeat_seconds"]
             source = Path(filepath)
+            if decision is not None:
+                decision(source)
             plot_dir = source.parent / cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
             with _descriptor_stage(display_path, "verify-file", interval):
                 if manifest is None:
@@ -4464,8 +4483,8 @@ def _generate_dataset_report_unlocked(
                     else None
                 )
             if restored is not None:
-                if reused is not None:
-                    reused.add(source.resolve())
+                if decision is not None:
+                    decision(source, metadata=checkpoint.metadata, reused=True)
                 info, metrics = restored
                 print(f"[DESCRIPTOR] Reusing verified file {file_basename}", flush=True)
                 report_rows.append(info)
@@ -4503,6 +4522,8 @@ def _generate_dataset_report_unlocked(
                             raise RuntimeError(f"Input changed during descriptor scan: {source}")
                         if checkpoint.save(info, metrics):
                             print(f"[DESCRIPTOR] Checkpoint saved {file_basename}", flush=True)
+            if decision is not None:
+                decision(source, metadata=checkpoint.metadata)
             report_rows.append(info)
             preprocessing_metrics.extend(metrics)
 
@@ -4928,15 +4949,14 @@ def main():
                     summary.unavailable(dataset_name, dir_path, "Missing input path")
                     continue  # Skip non-existing paths without aborting the full run
 
-                reused: set[Path] = set()
-                with summary.track_failure(dataset_name, dir_path):
+                with summary.track_failure(dataset_name, dir_path) as decision:
                     success = generate_dataset_report(
                         dir_path,
                         file_extension=".csv",
                         low_memory=low_memory,
                         output_filename=None,
                         config=effective,
-                        reused=reused,
+                        decision=decision,
                     )
                 if not success:  # Verify whether report generation succeeded
                     complete = False
@@ -4946,8 +4966,6 @@ def main():
                         f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
                     )  # Report failure for this path
                 else:  # Report generation succeeded
-                    files, _ = collect_report_input_files(dir_path, ".csv", effective)
-                    summary.files(dataset_name, files, effective, reused=reused)
                     print(
                         f"{BackgroundColors.GREEN}Report saved for"
                         f" {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} ->"
@@ -4955,21 +4973,18 @@ def main():
                     )  # Confirm successful report save
 
             if paths and effective["dataset_descriptor"].get("dataset_tsne", True):
-                reused_groups: set[Path] = set()
-                with summary.track_failure(dataset_name, "pooled"):
+                with summary.track_failure(dataset_name, "pooled", mode="pooled") as decision:
                     records = run_group(
                         dataset_name,
                         [str(path).strip() for path in paths],
                         effective,
                         sys.modules[__name__],
                         complete=complete,
-                        reused=reused_groups,
+                        decision=decision,
                     )
                 if not records:
                     for mode in ("binary", "multiclass"):
                         summary.unavailable(dataset_name, "pooled", "Incomplete dataset inputs", mode)
-                for metadata in records:
-                    summary.add(dataset_name, metadata, reused=metadata in reused_groups)
             summary.publish()
 
         if (
