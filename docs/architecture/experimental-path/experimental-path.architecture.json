@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "1882a07f89bb4a66bbbd4eef06539dc9a118ab25"
+      "revision": "e0d841f5a48c863cc5210b93ce6cce6cb6c0e075"
     }
   },
   "layout": {
@@ -578,24 +578,24 @@
     {
       "from": "config",
       "to": "control",
-      "label": "Optional enrollment",
+      "label": "First registration",
       "variant": "security",
-      "detail": "One designated Linux authority generates a portable provider with a private HTTPS address, certificate and group enrollment key. Each producer creates a persistent account credential. The relay checks the resulting host identity before allowing commands or outbound events. Manual providers remain supported.",
+      "detail": "During automatic setup, each new Linux account contacts the temporary Mac registry. The first eligible account to commit a claim owns the relay. All accounts pin that result and can restart without the Mac. Manual providers remain available.",
       "citations": [
         {
-          "path": "utils/telegram_setup.py",
-          "line": 133,
-          "end_line": 210
-        },
-        {
           "path": "utils/service_setup.py",
-          "line": 430,
-          "end_line": 441
+          "line": 186,
+          "end_line": 198
         },
         {
-          "path": "utils/telegram_relay.py",
-          "line": 340,
-          "end_line": 355
+          "path": "utils/telegram_election.py",
+          "line": 142,
+          "end_line": 202
+        },
+        {
+          "path": "utils/telegram_registry.py",
+          "line": 99,
+          "end_line": 133
         }
       ]
     },
@@ -618,8 +618,8 @@
         },
         {
           "path": "utils/telegram_relay.py",
-          "line": 511,
-          "end_line": 537
+          "line": 519,
+          "end_line": 545
         }
       ]
     },

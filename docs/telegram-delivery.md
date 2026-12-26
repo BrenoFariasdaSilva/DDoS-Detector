@@ -6,7 +6,7 @@ Telegram delivered it. Experiments do not wait for network calls or retry delays
 Keep the delivery service running independently of experiments so it can recover
 from a killed detached worker, logout, restart, and a final deferred message.
 
-## Choose one authority
+## One authority per bot
 
 Single-host mode uses a local sender. Every process and worktree for the same
 account, bot and destination shares its configured state directory. Bot-wide
@@ -14,7 +14,7 @@ request ownership and cooldown span destinations on that host. Other user
 accounts and independent hosts must use the relay; local locks cannot coordinate
 independent filesystems. Do not use these local files on NFS.
 
-For multiple hosts, choose one reachable relay. Every participating experiment,
+For multiple hosts, elect or designate one reachable relay. Every participating experiment,
 including experiments on the coordinator host, uses producer mode pointing to
 that relay. The relay accepts authenticated HTTPS submissions, commits them to
 SQLite with EXTRA synchronous transactions, and bridges them idempotently into its
@@ -80,7 +80,70 @@ cannot be repaired by a delivery protocol. Pending events are not automatically
 expired or purged. Confirmed receipts currently remain indefinitely; plan disk
 capacity and inspect it periodically.
 
-## One portable file for Linux producers
+## Automatic first start with one Mac file
+
+For a fresh group of mutually trusted Linux accounts, use the same reviewed
+checkout everywhere. Stop legacy pollers and complete the cutover checks below
+first. Use private local storage, a user systemd manager with linger available,
+and OpenSSL with support for `-addext`. All participants must be able to reach
+the eventual winner on its private IPv4 address and generated TCP port. Each
+new account must also be able to reach the Mac during registration. The software
+does not configure routing or firewalls.
+
+1. **Prepare once on the Mac.** Skip this step if already prepared. From the
+   repository with a private mode 0600 source `.env` containing the bot token
+   and numeric chat ID, run
+
+   ```sh
+   venv/bin/python -m utils.telegram_registry prepare
+   ```
+
+   For a group, append one `--user NUMERIC_ID` per authorized sender. A private
+   chat defaults to its owner. Preparation starts no listener. It saves the
+   currently active private IPv4 addresses, a random port, a TLS certificate
+   and an access credential. It refuses to replace an existing registry.
+
+2. **For each batch of new hosts**, run this in the foreground on the Mac
+   and keep it open through setup
+
+   ```sh
+   venv/bin/python -m utils.telegram_registry serve
+   ```
+
+   Securely copy only `~/.config/ddos-telegram-registration/.env` from the
+   Mac to the checkout root as `.env` on each server. Preserve mode 0600.
+   Every recipient has the bot token and can enroll machines. Never distribute
+   the source checkout file, registry database, private key or Linux state.
+
+3. On every Linux host, including the first, run
+
+   ```sh
+   make stacking
+   ```
+
+   The first eligible account to commit its claim in the Mac database becomes
+   the relay and a producer. Concurrent candidates read the same winning claim.
+   Setup prefers the private SSH destination if active locally, otherwise it
+   requires a single active private IPv4 address for a candidate. The Mac
+   checks the authenticated claim but cannot prove peer reachability. Check
+   service status and delivery as described below. Stop registration with
+   Ctrl-C after all new accounts have joined. Repeat step 2 for future hosts.
+
+Setup pins the result under `$XDG_CONFIG_HOME/ddos-telegram/election` (default
+`~/.config/ddos-telegram/election`) by machine and account. Keep the checkout
+file and local settings intact. Registered hosts resume without the Mac. A
+newcomer without a trusted registry stops before launch. If setup was interrupted,
+retry with the same state and Mac registry. If the winner fails after committing,
+repair it in place. Other hosts never take over on timeout. Never start a second
+registry or restore an empty or stale database while an owner might exist.
+
+Keep a consistent private backup of the registration directory and winning
+host state. Generated certificates last 365 days. Plan a coordinated cutover
+before expiry or address changes. There is no automatic renewal, owner
+replacement or migration from a manual provider. Follow the rollback guidance
+below and verify the old owner has stopped before establishing a new group.
+
+## Alternative with a designated Linux authority
 
 Use this option for a new installation on a trusted private network. Every
 producer receives the same Telegram-only `.env`. A single designated authority
