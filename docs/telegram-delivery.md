@@ -129,11 +129,37 @@ does not configure routing or firewalls.
    service status and delivery as described below. Stop registration with
    Ctrl-C after all new accounts have joined. Repeat step 2 for future hosts.
 
+After setup, use a shell without exported Telegram settings in the same
+checkout. These commands resolve the pinned producer locally without contacting
+the Mac or starting a poller.
+
+```sh
+venv/bin/python -m utils.telegram_delivery --env-file .env status
+venv/bin/python -m utils.telegram_delivery --env-file .env logs
+systemctl --user list-units --all '*telegram*'
+```
+
+On the winning host, also verify polling health with
+
+```sh
+venv/bin/python -m utils.telegram_relay control-status --state-dir "$HOME/.local/state/ddos-telegram-authority/relay"
+```
+
+Use the same `--env-file .env` prefix for a deliberate retry after inspecting
+the original item. The checkout file is for registration. Never source it or
+pass it directly to notification clients. Raw submissions without a resolved
+producer are rejected before queue acceptance. Use the Make experiment targets
+for this mode. Direct script invocations including standalone `--send-test`
+require a resolved producer environment.
+
 Setup pins the result under `$XDG_CONFIG_HOME/ddos-telegram/election` (default
 `~/.config/ddos-telegram/election`) by machine and account. Keep the checkout
 file and local settings intact. Registered hosts resume without the Mac. A
 newcomer without a trusted registry stops before launch. If setup was interrupted,
-retry with the same state and Mac registry. If the winner fails after committing,
+retry with the same state and Mac registry. Setup reserves the saved TCP port
+through the claim. If the address is no longer local or the port is busy, restore
+the address or free the port before retrying. A conflict can still occur between
+release of the reservation and systemd startup. If the winner fails after committing,
 repair it in place. Other hosts never take over on timeout. Never start a second
 registry or restore an empty or stale database while an owner might exist.
 
@@ -386,7 +412,9 @@ That evidence does not certify another host's permissions or startup configurati
 
 ## Inspection, retry and repair
 
-From the repository root, with the selected role's environment configured:
+For automatic registration use the checkout commands in the first-start section.
+For manual providers, run the following from the repository root with the
+selected role's environment configured.
 
 ```sh
 venv/bin/python -m utils.telegram_delivery --env-file "$HOME/.config/ddos-telegram/producer.env" status
