@@ -425,3 +425,35 @@ def test_serve_rejects_invalid_checkout(installation, monkeypatch, key):
     monkeypatch.setattr(registry, 'Registry', lambda *args: pytest.fail('unexpected listener'))
     with pytest.raises(ValueError):
         registry.serve(installation)
+
+
+@pytest.mark.parametrize('action', ['prepare', 'serve'])
+def test_registry_make_targets_do_not_provision_services(tmp_path, action):
+    target = 'telegram-registry' + ('-prepare' if action == 'prepare' else '')
+    (tmp_path / target).touch()
+    result = subprocess.run(
+        ['make', '-s', '-f', str(ROOT / 'Makefile'), target, 'PYTHON=echo'],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.strip() == f'-m utils.telegram_registry {action}'
+
+
+@pytest.mark.parametrize('args,expected', [([], '42,43'), (['--user', '45'], '45')])
+def test_registry_prepare_preserves_configured_group_senders(tmp_path, monkeypatch, args, expected):
+    root = tmp_path.resolve()
+    monkeypatch.setenv('HOME', str(root))
+    monkeypatch.setattr(setup, 'private_addresses', lambda: [LOOPBACK])
+    monkeypatch.setattr(registry, 'CHECKOUT_ENV', root / '.env')
+    monkeypatch.setattr(sys, 'argv', ['telegram_registry', 'prepare', *args])
+    content = setup._environment(
+        {'TELEGRAM_API_KEY': TOKEN, 'CHAT_ID': '-123', election.USERS: '42,43', 'ZENODO_ACCESS_TOKEN': 'private'}
+    )
+    setup._write(root / '.env', content)
+    assert registry.main() == 0
+    transfer = service_setup._provider(root / '.config' / 'ddos-telegram-registration' / '.env')
+    assert transfer[election.USERS] == expected
+    assert 'ZENODO_ACCESS_TOKEN' not in transfer
+    assert (root / '.env').read_text() == content
