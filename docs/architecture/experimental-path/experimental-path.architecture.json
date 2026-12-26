@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "43842853d615b07d422899c798870acfbee148c8"
+      "revision": "101d0346f563c44dbe2c8b155ffebe7a474531f6"
     }
   },
   "layout": {
@@ -522,13 +522,13 @@
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4931,
-          "end_line": 4973
+          "line": 4952,
+          "end_line": 4988
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2478,
-          "end_line": 2494
+          "line": 2487,
+          "end_line": 2502
         },
         {
           "path": "utils/descriptor_groups.py",
@@ -542,22 +542,22 @@
       "type": "database",
       "label": "Descriptor reports",
       "sublabel": "Paired views and sampling audit",
-      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Report share changes or the best failed candidate.",
+      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Grow the total to reduce distortion. Publish each verified decision before continuing.",
       "sources": [
         {
           "path": "utils/descriptor_sampling.py",
-          "line": 450,
-          "end_line": 520
+          "line": 479,
+          "end_line": 530
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2683,
-          "end_line": 2706
+          "line": 2693,
+          "end_line": 2716
         },
         {
           "path": "utils/descriptor_summary.py",
-          "line": 79,
-          "end_line": 110
+          "line": 48,
+          "end_line": 79
         }
       ]
     }
@@ -1176,8 +1176,8 @@
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2526,
-          "end_line": 2562
+          "line": 2535,
+          "end_line": 2570
         },
         {
           "path": "utils/descriptor_groups.py",
@@ -1198,13 +1198,13 @@
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 225,
-          "end_line": 288
+          "line": 224,
+          "end_line": 292
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2368,
-          "end_line": 2411
+          "line": 2340,
+          "end_line": 2419
         }
       ]
     }
