@@ -262,6 +262,13 @@ def test_isolated_local_pollers_reproduce_conflict(tmp_path):
 
 AUTHORITY = """
 from utils import telegram_authority, telegram_relay
+# The control poller can log a conflict before the main thread installs its signal handlers.
+forward = telegram_relay.forward_pending
+def first_iteration(store, config):
+    telegram_relay.forward_pending = forward
+    Path(f"ready-{os.getpid()}").touch()
+    return forward(store, config)
+telegram_relay.forward_pending = first_iteration
 telegram_authority.API_BASE = os.environ["BASE"].rsplit("/", 2)[0]
 original = telegram_authority.http.client.HTTPConnection.request
 def identified(self, method, url, body, headers):
@@ -535,6 +542,14 @@ class Cluster:
             for line in path.read_text().splitlines()
         ]
 
+    def stop_ready_relay(self, worker):
+        """Wait for the main loop before requesting a graceful shutdown."""
+        marker = self.authority / f"ready-{worker.pid}"
+        wait(marker.exists, self.diagnostics)
+        marker.unlink()
+        worker.terminate()
+        assert worker.wait(timeout=DEADLINE) == 0
+
     def shutdown(self):
         """Stop controllers before the relay and check poll cleanup and log redaction."""
         for worker in self.workers.values():
@@ -543,8 +558,7 @@ class Cluster:
                     continue
                 worker.communicate(b"stop\n", timeout=DEADLINE)
                 assert worker.returncode == 0, self.diagnostics()
-        self.workers["relay"].terminate()
-        assert self.workers["relay"].wait(timeout=DEADLINE) == 0
+        self.stop_ready_relay(self.workers["relay"])
         assert self.api.active == 0
         for log in self.root.glob("*/*.log"):
             content = log.read_text()
@@ -644,16 +658,14 @@ def test_conflict_stops_until_operator_restart(cluster, fault):
     cluster.api.faults = [fault]
     worker = cluster.serve("conflict")
     wait(lambda: rows(cluster.db, "SELECT health FROM control_poll") == [(fault,)], cluster.diagnostics)
-    worker.terminate()
-    assert worker.wait(timeout=DEADLINE) == 0
+    cluster.stop_ready_relay(worker)
     assert len(cluster.api.offsets) == 1
     assert f"{fault} conflict" in (cluster.authority / "conflict.log").read_text()
     from utils import telegram_relay
 
     blocked = cluster.serve("blocked")
     wait(lambda: "conflict remains blocked" in (cluster.authority / "blocked.log").read_text(), cluster.diagnostics)
-    blocked.terminate()
-    assert blocked.wait(timeout=DEADLINE) == 0
+    cluster.stop_ready_relay(blocked)
     assert len(cluster.api.offsets) == 1
     fingerprint = telegram_relay.control_status(cluster.db.parent)["pollers"][0]["bot"]
     assert (
