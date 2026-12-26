@@ -169,9 +169,9 @@ def build_feature_process_metadata(
     rfe_names = [
         str(feature) for feature in rfe_selected_features or [] if str(feature) in feature_index
     ]  # Preserve valid RFE feature order
-    extra_trees_names = [
-        str(feature) for feature in extra_trees_selected_features or [] if str(feature) in feature_index
-    ]  # Preserve valid Extra Trees feature order
+    extra_trees_names = [str(feature) for feature in extra_trees_selected_features or []]
+    if len(set(extra_trees_names)) != len(extra_trees_names) or not set(extra_trees_names).issubset(feature_index):
+        raise ValueError("Missing or duplicate Extra Trees predictors in worker plan")
     pca_count = min(
         int(pca_n_components or 0), len(normalized_feature_names)
     )  # Resolve the exact effective PCA component count

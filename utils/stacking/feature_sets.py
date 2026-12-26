@@ -3,6 +3,7 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from collections import Counter
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 
 
@@ -56,6 +57,14 @@ def verify_selected_features_exist(
 
     # Identify features absent even after sanitized comparison
     missing = [f for f in selected_features if sanitize_feature_name(f) not in sanitized_col_map]
+
+    if mn == "extra trees":
+        if missing or len(valid_features) != len(selected_features):
+            raise ValueError(f"Missing or duplicate Extra Trees predictors: {missing or selected_features}")
+        if len(sanitized_col_map) != len(dataset_columns):
+            keys = Counter(sanitize_feature_name(column) for column in dataset_columns)
+            if any(keys[key] != 1 for key in seen_sanitized):
+                raise ValueError("Ambiguous Extra Trees predictors in dataset schema")
 
     if missing and len(valid_features) > 0:  # If partial mismatch detected (some valid, some missing)
         # Print partial-missing warning header

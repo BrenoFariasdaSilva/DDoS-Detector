@@ -91,14 +91,15 @@ def sanitize_and_verify_feature_selections(
             verbose_output(str(e), config=config)  # Log warning about missing RFE features
             rfe_selected_features = []  # Reset RFE features to empty list
 
-        try:  # Verify Extra Trees features exist in dataset
-            if extra_trees_selected_features:  # If Extra Trees features remain after sanitization
-                extra_trees_selected_features = verify_selected_features_exist(
-                    extra_trees_selected_features, feature_names, "Extra Trees"
-                )  # Verify Extra Trees features exist
-        except ValueError as e:  # All Extra Trees features missing from dataset
-            verbose_output(str(e), config=config)  # Log warning about missing Extra Trees features
-            extra_trees_selected_features = []  # Reset Extra Trees features to empty list
+        if extra_trees_selected_features:
+            extra_trees_selected_features = verify_selected_features_exist(
+                extra_trees_selected_features, feature_names, "Extra Trees"
+            )
+            verbose_output(
+                f"Extra Trees available predictors: {len(feature_names)} | Effective evaluation features: "
+                f"{len(extra_trees_selected_features)}",
+                config=config,
+            )
 
         return (
             ga_selected_features,
