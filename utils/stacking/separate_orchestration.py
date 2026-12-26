@@ -57,7 +57,7 @@ def orchestrate_all_combinations(
         apply_selection(dict(config))
         from utils.stacking.run_dispatch import separate_runs
 
-        return separate_runs(input_path, ids, config, _runtime)
+        return separate_runs(input_path, ids, config, _runtime, dataset_name=dataset_name)
 
     rerun_cached_experiment_count = _runtime.resolve_cached_rerun_count(
         config
@@ -150,6 +150,7 @@ def orchestrate_all_combinations(
             index,
             total_files,
             config,
+            dataset_name=dataset_name,
             feature_selection_enabled=fs_toggle,
             hyperparameters_requested=hp_toggle,
             stacking_enabled=stacking_enabled,
@@ -170,6 +171,7 @@ def _run_separate_dataset(
     stacking_enabled: bool,
     augmentation_requested: bool,
     rerun_count: int,
+    dataset_name=None,
     _planning=None,
     _runtime,
 ) -> None:
@@ -179,7 +181,7 @@ def _run_separate_dataset(
     grid_progress = None  # Initialize shared progress state for safe cleanup
     contexts = ExitStack()
     try:  # Protect individual-file orchestration
-        contexts.enter_context(grid_scope(config, _planning is not None, file, "separate_files"))
+        contexts.enter_context(grid_scope(config, _planning is not None, dataset_name or "", "separate_files"))
         config, hpo_rows, legacy_models, legacy_params = _resolve_file_hpo(
             file, config, hyperparameters_requested, rerun_cached_experiments, _runtime=_runtime
         )

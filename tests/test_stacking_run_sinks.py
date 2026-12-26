@@ -70,12 +70,13 @@ def test_pending_plan_notifications_are_run_scoped_and_idempotent(outbox):
 def test_async_multipart_relay_header_and_retry_identity(outbox):
     bot, read = outbox
     body = telegram_bot.escape_markdown_v2("🛰_!." * 2000)
-    with scope(execution_id="exec-42", run_id=6, phase="training", identity=IDENTITY):
+    with scope(execution_id="exec-42", run_id=6, phase="training", identity=IDENTITY, dataset="α_" * 2048):
         asyncio.run(bot.send_long_message(body, chat_id="12345"))
     (record,) = read()
     assert record["chat_id"] == "12345" and len(record["parts"]) > 1
     header = record["messages"][0][: record["context"]["stacking_header_chars"]]
     assert "Experiment Run: 6" in header and "Attempt 1" in header and "KNN" in header
+    assert header.count("Dataset:") == 1 and "…" in header and len(header) <= 1024
     texts = [part["text"] for part in record["parts"]]
     assert all(text.startswith(header) and len(text.encode("utf-16-le")) <= 8192 for text in texts)
     assert "".join(text.removeprefix(header) for text in texts) == body
@@ -237,3 +238,68 @@ def test_nested_result_uses_canonical_id_even_when_filtered(outbox):
     assert delivered == {550}
     msg = read()[0]["messages"][0]
     assert "Experiment Run: 6" in msg and "550/550" in msg and "495 eligible" in msg and "550/495" not in msg
+
+
+def test_dataset_header_preserves_training_telemetry(outbox, monkeypatch):
+    """Only the dataset field changes in the durable training message."""
+    from utils.stacking.run_context import local_message
+
+    bot, read = outbox
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_DEVICE_INFO", "host-01")
+    body = (
+        "[TRAINING START] Started KNN classifier training | Run 6 - GA Features - Default Hyperparameters -"
+        " Original Training Data | Local combination: 1/10 | Global combination: 11/100 | Initial ETA: 1m"
+        " | Previous Run Duration: 58s | ETA Pending Run Experiments: 12m | Elapsed: 0s"
+        " | Estimated Finish Time: 2026-01-02 12:01:00 | ETA scope: remaining experiment | ETA Source: history"
+        " | Worker CPU: unavailable | System CPU: 42% | Worker RAM: 1.5 GiB | System RAM: 8/16 GiB (50%)"
+        " | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS"
+    )
+    prefix = "Execution ID: exec-42 | Experiment Run: 6 | [EVALUATION] | "
+    description = "combined_files | GA Features | KNN | default | 0% | Attempt 1 | "
+    suffix = description + "host-01 - stacking.py: " + body
+    field = "Dataset: Réseau (α)_1 | "
+    with scope(execution_id="exec-42", run_id=6, phase="evaluation", dataset="Réseau (α)_1", identity=IDENTITY):
+        assert local_message(body) == "[RUN 6][EVALUATION] " + description + body
+        assert telegram_bot.accept_telegram_message(bot, body)
+    text = read()[0]["parts"][0]["text"]
+    escape = telegram_bot.escape_markdown_v2
+    assert text.replace(escape(field), "") == escape(prefix + suffix)
+    assert text == escape(prefix + field + suffix)
+
+
+def test_delayed_dataset_headers_restore_nested_scopes(outbox):
+    """Interleave equal runs and deliver from captured contexts after exception cleanup."""
+    from contextvars import copy_context
+
+    from utils.stacking.run_context import telegram_message
+
+    bot, read = outbox
+    assert telegram_message("plain") == "plain"
+    with scope(run_id=2, phase="training", dataset="outer"):
+        assert telegram_message("plain") == "Experiment Run: 2 | [TRAINING] | plain"
+        with scope(identity=IDENTITY):
+            first = copy_context()
+            with pytest.raises(RuntimeError), scope(dataset="inner|α\nβ\x00γ", attempt=2):
+                second = copy_context()
+                raise RuntimeError("retry")
+            assert get_scope().dataset == "outer"
+    for context in (second, first, second):
+        assert context.run(telegram_bot.accept_telegram_message, bot, "progress")
+    for record, label in zip(read(), ["inner α β γ", "outer", "inner α β γ"], strict=True):
+        text = record["parts"][0]["text"]
+        assert text.count("Dataset:") == 1
+        assert telegram_bot.escape_markdown_v2(f" | Dataset: {label} | combined_files | ") in text
+    assert current() is None
+
+
+@pytest.mark.parametrize("name", ["", "Converted", "attack.csv", "/private/run", r"C:\private\run", None])
+def test_unavailable_dataset_never_prints_paths(name):
+    """Reject legacy storage references without consulting global configuration."""
+    from utils.stacking.run_context import telegram_message
+
+    with scope(run_id=2, dataset=name, identity=IDENTITY):
+        assert (
+            telegram_message("")
+            == "Experiment Run: 2 | Dataset: unavailable | combined_files | GA Features | KNN | default | 0% | Attempt"
+            " 1 | "
+        )

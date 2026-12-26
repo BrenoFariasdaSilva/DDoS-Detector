@@ -33,7 +33,7 @@ from utils.stacking.runtime_planning import add_explicit_metadata
 from utils.stacking.run_selection import selected_run_ids
 from utils.stacking.run_budget import AdmissionError
 from utils.stacking.run_outcome import batch, current_outcomes
-from utils.stacking.run_context import scope as run_scope, encode, current
+from utils.stacking.run_context import scope as run_scope, encode, current, telegram_dataset_field
 from utils.stacking.run_scheduler import Notice, RunTask, emit, execute_runs, report_phase, write_event
 
 
@@ -202,6 +202,7 @@ class Scope:
     def __init__(self, reference, attacks, owner, config, runtime, dimensions, feature_names=None):
         """Isolate all cache and plan state for one source population."""
         self.reference = reference
+        self.dataset_name = ""
         self.attacks = attacks
         self.mode = "separate_files" if attacks is None else "combined_files"
         self.owner = owner
@@ -431,8 +432,8 @@ class Scope:
             with run_scope(run_id=run, phase=event["state"], attempt=event["attempt"]):
                 self.runtime.send_telegram_message(
                     self.runtime.TELEGRAM_BOT,
-                    f"{self.mode} | {event['role']} {event['state']} | {self.reference}"
-                    f" | ETA Pending Run Experiments: {self._pending_label(run)}",
+                    f"{telegram_dataset_field(self.dataset_name)}{self.mode} | {event['role']} {event['state']} |"
+                    f" {self.reference} | ETA Pending Run Experiments: {self._pending_label(run)}",
                 )
 
     def _pending(self, run: int) -> GridPlan:
@@ -772,7 +773,7 @@ class Scope:
                 self.attacks,
             )
         if tasks:
-            with run_scope(execution_id=self.execution_id, mode=self.mode, dataset=self.reference):
+            with run_scope(execution_id=self.execution_id, mode=self.mode, dataset=self.dataset_name):
                 execute_runs(
                     tasks,
                     _evaluate,
@@ -818,10 +819,10 @@ class Scope:
                     with run_scope(run_id=run, phase="incomplete"):
                         self.runtime.send_telegram_message(
                             self.runtime.TELEGRAM_BOT,
-                            f"{self.mode} | {self.reference} | Verified {counts['verified']}/{counts['eligible']}"
-                            f" | Pending: {counts['pending']} | Deferred: {counts['deferred']}"
-                            f" | Unsupported: {counts['unsupported']} | Reasons: {counts['reasons']}"
-                            f" | ETA Pending Run Experiments: {self._pending_label(run)}",
+                            f"{telegram_dataset_field(self.dataset_name)}{self.mode} | {self.reference} | Verified"
+                            f" {counts['verified']}/{counts['eligible']} | Pending: {counts['pending']} | Deferred:"
+                            f" {counts['deferred']} | Unsupported: {counts['unsupported']} | Reasons:"
+                            f" {counts['reasons']} | ETA Pending Run Experiments: {self._pending_label(run)}",
                         )
                 continue
             with run_scope(run_id=run, phase="finalized"):
@@ -877,6 +878,7 @@ def combined_runs(holder, paths, attacks, name, signatures, ids, config, runtime
     """Resolve feature artifacts per run against one immutable combined population."""
     reference = runtime.resolve_combined_files_dataset_identity(paths).rstrip("/")
     with _scope(holder, paths, reference, attacks, signatures, config, runtime) as scope:
+        scope.dataset_name = name
         for run in ids:
             derived = runtime.build_experiment_run_config(config, run)
             if derived["stacking"].get("automl_only"):
@@ -895,7 +897,7 @@ def combined_runs(holder, paths, attacks, name, signatures, ids, config, runtime
 
 
 @batch
-def separate_runs(input_path, ids, config, runtime):
+def separate_runs(input_path, ids, config, runtime, *, dataset_name=None):
     """Keep only one file's input snapshots and recovery evidence alive at a time."""
     csv = config.get("execution", {}).get("csv_file")
     files = (
@@ -913,6 +915,7 @@ def separate_runs(input_path, ids, config, runtime):
         holder = [frame]
         del frame
         with _scope(holder, [file], file, None, signatures, config, runtime, features) as scope:
+            scope.dataset_name = dataset_name or ""
             for run in ids:
                 derived = runtime.build_experiment_run_config(config, run)
                 if derived["stacking"].get("automl_only"):
@@ -931,4 +934,5 @@ def separate_runs(input_path, ids, config, runtime):
                     rerun_count=0,
                     _runtime=runtime,
                     _planning=scope,
+                    dataset_name=dataset_name,
                 )
