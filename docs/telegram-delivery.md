@@ -90,67 +90,72 @@ health before configuring other accounts. Leave the foreground command running
 until all accounts have joined. Both registry targets use the checkout virtual
 environment directly, so they can run before service setup.
 
-When replacing an **unused** registry, stop its listener, verify its owner
-table is empty and check every host for existing pins, candidates and pollers.
-If any ownership is uncertain, stop and reconcile before proceeding. Keep the
-old state offline. Prepare on the new host and update all checkout registration
-settings together. Never reuse the old address list or distribute private keys.
+Use the same reviewed checkout and virtual environment on each account.
+Stop legacy pollers and complete the cutover checks below first. Use private
+local storage, a user systemd manager with linger on Linux, and OpenSSL with
+support for `-addext`. Participants must reach the relay and, during enrollment,
+the registry on their private IPv4 addresses and generated TCP ports.
+The software does not configure routing or firewalls.
 
-For a fresh group of mutually trusted Linux accounts, use the same reviewed
-checkout everywhere. Stop legacy pollers and complete the cutover checks below
-first. Use private local storage, a user systemd manager with linger available,
-and OpenSSL with support for `-addext`. All participants must be able to reach
-the eventual winner on its private IPv4 address and generated TCP port. Each
-new account also needs access to the registry during enrollment. The software
-does not configure routing or firewalls.
-
-1. **Prepare once on the registration host.** Skip this step if already prepared. From the
-   repository with a private mode 0600 source `.env` containing the bot token
-   and numeric chat ID, run
-
-   ```sh
-   make telegram-registry-prepare
-   ```
-
-   Preparation reuses `DDOS_TELEGRAM_AUTHORIZED_USERS` from the checkout.
-   To override it, pass `ARGS="--user NUMERIC_ID"` with one `--user` per sender.
-   Without a configured list or explicit senders, a private
-   chat defaults to its owner. Preparation starts no listener. It saves the
-   currently active private IPv4 addresses, a random port, a TLS certificate
-   and an access credential. It refuses to replace an existing registry.
-
-   Merge the seven generated Telegram assignments from
-   `~/.config/ddos-telegram-registration/.env` into the registration host checkout's
-   private `.env` once. Replace matching assignments and preserve unrelated
-   settings. This generated file is a transfer copy only. Existing installations
-   with all seven settings from this same prepared registry in the checkout
-   can go directly to step 2.
-   If only the transfer copy has the settings, merge them before upgrading.
-   Never repeat preparation to recover missing credentials.
-
-2. **For each batch of new hosts**, run this in the foreground on the registration host
-   and keep it open through setup
+1. **Start on the designated registration host only** for a new group or
+   an existing installation on that host.
 
    ```sh
    make telegram-registry
    ```
 
-   The registry reads the checkout `.env` once at startup. It never reads
-   the transfer copy. Keep `relay.crt`, `relay.key` and `registry.sqlite3` in
-   `~/.config/ddos-telegram-registration/`. A mismatched certificate or an
-   existing claim that cannot be authenticated blocks startup.
+   For a new group the checkout needs an owned mode 0600 regular `.env`
+   with the bot token and numeric chat ID. Set `DDOS_TELEGRAM_AUTHORIZED_USERS`
+   for group chats. Private chats default to the owner. The command creates
+   the TLS key, certificate, random credential, private endpoints and empty
+   database once. It atomically installs the registration fields, preserving
+   unrelated assignments including `ZENODO_ACCESS_TOKEN`, comments and line
+   endings. Subsequent starts reuse the checkout settings and private state in
+   `~/.config/ddos-telegram-registration/`. Offline preparation with
+   `make telegram-registry-prepare` remains optional for fresh groups.
 
-   Securely provision only the seven matching Telegram assignments in each
-   server checkout's private `.env`. Use the transfer copy only if current.
-   No copy is required for servers already configured. Preserve mode 0600.
-   Every recipient has the bot token and can enroll machines. Never distribute
-   the source checkout file, registry database, private key or Linux state.
-   Existing private server checkouts can keep unrelated assignments such as
-   `ZENODO_ACCESS_TOKEN` alongside the registration fields. Registration reads
-   only service settings and leaves the checkout file unchanged. Changing an
-   unrelated token does not require re-enrollment. Additional `TELEGRAM_*`,
-   `DDOS_TELEGRAM_*`, `PTB_TIMEDELTA` or `XDG_STATE_HOME` assignments in that
-   file still conflict with automatic registration. Keep the file mode 0600.
+   **Moving an unused registry** requires authorization from the original
+   database. A timeout cannot establish that the bot has no owner. If the
+   new checkout already names another registry, stop the original listener
+   and run this once **on the original host**. Replace the example target
+   with the destination account and private IPv4 address.
+
+   ```sh
+   make telegram-registry TARGET=user@private-ip
+   ```
+
+   SSH must reach the trusted destination with a verified host key, the
+   updated checkout in `~/DDoS-Detector`, and matching old Telegram settings.
+   The destination prepares locally and checks its checkout before requesting
+   authorization. The original database rejects a move if an owner already
+   exists. Otherwise it permanently blocks claims before releasing signed permission
+   for that destination. No checkout file, private key or database is copied.
+   Leave the session open until enrollment finishes. Future starts use plain
+   `make telegram-registry` directly on the destination.
+
+   If interrupted before authorization, repeat the identical command on the
+   original host. Once authorized, retry directly on the destination. Keep
+   both registry directories and any `.pending` state. Never restore a
+   pre-retirement snapshot or initialize the same bot as a fresh group.
+   Check for legacy pollers and pins on every machine. Local checks cannot
+   detect an independent installation with only the bot credentials.
+
+2. **Enroll the intended relay first** using step 3 on the destination.
+   Wait for healthy polling before joining any producers. After a move,
+   run this in each unregistered producer checkout with matching previous
+   settings and trusted SSH access to the destination.
+
+   ```sh
+   make telegram-registry-join TARGET=user@private-ip
+   ```
+
+   This verifies the successor and its elected relay, updates the registry
+   route and runs service setup. For a fresh group securely provision only
+   the seven Telegram assignments from the host's private registration
+   transfer file `~/.config/ddos-telegram-registration/.env` into the
+   producer checkout, then use step 3. Never distribute other credentials,
+   private keys or Linux state. Only use current settings. Each trusted
+   recipient can enroll machines. Keep checkout files mode 0600.
 
 3. On each Linux host, including the first, register without starting an experiment
 
