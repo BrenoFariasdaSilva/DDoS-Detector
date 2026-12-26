@@ -9,7 +9,7 @@ from typing import Any
 from typing import List
 from typing import Optional
 from typing import Tuple
-from utils.stacking import runtime_planning
+from utils.stacking import run_context, runtime_planning
 from utils.stacking.cache_identity import select_result
 from utils.stacking.planning import resolve_feature_set_worker_key
 from utils.stacking.artifact_inputs import describe_synthetic_source
@@ -193,7 +193,7 @@ def build_feature_process_plan(
     :param canonical_total: Optional original canonical plan total before skip filtering.
     :return: Ordered small task descriptors preserving every original combination identity.
     """
-    return runtime_planning.build_feature_process_plan(
+    tasks = runtime_planning.build_feature_process_plan(
         evaluation_plan,
         feature_metadata,
         original_sample_count,
@@ -207,6 +207,11 @@ def build_feature_process_plan(
         resolve_feature_set_worker_key=resolve_feature_set_worker_key,
         validate_experiment_runs=validate_experiment_runs,
     )
+    # Snapshot display metadata after the planner has built the scientific identities.
+    if context := run_context.current():
+        for task in tasks:
+            task["notification_dataset"] = context.dataset
+    return tasks
 
 
 def feature_process_cache_result(
