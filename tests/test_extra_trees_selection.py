@@ -411,12 +411,13 @@ def test_legacy_combined_skipped_source(partition, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["combined_files", "separate_files"])
-def test_duplicate_ownership_cannot_hide_exact(partition, mode):
+@pytest.mark.parametrize("space", ["", " ", "\t"])
+def test_duplicate_ownership_cannot_hide_exact(partition, mode, space):
     target = partition / "TFTP.csv"
     export(partition, partition / "Third.csv")
     exact = partition if mode == "combined_files" else target
     path = export(partition.parent, exact)
-    path.write_text(f"dataset_path,dataset_path\n{partition.parent / 'outside.csv'},{exact}\n")
+    path.write_text(f"dataset_path{space},dataset_path{space}\n{partition.parent / 'outside.csv'},{exact}\n")
     with ranking_scope(mode), pytest.raises(ValueError, match="Duplicate"):
         stacking.extract_extra_trees_features(str(target), {})
 
@@ -429,3 +430,15 @@ def test_linked_partition_and_manifest_escape(partition):
         stacking.extract_extra_trees_features(str(alias / "TFTP.csv"), {})
     with ranking_scope("combined_files", [alias / "Third.csv"]), pytest.raises(ValueError, match="Unsafe"):
         stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+
+
+def test_separate_rankings_do_not_share_timing(partition):
+    first = partition / "TFTP.csv"
+    second = partition / "Third.csv"
+    export(partition, first, elapsed_run_time=160)
+    export(partition.parent, second)
+    config = {"stacking": {"feature_selection_runtime_s_by_feature_set": {"ga": 12}}}
+    for source, expected in [(first, 160), (second, None)]:
+        stacking.extract_extra_trees_features(str(source), config)
+        assert stacking.read_feature_selection_runtime(config, "Extra Trees Features") == expected
+        assert stacking.read_feature_selection_runtime(config, "GA Features") == 12

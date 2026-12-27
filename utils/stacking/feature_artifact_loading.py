@@ -779,6 +779,8 @@ def extract_extra_trees_features(
             selected_rows.iloc[0], ["elapsed_run_time", "feature_extraction_time_s"]
         )  # Resolve timing from one selected row without summing duplicated ranked rows.
         if extra_trees_runtime_seconds is None:  # Warn when selected Extra Trees rows have no trusted timing field.
+            # Separate files can share a configuration across successive artifact reads.
+            config.get("stacking", {}).get("feature_selection_runtime_s_by_feature_set", {}).pop("extra_trees", None)
             print(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: Extra Trees feature-selection time unavailable in"
                 f" {_runtime.BackgroundColors.CYAN}{extra_trees_results_path}{_runtime.BackgroundColors.YELLOW};"

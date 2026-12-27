@@ -121,7 +121,8 @@ def resolve_ranking(reference, config, reader):
         frame = read_artifact(reader, path, low_memory=config.get("execution", {}).get("low_memory", False), dtype=str)
         frame.columns = frame.columns.str.strip()
         # Pandas disambiguates duplicate headers before the ownership check.
-        if not frame.columns.is_unique or any(re.fullmatch(r"dataset(?:_path)?[.]\d+", c) for c in frame):
+        duplicate = any(re.search(r"\.\d+$", name) and name.rsplit(".", 1)[0].strip() in frame for name in frame)
+        if not frame.columns.is_unique or duplicate:
             raise ValueError(f"Duplicate Extra Trees headers at {path}")
         stored = _single(frame, "dataset_path")
         dataset = _single(frame, "dataset")
