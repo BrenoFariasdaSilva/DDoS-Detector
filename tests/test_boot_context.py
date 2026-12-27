@@ -674,3 +674,38 @@ def test_transient_control_selection_blocks_unsafe_replay(checkout, monkeypatch,
     assert context['unsafe_reason'] == 'Telegram routing requires a private provider for boot replay'
     with pytest.raises(boot_context.ContextError, match='private provider'):
         boot_context.validate_context(context, checkout)
+
+
+@pytest.mark.parametrize('fallback', [False, True])
+def test_descriptor_partial_installation_snapshot(checkout, fallback):
+    from utils import boot_recovery
+
+    missing = checkout / 'Datasets/KDD-Dataset/Converted'
+    section = {'datasets': {'available': ['data'], 'optional': [str(missing)]}}
+    config = section if fallback else {'dataset_descriptor': section}
+    args = ('--process-name', 'AllAvailable', '--config', 'config.yaml', '--dataset-tsne', '--tsne-drop-empty-columns')
+    context = capture(checkout, 'dataset_descriptor', config, arguments=args)
+    assert context['unsafe_reason'] is None
+    assert context['argv'][-len(args) :] == list(args)
+    assert str(checkout / 'data/input.csv') in context['input_manifest']
+    assert str(missing / 'Dataset_Description') in context['output_claims']
+    assert not any(boot_recovery._overlap(path, str(checkout / 'Stacking')) for path in context['output_claims'])
+    boot_context.validate_context(context, checkout)
+    missing.mkdir(parents=True)
+    with pytest.raises(boot_context.ContextError, match='previously absent'):
+        boot_context.validate_context(context, checkout)
+    missing.rmdir()
+    (checkout / 'data/input.csv').unlink()
+    with pytest.raises(boot_context.ContextError, match='changed'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_descriptor_absence_is_not_a_general_input_bypass(checkout):
+    missing = {'datasets': {'optional': ['missing']}}
+    with pytest.raises(boot_context.ContextError, match='no immutable'):
+        capture(checkout, 'dataset_descriptor', {'dataset_descriptor': missing})
+    with pytest.raises(boot_context.ContextNotReady, match='unavailable'):
+        capture(checkout, 'dataset_converter', {'dataset_converter': missing})
+    (checkout / 'broken').symlink_to(checkout / 'absent')
+    with pytest.raises(boot_context.ContextNotReady, match='unavailable'):
+        capture(checkout, 'dataset_descriptor', {'dataset_descriptor': {'datasets': {'set': ['data', 'broken']}}})

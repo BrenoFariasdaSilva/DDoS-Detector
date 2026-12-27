@@ -395,7 +395,11 @@ def _layout(
     elif name == 'dataset_converter':
         sources = [override] if override else _flatten_paths(section.get('datasets', {}))
     elif name == 'dataset_descriptor':
-        sources = _flatten_paths(section.get('datasets', {}))
+        sources = [
+            value.strip()
+            for value in _flatten_paths(section.get('datasets') or config.get('datasets', {}))
+            if value.strip()
+        ]
     elif name == 'hyperparameters_optimization':
         sources = [override] if override else _flatten_paths(section.get('datasets', {}))
         extra_inputs = [_path(value, cwd) for value in _flatten_paths(section.get('artifact_paths', {}))]
@@ -407,7 +411,9 @@ def _layout(
     if not sources:
         raise ContextError('input discovery requires explicit dataset paths in configuration or CLI')
     roots = [_path(value, cwd) for value in sources]
-    parents = {path if path.is_dir() else path.parent for path in roots}
+    parents = {
+        path if path.is_dir() or (name == 'dataset_descriptor' and not path.exists()) else path.parent for path in roots
+    }
     output_override = _value(options, '--results-dir', '--stacking-results-dir')
     defaults = {
         'genetic_algorithm': 'Feature_Analysis/Genetic_Algorithm',
@@ -571,6 +577,12 @@ def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, 
     result = {}
     for specification in specifications:
         root = Path(specification['path'])
+        if specification['kind'] == 'descriptor-absent':
+            try:
+                root.lstat()
+            except FileNotFoundError:
+                continue
+            raise ContextError(f'previously absent descriptor input appeared: {root}')
         if not root.exists():
             raise ContextNotReady(f'enrolled input is unavailable: {root}')
         if specification['kind'] == 'file':
@@ -753,11 +765,19 @@ def capture_context(
         ignore_files.extend(source.get('ignore_files', []))
     if script_name == 'wgangp':
         ignore_files.append(section.get('results_suffix', '_data_augmented'))
-    for root in roots + extras:
+    for index, root in enumerate(roots + extras):
+        kind = 'directory' if root.is_dir() else 'file'
+        if script_name == 'dataset_descriptor' and index < len(roots) and kind == 'file':
+            # Match descriptor discovery only at admission. Never downgrade a missing
+            # enrolled input during replay or make explicit checkpoints optional.
+            try:
+                root.lstat()
+            except FileNotFoundError:
+                kind = 'descriptor-absent'
         specifications.append(
             {
                 'path': str(root),
-                'kind': 'directory' if root.is_dir() else 'file',
+                'kind': kind,
                 'suffixes': sorted(DATA_SUFFIXES),
                 'ignore_dirs': sorted(ignore_dirs),
                 'ignore_files': ignore_files,
@@ -913,7 +933,12 @@ def validate_context(context: dict, repo: Path) -> None:
         if (
             not isinstance(specification['path'], str)
             or not Path(specification['path']).is_absolute()
-            or specification['kind'] not in {'file', 'directory', 'selector-search'}
+            or (
+                specification['kind'] not in {'file', 'directory', 'selector-search'}
+                and not (
+                    context['script_name'] == 'dataset_descriptor' and specification['kind'] == 'descriptor-absent'
+                )
+            )
         ):
             raise ContextError('malformed data discovery path')
         for field in ('suffixes', 'ignore_dirs', 'ignore_files'):
