@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0bea707c035734fc68f54a97be7ce7046e471ea2"
+      "revision": "7b84eef38d810b179d87245c2c879cdee91db6bc"
     }
   },
   "layout": {
@@ -1170,21 +1170,22 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "utils/descriptor_statistics.py",
-          "line": 16,
-          "end_line": 49
-        },
-        {
           "path": "dataset_descriptor.py",
-          "line": 2535,
-          "end_line": 2570
+          "line": 4916,
+          "end_line": 4959
         },
         {
-          "path": "utils/descriptor_groups.py",
-          "line": 61,
-          "end_line": 104
+          "path": "utils/boot_context.py",
+          "line": 764,
+          "end_line": 788
+        },
+        {
+          "path": "utils/boot_context.py",
+          "line": 575,
+          "end_line": 620
         }
-      ]
+      ],
+      "detail": "The descriptor reports absent locations and continues with available datasets. Boot admission records missing roots alongside available input fingerprints. Replay stops if an absent root appears or enrolled data changes."
     },
     {
       "from": "descriptor",
