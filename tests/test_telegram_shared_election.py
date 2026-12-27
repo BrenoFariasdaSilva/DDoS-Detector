@@ -459,7 +459,8 @@ def test_registry_prepare_preserves_configured_group_senders(tmp_path, monkeypat
     assert (root / '.env').read_text() == content
 
 
-def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch):
+@pytest.mark.parametrize('failure', ['initial', 'before-write', 'lost-reply', 'verification', 'other-wins'])
+def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch, failure):
     """A restored empty registry can elect one waiting peer with the original authenticated write."""
     from utils import boot_registry, telegram_peers as peers, telegram_queue as queue, telegram_delivery
 
@@ -479,9 +480,22 @@ def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch):
         original = (root / '.env').read_bytes()
         with monkeypatch.context() as outage:
 
-            def unreachable(*args):
-                raise election.diagnostics.RegistryUnavailable(False, ['timeout'])
+            registry_call = election._registry
+            writes: list[bytes] = []
 
+            def unreachable(values, data=None):
+                if failure == 'initial' or (failure == 'verification' and writes):
+                    raise election.diagnostics.RegistryUnavailable(False, ['timeout'])
+                if data is not None:
+                    writes.append(data)
+                    if failure in ('before-write', 'other-wins'):
+                        raise election.diagnostics.RegistryUnavailable(True, ['timeout'])
+                result = registry_call(values, data)
+                if data is not None and failure == 'lost-reply':
+                    raise election.diagnostics.RegistryUnavailable(True, ['timeout'])
+                return result
+
+            outage.setattr(service_setup, '_check_candidate', lambda *args: None)
             outage.setattr(election, '_registry', unreachable)
             selected = service_setup.configured_services(root, root / '.config', True)
         assert [role for role, _ in selected] == ['producer']
@@ -490,7 +504,46 @@ def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch):
         with queue.delivery_environment(values):
             before = queue.queue_paths(TOKEN, '123')
             assert telegram_delivery.queue_status(TOKEN, '123')['peer_route'] == 'waiting'
-        assert election._registry(settings) is None
+        assert election._registry(settings) == (writes[0] if failure in ('verification', 'lost-reply') else None)
+        if failure != 'initial':
+            assert path.name == 'pending.conf'
+            assert service_setup.configured_services(root, root / '.config', True) == selected
+            assert not path.with_name('owner.json').exists()
+            assert election._claim(settings, path.with_name('candidate')) == writes[0]
+        if failure == 'before-write':
+            candidate = path.with_name('candidate')
+            backup = path.with_name('original')
+            candidate.rename(backup)
+            setup.initialize(
+                setup.seed(settings), candidate, ['123'], enrollment_key=election._mac(settings, 'join-v1', '')
+            )
+            with pytest.raises(ValueError, match='original claim'):
+                peers.recover(path)
+            assert election._registry(settings) is None
+            candidate.rename(path.with_name('replacement'))
+            backup.rename(candidate)
+        if failure == 'other-wins':
+            with monkeypatch.context() as different:
+                different.setattr(boot_registry, 'host_identity', lambda: 'other')
+                assert election.roles(settings, root / 'other', provision=True)[0][0] == 'relay'
+            winner = election._registry(settings)
+            assert winner and winner != writes[0]
+            stop = threading.Event()
+
+            def retry(original_path):
+                assert original_path == path
+                peers.recover(path)
+                stop.set()
+
+            monkeypatch.setattr(peers, '_retry', retry)
+            monkeypatch.setattr(peers, '_socket', lambda *_: pytest.fail('unexpected multicast'))
+            peers.discover(values, stop, path)
+            assert not installed
+            assert service_setup.configured_services(root, root / '.config', True) == selected
+            assert peers.resolve(values)[election._URL] == election._decode(settings, winner)[election._URL]
+            with queue.delivery_environment(values):
+                assert queue.queue_paths(TOKEN, '123') == before
+            return
         with monkeypatch.context() as interrupted:
 
             def shutdown(self):
@@ -506,6 +559,8 @@ def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch):
         peers.recover(path)
         record = election._registry(settings)
         assert record and installed == ['relay']
+        if failure != 'initial':
+            assert record == writes[0]
         assert peers.resolve(values)[election._URL] == election._decode(settings, record)[election._URL]
         assert (root / '.env').read_bytes() == original
     peers.recover(path)

@@ -58,7 +58,8 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
-from utils import notification_context, runtime_logging, telegram_queue
+from contextlib import ExitStack
+from utils import notification_context, runtime_logging, telegram_poll_lock, telegram_queue
 from utils.stacking import run_context, run_sinks
 from utils.telegram_control_client import SharedControl
 import atexit  # For playing a sound when the program finishes
@@ -169,7 +170,7 @@ class TelegramBot:
         self._inbound_listener_callback = None  # Optional application callback for validated inbound messages
         self._inbound_listener_owner_pid = None  # Tracks the process that owns the active listener
         self._last_inbound_update_id = None  # Deduplicates repeated Telegram API responses
-        self._inbound_lock_file = None  # Holds the per-machine getUpdates ownership lock.
+        self._inbound_locks: ExitStack | None = None
         self._inbound_lock_path = None  # Path to the per-machine getUpdates ownership lock.
         self._inbound_bus_path = None  # Path to the local validated-message fan-out bus.
         self._inbound_bus_offset = 0  # Current read offset in the local fan-out bus.
@@ -376,22 +377,31 @@ class TelegramBot:
             self._inbound_listener_callback = callback  # Store application delivery callback for this process.
             self._inbound_poll_timeout_seconds = poll_timeout_seconds  # Preserve caller-selected polling timeout.
             self._inbound_retry_delay_seconds = retry_delay_seconds  # Preserve caller-selected retry delay.
-            if not self._acquire_inbound_polling_lock():  # Telegram allows only one getUpdates poller per bot token.
-                print(
-                    f"{BackgroundColors.YELLOW}Telegram inbound polling owned by another local process; using local"
-                    f" inbound message bus only.{Style.RESET_ALL}"
-                )  # Explain why this process will not poll.
-                return False  # Outbound Telegram still works; inbound commands arrive through the local bus.
-            self._inbound_listener_stop_event.clear()  # Reset stop signal before starting
-            self._inbound_listener_owner_pid = os.getpid()  # Own listener in the creating process only
+            self._inbound_listener_stop_event.clear()
+            return self._start_local_listener()
+
+    def _start_local_listener(self) -> bool:
+        """Launch only after claiming both the token lease and the legacy bus lock."""
+        if not self._acquire_inbound_polling_lock():
+            return False
+        self._inbound_listener_owner_pid = os.getpid()
+        try:
             self._inbound_listener_thread = threading.Thread(
                 target=run_sinks.owned_thread(self._run_inbound_listener, "Telegram", shared=True),
-                args=(poll_timeout_seconds, retry_delay_seconds),
+                args=(self._inbound_poll_timeout_seconds, self._inbound_retry_delay_seconds),
                 name="telegram-inbound-listener",
                 daemon=True,
-            )  # Create one daemon thread so experiment shutdown cannot be blocked forever by network I/O
-            self._inbound_listener_thread.start()  # Start polling without blocking the experiment
-            return True  # Report that the listener is active
+            )
+            self._inbound_listener_thread.start()
+        except Exception as error:
+            self._inbound_listener_thread = None
+            self._inbound_listener_owner_pid = None
+            self._release_inbound_polling_lock()
+            print(
+                f"[TELEGRAM] Local listener startup failed ({type(error).__name__}). Polling deferred.", file=sys.stderr
+            )
+            return False
+        return True
 
     def stop_inbound_listener(self, timeout_seconds=12):
         """
@@ -403,8 +413,9 @@ class TelegramBot:
 
         with self._inbound_listener_lock:  # Serialize shutdown with startup
             thread = self._inbound_listener_thread  # Read current listener thread
-            if thread is None:  # No listener to stop
-                return  # Nothing to do
+            if thread is None:
+                self._inbound_listener_stop_event.set()  # Cancel a follower's pending takeover.
+                return
             if self._inbound_listener_owner_pid != os.getpid():  # Do not stop a listener owned by another process
                 return  # Preserve process ownership boundary
             self._inbound_listener_stop_event.set()  # Ask polling loop to stop after current request
@@ -506,59 +517,35 @@ class TelegramBot:
             return 0
 
     def _acquire_inbound_polling_lock(self):
-        """
-        Try to acquire the per-machine Telegram getUpdates ownership lock.
-
-        :return: True when this process owns polling, False when another local process owns it.
-        """
-
+        """Keep the legacy per-chat lock while serializing all modes by bot token."""
         self._initialize_inbound_bus_paths()
         try:
-            import fcntl  # Unix advisory locks cover the Linux SSH server use case.
-
-            assert self._inbound_lock_path is not None
-            lock_file = open(self._inbound_lock_path, "a+", encoding="utf-8")
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            lock_file.seek(0)
-            lock_file.truncate()
-            lock_file.write(str(os.getpid()))
-            lock_file.flush()
-            self._inbound_lock_file = lock_file
-            return True
-        except BlockingIOError:
-            try:
-                lock_file.close()
-            except Exception:
-                pass
-            return False
-        except Exception as e:
+            with ExitStack() as locks:
+                owner = locks.enter_context(telegram_poll_lock.poll_lock(self._control_token()))
+                if owner is None:
+                    print("[TELEGRAM] Bot polling is active in another listener. Local takeover deferred.")
+                    return False
+                assert self._inbound_lock_path is not None
+                legacy = telegram_queue.acquire_lock(self._inbound_lock_path, blocking=False)
+                if legacy is None:
+                    print("[TELEGRAM] Legacy listener still owns the chat lock. Local takeover deferred.")
+                    return False
+                locks.callback(legacy.close)
+                self._inbound_locks = locks.pop_all()
+                return True
+        except Exception as error:
             print(
-                f"{BackgroundColors.YELLOW}Telegram inbound polling lock unavailable:"
-                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+                f"[TELEGRAM] Poll lock unavailable ({type(error).__name__}). Check private account storage."
+                " Local takeover deferred.",
+                file=sys.stderr,
             )
             return False
 
     def _release_inbound_polling_lock(self):
-        """
-        Release the per-machine Telegram getUpdates ownership lock held by this process.
-
-        :return: None.
-        """
-
-        lock_file = self._inbound_lock_file
-        self._inbound_lock_file = None
-        if lock_file is None:
-            return
-        try:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-        except Exception:
-            pass
-        try:
-            lock_file.close()
-        except Exception:
-            pass
+        """Close only this listener's descriptors without unlinking a lock inode."""
+        locks, self._inbound_locks = self._inbound_locks, None
+        if locks is not None:
+            locks.close()
 
     def _maybe_take_over_inbound_polling(self):
         """
@@ -580,20 +567,13 @@ class TelegramBot:
         with self._inbound_listener_lock:
             if self._inbound_listener_thread is not None and self._inbound_listener_thread.is_alive():
                 return
-            if not self._acquire_inbound_polling_lock():
+            if self._inbound_listener_stop_event.is_set() or not self._local_control():
                 return
-            self._inbound_listener_stop_event.clear()
-            self._inbound_listener_owner_pid = os.getpid()
-            self._inbound_listener_thread = threading.Thread(
-                target=run_sinks.owned_thread(self._run_inbound_listener, "Telegram", shared=True),
-                args=(self._inbound_poll_timeout_seconds, self._inbound_retry_delay_seconds),
-                name="telegram-inbound-listener",
-                daemon=True,
-            )
-            self._inbound_listener_thread.start()
-            print(
-                f"{BackgroundColors.YELLOW}Telegram inbound polling ownership moved to this process.{Style.RESET_ALL}"
-            )
+            if self._start_local_listener():
+                print(
+                    f"{BackgroundColors.YELLOW}Telegram inbound polling ownership moved to this"
+                    f" process.{Style.RESET_ALL}"
+                )
 
     def _append_inbound_bus_message(self, inbound_message):
         """
@@ -669,6 +649,17 @@ class TelegramBot:
                 f"{BackgroundColors.YELLOW}Telegram inbound listener stopped:"
                 f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
             )  # Report listener failure without token data
+        finally:
+            # A bounded stop can return before the long poll drains. The worker
+            # itself retires the lease only once its event loop has finished.
+            with self._inbound_listener_lock:
+                if (
+                    self._inbound_listener_thread is threading.current_thread()
+                    and self._inbound_listener_owner_pid == os.getpid()
+                ):
+                    self._inbound_listener_thread = None
+                    self._inbound_listener_owner_pid = None
+                    self._release_inbound_polling_lock()
 
     async def _poll_inbound_messages(self, poll_timeout_seconds, retry_delay_seconds):
         """

@@ -111,13 +111,46 @@ The existing `make dataset_descriptor` spelling remains available.
 The checkout file stays unchanged. Existing local delivery and explicit
 service providers retain their established behavior.
 
+### Joining an existing shared group
+
+On a Linux checkout that already has a bot token, chat ID and
+`DDOS_TELEGRAM_CONTROL_MODE=shared`, the ordinary experiment launch can
+create a producer without a registry URL, bearer, registry certificate,
+transfer file or separate registration command. A private chat defaults to
+its own user ID. Group chats require the existing explicit
+`DDOS_TELEGRAM_AUTHORIZED_USERS` list. The participants must agree on the
+bot, chat and ordered sender list. A token and chat alone retain legacy
+local behavior. Partial registry settings never select this discovery path.
+
+The producer prepares its private outbox before discovery. It listens for
+an authenticated announcement from a participant with a committed owner
+record, verifies that record and pins the relay route. A producer can
+forward that authenticated announcement. The public registry certificate
+and MAC-authenticated route travel with it. Neither the registry bearer nor the
+enrollment key travels on the network during discovery. Treat all holders
+of the bot credentials as trusted group members. Use one ownership history
+per bot. Discovery cannot distinguish two independently created groups
+sharing the same credentials.
+
+If every participant starts with only a shared seed, nobody can prove
+exclusive ownership. They queue until a verified route appears. The
+experiment continues. This path does not bootstrap a new authority or
+replace an existing enrollment. A committed group still needs a reachable
+relay for delivery.
+
+### Recovering registration
+
 If a new producer cannot read the initial registry because of a transport
 outage, setup reports `QUEUED` and installs a supervised producer. The
 experiment can proceed once local storage and user services are ready.
 The producer keeps the same queue, producer identity and recovery manifest
-when a route becomes available. A lost response during an ownership write,
-inconsistent private state and rejected credentials disable Telegram for the
-affected experiment until the problem is resolved on a later launch.
+when a route becomes available. If a claim or its verification loses a
+response, the producer retains the exact candidate and retries the original
+registry in the background. An announcement cannot settle a pending write.
+Only a matching committed claim allows the candidate to start a relay.
+A different winner leaves the candidate as a producer. Inconsistent
+private state and rejected credentials disable Telegram for the affected
+experiment.
 
 Running producers with a committed election record announce the relay
 address, public TLS certificate and bot alias on private IPv4 interfaces.
@@ -691,14 +724,29 @@ confirmation remain separate. Keep both journals private as they contain
 commands and identifiers. Retain backups and provision disk for retained history.
 Storage failure can stall progress without permitting an offset advance.
 
-A process lock per token and a state-directory lock protect a single authority
-account using one fixed local state root. A graceful stop joins outstanding
-polls. After an unanswered request, recovery waits 16 seconds before repolling
+### Automatic polling succession
+
+Local listeners and relay pollers use the same per-token account lock under
+the account database home in `.ddos-detector-poll`. Changing a chat, temporary
+directory or state root cannot bypass this lock. Existing bus, relay state
+and polling locks remain in use. Cooperating processes require a filesystem
+with reliable local locking. Older binaries and other accounts or hosts
+do not share this guarantee.
+
+A relay supervisor retains its locks while joining a stopped polling worker.
+It retries unavailable storage and starts a successor from the durable offset
+only after confirming the same database, a recognized health state and no
+outstanding request. Shutdown, changed state, a conflict or an unresolved
+poll blocks that succession. A local follower can acquire ownership when the
+old listener has finished and released its locks.
+
+A graceful stop joins outstanding polls. On whole-process restart after an
+unanswered request, recovery waits 16 seconds before repolling
 to outlast the five-second Telegram poll and bounded transport delay. This
 requires bounded request arrival and server expiry. Independent state roots,
 unbounded delays or another deployment cannot be fenced by these locks.
-There is no automatic failover. On a partition keep clients retrying against
-the same endpoint. A conflicting webhook or external poller stops that poll
+A partition never elects a new remote owner. Producers keep retrying the
+pinned endpoint. A conflicting webhook or external poller stops that poll
 loop. The conflict stays blocked across restarts. Confirm the external owner has
 stopped or the webhook owner has completed a deliberate migration. Stop the
 relay, use its reported eight-character fingerprint, then restart and check

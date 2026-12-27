@@ -183,7 +183,9 @@ def crash_boundary():
     threading.Event().wait()
 import telegram_bot as tb
 tb.Bot = functools.partial(tb.Bot, base_url=os.environ["BASE"])
-from utils import oom_notifications
+from utils import oom_notifications, telegram_poll_lock
+# Each simulated machine gets its own account home. Never lock the developer's account.
+telegram_poll_lock._account_home = lambda: Path(os.environ["HOME"])
 wake, stop = threading.Event(), threading.Event()
 oom_notifications._kick_drainer = lambda *args: wake.set()
 def deliver():

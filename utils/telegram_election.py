@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections.abc import Callable
 import hmac
 import http.client
@@ -193,12 +194,25 @@ def registration_settings(values: dict[str, str]) -> dict[str, str]:
     return values
 
 
+def _bind_claim(candidate: Path, claim: bytes, *, create: bool) -> None:
+    """Keep the exact proposed identity across ambiguous writes and later restarts."""
+    from utils.service_setup import _private_text
+
+    path = candidate.with_name('claim.sha256')
+    fingerprint = hashlib.sha256(claim).hexdigest()
+    if create and not os.path.lexists(path):
+        _publish(path, fingerprint)
+    if not path.is_file() or _private_text(path) != fingerprint:
+        raise diagnostics.SetupProblem('restore the original claim and candidate', diagnostics.OWNERSHIP)
+
+
 def roles(
     values: dict[str, str],
     directory: Path,
     *,
     provision: bool,
     defer: bool = False,
+    reconcile: bool = False,
     check: Callable[[Path, Path], None] | None = None,
 ) -> list[tuple[str, Path]]:
     """Discover or resume one owner. Launches use only the locally pinned result."""
@@ -226,7 +240,20 @@ def roles(
     with telegram_queue._mutation_lock(str(local / 'setup.lock'), bounded=defer):
         from utils import telegram_peers as peers
 
+        pending = local / 'pending.conf'
         waiting = local / 'peer.conf'
+        if os.path.lexists(local / 'claim.sha256') and not candidate.is_dir():
+            raise diagnostics.SetupProblem('restore the original candidate', diagnostics.OWNERSHIP)
+        if os.path.lexists(pending):
+            from utils.service_setup import _provider
+
+            if os.path.lexists(waiting) or not candidate.is_dir() or _provider(pending) != peers.provider(values):
+                raise diagnostics.SetupProblem('conflicting interrupted claim', diagnostics.OWNERSHIP)
+            _bind_claim(candidate, _claim(values, candidate), create=False)
+            if not reconcile and not os.path.lexists(pinned):
+                return [('producer', pending)]
+        elif reconcile:
+            raise diagnostics.SetupProblem('missing interrupted claim', diagnostics.OWNERSHIP)
         if os.path.lexists(waiting):
             if os.path.lexists(pinned) or os.path.lexists(provider) or os.path.lexists(candidate):
                 raise diagnostics.SetupProblem('conflicting local registration history', diagnostics.OWNERSHIP)
@@ -257,9 +284,34 @@ def roles(
                 )
             try:
                 record = _registry(values)
+                if record is None:
+                    if not candidate.exists():
+                        telegram_setup.initialize(
+                            telegram_setup.seed(values), candidate, users, enrollment_key=_mac(values, 'join-v1', '')
+                        )
+                    claim = _claim(values, candidate)
+                    proposed = _decode(values, claim)
+                    telegram_setup.portable_client(proposed, create=True)
+                    if check:
+                        check(candidate / 'authority.env', provider)
+                    address = urlsplit(proposed[_URL])
+                    if not address.hostname or not address.port:
+                        raise diagnostics.SetupProblem('invalid candidate origin', diagnostics.OWNERSHIP)
+                    # A previous preflight may have stopped after selecting an ephemeral port.
+                    with socket.socket() as reservation:
+                        reservation.bind((address.hostname, address.port))
+                        _durable(candidate)
+                        _bind_claim(candidate, claim, create=True)
+                        _registry(values, claim)
+                        record = _registry(values)
             except diagnostics.RegistryUnavailable as error:
-                if not defer or os.path.lexists(candidate) or os.path.lexists(provider):
+                if not defer or os.path.lexists(provider):
                     raise
+                # A PUT or its verification may have lost the response. Retain the
+                # exact candidate and reconcile it against the original registry.
+                if os.path.lexists(candidate):
+                    _bind_claim(candidate, _claim(values, candidate), create=True)
+                    waiting = pending
                 peer = peers.provider(values)
                 telegram_setup.host_credential(peer, create=True)
                 session = os.environ.get('SSH_CONNECTION', '').split()
@@ -276,31 +328,12 @@ def roles(
                             'status': 'QUEUED',
                             'service': 'telegram',
                             'attempts': diagnostics.blocked('registration', error)['attempts'],
-                            'action': peers.WAITING,
+                            'action': peers.RECONCILING if waiting == pending else peers.WAITING,
                         }
                     ),
                     flush=True,
                 )
                 return [('producer', waiting)]
-            if record is None:
-                if not candidate.exists():
-                    telegram_setup.initialize(
-                        telegram_setup.seed(values), candidate, users, enrollment_key=_mac(values, 'join-v1', '')
-                    )
-                claim = _claim(values, candidate)
-                proposed = _decode(values, claim)
-                telegram_setup.portable_client(proposed, create=True)
-                if check:
-                    check(candidate / 'authority.env', provider)
-                address = urlsplit(proposed[_URL])
-                if not address.hostname or not address.port:
-                    raise diagnostics.SetupProblem('invalid candidate origin', diagnostics.OWNERSHIP)
-                # A previous preflight may have stopped after selecting an ephemeral port.
-                with socket.socket() as reservation:
-                    reservation.bind((address.hostname, address.port))
-                    _durable(candidate)
-                    _registry(values, claim)
-                    record = _registry(values)
             if not record:
                 raise diagnostics.SetupProblem(
                     'missing owner after conditional creation',
@@ -316,7 +349,7 @@ def roles(
             _publish(pinned, json.dumps({'record': record.decode('ascii'), 'leader': owner}))
         if _private_text(provider) != telegram_setup._environment(common):
             raise diagnostics.SetupProblem('producer settings have changed', diagnostics.OWNERSHIP)
-        services = [('producer', provider)]
+        services = [('producer', pending if not reconcile and pending.exists() else provider)]
         if owner:
             services.insert(0, ('relay', candidate / 'authority.env'))
         return services
