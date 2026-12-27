@@ -216,6 +216,8 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
     fallback = Path(repo) / '.env'
     if fallback.exists() or fallback.is_symlink():
         values = _provider(fallback)
+        if telegram_peers.is_seed(values):
+            return telegram_peers.seed_roles(values, directory, provision=provision)
         if telegram_election.MARKERS.intersection(values):
             return telegram_election.roles(
                 values,

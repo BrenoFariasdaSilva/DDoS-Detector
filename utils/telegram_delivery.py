@@ -261,13 +261,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.env_file:
-            from dotenv import dotenv_values, load_dotenv
-            from utils import service_setup, telegram_election
+            from dotenv import load_dotenv
+            from utils import service_setup, telegram_election, telegram_peers
             from utils.telegram_relay import _private_text
 
             _private_text(args.env_file)
             source = Path(args.env_file).absolute()
-            if telegram_election.MARKERS.intersection(dotenv_values(source, interpolate=False)):
+            settings = service_setup._provider(source)
+            if telegram_election.MARKERS.intersection(settings) or telegram_peers.is_seed(settings):
                 if source.name != '.env' or any(
                     name == 'CHAT_ID' or name.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')) for name in os.environ
                 ):

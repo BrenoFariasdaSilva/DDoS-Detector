@@ -18,14 +18,17 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from utils import telegram_election as election, telegram_setup as setup
+from utils import telegram_autojoin as autojoin, telegram_election as election, telegram_setup as setup
 from utils.telegram_diagnostics import SetupProblem, OWNERSHIP
 
-PEER = 'DDOS_TELEGRAM_PEER_GROUP'
+PEER = autojoin.PEER
+is_seed = autojoin.is_seed
+seed_roles = autojoin.seed_roles
 _GROUP = '239.255.71.38'
 _PORT = 45738
 _LIMIT = 8192
 _DOMAIN = b'ddos-peer-owner-v1:'
+RECONCILING = 'Claim response uncertain. Messages remain queued. Retrying the original registry automatically.'
 WAITING = (
     'No verified owner. Messages remain queued. Retrying peer discovery automatically. Check LAN multicast and relay'
     ' reachability.'
@@ -42,12 +45,17 @@ def provider(settings: dict[str, str]) -> dict[str, str]:
 
 def validate(values: Mapping[str, str]) -> None:
     settings = {k: v for k, v in values.items() if k not in (PEER, setup.JOIN)}
-    if provider(settings) != values:
+    expected = autojoin.provider(settings) if is_seed(settings) else provider(settings)
+    if expected != values:
         raise SetupProblem('inconsistent peer provider', OWNERSHIP)
 
 
 def _path(values: Mapping[str, str]) -> Path:
-    return setup.identity_path().with_name('peer-' + hashlib.sha256(values[setup.JOIN].encode()).hexdigest())
+    # The seed producer's join key changes during resolution. Its queue and pin do not.
+    group = values[PEER] if PEER in values else hashlib.sha256(values[setup.JOIN].encode()).hexdigest()
+    if not re.fullmatch('[a-f0-9]{64}', group):
+        raise ValueError('invalid peer identity')
+    return setup.identity_path().with_name('peer-' + group)
 
 
 def packet(values: Mapping[str, str]) -> bytes:
@@ -58,12 +66,18 @@ def packet(values: Mapping[str, str]) -> bytes:
 
 def decode(values: Mapping[str, str], data: bytes) -> dict[str, str]:
     """Authenticate before parsing. Only accept literal private destinations and pinned TLS."""
-    body = data[32:]
-    if not 32 < len(data) <= _LIMIT or not hmac.compare_digest(
-        data[:32], hmac.digest(values[setup.JOIN].encode(), _DOMAIN + body, 'sha256')
-    ):
-        raise ValueError('unverified route')
-    url, alias, cert = json.loads(body)
+    if not 32 < len(data) <= _LIMIT:
+        raise ValueError('invalid peer packet size')
+    if PEER in values and election.REGISTRY not in values:
+        values = autojoin.decode(values, data)
+        url, alias, cert = (values[k] for k in (election._URL, election._BOT, setup.CERT))
+    else:
+        body = data[32:]
+        if not hmac.compare_digest(data[:32], hmac.digest(values[setup.JOIN].encode(), _DOMAIN + body, 'sha256')):
+            raise ValueError('unverified route')
+        url, alias, cert = json.loads(body)
+    if not isinstance(url, str):
+        raise ValueError('invalid peer address')
     address = urlsplit(url)
     if (
         not address.hostname
@@ -133,7 +147,9 @@ def recover(path: Path) -> None:
     os.environ.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
     host = boot_registry.host_identity()
     config = path.parents[3]
-    if path != config / 'ddos-telegram' / 'election' / (host + '-' + str(os.getuid())) / 'peer.conf':
+    pending = path.name == 'pending.conf'
+    expected = 'pending.conf' if pending else 'peer.conf'
+    if path != config / 'ddos-telegram' / 'election' / (host + '-' + str(os.getuid())) / expected:
         raise SetupProblem('unexpected peer path', OWNERSHIP)
     hint = path.with_name('ingress')
     if hint.exists():
@@ -146,8 +162,8 @@ def recover(path: Path) -> None:
     if provider(settings) != values:
         raise SetupProblem('changed peer provider', OWNERSHIP)
     recovery = path.parent / 'recovery'
-    completed = recovery / 'complete'
-    if _path(values).exists() and (completed.exists() or not recovery.exists()):
+    completed = path.with_name('pending-complete') if pending else recovery / 'complete'
+    if _path(values).exists() and (completed.exists() or (not pending and not recovery.exists())):
         return
     state_hint = path.with_name('state-root')
     if state_hint.exists():
@@ -166,7 +182,11 @@ def recover(path: Path) -> None:
         relay.preflight()
         relay._systemd_capability(enable_linger=True)
 
-    roles = dict(election.roles(settings, path.parent / 'recovery', provision=True, check=check))
+    roles = dict(
+        election.roles(
+            settings, config / 'ddos-telegram' if pending else recovery, provision=True, reconcile=pending, check=check
+        )
+    )
     route = packet(service_setup._provider(roles['producer']))
     if _path(values).exists() and packet(resolve(values)) != route:
         raise SetupProblem('conflicting recovery route', OWNERSHIP)
@@ -192,9 +212,45 @@ def _retry(path: Path) -> None:
     )
 
 
+def _advertise(sock: socket.socket, addresses: list[str], values: dict[str, str], path: Path | None) -> None:
+    """Forward existing pins. Never grant a seed producer authority to elect a new owner."""
+    from utils.service_setup import _private_text
+
+    if PEER in values and election.REGISTRY not in values:
+        data = bytes.fromhex(_private_text(_path(values)))
+        decode(values, data)
+        _broadcast(sock, addresses, data)
+        return
+    route = resolve(values)
+    _broadcast(sock, addresses, packet(route))
+    if path:
+        try:
+            envelope = autojoin.announcement(path, route, Path(__file__).resolve().parents[1] / '.env')
+            if envelope and len(envelope) <= _LIMIT:
+                _broadcast(sock, addresses, envelope)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            print('Shared seed advertisement unavailable. Check the committed route and checkout settings.', flush=True)
+
+
 def discover(values: dict[str, str], stop: threading.Event, path: Path | None = None) -> None:
     """Retry on interface changes. Advertise pinned routes, never provisional candidates."""
+    if path is not None and path.name == 'pending.conf':
+        # An announcement cannot settle whether our original PUT won.
+        while not stop.is_set():
+            try:
+                if path.with_name('pending-complete').exists() and _path(values).exists():
+                    break
+                _retry(path)
+                if path.with_name('pending-complete').exists() and _path(values).exists():
+                    break
+            except (OSError, subprocess.SubprocessError):
+                pass
+            print(RECONCILING, flush=True)
+            stop.wait(60)
     waiting = PEER in values
+    seed_only = waiting and election.REGISTRY not in values
+    if seed_only and not _path(values).exists():
+        print(WAITING, flush=True)
     retry = 0.0
     announced = False
     while not stop.is_set():
@@ -204,7 +260,7 @@ def discover(values: dict[str, str], stop: threading.Event, path: Path | None = 
                 and (path.parent / 'recovery').exists()
                 and not (path.parent / 'recovery' / 'complete').exists()
             )
-            if waiting and (incomplete or not _path(values).exists()) and time.monotonic() >= retry:
+            if waiting and not seed_only and (incomplete or not _path(values).exists()) and time.monotonic() >= retry:
                 retry = time.monotonic() + 60
                 try:
                     if path and incomplete:
@@ -225,7 +281,7 @@ def discover(values: dict[str, str], stop: threading.Event, path: Path | None = 
                 until = time.monotonic() + 15
                 while not stop.is_set() and time.monotonic() < until:
                     if not waiting or _path(values).exists():
-                        _broadcast(sock, addresses, packet(resolve(values)))
+                        _advertise(sock, addresses, values, path)
                         if not announced:
                             print(
                                 'Authenticated owner route pinned. Delivery retries automatically. Polling health is'

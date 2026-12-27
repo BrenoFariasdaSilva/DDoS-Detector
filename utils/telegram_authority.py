@@ -17,12 +17,13 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from utils import telegram_queue
+from utils import telegram_poll_lock, telegram_queue
 from utils.telegram_control import parse_skip_command
 
 API_BASE = "https://api.telegram.org"
 POLL_SECONDS = 5
 HANDOVER_SECONDS = 16
+SUCCESSION_RETRY_SECONDS = 5
 OFFSET_WINDOW = 6 * 86400
 SESSION_SECONDS = 86400
 LOG = logging.getLogger(__name__)
@@ -200,6 +201,8 @@ class ControlAuthority:
         validate_control(config)
         self.path = path
         self.config = config
+        # A storage failure must never turn an observed conflict into a restart.
+        self._conflicts: dict[str, str] = {}
         self.bots = {
             alias: hashlib.sha256(telegram_queue.environment()[entry["token_env"]].encode()).hexdigest()
             for alias, entry in config["bots"].items()
@@ -291,6 +294,8 @@ class ControlAuthority:
             for alias, bot in self.bots.items():
                 entry = self.config["bots"][alias]
                 token = telegram_queue.environment()[entry["token_env"]]
+                if locks.enter_context(telegram_poll_lock.poll_lock(token)) is None:
+                    raise RuntimeError("Telegram poller already active for this account")
                 path = telegram_queue.authority_paths(token, entry["default_chat_id"])[0]
                 owner = locks.enter_context(telegram_queue.locked(path + ".poll.lock", blocking=False))
                 if owner is None:
@@ -305,7 +310,7 @@ class ControlAuthority:
                 if health in ("webhook", "external poller"):
                     LOG.warning("Telegram control %s: %s conflict remains blocked. Verify ownership.", bot[:8], health)
                     continue
-                workers.append(threading.Thread(target=self._serve, args=(bot, token, entry, stop)))
+                workers.append(threading.Thread(target=self._supervise, args=(bot, token, entry, stop)))
             started = []
             try:
                 for worker in workers:
@@ -316,6 +321,66 @@ class ControlAuthority:
                 stop.set()
                 for worker in started:
                     worker.join()
+
+    def _supervise(self, bot: str, token: str, entry: dict[str, Any], stop: threading.Event) -> None:
+        """Replace only a joined worker while retaining both polling locks and the same database."""
+        state = self.path.stat()
+
+        def poll() -> None:
+            try:
+                self._serve(bot, token, entry, stop)
+            except BaseException:
+                # The private worker may exit via SystemExit. Never print a transport traceback.
+                LOG.warning("Telegram control %s: polling worker exited unexpectedly.", bot[:8])
+
+        while not stop.is_set():
+            if bot in self._conflicts:
+                self._record_conflict(bot, stop)
+                return
+            worker = threading.Thread(target=poll, name="telegram-poll-" + bot[:8])
+            worker.start()
+            worker.join()
+            if bot in self._conflicts:
+                self._record_conflict(bot, stop)
+                return
+            if stop.is_set():
+                return
+            LOG.warning("Telegram control %s: worker stopped. Checking durable state before replacement.", bot[:8])
+            while not stop.wait(SUCCESSION_RETRY_SECONDS):
+                try:
+                    current = self.path.stat()
+                    if (state.st_dev, state.st_ino) != (current.st_dev, current.st_ino):
+                        LOG.warning("Telegram control %s: relay database changed. Polling blocked.", bot[:8])
+                        return
+                    with self._transaction() as db:
+                        row = db.execute("SELECT health,outstanding FROM control_poll WHERE bot=?", (bot,)).fetchone()
+                except (OSError, sqlite3.Error):
+                    LOG.warning("Telegram control %s: recovery state unavailable. Retrying.", bot[:8])
+                    continue
+                if not row or row[0] not in ("starting", "ok", "error", "cooldown") or row[1] != 0:
+                    LOG.warning("Telegram control %s: unresolved polling state. Replacement blocked.", bot[:8])
+                    return
+                LOG.info("Telegram control %s: previous poller joined. Resuming from the saved offset.", bot[:8])
+                break
+
+    def _record_conflict(self, bot: str, stop: threading.Event) -> None:
+        """Keep polling stopped even if a conflict cannot immediately be persisted."""
+        kind = self._conflicts[bot]
+        LOG.warning("Telegram control %s: %s conflict. Polling stopped. Verify ownership.", bot[:8], kind)
+        while True:
+            try:
+                with self._transaction() as db:
+                    if (
+                        db.execute("UPDATE control_poll SET health=?,outstanding=0 WHERE bot=?", (kind, bot)).rowcount
+                        != 1
+                    ):
+                        raise sqlite3.DatabaseError("poll state missing")
+                del self._conflicts[bot]
+                return
+            except sqlite3.Error:
+                LOG.warning("Telegram control %s: cannot persist conflict. Check storage before restarting.", bot[:8])
+                if stop.wait(SUCCESSION_RETRY_SECONDS):
+                    return
 
     def _forward(self, bot: str, token: str, entry: dict[str, Any]) -> None:
         chat = entry["default_chat_id"]
@@ -374,7 +439,8 @@ class ControlAuthority:
                     offset, advanced, outstanding, retry = db.execute(
                         "SELECT next_id,advanced,outstanding,retry_after FROM control_poll WHERE bot=?", (bot,)
                     ).fetchone()
-                # An unanswered request may outlive its process. Wait from recovery, even after clock changes.
+                # Existing process recovery assumes bounded request arrival and server expiry.
+                # This delay never authorizes a replacement worker or a different host.
                 if outstanding and stop.wait(HANDOVER_SECONDS):
                     return
                 if retry > time.time():
@@ -393,12 +459,7 @@ class ControlAuthority:
                 status, response = _request(token, offset)
                 if status == 409 or response.get("error_code") == 409:
                     kind = "webhook" if "webhook" in str(response.get("description")).lower() else "external poller"
-                    warn(f"{kind} conflict. Polling stopped. Verify ownership before clearing the conflict.")
-                    try:
-                        with self._transaction() as db:
-                            db.execute("UPDATE control_poll SET health=?,outstanding=0 WHERE bot=?", (kind, bot))
-                    except sqlite3.Error:
-                        warn("Cannot persist polling conflict. Check relay storage before restarting.")
+                    self._conflicts[bot] = kind
                     return
                 if status == 429 or response.get("error_code") == 429:
                     params = response.get("parameters")
