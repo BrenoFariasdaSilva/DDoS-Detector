@@ -911,6 +911,8 @@ values and hashes private `.env` providers, without copying credentials. Transie
 persisted; optional recovery notifications rely on existing private providers and never gate local training.
 Manual changes inside site-packages without a version change are outside the installed-version comparison.
 
+For `make dataset_descriptor`, boot recovery records the available scientific files and which configured dataset directories were absent at launch. The descriptor reports missing locations and continues with available datasets. Replay stops if a previously absent directory appears or enrolled inputs change. Start a fresh run to include newly installed datasets after resolving any overlapping output ownership. Recovery still requires at least one discoverable scientific input.
+
 Recovery granularity remains native; it cannot continue an arbitrary machine instruction:
 
 | Entry point / Make target | Reused progress after compatible replay | Unfinished work |
