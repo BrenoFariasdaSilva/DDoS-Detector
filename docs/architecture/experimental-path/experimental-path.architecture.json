@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "ddfff71a395ca2468d6d481129a53a131626a095"
+      "revision": "18f0885a2ca7d26152cf2b602da212a7636f6491"
     }
   },
   "layout": {
@@ -85,12 +85,12 @@
       "id": "featurefiles",
       "type": "database",
       "label": "Feature artifacts",
-      "sublabel": "Feature_Analysis files",
+      "sublabel": "Exact or verified transfer",
       "sources": [
         {
-          "path": "utils/stacking/feature_artifact_loading.py",
-          "line": 48,
-          "end_line": 80
+          "path": "utils/stacking/extra_trees_resolution.py",
+          "line": 111,
+          "end_line": 160
         },
         {
           "path": "utils/extra_trees_artifact.py",
@@ -103,7 +103,7 @@
           "end_line": 322
         }
       ],
-      "detail": "Extra Trees stores the requested count and the actual selection. Stacking and HPO validate the ranking and use the saved features in rank order, even when the current request differs."
+      "detail": "Stacking prefers the combined directory or requested CSV. A verified individual ranking can transfer within a partition when the exact export is absent. Invalid exact rankings and conflicting ownership stop loading. HPO keeps strict validation. Saved ranks determine order and width."
     },
     {
       "id": "wgan",
@@ -221,13 +221,18 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 770,
-          "end_line": 790
+          "line": 771,
+          "end_line": 791
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1208,
-          "end_line": 1210
+          "line": 1210,
+          "end_line": 1212
+        },
+        {
+          "path": "utils/stacking/feature_sets.py",
+          "line": 61,
+          "end_line": 67
         }
       ]
     },
@@ -240,8 +245,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1216,
-          "end_line": 1229
+          "line": 1218,
+          "end_line": 1231
         },
         {
           "path": "utils/stacking/dataset_training_data.py",
@@ -258,13 +263,13 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 828,
-          "end_line": 845
+          "line": 829,
+          "end_line": 846
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 676,
-          "end_line": 715
+          "line": 677,
+          "end_line": 716
         }
       ]
     },
@@ -276,8 +281,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1235,
-          "end_line": 1255
+          "line": 1237,
+          "end_line": 1257
         },
         {
           "path": "stacking.py",
@@ -366,8 +371,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1254,
-          "end_line": 1255
+          "line": 1256,
+          "end_line": 1257
         },
         {
           "path": "utils/stacking/reporting_pipeline.py",
@@ -698,18 +703,18 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1194,
-          "end_line": 1210
+          "line": 1195,
+          "end_line": 1212
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 210,
-          "end_line": 237
+          "line": 211,
+          "end_line": 238
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 267,
-          "end_line": 290
+          "line": 268,
+          "end_line": 291
         }
       ],
       "detail": "For a sole GA or Extra Trees subset, release the full mappings once the selected columns have their own buffers, before spilling the subset."
@@ -741,26 +746,26 @@
     {
       "from": "featurefiles",
       "to": "plan",
-      "label": "Validate selection",
+      "label": "Resolve and validate",
       "variant": "dashed",
       "citations": [
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1194,
-          "end_line": 1199
+          "path": "utils/stacking/combined_orchestration.py",
+          "line": 294,
+          "end_line": 320
         },
         {
-          "path": "utils/stacking/feature_artifact_loading.py",
-          "line": 764,
-          "end_line": 797
+          "path": "utils/stacking/separate_orchestration.py",
+          "line": 238,
+          "end_line": 263
         },
         {
-          "path": "utils/stacking/feature_sets.py",
-          "line": 61,
-          "end_line": 67
+          "path": "utils/stacking/extra_trees_resolution.py",
+          "line": 65,
+          "end_line": 109
         }
       ],
-      "detail": "When Extra Trees is enabled, stacking checks dataset identity and ranking metadata. Missing or ambiguous selected predictors stop evaluation before worker planning."
+      "detail": "Combined evaluation checks membership in the processed inputs, regardless of order. Separate evaluation verifies a sibling CSV against partition filters. The coordinator logs the source and transfer type. Missing or ambiguous predictors stop planning."
     },
     {
       "from": "plan",
@@ -770,8 +775,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1235,
-          "end_line": 1252
+          "line": 1237,
+          "end_line": 1254
         }
       ]
     },
@@ -814,13 +819,13 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1216,
-          "end_line": 1229
+          "line": 1218,
+          "end_line": 1231
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1273,
-          "end_line": 1286
+          "line": 1275,
+          "end_line": 1288
         }
       ]
     },
@@ -857,8 +862,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1235,
-          "end_line": 1252
+          "line": 1237,
+          "end_line": 1254
         }
       ]
     },
@@ -897,9 +902,14 @@
       "label": "Resume compatible work",
       "citations": [
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 812,
-          "end_line": 825
+          "path": "utils/stacking/cache_recovery.py",
+          "line": 380,
+          "end_line": 389
+        },
+        {
+          "path": "utils/stacking/cache_identity.py",
+          "line": 265,
+          "end_line": 290
         },
         {
           "path": "utils/stacking/run_dispatch.py",
@@ -907,7 +917,7 @@
           "end_line": 692
         }
       ],
-      "detail": "After a worker exits, reconcile changed results against the run’s pending identities. Keep the original order for remaining work and reject lost commit evidence."
+      "detail": "Recovery resolves rankings in the same evaluation mode and checks ordered predictors and width. Matching columns can reuse compatible results across ranking sources. After worker exit, reconcile pending identities in order and reject lost commit evidence."
     },
     {
       "from": "eval",
@@ -935,12 +945,12 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1254,
-          "end_line": 1255
+          "line": 1256,
+          "end_line": 1257
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1136
+          "line": 1137
         }
       ]
     },
