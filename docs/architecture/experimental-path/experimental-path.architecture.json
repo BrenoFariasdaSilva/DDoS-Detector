@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "24f8169d53a090d4a9346fde648bba5a80abcb5c"
+      "revision": "0bea707c035734fc68f54a97be7ce7046e471ea2"
     }
   },
   "layout": {
@@ -170,22 +170,22 @@
       "type": "messagebus",
       "label": "Telegram relay",
       "sublabel": "Optional · one poller per bot",
-      "detail": "The fixed authority checks sender and chat, then commits each batch, recipient obligations and next offset together in SQLite. A polling conflict blocks further polls until an operator clears it. Outbound notices and replies use the durable sender. Registration alone does not establish polling health.",
+      "detail": "Account and relay locks serialize polling. After a worker exits, its supervisor checks the same database, poll status and outstanding requests before resuming. SQLite records updates and offsets together. A partition never promotes a peer.",
       "sources": [
         {
           "path": "utils/telegram_authority.py",
-          "line": 124,
-          "end_line": 155
+          "line": 289,
+          "end_line": 322
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 339,
-          "end_line": 359
+          "line": 325,
+          "end_line": 364
         },
         {
           "path": "utils/telegram_authority.py",
-          "line": 391,
-          "end_line": 419
+          "line": 404,
+          "end_line": 424
         }
       ]
     },
@@ -580,22 +580,22 @@
       "to": "control",
       "label": "First registration",
       "variant": "security",
-      "detail": "The first committed claim elects the relay. Producers queue locally during registry read outages and retry through authenticated routes. Unsafe setup disables notifications for that run. Required boot failures still stop launch. A timeout never elects a replacement.",
+      "detail": "A committed claim establishes the relay. Shared producers queue until they authenticate a route. An interrupted claim retries with the original candidate. Discovery never grants polling rights. Unsafe setup disables notifications for the run.",
       "citations": [
         {
+          "path": "utils/telegram_autojoin.py",
+          "line": 49,
+          "end_line": 72
+        },
+        {
           "path": "utils/telegram_election.py",
-          "line": 258,
-          "end_line": 285
+          "line": 301,
+          "end_line": 349
         },
         {
-          "path": "utils/service_setup.py",
-          "line": 617,
-          "end_line": 644
-        },
-        {
-          "path": "utils/service_setup.py",
-          "line": 668,
-          "end_line": 714
+          "path": "utils/telegram_peers.py",
+          "line": 235,
+          "end_line": 284
         }
       ]
     },
@@ -608,8 +608,8 @@
       "citations": [
         {
           "path": "telegram_bot.py",
-          "line": 293,
-          "end_line": 342
+          "line": 294,
+          "end_line": 343
         },
         {
           "path": "utils/telegram_control_client.py",
@@ -631,8 +631,8 @@
       "citations": [
         {
           "path": "utils/telegram_authority.py",
-          "line": 235,
-          "end_line": 283
+          "line": 237,
+          "end_line": 286
         },
         {
           "path": "utils/stacking/worker_lifecycle.py",
