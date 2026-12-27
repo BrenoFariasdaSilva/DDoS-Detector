@@ -246,7 +246,9 @@ def test_detached_full_recipe_preserves_both_owner_filters(tmp_path):
                 "-f",
                 str(ROOT / "Makefile"),
                 "-o",
-                "dependencies",
+                "experiment-dependencies",
+                # Keep this argument-only fixture independent of real host services.
+                "PREPARE_EXPERIMENT=",
                 "stacking-full",
                 "DETACH=True",
                 f"PYTHON={sys.executable}",
