@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "18f0885a2ca7d26152cf2b602da212a7636f6491"
+      "revision": "e868a6fa137f25deffcd811cdaa1fdd04f6fe577"
     }
   },
   "layout": {
@@ -89,8 +89,8 @@
       "sources": [
         {
           "path": "utils/stacking/extra_trees_resolution.py",
-          "line": 111,
-          "end_line": 160
+          "line": 117,
+          "end_line": 167
         },
         {
           "path": "utils/extra_trees_artifact.py",
@@ -226,8 +226,8 @@
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1210,
-          "end_line": 1212
+          "line": 1211,
+          "end_line": 1213
         },
         {
           "path": "utils/stacking/feature_sets.py",
@@ -245,8 +245,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1218,
-          "end_line": 1231
+          "line": 1219,
+          "end_line": 1232
         },
         {
           "path": "utils/stacking/dataset_training_data.py",
@@ -281,8 +281,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1237,
-          "end_line": 1257
+          "line": 1238,
+          "end_line": 1258
         },
         {
           "path": "stacking.py",
@@ -371,8 +371,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1256,
-          "end_line": 1257
+          "line": 1257,
+          "end_line": 1258
         },
         {
           "path": "utils/stacking/reporting_pipeline.py",
@@ -704,7 +704,7 @@
         {
           "path": "utils/stacking/dataset_evaluation.py",
           "line": 1195,
-          "end_line": 1212
+          "end_line": 1213
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
@@ -761,8 +761,8 @@
         },
         {
           "path": "utils/stacking/extra_trees_resolution.py",
-          "line": 65,
-          "end_line": 109
+          "line": 55,
+          "end_line": 115
         }
       ],
       "detail": "Combined evaluation checks membership in the processed inputs, regardless of order. Separate evaluation verifies a sibling CSV against partition filters. The coordinator logs the source and transfer type. Missing or ambiguous predictors stop planning."
@@ -775,8 +775,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1237,
-          "end_line": 1254
+          "line": 1238,
+          "end_line": 1255
         }
       ]
     },
@@ -819,13 +819,13 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1218,
-          "end_line": 1231
+          "line": 1219,
+          "end_line": 1232
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1275,
-          "end_line": 1288
+          "line": 1276,
+          "end_line": 1289
         }
       ]
     },
@@ -862,8 +862,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1237,
-          "end_line": 1254
+          "line": 1238,
+          "end_line": 1255
         }
       ]
     },
@@ -903,8 +903,8 @@
       "citations": [
         {
           "path": "utils/stacking/cache_recovery.py",
-          "line": 380,
-          "end_line": 389
+          "line": 556,
+          "end_line": 563
         },
         {
           "path": "utils/stacking/cache_identity.py",
@@ -917,7 +917,7 @@
           "end_line": 692
         }
       ],
-      "detail": "Recovery resolves rankings in the same evaluation mode and checks ordered predictors and width. Matching columns can reuse compatible results across ranking sources. After worker exit, reconcile pending identities in order and reject lost commit evidence."
+      "detail": "Recovery resolves rankings in the same evaluation mode and checks ordered predictors and width. Combined diagnostics use discovery evidence without replaying preprocessing. After worker exit, reconcile pending identities in order and reject lost commit evidence."
     },
     {
       "from": "eval",
@@ -945,8 +945,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1256,
-          "end_line": 1257
+          "line": 1257,
+          "end_line": 1258
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
