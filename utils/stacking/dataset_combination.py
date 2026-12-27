@@ -426,11 +426,14 @@ def combine_dataset_files(
         del processed_files  # Release processed files list to free memory before creating reduced dataframes
         gc.collect()  # Force garbage collection to reclaim memory from released processed files
 
+        combined_inputs = tuple(path for path, _ in dfs)
         reduced_dfs = create_reduced_dataframes(
             dfs, common_features, target_col_name, config=config
         )  # Create reduced dataframes
         combined = combine_and_clean_dataframes(reduced_dfs, config=config)  # Combine and clean the dataframes
 
+        if combined is not None:
+            combined.attrs['combined_inputs'] = combined_inputs
         return combined, target_col_name  # Return the combined dataframe and target column name
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -519,6 +522,8 @@ def concat_files_into_combined_files_df(
     )  # Publish combined dataframe creation start
     combined_df = pd.concat(combined_parts, ignore_index=True)  # Concatenate all parts into single dataframe
 
+    # Record successful inputs before discarding their frames. Discovery may include skipped files.
+    combined_df.attrs["combined_inputs"] = tuple(item[0] for item in processed_files_with_labels)
     del combined_parts  # Release list of dataframe parts to free memory after concatenation
     gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
 

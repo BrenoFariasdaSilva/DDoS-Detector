@@ -5,6 +5,7 @@ input summaries are unavailable. This is structural evidence, never input proof.
 Feature-selection artifacts and estimator settings remain independently checked.
 """
 
+from utils.stacking.extra_trees_resolution import ranking_scope
 from contextlib import redirect_stdout
 import copy
 import csv
@@ -382,7 +383,8 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     run_index = runtime.get_current_experiment_run(config)
     names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime)
     population_known = count is not None or split_evidence is not None
-    modes, metadata, basis = _features(paths[0][0] if paths[0] else reference, config, names, runtime)
+    with ranking_scope(mode, paths[0]) as provenance:
+        modes, metadata, basis = _features(paths[0][0] if paths[0] else reference, config, names, runtime)
     methods = config.get("stacking", {}).get("methods", {})
     reader = _quiet_runtime(runtime)
     config.setdefault("stacking", {})["_hpo_target_features"] = {
@@ -554,6 +556,10 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     summary["plan_complete"] = bool(names and population_known) and not any(deferred.values())
     summary["configured_grid_upper_bound"] = not summary["plan_complete"]
     summary["sources"] = cache.artifact_summaries
+    if provenance:
+        if provenance["resolution"] == "individual-to-combined":
+            provenance["membership_evidence"] = "discovered inputs only, preprocessing not replayed"
+        summary["extra_trees_resolution"] = provenance
     summary["hpo_sources"] = config.get("stacking", {}).get("hpo_sources_by_feature", {})
     summary["hpo_diagnostics"] = hpo_output.getvalue().splitlines()
     assert summary["eligible"] == sum(
@@ -699,6 +705,8 @@ def render(result, format_name="summary"):
             print(
                 f"[CACHE RECOVERY] Run {report['run']} | Seed {report['seed']} | {report['mode']} | {report['dataset']}"
             )
+            if "extra_trees_resolution" in report:
+                print("  Extra Trees " + json.dumps(report["extra_trees_resolution"], sort_keys=True))
             print("  " + " | ".join(f"{name}={report[name]}" for name in FIELDS))
         print("[RESOURCES] " + result["resources"]["assumptions"])
         run_forecast.print_observations(result["resources"])

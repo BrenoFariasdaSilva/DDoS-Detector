@@ -10,7 +10,7 @@ from collections.abc import Callable
 from utils.stacking.run_artifacts import read_artifact
 from typing import Any, Protocol
 
-from utils.extra_trees_artifact import selected_rows as ranked_selection, validate_dataset
+from utils.stacking.extra_trees_resolution import resolve_ranking
 from utils.feature_payloads import decode_feature_payload
 
 
@@ -768,37 +768,19 @@ def extract_extra_trees_features(
 
         extra_trees_config = config.get("extra_trees", {})  # Read Extra Trees configuration
         selection_config = extra_trees_config.get("selection", {})  # Read selected-count configuration
-        export_config = extra_trees_config.get("export", {})  # Read Extra Trees export configuration
         configured_count = selection_config.get("n_features_to_select", 20)  # Current generation request
         if type(configured_count) is not int or configured_count < 1:
             raise ValueError(
                 "extra_trees.selection.n_features_to_select must be greater than or equal to 1"
             )  # Raise selected-count validation error
-        results_filename = str(
-            export_config.get("results_filename", "Extra_Trees_Results.csv")
-        )  # Resolve configured results filename
-        extra_trees_results_path = _runtime.find_feature_file(
-            file_path, f"Extra_Trees/{results_filename}", config=config
-        )  # Resolve Extra Trees feature-ranking CSV
-
-        if extra_trees_results_path is None:  # Fail clearly when enabled but artifact is absent
-            raise FileNotFoundError(
-                f"Extra Trees results file not found for dataset containing {file_path}"
-            )  # Raise explicit missing-artifact error
-
-        low_memory = config.get("execution", {}).get("low_memory", False)  # Read low-memory CSV mode
-        df = read_artifact(
-            _runtime.pd.read_csv, extra_trees_results_path, low_memory=low_memory, dtype=str
-        )  # Load the ranked Extra Trees result file
-        df.columns = df.columns.str.strip()  # Normalize result column names
-
-        validate_dataset(df, file_path, config.get("stacking", {}).get("combined_files_evaluation", False))
-        selected_rows = ranked_selection(df, legacy_flags=True)
+        extra_trees_results_path, df, selected_rows = resolve_ranking(file_path, config, _runtime.pd.read_csv)
         selected_features = selected_rows["feature_name"].tolist()
         extra_trees_runtime_seconds = _runtime.selected_row_runtime_seconds(
             selected_rows.iloc[0], ["elapsed_run_time", "feature_extraction_time_s"]
         )  # Resolve timing from one selected row without summing duplicated ranked rows.
         if extra_trees_runtime_seconds is None:  # Warn when selected Extra Trees rows have no trusted timing field.
+            # Separate files can share a configuration across successive artifact reads.
+            config.get("stacking", {}).get("feature_selection_runtime_s_by_feature_set", {}).pop("extra_trees", None)
             print(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: Extra Trees feature-selection time unavailable in"
                 f" {_runtime.BackgroundColors.CYAN}{extra_trees_results_path}{_runtime.BackgroundColors.YELLOW};"

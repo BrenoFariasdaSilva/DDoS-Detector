@@ -36,7 +36,7 @@ ALLOCATION_GUARDS = {
         1,
     ),
     'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
-    'utils/stacking/dataset_evaluation.py': ('830e3b4a5edffe9b645f8700d5771a378c5af908cf4d7e0fbe29c2683a609004', 1),
+    'utils/stacking/dataset_evaluation.py': ('eb2e56b97b06eb370926042bb931259ce5bc764b6273bcce47a2321ba05d90ad', 1),
     'utils/stacking/dataset_evaluation_plan.py': (
         'b0da3f1f60837d95005f2538518b0c5f46f0cec5543db2096076a2b84421aa96',
         1,
@@ -46,7 +46,7 @@ ALLOCATION_GUARDS = {
         15,
     ),
     'utils/stacking/feature_artifact_loading.py': (
-        'ad7d1e928b71daaa6fd0c2cea798f8f6bf4b31fa6fbf8b472649a0b603d7d166',
+        'cdd797805fd2abc4f9ae200149a9664979462064a07d657b269f173d772ea470',
         6,
     ),
     'utils/stacking/feature_sets.py': ('7b0d8315f67900e6f72cfb91f321cd228cc07a4dae9d71e6320fc8a5fa813cfc', 1),

@@ -1,6 +1,7 @@
 """Regression coverage for Extra Trees ranked artifacts across request sizes."""
 
 import datetime
+from itertools import permutations
 import json
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from sklearn.tree import DecisionTreeClassifier
 
 import extratrees
 import stacking
+from utils.extra_trees_artifact import validate_dataset
+from utils.stacking import cache_recovery
+from utils.stacking.extra_trees_resolution import ranking_scope
 from utils.hpo_features import select_extra_trees
 from utils.stacking.cache_identity import select_result
 from utils.stacking.planning import build_feature_process_metadata
@@ -227,3 +231,214 @@ def test_duplicate_headers_and_ambiguous_predictors(tmp_path):
         load(tmp_path, pd.concat([frame, frame[["selected"]]], axis=1))
     with pytest.raises(ValueError, match="Ambiguous"):
         stacking.sanitize_and_verify_feature_selections(None, None, ["x0"], ["x0", "X0"], config={})
+
+
+@pytest.fixture
+def partition(tmp_path):
+    root = tmp_path / "checkout with spaces/Datasets/Traffic/Day A"
+    root.mkdir(parents=True)
+    for name in ("TFTP.csv", "DrDoS_DNS.csv", "Third.csv"):
+        (root / name).write_text("x4,x3,x2,x1,Label\n0,1,2,3,A\n")
+    return root
+
+
+def export(directory, owner, count=2, **overrides):
+    path = directory / "Feature_Analysis/Extra_Trees/Extra_Trees_Results.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = ranking(5, count).assign(dataset_path=str(owner), dataset=Path(owner).stem)
+    frame.assign(**overrides).iloc[::-1].to_csv(path, index=False)
+    return path
+
+
+@pytest.mark.parametrize("order", list(permutations(["TFTP.csv", "DrDoS_DNS.csv", "Third.csv"])))
+def test_combined_transfer_and_recovery(partition, order, monkeypatch):
+    paths = [partition / name for name in order]
+    export(partition, "Datasets/Traffic/Day A/DrDoS_DNS.csv")
+    monkeypatch.chdir(partition.parent)
+    cfg = {"stacking": {"feature_sets_config": dict(use_full=True, use_ga=False, use_pca=False, use_rfe=False)}}
+    schema = ["x1", "x2", "x3", "x4"]
+    with ranking_scope("combined_files", paths) as evidence:
+        selected = stacking.load_feature_selection_results(str(paths[0]), config=cfg)[3]
+    assert selected == ["x4", "x3"]
+    assert evidence["source"] == "DrDoS_DNS.csv" and evidence["resolution"] == "individual-to-combined"
+    for reference in (partition, paths[0]):
+        with ranking_scope("combined_files", paths) as recovered:
+            _, metadata, basis = cache_recovery._features(str(reference), cfg, schema, stacking)
+        assert recovered == evidence
+        assert metadata["Extra Trees Features"]["indices"] == [3, 2]
+        assert basis[3] == selected
+    data = np.arange(40).reshape(10, 4)
+    sets = stacking.assemble_feature_sets(
+        data[:7],
+        data[7:],
+        schema,
+        None,
+        None,
+        None,
+        selected,
+        str(partition),
+        cfg["stacking"]["feature_sets_config"],
+        cfg,
+    )
+    train, test, names = sets["Extra Trees Features"]
+    assert names == selected
+    np.testing.assert_array_equal(train, data[:7, [3, 2]])
+    np.testing.assert_array_equal(test, data[7:, [3, 2]])
+
+
+def test_separate_transfer_and_strict_hpo(partition):
+    target = partition / "TFTP.csv"
+    path = export(partition, partition / "DrDoS_DNS.csv")
+    with ranking_scope("separate_files") as evidence:
+        assert stacking.extract_extra_trees_features(
+            str(target), {"stacking": {"combined_files_evaluation": True}}
+        ) == ["x4", "x3"]
+    assert evidence["resolution"] == "sibling" and evidence["requested"] == target.name
+    with pytest.raises(ValueError, match="belong"):
+        validate_dataset(pd.read_csv(path), target)
+    with ranking_scope("combined_files", [target]), pytest.raises(ValueError, match="belong"):
+        stacking.extract_extra_trees_features(str(target), {})
+
+
+@pytest.mark.parametrize("mode", ["combined_files", "separate_files"])
+def test_precedence_and_invalid_exact(partition, mode):
+    target = partition / "TFTP.csv"
+    owner = partition if mode == "combined_files" else target
+    export(partition, partition / "DrDoS_DNS.csv")
+    exact = export(partition.parent, owner, 3)
+    with ranking_scope(mode) as evidence:
+        assert stacking.extract_extra_trees_features(str(target), {}) == ["x4", "x3", "x2"]
+        assert evidence["resolution"] == "exact" and evidence["source"] == owner.name
+        export(partition.parent, owner, 3, selected="invalid")
+        with pytest.raises(ValueError, match="flags"):
+            stacking.extract_extra_trees_features(str(target), {})
+        exact.write_bytes(b'"unterminated')
+        with pytest.raises(ValueError):
+            stacking.extract_extra_trees_features(str(target), {})
+        export(partition.parent, owner, 3)
+        export(partition, owner, 2)
+        with pytest.raises(ValueError, match="Conflicting"):
+            stacking.extract_extra_trees_features(str(target), {})
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_source_identity_tie_break(partition, reverse):
+    target = partition / "TFTP.csv"
+    first, second = (partition, partition.parent) if reverse else (partition.parent, partition)
+    export(first, partition / "Third.csv", 3)
+    export(second, partition / "DrDoS_DNS.csv")
+    for name in ("backup", "archive", "temp"):
+        export(partition / name, target, 4)
+    assert stacking.extract_extra_trees_features(str(target), {}) == ["x4", "x3"]
+
+
+@pytest.mark.parametrize("location", ["Traffic/Day B", "Traffic/Day A extra", "Other/Day A", "Traffic"])
+def test_unrelated_owner(partition, location):
+    outside = partition.parent.parent / location / "TFTP.csv"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.touch()
+    export(partition, outside)
+    with pytest.raises(ValueError, match="belong"):
+        stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+
+
+@pytest.mark.parametrize("scenario", ["escape", "dangling", "traversal", "ignored", "filter", "mixed", "artifact"])
+def test_unverified_members(partition, scenario):
+    target = partition / "TFTP.csv"
+    other = partition.parent / "outside.csv"
+    other.touch()
+    source = partition / "Third.csv"
+    settings: dict = {}
+    if scenario in ("escape", "dangling"):
+        source.unlink()
+        source.symlink_to(other if scenario == "escape" else partition / "absent.csv")
+    if scenario == "traversal":
+        source = partition / "../outside.csv"
+    if scenario == "ignored":
+        settings["ignore_files"] = [source.name]
+    if scenario == "filter":
+        settings["match_filenames_to_process"] = [target.name]
+    path = export(partition, source)
+    if scenario == "artifact":
+        path.rename(other)
+        path.symlink_to(other)
+    inputs = [target, other] if scenario == "mixed" else None
+    with ranking_scope("combined_files", inputs), pytest.raises(ValueError):
+        stacking.extract_extra_trees_features(str(target), {"stacking": settings})
+
+
+def test_transfer_requires_complete_schema(partition):
+    export(partition, partition / "Third.csv")
+    names = stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+    with pytest.raises(ValueError, match="Missing"):
+        stacking.sanitize_and_verify_feature_selections(None, None, names, ["x4"], config={})
+
+
+def test_configured_producer_location_and_redundant_paths(partition, monkeypatch):
+    target = partition / "TFTP.csv"
+    monkeypatch.chdir(partition.parent)
+    configured = partition / "exports with spaces"
+    configured.mkdir()
+    export(partition, partition / "Third.csv").rename(configured / "ranking.csv")
+    export(partition, "Day A/../Day A/TFTP.csv", 3).rename(partition / "Feature_Analysis/Extra_Trees/ranking.csv")
+    cfg = {"extra_trees": {"export": {"results_dir": configured.name, "results_filename": "ranking.csv"}}}
+    assert stacking.extract_extra_trees_features(str(target), cfg) == ["x4", "x3", "x2"]
+
+
+@pytest.mark.parametrize("name", ["ranking.tmp.csv", "other.bak.csv", "test_data_augmented.csv", ".hidden.csv"])
+def test_non_input_files(partition, name):
+    source = partition / name
+    source.touch()
+    export(partition, source)
+    with pytest.raises(ValueError, match="belong"):
+        stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+
+
+def test_legacy_combined_skipped_source(partition, monkeypatch):
+    def process(path, config):
+        if Path(path).name == "Third.csv":
+            return None
+        return pd.read_csv(path), "Label", ["x4", "x3", "x2", "x1"]
+
+    monkeypatch.setattr(stacking, "process_single_file", process)
+    paths = [str(partition / name) for name in ("TFTP.csv", "DrDoS_DNS.csv", "Third.csv")]
+    cfg = {"execution": {"process_entire_dataset": True}}
+    frame, reference, files = stacking.combine_dataset_if_needed(paths, config=cfg)
+    assert frame.attrs["combined_inputs"] == tuple(paths[:2])
+    export(partition, partition / "Third.csv")
+    with pytest.raises(ValueError, match="belong"):
+        stacking.process_single_file_evaluation(files[0], frame, reference, config=cfg)
+
+
+@pytest.mark.parametrize("mode", ["combined_files", "separate_files"])
+@pytest.mark.parametrize("space", ["", " ", "\t"])
+def test_duplicate_ownership_cannot_hide_exact(partition, mode, space):
+    target = partition / "TFTP.csv"
+    export(partition, partition / "Third.csv")
+    exact = partition if mode == "combined_files" else target
+    path = export(partition.parent, exact)
+    path.write_text(f"dataset_path{space},dataset_path{space}\n{partition.parent / 'outside.csv'},{exact}\n")
+    with ranking_scope(mode), pytest.raises(ValueError, match="Duplicate"):
+        stacking.extract_extra_trees_features(str(target), {})
+
+
+def test_linked_partition_and_manifest_escape(partition):
+    alias = partition.parent / "Day B"
+    alias.symlink_to(partition, target_is_directory=True)
+    export(partition, partition / "Third.csv")
+    with pytest.raises(ValueError, match="Unsafe"):
+        stacking.extract_extra_trees_features(str(alias / "TFTP.csv"), {})
+    with ranking_scope("combined_files", [alias / "Third.csv"]), pytest.raises(ValueError, match="Unsafe"):
+        stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+
+
+def test_separate_rankings_do_not_share_timing(partition):
+    first = partition / "TFTP.csv"
+    second = partition / "Third.csv"
+    export(partition, first, elapsed_run_time=160)
+    export(partition.parent, second)
+    config = {"stacking": {"feature_selection_runtime_s_by_feature_set": {"ga": 12}}}
+    for source, expected in [(first, 160), (second, None)]:
+        stacking.extract_extra_trees_features(str(source), config)
+        assert stacking.read_feature_selection_runtime(config, "Extra Trees Features") == expected
+        assert stacking.read_feature_selection_runtime(config, "GA Features") == 12

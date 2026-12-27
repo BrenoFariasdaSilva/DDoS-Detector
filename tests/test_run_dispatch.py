@@ -1198,3 +1198,48 @@ def test_feature_worker_reuse_keeps_display_metadata_out_of_resume_key(tmp_path,
             == f"Experiment Run: 2 | [EVALUATION] | Dataset: {name} | separate_files | GA Features | KNN | default"
             " | 0% | Attempt 2 | retry"
         )
+
+
+@pytest.mark.parametrize("combined", [True, False])
+def test_transferred_ranking_parallel_resume(inputs, combined, capfd):
+    """Verify the coordinator passes the ordered selection to both runs and cache matching."""
+    cfg, source, _ = inputs
+    sibling = source.with_name("other.csv")
+    sibling.write_bytes(source.read_bytes())
+    cfg["stacking"]["methods"].update(feature_selection=True, augmentation=False)
+    cfg["stacking"]["feature_sets_config"].update(use_extra_trees=True)
+    cfg["execution"]["test_data_augmentation"] = False
+    artifact = source.parent / "Feature_Analysis/Extra_Trees/Extra_Trees_Results.csv"
+    artifact.parent.mkdir(parents=True)
+    ranking = pd.DataFrame(
+        dict(
+            dataset_path=str(sibling),
+            feature_name=["c", "a", "b"],
+            importance_rank=[1, 2, 3],
+            extra_trees_importance=[0.6, 0.3, 0.1],
+            selected=[True, True, False],
+        )
+    )
+    ranking.to_csv(artifact, index=False)
+
+    def execute():
+        if combined:
+            stacking.execute_combined_files_mode_pipeline([str(source), str(sibling)], "fixture", config=cfg)
+        else:
+            _execute(cfg, source, False)
+        return capfd.readouterr().out
+
+    output = execute()
+    assert ("resolution=individual-to-combined" if combined else "resolution=sibling") in output
+    caches = sorted(source.parent.rglob("Cache*Run_*.csv"))
+    assert len(caches) == 2
+    for cache in caches:
+        frame = pd.read_csv(cache)
+        rows = frame.loc[frame.feature_set == "Extra Trees Features"]
+        assert len(rows) == 1
+        row = rows.iloc[0]
+        assert row.n_features == 2 and json.loads(row.features_list) == ["c", "a"]
+    ranking["dataset_path"] = str(source.parent if combined else source)
+    ranking.to_csv(artifact, index=False)
+    with patch.object(run_dispatch, "execute_runs", side_effect=AssertionError("compatible cache missed")):
+        assert "resolution=exact" in execute()

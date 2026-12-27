@@ -46,6 +46,7 @@ class CombinedDatasetSession:
         self.distribution = distribution
         self.original_path = self.directory / 'original.joblib'
         self.paths = tuple(paths)
+        self.combined_inputs = frame.attrs.get("combined_inputs", self.paths)
         self.signatures = source_signatures(self.paths) if expected_signatures is None else expected_signatures
         self.synthetic = None
         self.synthetic_paths = None
