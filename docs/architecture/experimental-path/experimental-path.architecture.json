@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "1793b92db8d8d3939c6b202e24d565fc3a602b43"
+      "revision": "b20c39cf1bb7f9efa7eb3f2c7a5f5c667071b997"
     }
   },
   "layout": {
@@ -580,22 +580,22 @@
       "to": "control",
       "label": "First registration",
       "variant": "security",
-      "detail": "make telegram-registry prepares one private host and updates its checkout settings. Moving an unused registry over SSH permanently blocks old claims before activation. Enroll the intended relay first. Joining accounts verify the elected relay and pin it for later starts.",
+      "detail": "The first committed claim elects the relay. If a new producer cannot read the registry, it queues locally and retries. Authenticated peers can share an existing route. A timeout never elects a replacement. Without a trusted first claim, delivery waits.",
       "citations": [
         {
-          "path": "utils/telegram_bootstrap.py",
-          "line": 176,
-          "end_line": 224
-        },
-        {
-          "path": "utils/telegram_handoff.py",
-          "line": 88,
-          "end_line": 120
+          "path": "utils/telegram_election.py",
+          "line": 258,
+          "end_line": 285
         },
         {
           "path": "utils/telegram_election.py",
-          "line": 225,
-          "end_line": 272
+          "line": 290,
+          "end_line": 322
+        },
+        {
+          "path": "utils/telegram_peers.py",
+          "line": 195,
+          "end_line": 243
         }
       ]
     },
@@ -604,7 +604,7 @@
       "to": "control",
       "label": "Pull and acknowledge",
       "variant": "security",
-      "detail": "Shared mode opens authenticated HTTPS from the top-level controller. Each incarnation journals dispatch locally and acknowledges completion after queuing any reply. A relay failure never selects local polling. Single-host and dedicated control can still use the local listener.",
+      "detail": "Shared control uses authenticated HTTPS. Deferred producers can reopen expired idle sessions after confirmed closure. Unacknowledged decisions require reconciliation. A failed relay never enables local polling.",
       "citations": [
         {
           "path": "telegram_bot.py",
@@ -613,13 +613,13 @@
         },
         {
           "path": "utils/telegram_control_client.py",
-          "line": 111,
-          "end_line": 145
+          "line": 155,
+          "end_line": 204
         },
         {
           "path": "utils/telegram_relay.py",
-          "line": 519,
-          "end_line": 545
+          "line": 520,
+          "end_line": 548
         }
       ]
     },
