@@ -93,9 +93,12 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     """Resolve the existing outbound queue in private host/account-scoped state."""
     if not token or not chat_id:
         raise ValueError('Telegram queue requires configured credentials')
-    from utils import telegram_election, telegram_setup
+    from utils import telegram_election, telegram_peers, telegram_setup
 
-    if telegram_election.MARKERS.intersection(environment()) and not telegram_setup.PORTABLE.issubset(environment()):
+    if telegram_peers.PEER in environment():
+        if not environment().get(telegram_setup.JOIN):
+            raise ValueError('missing peer group key')
+    elif telegram_election.MARKERS.intersection(environment()) and not telegram_setup.PORTABLE.issubset(environment()):
         raise ValueError('resolve first-start registration before accessing the producer queue')
 
     # Portable services and experiments must see one outbox even under different login environments.
@@ -105,7 +108,7 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     if not root.is_absolute():
         raise ValueError('Telegram state directory must be absolute')
     scope = hashlib.sha256(f'{_host_identity()}\0{_uid()}'.encode()).hexdigest()[:24]
-    relay_url = environment().get('DDOS_TELEGRAM_RELAY_URL')
+    relay_url = environment().get(telegram_peers.PEER, environment().get('DDOS_TELEGRAM_RELAY_URL'))
     if relay_selected():
         producer = environment().get('DDOS_TELEGRAM_RELAY_PRODUCER', '')
         if portable:
@@ -124,6 +127,7 @@ def relay_selected() -> bool:
     return any(
         name in environment()
         for name in (
+            'DDOS_TELEGRAM_PEER_GROUP',
             'DDOS_TELEGRAM_REGISTRY',
             'DDOS_TELEGRAM_REGISTRY_BEARER',
             'DDOS_TELEGRAM_REGISTRY_CERT',

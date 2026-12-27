@@ -84,7 +84,7 @@ def host_credential(values: Mapping[str, str], *, create: bool = False) -> str:
     secret = _private_text(path)
     if not re.fullmatch('[a-f0-9]{64}', secret):
         raise diagnostics.SetupProblem('invalid producer identity', diagnostics.IDENTITY)
-    origin = values.get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
+    origin = values.get('DDOS_TELEGRAM_PEER_GROUP') or values.get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
     return hmac.new(secret.encode(), (parent.name + '/' + origin).encode(), 'sha256').hexdigest()
 
 
@@ -128,6 +128,9 @@ def _address() -> str:
     peer = os.environ.get('SSH_CONNECTION', '').split()
     if len(peer) == 4 and peer[2] in addresses:
         return peer[2]
+    preferred = os.environ.get('DDOS_REGISTRATION_INTERFACE')
+    if preferred and preferred in addresses:
+        return preferred
     if len(addresses) != 1:
         raise diagnostics.SetupProblem(
             'expected exactly one active private IPv4 address',

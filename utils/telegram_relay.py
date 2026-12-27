@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from utils import telegram_queue, telegram_setup
+from utils import telegram_peers, telegram_queue, telegram_setup
 from utils.telegram_authority import ControlAuthority, producer_destinations, validate_control
 
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -486,14 +486,15 @@ def relay_configured() -> bool:
 
 
 def _client_settings() -> tuple[str, str, str, ssl.SSLContext]:
-    url = telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
+    settings = telegram_peers.resolve(telegram_queue.environment())
+    url = settings.get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('relay URL must use authenticated HTTPS')
     if parsed.path or parsed.query or parsed.fragment:
         raise ValueError('relay URL must be an HTTPS origin')
     if telegram_setup.PORTABLE.intersection(telegram_queue.environment()):
-        return url, *telegram_setup.portable_client(telegram_queue.environment())
+        return url, *telegram_setup.portable_client(settings)
     producer = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_PRODUCER'), 'producer')
     secret = _private_text(telegram_queue.environment()['DDOS_TELEGRAM_RELAY_SECRET_FILE']).strip()
     if len(secret) < 32:
@@ -519,7 +520,9 @@ def _binding(token: str, payload: dict[str, Any]) -> str:
 def control_exchange(token: str, chat_id: str, request: dict[str, Any]) -> dict[str, Any]:
     """Exchange one command or receipt over authenticated TLS from the listener thread."""
     url, producer, secret, context = _client_settings()
-    alias = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias')
+    alias = _identifier(
+        telegram_peers.resolve(telegram_queue.environment()).get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias'
+    )
     payload = dict(request, bot=alias, chat_id=str(chat_id))
     operation = Request(
         url + '/v1/control',
@@ -575,7 +578,11 @@ def transfer_pending(token: str, chat_id: str) -> bool:
     """Transfer a bounded local batch without a producer lock during HTTP or backoff."""
     path, lock_path = telegram_queue.queue_paths(token, chat_id)
     try:
-        alias = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias')
+        alias = _identifier(
+            telegram_peers.resolve(telegram_queue.environment()).get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias'
+        )
+    except ConnectionError:
+        return False
     except ValueError:
         with telegram_queue.locked(lock_path):
             records = telegram_queue.read_queue(path)

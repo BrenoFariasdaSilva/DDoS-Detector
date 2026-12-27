@@ -194,7 +194,12 @@ def registration_settings(values: dict[str, str]) -> dict[str, str]:
 
 
 def roles(
-    values: dict[str, str], directory: Path, *, provision: bool, check: Callable[[Path, Path], None] | None = None
+    values: dict[str, str],
+    directory: Path,
+    *,
+    provision: bool,
+    defer: bool = False,
+    check: Callable[[Path, Path], None] | None = None,
 ) -> list[tuple[str, Path]]:
     """Discover or resume one owner. Launches use only the locally pinned result."""
     from utils.boot_registry import host_identity
@@ -219,6 +224,22 @@ def roles(
     pinned = local / 'owner.json'
     provider = local / 'producer.conf'
     with telegram_queue.locked(str(local / 'setup.lock')):
+        from utils import telegram_peers as peers
+
+        waiting = local / 'peer.conf'
+        if os.path.lexists(waiting):
+            if os.path.lexists(pinned) or os.path.lexists(provider) or os.path.lexists(candidate):
+                raise diagnostics.SetupProblem('conflicting local registration history', diagnostics.OWNERSHIP)
+            from utils.service_setup import _provider
+
+            if _provider(waiting) != peers.provider(values):
+                raise diagnostics.SetupProblem('peer group changed', diagnostics.OWNERSHIP)
+            recovery = local / 'recovery'
+            if (recovery / 'election' / local.name / 'owner.json').exists():
+                recovered = dict(roles(values, recovery, provision=False))
+                if 'relay' in recovered:
+                    return [('relay', recovered['relay']), ('producer', waiting)]
+            return [('producer', waiting)]
         if pinned.exists():
             saved = json.loads(_private_text(pinned))
             record = saved['record'].encode('ascii')
@@ -234,7 +255,33 @@ def roles(
                     'run service setup before launching experiments',
                     'Run make services-setup on this account before launching the experiment.',
                 )
-            record = _registry(values)
+            try:
+                record = _registry(values)
+            except diagnostics.RegistryUnavailable as error:
+                if not defer or os.path.lexists(candidate) or os.path.lexists(provider):
+                    raise
+                peer = peers.provider(values)
+                telegram_setup.host_credential(peer, create=True)
+                session = os.environ.get('SSH_CONNECTION', '').split()
+                hint = local / 'ingress'
+                if len(session) == 4 and session[2] in telegram_setup.private_addresses() and not hint.exists():
+                    _publish(hint, session[2])
+                state = os.environ.get('XDG_STATE_HOME')
+                if state and Path(state).is_absolute() and not (local / 'state-root').exists():
+                    _publish(local / 'state-root', os.fsencode(state).hex())
+                _publish(waiting, telegram_setup._environment(peer))
+                print(
+                    json.dumps(
+                        {
+                            'status': 'QUEUED',
+                            'service': 'telegram',
+                            'attempts': diagnostics.blocked('registration', error)['attempts'],
+                            'action': peers.WAITING,
+                        }
+                    ),
+                    flush=True,
+                )
+                return [('producer', waiting)]
             if record is None:
                 if not candidate.exists():
                     telegram_setup.initialize(

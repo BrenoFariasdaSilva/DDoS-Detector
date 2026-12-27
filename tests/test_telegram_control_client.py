@@ -216,3 +216,104 @@ def test_stale_queue_after_suspend_or_fork(client, monkeypatch, suspended):
     bot.inbound_messages.put({'text': 'skip execution=ABC combination=3'})
     assert not bot.drain_inbound_messages()
     assert bot.get_inbound_message(timeout=0) is None
+
+
+def _fast_stop(monkeypatch):
+    """Exercise retries synchronously and fail if the client spins."""
+    stop = threading.Event()
+    waits = []
+
+    def wait(delay):
+        waits.append(delay)
+        if len(waits) > 8:
+            pytest.fail('control did not settle')
+        return stop.is_set()
+
+    monkeypatch.setattr(stop, 'wait', wait)
+    return stop
+
+
+@pytest.mark.parametrize('local', [False, True])
+def test_peer_control_rejoins_clean_session(client, monkeypatch, local):
+    """Renew a clean target after relay expiry or local expiry with a lost finish receipt."""
+    monkeypatch.setenv('DDOS_TELEGRAM_PEER_GROUP', 'fixture')
+    stop = _fast_stop(monkeypatch)
+    requests = []
+    replies = []
+    delivered: list[dict] = []
+
+    def reply(text, event):
+        replies.append(event)
+        if len(replies) == 2:
+            stop.set()
+        return True
+
+    def exchange(token, chat, request):
+        session = request['session']
+        action = request['action']
+        requests.append((session, action))
+        status = 'active'
+        message = None
+        if action == 'finish':
+            if session == old and requests.count((old, 'finish')) == 1:
+                raise TimeoutError('lost finish response')
+            status = 'finished'
+        elif session == old and len(requests) == 2:
+            status = 'finished'
+            message = {'chat_id': 101, 'text': 'old offer', 'update_id': 20}
+        return {'status': status, 'target': 'ABC@' + session, 'message': message}
+
+    monkeypatch.setattr(telegram_relay, 'control_exchange', exchange)
+    control = SharedControl('100:local-fixture', '101', 'ABC', delivered.append, reply)
+    old = control.session
+    if local:
+        current = control.current
+        monkeypatch.setattr(control, 'current', lambda: (not replies or control.session != old) and current())
+    control.run(stop)
+    new = control.session
+    assert new != old
+    expected = [(old, 'finish'), (old, 'finish')] if local else [(old, 'pull')]
+    assert requests == [(old, 'pull'), *expected, (new, 'pull'), (new, 'finish')]
+    assert replies == [f'control-{session}-registered' for session in (old, new)]
+    assert not delivered
+
+
+@pytest.mark.parametrize('completed', [False, True])
+def test_expired_peer_with_pending_decision_never_rejoins(client, monkeypatch, completed):
+    """An open delivery or a completed but unacknowledged effect requires reconciliation."""
+    monkeypatch.setenv('DDOS_TELEGRAM_PEER_GROUP', 'fixture')
+    received: list[dict] = []
+    control = SharedControl('100:local-fixture', '101', 'ABC', received.append, lambda *_: True)
+    old = control.session
+    monkeypatch.setattr(control, '_record', lambda update_id, state: state)
+    control._receive({'chat_id': 101, 'text': 'old offer', 'update_id': 1})
+    if completed:
+        control.complete(received[0], 'decision')
+    control._heartbeat = (0, 0)
+    monkeypatch.setattr(telegram_relay, 'control_exchange', lambda *_: pytest.fail('expired decision exchanged'))
+    control.run(_fast_stop(monkeypatch))
+    assert control.session == old and control._pending == 1 and not control.current()
+
+
+@pytest.mark.parametrize('shutdown', [False, True])
+def test_inherited_peer_never_exchanges(client, monkeypatch, shutdown):
+    """A child cannot acknowledge, renew or finish its parent's control session."""
+    monkeypatch.setenv('DDOS_TELEGRAM_PEER_GROUP', 'fixture')
+    control = SharedControl('100:local-fixture', '101', 'ABC', lambda *_: None, lambda *_: True)
+    old = control.session
+    control._pid += 1
+    stop = _fast_stop(monkeypatch)
+    if shutdown:
+        stop.set()
+    monkeypatch.setattr(telegram_relay, 'control_exchange', lambda *_: pytest.fail('inherited control exchanged'))
+    control.run(stop)
+    assert control.session == old
+
+
+def test_static_control_preserves_expiry_behavior(client, monkeypatch):
+    control = SharedControl('100:local-fixture', '101', 'ABC', lambda *_: None, lambda *_: True)
+    old = control.session
+    control._heartbeat = (0, 0)
+    monkeypatch.setattr(telegram_relay, 'control_exchange', lambda *_: pytest.fail('static control exchanged'))
+    control.run(_fast_stop(monkeypatch))
+    assert control.session == old and not control.current()

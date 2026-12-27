@@ -148,14 +148,30 @@ class SharedControl:
         """Renew membership while waiting for the coordinator to drain its queue."""
         with telegram_queue.delivery_environment(self._provider):
             delay = 1.0
+            peer = bool(self._provider.get('DDOS_TELEGRAM_PEER_GROUP'))
+            renewing = finished = False
             while not stop.is_set():
+                if self._pid != os.getpid():
+                    return
                 try:
+                    if renewing:
+                        # A local deadline can precede relay expiry. Confirm closure before
+                        # registering again, even if an earlier finish response was lost.
+                        if not finished and self._exchange('finish')['status'] != 'finished':
+                            raise RuntimeError('Previous control session remains active')
+                        if stop.is_set() or self._pid != os.getpid():
+                            return
+                        self.session = uuid.uuid4().hex
+                        self._registered = renewing = finished = False
+                    if peer and self._pending is not None and not self.current():
+                        raise _Expired
                     self._acknowledge()
                     if self._heartbeat is not None and not self.current():
                         raise _Expired
                     sent = (time.time(), time.monotonic())
                     response = self._exchange('pull')
                     if response['status'] == 'finished':
+                        finished = True
                         raise _Expired
                     self._heartbeat = sent
                     if not self.current():
@@ -169,6 +185,8 @@ class SharedControl:
                         self._registered = True
                     message = response['message']
                     if message is not None and not stop.is_set():
+                        if not self.current():
+                            raise _Expired
                         self._receive(message)
                     delay = 1.0
                     if self._pending is None:
@@ -177,6 +195,12 @@ class SharedControl:
                         self._completed.wait(1)
                 except _Expired:
                     self._heartbeat = None
+                    if peer and self._pending is None and not self._completed.is_set() and self._result is None:
+                        renewing = True
+                        print('Telegram control session expired. Rejoining automatically with a fresh target.')
+                        stop.wait(delay)
+                        delay = min(delay * 2, 30)
+                        continue
                     print('Telegram control session expired. Review outstanding commands before restarting.')
                     return
                 except Exception as error:
@@ -188,6 +212,8 @@ class SharedControl:
                         self._warn_after = time.monotonic() + 60
                     stop.wait(delay)
                     delay = min(delay * 2, 30)
+            if self._pid != os.getpid():
+                return
             try:
                 self._acknowledge()
                 self._exchange('finish')
