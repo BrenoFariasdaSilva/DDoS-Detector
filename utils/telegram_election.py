@@ -223,7 +223,7 @@ def roles(
     candidate = local / 'candidate'
     pinned = local / 'owner.json'
     provider = local / 'producer.conf'
-    with telegram_queue.locked(str(local / 'setup.lock')):
+    with telegram_queue._mutation_lock(str(local / 'setup.lock'), bounded=defer):
         from utils import telegram_peers as peers
 
         waiting = local / 'peer.conf'

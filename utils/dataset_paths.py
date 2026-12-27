@@ -164,8 +164,15 @@ def verify_filepath_exists(
 
 def verify_env_file(script_file: str, path_type, output, colors, style) -> bool:
     """Verify only existence of the caller-adjacent .env; never read credentials."""
+    if os.environ.get('DDOS_NOTIFICATIONS_DISABLED') == '1':
+        return False
     env_path = path_type(script_file).parent / ".env"
-    if not env_path.exists():
+    try:
+        present = env_path.exists()
+    except OSError:
+        output('Telegram provider check unavailable. Check .env permissions. Experiment continues.')
+        return False
+    if not present:
         output(
             f"{colors.CYAN}.env{colors.YELLOW} file not found at "
             f"{colors.CYAN}{env_path}{colors.YELLOW}. Telegram messages may not be sent.{style.RESET_ALL}"

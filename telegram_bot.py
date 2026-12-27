@@ -178,39 +178,43 @@ class TelegramBot:
         self._inbound_poll_timeout_seconds = 10  # Preserve listener settings for later local ownership takeover.
         self._inbound_retry_delay_seconds = 5  # Preserve listener settings for later local ownership takeover.
 
-        if verify_filepath_exists(env_path):
-            load_dotenv(env_path)  # Preserve environment precedence over an available private provider.
-        elif env_file is not None or not (os.getenv("TELEGRAM_API_KEY") and os.getenv("CHAT_ID")):
+        self._control_bot_token = None
+        if telegram_queue.notifications_disabled():
             print(
-                f"{BackgroundColors.RED}Error: {BackgroundColors.CYAN}.env{BackgroundColors.RED} file not found at"
-                f" {env_path}.{Style.RESET_ALL}"
+                "[TELEGRAM] Disabled for this run. No messages or commands will be processed.",
+                file=sys.stderr,
+                flush=True,
             )
             return
-
-        self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_API_KEY")  # Get the Telegram bot token
-        self.CHAT_ID = os.getenv("CHAT_ID")  # Get the chat ID
-        self._control_bot_token = os.getenv("DDOS_TELEGRAM_CONTROL_API_KEY")
-
-        self._control_mode = self._resolve_control_mode()
-
-        missing_vars = []  # List to track missing variables
-        if not self.TELEGRAM_BOT_TOKEN:  # If TELEGRAM_API_KEY is missing
-            missing_vars.append("TELEGRAM_API_KEY")  # Add to missing variables list
-        if not self.CHAT_ID:  # If CHAT_ID is missing
-            missing_vars.append("CHAT_ID")  # Add to missing variables list
-
-        if missing_vars:  # If there are missing variables
-            print(
-                f"{BackgroundColors.RED}Error: The following required variables were not found in {env_path}:"
-                f" {BackgroundColors.CYAN}{', '.join(missing_vars)}{BackgroundColors.RED}.{Style.RESET_ALL}"
-            )
-            self.bot = None  # Set bot to None if tokens are missing
-        elif self.TELEGRAM_BOT_TOKEN and self.CHAT_ID:  # If both tokens are present
+        try:
+            if verify_filepath_exists(env_path):
+                load_dotenv(env_path)
+            elif env_file is not None:
+                raise FileNotFoundError
+            token = os.getenv("TELEGRAM_API_KEY")
+            chat = os.getenv("CHAT_ID")
+            if not token or not chat:
+                print(
+                    "[TELEGRAM] Missing TELEGRAM_API_KEY or CHAT_ID. Continuing without messages or commands.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return
             _redact_transport_logs()
-            self.bot = Bot(token=self.TELEGRAM_BOT_TOKEN)  # Initialize the Telegram bot
-        else:  # If tokens are missing but no specific missing_vars identified (unlikely)
-            print(f"{BackgroundColors.RED}Bot initialization failed due to configuration errors.{Style.RESET_ALL}")
-            self.bot = None  # Set bot to None
+            self.bot = Bot(token=token)
+            self.TELEGRAM_BOT_TOKEN = token
+            self.CHAT_ID = chat
+            self._control_bot_token = os.getenv("DDOS_TELEGRAM_CONTROL_API_KEY")
+            self._control_mode = self._resolve_control_mode()
+        except Exception as error:
+            self.bot = self.TELEGRAM_BOT_TOKEN = self.CHAT_ID = self._control_bot_token = None
+            self._control_mode = 'blocked'
+            print(
+                f"[TELEGRAM] Initialization unavailable ({type(error).__name__}). Check the private provider and bot"
+                " credentials. Continuing without messages or commands.",
+                file=sys.stderr,
+                flush=True,
+            )
 
     def get_chat_id(self, chat_id):
         """
@@ -241,7 +245,7 @@ class TelegramBot:
         self._accept_messages([messages] if isinstance(messages, str) else list(messages), chat_id)
 
     def _accept_messages(self, messages, chat_id=None):
-        if not self.TELEGRAM_BOT_TOKEN or not self.get_chat_id(chat_id):
+        if telegram_queue.notifications_disabled() or not self.TELEGRAM_BOT_TOKEN or not self.get_chat_id(chat_id):
             raise RuntimeError("Telegram credentials unavailable; notification not accepted")
         enqueue_telegram_messages(self, messages, chat_id)
         try:
@@ -253,7 +257,7 @@ class TelegramBot:
 
     async def _send_transport_part(self, text, chat_id, parse_mode="MarkdownV2"):
         """Transport-only primitive: a fresh bounded client, verified recipient and API ACK."""
-        if not self.TELEGRAM_BOT_TOKEN or not chat_id:
+        if telegram_queue.notifications_disabled() or not self.TELEGRAM_BOT_TOKEN or not chat_id:
             raise RuntimeError("Telegram credentials unavailable")
 
         token = self.TELEGRAM_BOT_TOKEN
@@ -288,6 +292,8 @@ class TelegramBot:
 
     def _resolve_control_mode(self) -> str:
         """Require an explicit distinct token for host-local control on a producer."""
+        if telegram_queue.notifications_disabled():
+            return 'blocked'
         mode = telegram_queue.environment().get('DDOS_TELEGRAM_CONTROL_MODE')
         dedicated = self._control_token() != self.TELEGRAM_BOT_TOKEN
         if dedicated and str(self._control_token()).split(':')[0] == str(self.TELEGRAM_BOT_TOKEN).split(':')[0]:
@@ -352,7 +358,10 @@ class TelegramBot:
         """
 
         if (
-            not self.TELEGRAM_BOT_TOKEN or not self.CHAT_ID or self.bot is None
+            telegram_queue.notifications_disabled()
+            or not self.TELEGRAM_BOT_TOKEN
+            or not self.CHAT_ID
+            or self.bot is None
         ):  # Require the same configured bot used by outbound messages
             return False  # Cannot listen without configured Telegram credentials
         with self._inbound_listener_lock:  # Serialize startup so one process cannot create duplicate pollers
@@ -932,6 +941,7 @@ def enqueue_telegram_messages(
         event_id=event_id,
         stream_id=stream_id,
         context=context,
+        bounded=True,
     )
 
 
@@ -1171,6 +1181,8 @@ def accept_telegram_message(bot, messages, condition=True, *, event_id=None, str
     :return: True after durable local acceptance, False otherwise; never a delivery acknowledgement.
     """
 
+    if telegram_queue.notifications_disabled():
+        return False
     bot_token = getattr(bot, "TELEGRAM_BOT_TOKEN", None) if bot is not None else None  # Get bot token
     chat_id_val = getattr(bot, "CHAT_ID", None) if bot is not None else None  # Get chat ID
     if condition and bot is not None and bot_token and chat_id_val:  # If condition met and Telegram is configured
@@ -1200,7 +1212,10 @@ def accept_telegram_message(bot, messages, condition=True, *, event_id=None, str
                 print("Telegram notification accepted; dispatcher unavailable, restart the delivery service.")
             return True
         except Exception as e:  # Preserve experiment flow after Telegram queue or delivery failure
-            error_text = f"Telegram outbound send lifecycle failed: {type(e).__name__}"
+            error_text = (
+                f"[TELEGRAM] Notification not queued ({type(e).__name__}). Check local queue storage and locks."
+                " Execution continues."
+            )
             print(f"{BackgroundColors.YELLOW}{error_text}{Style.RESET_ALL}")  # Report failure
             return False
     if condition:
@@ -1240,28 +1255,16 @@ def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exceptio
         f"Uncaught exception in {RUNNING_CODE}:\n{exc_value}\n\nTraceback:\n{tb}"
     )
 
-    try:  # Attempt to ensure bot is initialized in this module before sending
-        if "TELEGRAM_BOT" in globals() and TELEGRAM_BOT is None:  # If module bot variable exists but not set
-            try:  # Try to initialize or at least attempt a setup hint (do not import-circular)
-                pass  # No-op placeholder: actual bot initialization controlled by caller modules
-            except Exception as e:  # If any problem arises attempting to initialize, print for diagnostics
-                print(str(e))  # Print bot setup error to terminal for diagnostics
-                try:  # Attempt to notify via any available bot instance about setup failure
-                    send_telegram_message(TELEGRAM_BOT, f"Failed to initialize bot: {e}")  # Minimal notify
-                except Exception:  # If notification fails, swallow to avoid recursion
-                    pass  # Ignore further errors
-        send_telegram_message(TELEGRAM_BOT, msg)  # Send the detailed exception message to Telegram
-    except Exception as e:  # If sending fails, ensure terminal still receives full diagnostics
-        try:  # Try to print an error marker to stderr for immediate visibility
+    try:
+        send_telegram_message(TELEGRAM_BOT, msg)
+    except Exception as error:
+        try:
             print(
-                f"{BackgroundColors.RED}Failed to send telegram message: {e}{Style.RESET_ALL}", file=sys.stderr
-            )  # Print to stderr
-            traceback.print_exc()  # Print the internal send failure traceback to stderr
-        except Exception as e:  # If printing to stderr fails, fall back to stdout printing
-            try:  # Attempt to output the error to stdout as a last-resort visible channel
-                print(str(e))  # Print to stdout when stderr is unavailable
-            except Exception:  # If that also fails, give up silently to avoid crashing handler
-                pass  # Swallow to avoid cascading failures
+                f"[TELEGRAM] Exception notification failed ({type(error).__name__}). Execution status unchanged.",
+                file=sys.stderr,
+            )
+        except Exception:
+            pass  # Always preserve the original exception.
 
     try:  # Always call the original platform excepthook after notifications
         sys.__excepthook__(exc_type, exc_value, exc_tb)  # Invoke default system excepthook for normal terminal behavior

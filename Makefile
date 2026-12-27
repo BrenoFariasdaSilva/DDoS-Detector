@@ -42,7 +42,15 @@ ENSURE_LOG_DIR := @mkdir -p $(LOG_DIR) 2>/dev/null || $(PYTHON_CMD) -c "import o
 ifeq ($(OS), Windows) # Windows
 RUN_AND_LOG = "$(PYTHON)" -m utils.service_setup run-experiment $(1)
 else
+# Complete required boot setup before detaching. Only a diagnosed notification failure
+# returns 42. Pass that result to this launch alone, including its detached log.
+EXPERIMENT_TARGETS := main dataset_converter dataset_descriptor hyperparameters_optimization genetic_algorithm extratrees pca rfe stacking-full stacking wgangp
+# Capture only the validated recovery root on fd 3. Keep diagnostics on stderr.
+PREPARE_EXPERIMENT = state_root=$$(DDOS_CAPTURE_STATE_ROOT=1 "$(PYTHON)" -m utils.service_setup prepare-experiment 3>&1 >&2) || { \
+    status=$$?; [ "$$status" = 42 ] || exit "$$status"; export DDOS_NOTIFICATION_SETUP_FAILED=1; \
+}; if [ -n "$$state_root" ]; then export XDG_STATE_HOME="$$state_root"; fi;
 RUN_AND_LOG = \
+$(if $(filter $@,$(EXPERIMENT_TARGETS)),$(PREPARE_EXPERIMENT)) \
 if [ -z "$(DETACH)" ]; then \
 	"$(PYTHON)" -m utils.service_setup run-experiment $(1); \
 else \
@@ -66,19 +74,19 @@ endif
 all: main
 
 # Make Rules
-main: dependencies
+main: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./main.py $(ARGS))
 
-dataset_converter: dependencies
+dataset_converter: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./dataset_converter.py $(ARGS))
 
 dataset-descriptor: dataset_descriptor
 
-dataset_descriptor: dependencies
+dataset_descriptor: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./dataset_descriptor.py $(ARGS))
@@ -89,37 +97,37 @@ download_datasets: dependencies
 	chmod +x ./download_datasets.sh
 	./download_datasets.sh
 
-hyperparameters_optimization: dependencies
+hyperparameters_optimization: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./hyperparameters_optimization.py $(ARGS))
 
-genetic_algorithm: dependencies
+genetic_algorithm: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./genetic_algorithm.py $(ARGS))
 
-extratrees: dependencies
+extratrees: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./extratrees.py $(ARGS))
 
-pca: dependencies
+pca: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./pca.py $(ARGS))
 
-rfe: dependencies
+rfe: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./rfe.py $(ARGS))
 
-stacking-full: dependencies
+stacking-full: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./stacking.py --verbose --combined-files --disable-stacking --enable-augmentation --test-augmentation --enable-feature-selection --enable-hyperparameters --disable-automl --dataset-file-format=csv --augmentation-file-format=csv --enable-memory-watcher $(ARGS))
 
-stacking: dependencies
+stacking: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./stacking.py $(ARGS))
@@ -129,7 +137,7 @@ telegram_bot: dependencies
 	$(CLEAR_CMD)
 	$(call RUN_AND_LOG, ./telegram_bot.py $(ARGS))
 
-wgangp: dependencies
+wgangp: experiment-dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
 	@if [ -z "$(CSV_PATH)" ] && [ -z "$(MODE)" ] && [ -z "$(EPOCHS)" ] && [ -z "$(N_SAMPLES)" ] && [ -z "$(USE_AMP)" ] && [ -z "$(COMPILE)" ] && [ -z "$(FROM_SCRATCH)" ]; then \
@@ -168,10 +176,12 @@ $(VENV):
 	$(PYTHON_CMD) -m venv $(VENV)
 	"$(PYTHON)" -m pip install --no-user --upgrade pip
 
-dependencies: $(VENV)
+experiment-dependencies: $(VENV)
 	@echo "Installing/Updating Python dependencies..."
 	"$(PYTHON)" -m pip install --no-user -r requirements.txt
 	"$(PYTHON)" -m utils.table_images
+
+dependencies: experiment-dependencies
 	$(MAKE) services-setup
 
 # Configure supported user services after dependency installation succeeds.
@@ -421,4 +431,4 @@ zenodo-publish: ARGS :=
 zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
-.PHONY: all help dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+.PHONY: all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish

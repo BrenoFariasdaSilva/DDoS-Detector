@@ -5,6 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+import sys
+
 from utils.stacking import run_eta
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -187,7 +189,7 @@ def notify_new_best_result_if_applicable(
     except Exception as telegram_error:  # Preserve existing failure-handling style for notification transport.
         print(
             f"{_runtime.BackgroundColors.YELLOW}New-best Telegram notification failed:"
-            f" {telegram_error}{_runtime.Style.RESET_ALL}"
+            f" {type(telegram_error).__name__}. Evaluation continues.{_runtime.Style.RESET_ALL}"
         )  # Log transport failure without corrupting execution.
     if (
         y_true is not None and y_pred is not None and label_classes is not None and cache_ref_file is not None
@@ -407,10 +409,10 @@ def send_feature_process_training_start_notification(
         resource_snapshot = (
             status.get("worker_resource_snapshot") or {}
         )  # Read latest already-collected resource snapshot.
-        telegram_msg = _runtime.build_feature_process_training_start_message(
-            message_task, dynamic_total, eta_label, resource_snapshot
-        )  # Build message from authoritative task fields.
         try:  # Isolate Telegram transport from scientific training.
+            telegram_msg = _runtime.build_feature_process_training_start_message(
+                message_task, dynamic_total, eta_label, resource_snapshot
+            )  # Build message from authoritative task fields.
             with _notification_scope(task, _runtime):
                 accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg)
             if accepted is True:
@@ -419,8 +421,12 @@ def send_feature_process_training_start_notification(
                     event or eta_label == "unavailable"
                 ):  # Preserve the first periodic follow-up after a historical start.
                     training_start_unavailable_global_ids.add(global_id)
-        except Exception:  # Preserve existing Telegram failure isolation under patched senders.
-            pass  # Keep training flow valid when notification delivery fails.
+        except Exception as error:
+            print(
+                f"[TELEGRAM] Training start notification failed ({type(error).__name__}). Training continues.",
+                file=sys.stderr,
+                flush=True,
+            )
         return True  # Report handled start event.
     finally:  # Release exact feature worker after its start notification event is handled.
         if acknowledgement is not None and global_id is not None:  # Update only a production worker acknowledgement.
@@ -474,16 +480,20 @@ def send_feature_process_training_eta_notification(
         "progress": status.get("progress") or run_eta.periodic_snapshot(),
     }  # Add live worker count and ETA finish time without mutating the plan.
     resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
-    telegram_msg = _runtime.build_feature_process_training_eta_message(
-        message_task, dynamic_total, eta_label, resource_snapshot
-    )  # Build message from authoritative task fields and factual ETA.
     try:  # Isolate Telegram transport from scientific training.
+        telegram_msg = _runtime.build_feature_process_training_eta_message(
+            message_task, dynamic_total, eta_label, resource_snapshot
+        )  # Build message from authoritative task fields and factual ETA.
         with _notification_scope(task, _runtime):
             accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg)
         if accepted is True:
             notified_training_eta_global_ids.add(global_id)  # Failed local acceptance remains retryable.
-    except Exception:  # Preserve existing Telegram failure isolation under patched senders.
-        pass  # Keep training flow valid when notification delivery fails.
+    except Exception as error:
+        print(
+            f"[TELEGRAM] Training ETA notification failed ({type(error).__name__}). Training continues.",
+            file=sys.stderr,
+            flush=True,
+        )
     return True  # Report handled ETA event.
 
 
@@ -545,43 +555,46 @@ def send_feature_process_result_notification(
     )  # Require one authoritative dynamic plan identity for every notification
     if not identity_matches:  # Isolate malformed notification metadata from scientific completion
         return False  # Avoid sending stale or cross-feature result data
-    if event == "computed":  # Restore the historical fresh-completion wording
-        combination_header = _runtime.build_telegram_combination_header(
-            task["feature_set"],
-            task["classifier_name"],
-            task["augmentation_ratio"],
-            task["hyperparameters_enabled"],
-            include_model=False,
-            experiment_run=task["experiment_run"],
-        )  # Reuse the established sequential combination formatter without trailing classifier
-        telegram_msg = (  # Use authoritative weighted F1 with legacy read fallback.
-            f"Finished combination {_counter(task, dynamic_total)}: {task['classifier_name']} - {combination_header}"
-            f" with weighted F1: {_runtime.resolve_result_metric_float(result_entry, 'weighted_f1_score')} in"
-            f" {_runtime.calculate_execution_time(0, result_entry.get('elapsed_time_s', 0))}"
-        )
-        telegram_msg += str(
-            result_entry.get("comparison_suffix") or ""
-        )  # Add measured comparison only when matching cached baselines exist.
-    else:  # Preserve the established sequential cache-recovery semantics
-        _, telegram_msg = _runtime.build_cached_telegram_result_messages(
-            result_entry,
-            task["feature_set"],
-            task["classifier_name"],
-            task["augmentation_ratio"],
-            task["hyperparameters_enabled"],
-            task["execution_mode"],
-        )  # Reuse the existing cache message construction
-    telegram_msg += run_eta.fields(result_entry.get("progress") or task.get("progress") or {})
     accepted = False
     try:  # Isolate Telegram transport from completed scientific work
+        if event == "computed":  # Restore the historical fresh-completion wording
+            combination_header = _runtime.build_telegram_combination_header(
+                task["feature_set"],
+                task["classifier_name"],
+                task["augmentation_ratio"],
+                task["hyperparameters_enabled"],
+                include_model=False,
+                experiment_run=task["experiment_run"],
+            )  # Reuse the established sequential combination formatter without trailing classifier
+            telegram_msg = (  # Use authoritative weighted F1 with legacy read fallback.
+                f"Finished combination {_counter(task, dynamic_total)}: {task['classifier_name']} -"
+                f" {combination_header} with weighted F1:"
+                f" {_runtime.resolve_result_metric_float(result_entry, 'weighted_f1_score')} in"
+                f" {_runtime.calculate_execution_time(0, result_entry.get('elapsed_time_s', 0))}"
+            )
+            telegram_msg += str(
+                result_entry.get("comparison_suffix") or ""
+            )  # Add measured comparison only when matching cached baselines exist.
+        else:  # Preserve the established sequential cache-recovery semantics
+            _, telegram_msg = _runtime.build_cached_telegram_result_messages(
+                result_entry,
+                task["feature_set"],
+                task["classifier_name"],
+                task["augmentation_ratio"],
+                task["hyperparameters_enabled"],
+                task["execution_mode"],
+            )  # Reuse the existing cache message construction
+        telegram_msg += run_eta.fields(result_entry.get("progress") or task.get("progress") or {})
         with _notification_scope(task, _runtime):
             accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True
         if accepted:
             notified_global_ids.add(global_id)  # Reserve only after durable local acceptance.
-    except (
-        Exception
-    ):  # Preserve the utility's existing silent delivery-failure semantics under patched or alternate senders
-        pass  # Keep persisted result, status, and future cache recovery valid
+    except Exception as error:
+        print(
+            f"[TELEGRAM] Result notification failed ({type(error).__name__}). Evaluation continues.",
+            file=sys.stderr,
+            flush=True,
+        )
     comparison_key = "_coordinator_new_best_decision"
     comparison_already_recorded = comparison_key in task
     if not comparison_already_recorded:

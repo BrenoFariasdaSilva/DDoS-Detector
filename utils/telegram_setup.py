@@ -69,7 +69,7 @@ def host_credential(values: Mapping[str, str], *, create: bool = False) -> str:
     if create:
         base = parent.parent
         telegram_queue._private_directory(base)
-        with telegram_queue.locked(str(base / (parent.name + '.lock'))):
+        with telegram_queue._mutation_lock(str(base / (parent.name + '.lock')), bounded=True):
             if not parent.exists():
                 with tempfile.TemporaryDirectory(dir=base) as staging:
                     candidate = Path(staging) / parent.name

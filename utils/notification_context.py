@@ -8,7 +8,13 @@ from typing import Any
 
 def publish_device_context(module: Any, source_file: str, *, system_name: Callable, basename: Callable) -> None:
     """Publish the device then the script name in the original assignment order."""
-    module.TELEGRAM_DEVICE_INFO = f"{module.get_local_ip()} - {system_name()}"
+    if os.environ.get('DDOS_NOTIFICATIONS_DISABLED') == '1':
+        return
+    try:
+        module.TELEGRAM_DEVICE_INFO = f"{module.get_local_ip()} - {system_name()}"
+    except OSError:
+        module.TELEGRAM_DEVICE_INFO = 'unavailable'
+        print('Telegram device lookup unavailable. Experiment continues without device details.', flush=True)
     module.RUNNING_CODE = basename(source_file)
     execution_id = os.environ.get('DDOS_DETECTOR_OOM_EXECUTION_ID')
     if execution_id:
@@ -17,6 +23,8 @@ def publish_device_context(module: Any, source_file: str, *, system_name: Callab
 
 def telegram_env_file(source_file: str, verify_env: bool = True) -> str | None:
     """Use the repository provider unless explicitly configured for complete environment credentials."""
+    if os.environ.get('DDOS_NOTIFICATIONS_DISABLED') == '1':
+        return os.devnull
     if verify_env is False and os.environ.get('TELEGRAM_API_KEY') and os.environ.get('CHAT_ID'):
         return None
     return str(Path(source_file).resolve().parent / '.env')

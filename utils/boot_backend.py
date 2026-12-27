@@ -341,7 +341,7 @@ class Backend:
             raise BackendError('recovery state must be an owned private directory')
 
     @contextmanager
-    def _lock(self, path: Path) -> Iterator[None]:
+    def _lock(self, path: Path, *, blocking: bool = True) -> Iterator[None]:
         import fcntl
 
         self._private_directory(path.parent)
@@ -350,7 +350,7 @@ class Backend:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid != self.uid or info.st_mode & 0o077:
                 raise BackendError('unsafe backend lock')
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
             try:
                 yield
             finally:

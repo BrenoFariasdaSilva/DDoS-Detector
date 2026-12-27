@@ -53,6 +53,13 @@ def delivery_environment(values: Mapping[str, str] | None) -> Iterator[None]:
         _DELIVERY_ENVIRONMENT.reset(token)
 
 
+def notifications_disabled() -> bool:
+    """A disabled experiment must never recover credentials through dotenv or a delivery scope."""
+    return (
+        os.environ.get('DDOS_NOTIFICATIONS_DISABLED') == '1' or environment().get('DDOS_NOTIFICATIONS_DISABLED') == '1'
+    )
+
+
 def _host_identity() -> str:
     for path in (Path('/etc/machine-id'), Path('/var/lib/dbus/machine-id')):
         try:
@@ -202,6 +209,28 @@ def locked(path: str, *, blocking: bool = True) -> Iterator[Any]:
         release_lock(stream)
 
 
+PRODUCER_LOCK_SECONDS = 1.0
+
+
+@contextmanager
+def _mutation_lock(path: str, bounded: bool) -> Iterator[None]:
+    """Bound experiment waits without revoking a writer or weakening worker serialization."""
+    if not bounded:
+        with locked(path):
+            yield
+        return
+    deadline = time.monotonic() + PRODUCER_LOCK_SECONDS
+    while True:
+        with locked(path, blocking=False) as lease:
+            if lease is not None:
+                yield
+                return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Telegram queue writer busy')
+        time.sleep(min(remaining, 0.01))
+
+
 def read_queue(path: str) -> list[dict[str, Any]]:
     """Read queue records without discarding corrupt or partial persisted evidence."""
     try:
@@ -321,8 +350,11 @@ def accept(
     stream_id: str | None = None,
     parse_mode: str | None = 'MarkdownV2',
     context: dict[str, Any] | None = None,
+    bounded: bool = False,
 ) -> Acceptance:
     """Durably enqueue once per event ID without importing a bot or calling the network."""
+    if notifications_disabled():
+        raise RuntimeError('Telegram disabled for this run')
     if event_id is not None and (not isinstance(event_id, str) or not event_id or len(event_id) > 1024):
         raise ValueError('invalid Telegram lifecycle event identity')
     if stream_id is not None and (not isinstance(stream_id, str) or not stream_id or len(stream_id) > 1024):
@@ -331,7 +363,7 @@ def accept(
         raise ValueError('Telegram messages must be a list of strings')
     validate_destination(target_chat_id)
     path, lock_path = queue_paths(token, chat_id)
-    with locked(lock_path):
+    with _mutation_lock(lock_path, bounded):
         _migrate_legacy(path, token, chat_id)
         records = read_queue(path)
         existing = next(
@@ -397,6 +429,7 @@ def enqueue(
     stream_id: str | None = None,
     parse_mode: str | None = 'MarkdownV2',
     context: dict[str, Any] | None = None,
+    bounded: bool = False,
 ) -> bool:
     """Compatibility adapter returning whether the durable event was newly inserted."""
     return accept(
@@ -408,6 +441,7 @@ def enqueue(
         stream_id=stream_id,
         parse_mode=parse_mode,
         context=context,
+        bounded=bounded,
     ).created
 
 
@@ -643,7 +677,7 @@ def find_due_index(records: list[dict[str, Any]], now: float) -> int | None:
 
 
 @contextmanager
-def worker_launch(token: str, chat_id: str) -> Iterator[Any]:
+def worker_launch(token: str, chat_id: str, *, bounded: bool = False) -> Iterator[Any]:
     """Claim one inherited worker lease while serializing producer handoff and idle exit.
 
     Spawn the existing outbound worker inside this context with the yielded
@@ -651,7 +685,7 @@ def worker_launch(token: str, chat_id: str) -> Iterator[Any]:
     is released prevents an enqueue from racing a child's final empty scan.
     """
     path, lock_path = queue_paths(token, chat_id)
-    with locked(lock_path):
+    with _mutation_lock(lock_path, bounded):
         _migrate_legacy(path, token, chat_id)
         if _pending_deadline(read_queue(path)) is None:
             yield None
