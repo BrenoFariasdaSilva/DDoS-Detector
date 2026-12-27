@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "b20c39cf1bb7f9efa7eb3f2c7a5f5c667071b997"
+      "revision": "24f8169d53a090d4a9346fde648bba5a80abcb5c"
     }
   },
   "layout": {
@@ -580,7 +580,7 @@
       "to": "control",
       "label": "First registration",
       "variant": "security",
-      "detail": "The first committed claim elects the relay. If a new producer cannot read the registry, it queues locally and retries. Authenticated peers can share an existing route. A timeout never elects a replacement. Without a trusted first claim, delivery waits.",
+      "detail": "The first committed claim elects the relay. Producers queue locally during registry read outages and retry through authenticated routes. Unsafe setup disables notifications for that run. Required boot failures still stop launch. A timeout never elects a replacement.",
       "citations": [
         {
           "path": "utils/telegram_election.py",
@@ -588,14 +588,14 @@
           "end_line": 285
         },
         {
-          "path": "utils/telegram_election.py",
-          "line": 290,
-          "end_line": 322
+          "path": "utils/service_setup.py",
+          "line": 617,
+          "end_line": 644
         },
         {
-          "path": "utils/telegram_peers.py",
-          "line": 195,
-          "end_line": 243
+          "path": "utils/service_setup.py",
+          "line": 668,
+          "end_line": 714
         }
       ]
     },
@@ -608,8 +608,8 @@
       "citations": [
         {
           "path": "telegram_bot.py",
-          "line": 289,
-          "end_line": 339
+          "line": 293,
+          "end_line": 342
         },
         {
           "path": "utils/telegram_control_client.py",
