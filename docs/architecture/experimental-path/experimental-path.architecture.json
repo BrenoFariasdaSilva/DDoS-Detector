@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "e868a6fa137f25deffcd811cdaa1fdd04f6fe577"
+      "revision": "972ab1542700301e916a73274808732e7bb089a7"
     }
   },
   "layout": {
@@ -90,7 +90,7 @@
         {
           "path": "utils/stacking/extra_trees_resolution.py",
           "line": 117,
-          "end_line": 167
+          "end_line": 168
         },
         {
           "path": "utils/extra_trees_artifact.py",
@@ -103,7 +103,7 @@
           "end_line": 322
         }
       ],
-      "detail": "Stacking prefers the combined directory or requested CSV. A verified individual ranking can transfer within a partition when the exact export is absent. Invalid exact rankings and conflicting ownership stop loading. HPO keeps strict validation. Saved ranks determine order and width."
+      "detail": "Stacking prefers the combined directory or requested CSV. A verified individual ranking can transfer within a partition when the exact export is absent. Invalid exact rankings, duplicate headers and conflicting ownership stop loading. HPO keeps strict validation. Saved ranks determine order and width."
     },
     {
       "id": "wgan",
@@ -765,7 +765,7 @@
           "end_line": 115
         }
       ],
-      "detail": "Combined evaluation checks membership in the processed inputs, regardless of order. Separate evaluation verifies a sibling CSV against partition filters. The coordinator logs the source and transfer type. Missing or ambiguous predictors stop planning."
+      "detail": "Combined evaluation checks membership in the processed inputs, regardless of order. Separate evaluation verifies a sibling CSV against partition filters. The coordinator reports the source and transfer type. Missing or ambiguous predictors stop planning."
     },
     {
       "from": "plan",
