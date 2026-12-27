@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import os
+import re
 from pathlib import Path
 
 from utils.extra_trees_artifact import _single, selected_rows
@@ -51,15 +52,23 @@ def _locations(root, export):
         yield path
 
 
+def _input_path(value):
+    """Allow checkout aliases above Datasets but reject links inside the dataset boundary."""
+    path = Path(value).expanduser()
+    normalized = Path(os.path.abspath(path))
+    anchor = next((p for p in normalized.parents if p.name == "Datasets"), normalized.parent.parent)
+    resolved = path.resolve()
+    if path.is_symlink() or resolved != anchor.resolve() / normalized.relative_to(anchor):
+        raise ValueError(f"Unsafe Extra Trees input path: {value}")
+    return resolved
+
+
 def _owner(value, root):
     """Rebase repository-relative producer paths against this checkout, even from another cwd."""
     stored = Path(value).expanduser()
     if not stored.is_absolute() and stored.parts[:1] == ("Datasets",) and "Datasets" in root.parts[:-1]:
         stored = next(p for p in root.parents if p.name == "Datasets").parent / stored
-    # Accept normal relpath output (which can include leading ..), but never follow an input link.
-    if stored.is_symlink() or stored.resolve() != Path(os.path.abspath(stored)):
-        raise ValueError(f"Unsafe Extra Trees dataset path: {value}")
-    return stored.resolve()
+    return _input_path(stored)
 
 
 def _member(source, root, inputs, settings):
@@ -84,10 +93,7 @@ def resolve_ranking(reference, config, reader):
     """Classify before validating the preferred tier. Never retry a failed exact selection."""
     settings = config.get("stacking", {})
     export = config.get("extra_trees", {}).get("export", {})
-    active = Path(reference).expanduser()
-    if active.is_symlink():
-        raise ValueError(f"Unsafe Extra Trees reference: {reference}")
-    active = active.resolve()
+    active = _input_path(reference)
     directory = active.is_dir() or (active.name == "metadata.csv" and not active.exists())
     root = active if active.is_dir() else active.parent
     mode = config.get("execution", {}).get("execution_mode")
@@ -103,10 +109,10 @@ def resolve_ranking(reference, config, reader):
     if combined and paths is not None:
         inputs = set()
         for path in paths:
-            member = Path(path).expanduser()
-            if member.is_symlink() or member.resolve().parent != root:
+            member = _input_path(path)
+            if member.parent != root:
                 raise ValueError("Extra Trees combined inputs must share one partition")
-            inputs.add(member.resolve())
+            inputs.add(member)
 
     candidates: dict = {}
     found = False
@@ -114,7 +120,8 @@ def resolve_ranking(reference, config, reader):
         found = True
         frame = read_artifact(reader, path, low_memory=config.get("execution", {}).get("low_memory", False), dtype=str)
         frame.columns = frame.columns.str.strip()
-        if not frame.columns.is_unique:
+        # Pandas disambiguates duplicate headers before the ownership check.
+        if not frame.columns.is_unique or any(re.fullmatch(r"dataset(?:_path)?[.]\d+", c) for c in frame):
             raise ValueError(f"Duplicate Extra Trees headers at {path}")
         stored = _single(frame, "dataset_path")
         dataset = _single(frame, "dataset")

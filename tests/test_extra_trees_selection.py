@@ -392,3 +392,40 @@ def test_non_input_files(partition, name):
     export(partition, source)
     with pytest.raises(ValueError, match="belong"):
         stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})
+
+
+def test_legacy_combined_skipped_source(partition, monkeypatch):
+    def process(path, config):
+        if Path(path).name == "Third.csv":
+            return None
+        return pd.read_csv(path), "Label", ["x4", "x3", "x2", "x1"]
+
+    monkeypatch.setattr(stacking, "process_single_file", process)
+    paths = [str(partition / name) for name in ("TFTP.csv", "DrDoS_DNS.csv", "Third.csv")]
+    cfg = {"execution": {"process_entire_dataset": True}}
+    frame, reference, files = stacking.combine_dataset_if_needed(paths, config=cfg)
+    assert frame.attrs["combined_inputs"] == tuple(paths[:2])
+    export(partition, partition / "Third.csv")
+    with pytest.raises(ValueError, match="belong"):
+        stacking.process_single_file_evaluation(files[0], frame, reference, config=cfg)
+
+
+@pytest.mark.parametrize("mode", ["combined_files", "separate_files"])
+def test_duplicate_ownership_cannot_hide_exact(partition, mode):
+    target = partition / "TFTP.csv"
+    export(partition, partition / "Third.csv")
+    exact = partition if mode == "combined_files" else target
+    path = export(partition.parent, exact)
+    path.write_text(f"dataset_path,dataset_path\n{partition.parent / 'outside.csv'},{exact}\n")
+    with ranking_scope(mode), pytest.raises(ValueError, match="Duplicate"):
+        stacking.extract_extra_trees_features(str(target), {})
+
+
+def test_linked_partition_and_manifest_escape(partition):
+    alias = partition.parent / "Day B"
+    alias.symlink_to(partition, target_is_directory=True)
+    export(partition, partition / "Third.csv")
+    with pytest.raises(ValueError, match="Unsafe"):
+        stacking.extract_extra_trees_features(str(alias / "TFTP.csv"), {})
+    with ranking_scope("combined_files", [alias / "Third.csv"]), pytest.raises(ValueError, match="Unsafe"):
+        stacking.extract_extra_trees_features(str(partition / "TFTP.csv"), {})

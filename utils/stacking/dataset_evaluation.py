@@ -1195,7 +1195,8 @@ def process_single_file_evaluation(
         file_for_features = (
             combined_file_for_features if file == "combined" else file
         )  # Determine which file to use for feature selection metadata
-        with ranking_scope("combined_files" if file == "combined" else "separate_files"):
+        inputs = combined_df.attrs.get("combined_inputs") if file == "combined" and combined_df is not None else None
+        with ranking_scope("combined_files" if file == "combined" else "separate_files", inputs):
             ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
                 _runtime.load_feature_selection_results(file_for_features, config=config)
             )  # Load feature selection results

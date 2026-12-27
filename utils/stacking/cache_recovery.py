@@ -557,6 +557,8 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     summary["configured_grid_upper_bound"] = not summary["plan_complete"]
     summary["sources"] = cache.artifact_summaries
     if provenance:
+        if provenance["resolution"] == "individual-to-combined":
+            provenance["membership_evidence"] = "discovered inputs only, preprocessing not replayed"
         summary["extra_trees_resolution"] = provenance
     summary["hpo_sources"] = config.get("stacking", {}).get("hpo_sources_by_feature", {})
     summary["hpo_diagnostics"] = hpo_output.getvalue().splitlines()
