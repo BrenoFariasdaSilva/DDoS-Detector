@@ -519,6 +519,8 @@ def concat_files_into_combined_files_df(
     )  # Publish combined dataframe creation start
     combined_df = pd.concat(combined_parts, ignore_index=True)  # Concatenate all parts into single dataframe
 
+    # Record successful inputs before discarding their frames. Discovery may include skipped files.
+    combined_df.attrs["combined_inputs"] = tuple(item[0] for item in processed_files_with_labels)
     del combined_parts  # Release list of dataframe parts to free memory after concatenation
     gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
 

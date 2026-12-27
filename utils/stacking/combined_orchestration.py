@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking.extra_trees_resolution import ranking_scope
 from typing import Any
 
 from utils.stacking.run_outcome import batch, current_outcomes
@@ -290,9 +291,15 @@ def process_combined_files_evaluation(
             )  # Execute the sole requested pipeline against the combined dataset.
             return  # Prevent feature artifacts, classifier planning, caches, and regular result exports.
 
-        ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
-            _runtime.load_feature_selection_results(reference_file, config=config)
-        )  # Load feature selection results
+        ranking_inputs = (
+            getattr(_data_session, "combined_inputs", original_files_list)
+            if _data_session is not None
+            else combined_files_df.attrs.get("combined_inputs", original_files_list)
+        )
+        with ranking_scope("combined_files", ranking_inputs):
+            ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
+                _runtime.load_feature_selection_results(reference_file, config=config)
+            )  # Load feature selection results
 
         methods_cfg = config.get("stacking", {}).get("methods", {})  # Retrieve method toggles from config
 

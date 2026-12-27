@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking.extra_trees_resolution import ranking_scope
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from typing import Any, Protocol
@@ -1194,9 +1195,10 @@ def process_single_file_evaluation(
         file_for_features = (
             combined_file_for_features if file == "combined" else file
         )  # Determine which file to use for feature selection metadata
-        ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
-            _runtime.load_feature_selection_results(file_for_features, config=config)
-        )  # Load feature selection results
+        with ranking_scope("combined_files" if file == "combined" else "separate_files"):
+            ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
+                _runtime.load_feature_selection_results(file_for_features, config=config)
+            )  # Load feature selection results
 
         df_original_cleaned, feature_names = _runtime.load_and_preprocess_dataset(
             file, combined_df, config=config

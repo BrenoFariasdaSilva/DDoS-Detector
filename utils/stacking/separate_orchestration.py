@@ -1,5 +1,6 @@
 """Coordinate one separate-files Stacking run across its datasets."""
 
+from utils.stacking.extra_trees_resolution import ranking_scope
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -234,9 +235,10 @@ def _run_separate_dataset(
             _runtime.send_telegram_message(  # Notify Telegram about cache-driven rerun mode.
                 _runtime.TELEGRAM_BOT, [telegram_message]  # Pass configured bot.  # Send rerun run mapping.
             )  # Finish rerun mode notification.
-        artifacts = _runtime.locate_and_verify_artifacts(
-            file, config=config
-        )  # Locate feature, HP, and augmentation artifacts
+        with ranking_scope("separate_files"):
+            artifacts = _runtime.locate_and_verify_artifacts(
+                file, config=config
+            )  # Locate feature, HP, and augmentation artifacts
         ga_sel = (
             artifacts.get("ga") if feature_selection_enabled else None
         )  # Use GA artifact only when feature selection is enabled
