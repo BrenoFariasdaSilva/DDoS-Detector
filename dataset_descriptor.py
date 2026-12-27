@@ -132,7 +132,7 @@ from utils.descriptor_checkpoint import FileCheckpoint
 from utils.descriptor_groups import run_group
 from utils.descriptor_neighbors import build_graph
 from utils.descriptor_retry import restore_file
-from utils.descriptor_sampling import _rank, sample_stream
+from utils.descriptor_sampling import _rank, sample_stream, target_label, variance_tolerance
 from utils.oom_restart import read_cgroup_paths
 from utils.descriptor_statistics import resolve_label, sampling_diagnostics, stream_statistics
 from utils.descriptor_summary import SamplingSummary
@@ -176,6 +176,7 @@ SOUND_FILE = "./.assets/Sounds/NotificationSound.wav"
 
 TSNE_DEFAULTS = {
     "tsne_max_samples": 2000000,
+    "tsne_variability_percent": 95,
     "tsne_max_iter": 1000,
     "tsne_jobs": 1,
     "tsne_heartbeat_seconds": 60,
@@ -187,6 +188,9 @@ def _tsne_options(config, n_iter=1000):
     options = {key: section.get(key, value) for key, value in TSNE_DEFAULTS.items()}
     options["tsne_max_iter"] = section.get("tsne_max_iter", n_iter)
     for key, value in options.items():
+        if key == "tsne_variability_percent":
+            variance_tolerance(value)
+            continue
         minimum = {"tsne_max_iter": 251, "tsne_max_samples": 32}.get(key, 1)
         if type(value) is not int or value < minimum:
             raise ValueError(f"dataset_descriptor.{key} must be an integer >= {minimum}")
@@ -363,6 +367,11 @@ def parse_cli_args(argv=None) -> dict:
     parser.add_argument("--retry-skipped", action="store_true", default=None, help="Recheck skipped t-SNE samples")
     parser.add_argument("--dataset-tsne", action="store_true", default=None, help="Pool files by dataset for t-SNE")
     parser.add_argument("--no-dataset-tsne", dest="dataset_tsne", action="store_false", default=None)
+    parser.add_argument(
+        "--tsne-variability-percent",
+        type=float,
+        help="Minimum per-class variance agreement in percent (0, 100], default 95",
+    )
     parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 2000000)")
     parser.add_argument("--tsne-max-iter", type=int, help="Maximum iterations per embedding (minimum 251)")
     parser.add_argument("--tsne-jobs", type=int, help="Worker count for t-SNE (default 1)")
@@ -2207,12 +2216,12 @@ def save_tsne_plot(X_emb, labels, output_path, title):
                 plt.scatter(X_emb[:, 0], X_emb[:, 1], s=8)  # Plot all points uniformly
 
             title = sanitize_plot_text(title)  # Sanitize incoming title before plotting
-            plt.title(title)  # Set plot title
+            plt.title(title, fontsize=9)  # Reserve space for the target and sampling caveat
             plt.xlabel(sanitize_plot_text("t-SNE 1"))  # X-axis label sanitized
             plt.ylabel(sanitize_plot_text("t-SNE 2"))  # Y-axis label sanitized
             plt.tight_layout()  # Adjust layout
             try:  # Try saving the figure
-                atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300))  # Publish a complete plot
+                atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300, bbox_inches="tight"))
             finally:  # Ensure the figure is closed to free memory
                 plt.close(fig)  # Close the figure to free memory
         except Exception:  # Catch any exception during plotting or saving to ensure the figure is closed
@@ -2271,7 +2280,7 @@ def save_tsne_3d_plot(X_emb, labels, output_path, title):
         cast(Any, ax).set_zlabel(sanitize_plot_text("t-SNE 3"))  # Z-axis label sanitized (cast to Any for typing)
         plt.tight_layout()  # Adjust layout to fit everything within the figure area
         try:  # Attempt to save the figure and guarantee the figure is closed
-            atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300))  # Publish a complete plot
+            atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300, bbox_inches="tight", pad_inches=0.45))
         finally:  # Ensure figure is always closed to free memory
             plt.close(fig)  # Close the figure to free memory
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2285,7 +2294,18 @@ def _use_sparse_graph(rows, perplexity):
 
 
 def generate_and_save_tsne_embeddings(
-    X, labels, base, output_dir, perplexity, n_iter, random_state, jobs, interval, *, constrained=False
+    X,
+    labels,
+    base,
+    output_dir,
+    perplexity,
+    n_iter,
+    random_state,
+    jobs,
+    interval,
+    *,
+    constrained=False,
+    variability_percent=95,
 ):
     """Use the identical validated sample for both projections."""
     names = []
@@ -2306,7 +2326,9 @@ def generate_and_save_tsne_embeddings(
                 precomputed=sparse,
             )
         with _descriptor_stage(base, f"render-{dimension}D", interval):
-            title = f"t-SNE {dimension}D: {base}"
+            title = (
+                f"t-SNE {dimension}D: {base}\nPer-class variance agreement target: {target_label(variability_percent)}"
+            )
             if constrained:
                 title += "\nStratified sample • counts do not show prevalence"
             render(embedded, labels, os.path.join(output_dir, name), title)
@@ -2624,7 +2646,10 @@ def generate_tsne_plot(
         sklearn=sklearn.__version__,
         descriptor_sha256=file_sha256(Path(__file__).resolve()),
         implementation_sha256=_descriptor_code_digest(),
-        criterion="sum absolute standardized variance errors / class total <= 0.05, all classes present",
+        criterion=(
+            "sum absolute standardized variance errors / class total <="
+            f" {variance_tolerance(options['tsne_variability_percent'])}, all classes present"
+        ),
         selected=0,
         attempts=[],
     )
@@ -2705,6 +2730,7 @@ def generate_tsne_plot(
                 random_state,
                 options["tsne_jobs"],
                 interval,
+                variability_percent=options["tsne_variability_percent"],
                 constrained=record.get("allocation") == "constrained",
             )
             # The completed JSON is the commit marker. A failed second render cannot

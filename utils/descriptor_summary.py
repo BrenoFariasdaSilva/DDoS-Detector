@@ -37,6 +37,7 @@ class SamplingSummary:
         "positions_sha256",
         "seed",
         "tsne_max_samples",
+        "tsne_variability_percent",
         "implementation_sha256",
     )
 

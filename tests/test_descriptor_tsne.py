@@ -121,11 +121,14 @@ def test_cap_cannot_drop_rare_class():
     assert not audit["attempts"][0]["classes"][1]["passed"]
 
 
-def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("percent", [95, 97.5, 100])
+def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeypatch, capsys, percent):
     source = tmp_path / "file.csv"
     frame = pd.DataFrame({"x": [0] * 300 + [1] * 100, "Outcome": [11] * 300 + [21] * 100})
     frame.to_csv(source, index=False)
     config = {"dataset_descriptor": {"tsne_max_samples": 40, "tsne_jobs": 2, "class_column_name": "outcome"}}
+    if percent != 95:
+        config["dataset_descriptor"]["tsne_variability_percent"] = percent
     dimensions: list[int] = []
     calls: list[tuple[int, dict[str, Any], np.ndarray]] = []
 
@@ -146,12 +149,14 @@ def test_exact_limit_custom_label_shared_rows_and_cpu_controls(tmp_path, monkeyp
     monkeypatch.setattr(descriptor, "TSNE", FakeTSNE)
 
     def save_plot(embedded, labels, path, title):
+        assert f"Per-class variance agreement target: {percent}%" in title
         Path(path).write_bytes(embedded.tobytes())
 
     monkeypatch.setattr(descriptor, "save_tsne_plot", save_plot)
     monkeypatch.setattr(descriptor, "save_tsne_3d_plot", save_plot)
     descriptor.generate_tsne_plot(source, config=config, output_dir=tmp_path, n_iter=321, raise_on_failure=True)
     meta = json.loads((tmp_path / "TSNE_sampling_file.json").read_text())
+    assert meta["tsne_variability_percent"] == percent
     assert meta["selected"] == 40 and meta["label_column"] == "Outcome"
     assert meta["features"] == ["x"] and meta["tsne_max_iter"] == 321
     assert meta["source_sha256"] == descriptor.file_sha256(source)
@@ -190,12 +195,15 @@ def test_tsne_cli_overrides_yaml(tmp_path, monkeypatch):
         ["--tsne-max-samples", "4096", "--tsne-max-iter", "500", "--tsne-heartbeat-seconds", "4"]
     )
     options = descriptor._tsne_options(descriptor.get_config(str(path), cli))
-    assert options == dict(tsne_max_samples=4096, tsne_max_iter=500, tsne_jobs=2, tsne_heartbeat_seconds=4)
+    assert options == dict(
+        tsne_variability_percent=95, tsne_max_samples=4096, tsne_max_iter=500, tsne_jobs=2, tsne_heartbeat_seconds=4
+    )
 
 
 @pytest.mark.parametrize(
     "key,value",
     [
+        *(("tsne_variability_percent", v) for v in (0, -1, 101, True, "95", float("nan"), float("inf"))),
         ("tsne_max_samples", 31),
         ("tsne_jobs", 0),
         ("tsne_jobs", True),
@@ -242,3 +250,13 @@ def test_missing_custom_label_skips_instead_of_using_overall_variance(tmp_path):
     assert result == (None, None)
     metadata = json.loads((tmp_path / "TSNE_sampling_missing.json").read_text())
     assert metadata["status"] == "skipped" and "Outcome" in metadata["reason"]
+
+
+def test_variability_cli_overrides_yaml(tmp_path, monkeypatch):
+    monkeypatch.setattr(descriptor, "set_runtime_process_name", lambda *args, **kwargs: None)
+    path = tmp_path / "settings.yaml"
+    path.write_text("dataset_descriptor:\n  tsne_variability_percent: 91.5\n")
+    key = "tsne_variability_percent"
+    assert descriptor._tsne_options(descriptor.get_config(str(path)))[key] == 91.5
+    cli = descriptor.parse_cli_args(["--tsne-variability-percent", "98.25"])
+    assert descriptor._tsne_options(descriptor.get_config(str(path), cli))[key] == 98.25

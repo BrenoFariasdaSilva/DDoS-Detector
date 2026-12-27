@@ -170,6 +170,9 @@ def test_staged_render_failure_preserves_pair_and_retries_adaptive_sample(tmp_pa
     assert _verified_sample(audit, 40)
     audit["best_candidate"]["classes"][0]["relative_error"] = 0.050001
     assert not _verified_sample(audit, 40)
+    assert not _verified_sample(audit, 40, 90)
+    assert _verified_sample(dict(audit, tsne_variability_percent=90), 40, 90)
+    assert not _verified_sample(dict(audit, tsne_variability_percent=99), 40, 99)
 
 
 def test_second_file_failure_keeps_first_projection_and_ignores_stale_metadata(tmp_path, settings, monkeypatch):

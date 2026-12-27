@@ -146,15 +146,17 @@ class _Group:
         )
 
 
-def _reusable(cache, ceiling, retry):
+def _reusable(cache, ceiling, retry, percent=95):
     result = cache.load()
     if result is None:
         return False
     info, _ = result
     try:
         record = json.loads(cache.metadata.read_bytes())
+        if record.get("tsne_variability_percent") != percent:
+            return False
         if info["t-SNE Status"] == "completed":
-            return info["t-SNE Samples"] == record["selected"] and _verified_sample(record, ceiling)
+            return info["t-SNE Samples"] == record["selected"] and _verified_sample(record, ceiling, percent)
         return (
             not retry
             and record["status"] == "skipped"
@@ -225,7 +227,7 @@ def run_group(name, paths, config, descriptor, *, complete=True, decision=None):
                 decision(logical, mode)
             cache = FileCheckpoint(logical, directory / "group", identity, directory)
             records.append(cache.metadata)
-            if _reusable(cache, options["tsne_max_samples"], retry):
+            if _reusable(cache, options["tsne_max_samples"], retry, options["tsne_variability_percent"]):
                 verify_inputs()
                 if decision is not None:
                     decision(logical, mode, metadata=cache.metadata, reused=True)
