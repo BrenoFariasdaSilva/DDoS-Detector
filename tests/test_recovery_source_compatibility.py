@@ -88,7 +88,7 @@ SOURCE_BASELINES = {
     # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': '80a74891e381e572249d9dd81be586ffb7852ed027f44b8283c4ce36595aca0f',
+        'ast': 'da4e759b634c299c78241348a283f8913c10d7a6a1e3f8c9b66d886de4440596',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -370,7 +370,7 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
             != "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == "05484b1c962ea5d5f4c7f91d734c3cafb984d72d3371f3332e44b5b96e5f27ea"
+        assert oom_artifact.file_sha256(source) == "2031207b4d488d4e46d6db0b030228b6c0b9ab8258dadc4860057fa1a7d449fd"
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -516,8 +516,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
-        # Pin adaptive allocation, cgroup limits and audited paired views.
-        expected = '657419f686c641520bfeb8c006473d395bf54b1ea08e572cb680cb7bb8d87087'
+        # Pin configurable variance agreement and the target labels on both views.
+        expected = 'd7d1f9333aaf47100aac4992fd2d96c47849772040f9d063532d195219c30b9a'
     assert _digest(restored) == expected
 
 

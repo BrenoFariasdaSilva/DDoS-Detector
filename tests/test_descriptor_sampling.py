@@ -261,3 +261,15 @@ def test_grow_total_before_displacing_a_passing_class():
     assert len(sample) == 200
     assert groups.value_counts().to_dict() == {"a": 100, "b": 99, "c": 1}
     assert audit["best_candidate"]["total_variation"] < 0.005
+
+
+def test_variability_changes_sample_acceptance():
+    frame = pd.DataFrame({"x": np.random.default_rng(37).normal(size=400)})
+    for target in (85, 100):
+        record: dict[str, Any] = {"tsne_variability_percent": target}
+        sample, _ = sample_stream(_batches(frame, None), 40, 42, record, 40)
+        if target == 100:
+            assert sample is None and "100%" in record["reason"]
+        else:
+            assert sample is not None
+            assert abs(sample.x.var(ddof=0) / frame.x.var(ddof=0) - 1) <= 0.15

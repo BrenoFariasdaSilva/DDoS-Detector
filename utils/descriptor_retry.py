@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import sklearn
 
-from utils.descriptor_sampling import _quotas
+from utils.descriptor_sampling import _quotas, variance_tolerance
 from utils.descriptor_statistics import resolve_label
 from utils.label_detection import detect_label
 
@@ -23,8 +23,11 @@ _DETERMINISTIC = "6cf1667190e992822eeee38ea8285507f292fa06a3ebce3c1deb7f0603a414
 _NEW_SETTINGS = ("retry_skipped", "dataset_labels", "benign_labels", "dataset_tsne", "tsne_drop_empty_columns")
 
 
-def _verified_sample(record, ceiling):
+def _verified_sample(record, ceiling, percent=95):
     """Check the accepted allocation and every class's recorded standardized variance error."""
+    if record.get("tsne_variability_percent", 95) != percent:
+        return False
+    tolerance = variance_tolerance(percent)
     selected = record["selected"]
     cap = record["tsne_max_samples"]
     if type(selected) is not int or type(cap) is not int or not 32 <= selected <= min(cap, ceiling):
@@ -72,7 +75,7 @@ def _verified_sample(record, ceiling):
             or not 0 < size <= population
             or item["passed"] is not True
             or type(error) not in (float, int)
-            or not 0 <= error <= (0.05 if adaptive else 0.01)
+            or not 0 <= error <= (tolerance if adaptive else min(tolerance, 0.01))
             or (adaptive and item["quota"] != size)
         ):
             return False
@@ -141,7 +144,10 @@ def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, aug
             or record["requested_label"] != section.get("class_column_name", "Label")
             or record["tsne_max_iter"] != section.get("tsne_max_iter", 1000)
             or record["tsne_jobs"] != section.get("tsne_jobs", 1)
-            or not _verified_sample(record, section.get("tsne_max_samples", 2000000))
+            or ("tsne_variability_percent" in section and "tsne_variability_percent" not in record)
+            or not _verified_sample(
+                record, section.get("tsne_max_samples", 2000000), section.get("tsne_variability_percent", 95)
+            )
         ):
             return None
         candidate = copy(checkpoint)

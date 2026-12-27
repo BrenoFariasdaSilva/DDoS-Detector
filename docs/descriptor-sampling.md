@@ -8,12 +8,21 @@ A successful process can include unavailable or skipped projections.
 
 ## Scientific contract
 
+Set `dataset_descriptor.tsne_variability_percent` to a number greater than 0 and
+at most 100. The default is 95. The command line takes precedence, for example
+`make dataset_descriptor ARGS="--dataset-tsne --tsne-variability-percent 97.5"`.
+Both 2D and 3D titles show the requested per-class variance agreement.
+The target describes the sample before projection. It makes no claim about
+variance explained by t-SNE. The sampling JSON and summary record the target
+separately from measured agreement. Changing it requires rechecking the sample
+and regenerating the plots. A target of 100 requires zero measured error.
+
 For each observed class, compute the vector of feature population variances
 (ddof 0) divided componentwise by the complete cleaned population's feature
 variances (use divisor 1 for zero). Compare the corresponding selected-row
 vector with the **same** divisors. Divide the sum of absolute component
 differences by the sum of the reference vector. Every class must have
-error ≤ 0.05. An exact match has zero error, including an all-constant class
+error ≤ (100 − target percentage) / 100, which defaults to 0.05. An exact match has zero error, including an all-constant class
 or a singleton census. A nonzero difference with zero reference cannot pass.
 Agreement is one minus this error. This check cannot certify joint distributions,
 mean agreement, class prevalence, classifier performance or embedding quality.

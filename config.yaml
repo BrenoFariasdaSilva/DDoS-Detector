@@ -1074,6 +1074,7 @@ dataset_converter:
 # ==============================================================================
 dataset_descriptor:
   descriptor_memory_mb: 24576 # Descriptor workspace budget in MiB (24 GiB)
+  tsne_variability_percent: 95 # Minimum per-class variance agreement in percent (0, 100]
   tsne_max_samples: 2000000 # Maximum rows per t-SNE embedding
   low_memory: true # The low memory parameter for reading the files.
   include_preprocessing_metrics: true # Include preprocessing statistics

@@ -1,6 +1,7 @@
 """Bounded, replayable sampling against complete cleaned population moments."""
 
 import base64
+from decimal import Decimal
 import hashlib
 import random
 import zlib
@@ -8,6 +9,17 @@ import zlib
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
+
+
+def variance_tolerance(percent):
+    """Convert a percentage to inclusive relative error without cancellation at 95%."""
+    if type(percent) not in (int, float) or not 0 < percent <= 100:
+        raise ValueError("dataset_descriptor.tsne_variability_percent must be a number in (0, 100]")
+    return float((100 - Decimal(str(percent))) / 100)
+
+
+def target_label(percent):
+    return str(percent).removesuffix(".0") + "%"
 
 
 def _fixed_batches(batches):
@@ -96,8 +108,8 @@ def _reject_quotas(counts, target, limit, record):
     """Explain an impossible allocation without materializing any candidate rows."""
     lower = record["minimum_sample_bound"]
     record["reason"] = (
-        "95% requires all classes and two rows per nonconstant class. "
-        f"Proportional sampling needs at least {lower} total rows, limit={limit}"
+        f"{target_label(record.get('tsne_variability_percent', 95))} requires all classes and two rows per nonconstant"
+        f" class. Proportional sampling needs at least {lower} total rows, limit={limit}"
     )
     for size in sorted({target, limit}):
         print(f"[t-SNE] candidate={size} quota-only lower_bound={lower}", flush=True)
@@ -216,7 +228,7 @@ def _targeted_pairs(pool, chosen, spare, stats, column, residual):
     return np.repeat(outgoing, k), np.concatenate(incoming)
 
 
-def _choose(pool, size, stats, scale, rng, *, targeted, jitter=False):
+def _choose(pool, size, stats, scale, rng, *, targeted, jitter=False, tolerance=0.05):
     """Stratify by squared radius, then improve errors via bounded row swaps.
 
     Optimize only within a class. Each trial is a one-for-one swap, leaving
@@ -244,7 +256,7 @@ def _choose(pool, size, stats, scale, rng, *, targeted, jitter=False):
         stalled = 0
         for iteration in range(256):
             loss = np.abs(second - mean**2 - expected).sum()
-            if loss <= 0.05 * total:
+            if loss <= tolerance * total:
                 break
             out = rng.integers(size, size=256)
             incoming = rng.integers(len(spare), size=256)
@@ -275,7 +287,7 @@ def _choose(pool, size, stats, scale, rng, *, targeted, jitter=False):
     return chosen
 
 
-def _verify(pool, chosen, stats, scale, columns):
+def _verify(pool, chosen, stats, scale, columns, *, tolerance=0.05):
     """Check selected rows in output order, independent of approximate swap updates."""
     if not len(chosen):
         return dict(relative_error=None, passed=False, reason="class absent from quota")
@@ -299,7 +311,7 @@ def _verify(pool, chosen, stats, scale, columns):
     result = dict(
         mean_shift=shift,
         relative_error=error,
-        passed=error is not None and error <= 0.05,
+        passed=error is not None and error <= tolerance,
         limiting_feature=str(columns[i]),
         limiting_index=i,
         limiting_error_share=float(difference[i] / loss),
@@ -376,6 +388,7 @@ def _measure(record, counts, picks, checks):
 def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed, record):
     """Probe classes independently. Re-test each actual, integer global allocation."""
     n = sum(counts.values())
+    tolerance = variance_tolerance(record.get("tsne_variability_percent", 95))
     cache: dict = {key: {} for key in counts}
     seeds = {key: int(v) for key, v in zip(counts, np.random.default_rng(seed).bit_generator.random_raw(len(counts)))}
 
@@ -393,9 +406,11 @@ def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed,
             for variant in range(4 if refine else 2):
                 targeted = variant != 1
                 rng = np.random.default_rng([seeds[key], size] + ([variant] if variant >= 2 else []))
-                indices = _choose(pool, size, stats[key], scale, rng, targeted=targeted, jitter=variant >= 2)
+                indices = _choose(
+                    pool, size, stats[key], scale, rng, targeted=targeted, jitter=variant >= 2, tolerance=tolerance
+                )
                 indices = indices[np.argsort(pool.positions[indices])]
-                check = _verify(pool, indices, stats[key], scale, columns)
+                check = _verify(pool, indices, stats[key], scale, columns, tolerance=tolerance)
                 error = check["relative_error"]
                 score = (error if error is not None else np.inf, check.get("mean_shift", 0.0))
                 if variant == 0 or score < best_score:
@@ -447,8 +462,8 @@ def _search(counts, pools, reserves, stats, scale, columns, target, limit, seed,
         if any(c is None for c in checks):
             break
         errors = [c[1]["relative_error"] for c in checks if c is not None]
-        if all(e is not None for e in errors) and 0.05 < max(errors) < 0.10:
-            increase = int(np.ceil(left * (max(errors) / 0.05 - 1)))
+        if all(e is not None for e in errors) and tolerance < max(errors) < 2 * tolerance:
+            increase = int(np.ceil(left * (max(errors) / tolerance - 1)))
             if left + increase < right:
                 extra.add(left + increase)
                 break
@@ -564,6 +579,8 @@ def _update(stats, values):
 
 def sample_stream(batches, initial, seed, record, max_rows):
     """Scan moments and candidates in two passes. Never emit an unverified sample."""
+    percent = record.setdefault("tsne_variability_percent", 95)
+    variance_tolerance(percent)
     if initial < 1 or max_rows < 1:
         raise ValueError("t-SNE sample sizes must be positive")
     if not isinstance(seed, (int, np.integer)) or seed < 0:
@@ -619,7 +636,9 @@ def sample_stream(batches, initial, seed, record, max_rows):
     if lower > limit:
         _reject_quotas(counts, target, limit, record)
         if coverage > limit:
-            record["reason"] = f"95% requires minimum class coverage of {coverage} rows, limit={limit}"
+            record["reason"] = (
+                f"{target_label(percent)} requires minimum class coverage of {coverage} rows, limit={limit}"
+            )
             return None, None
         record.pop("reason")
     target = max(target, lower)
@@ -657,7 +676,7 @@ def sample_stream(batches, initial, seed, record, max_rows):
 
     picks = _search(counts, pools, reserves, stats, scale, columns.map(str), target, limit, seed, record)
     if picks is None:
-        record["reason"] = "No tested sample met 95% for every class within the row limit"
+        record["reason"] = f"No tested sample met {target_label(percent)} for every class within the row limit"
         return None, None
     target = sum(map(len, picks.values()))
     if target > limit or set(picks) != set(counts) or not all(map(len, picks.values())):

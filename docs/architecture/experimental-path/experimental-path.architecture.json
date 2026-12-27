@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "7b84eef38d810b179d87245c2c879cdee91db6bc"
+      "revision": "ddfff71a395ca2468d6d481129a53a131626a095"
     }
   },
   "layout": {
@@ -522,13 +522,13 @@
       "sources": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4952,
-          "end_line": 4988
+          "line": 4978,
+          "end_line": 5014
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2487,
-          "end_line": 2502
+          "line": 2509,
+          "end_line": 2524
         },
         {
           "path": "utils/descriptor_groups.py",
@@ -542,22 +542,22 @@
       "type": "database",
       "label": "Descriptor reports",
       "sublabel": "Paired views and sampling audit",
-      "detail": "Try proportional quotas first. Within the workspace limit, reserve coverage and grow failing classes. Both views use the same rows only if every class meets the 5% variance error limit. Probe smaller floors and grow the total to reduce distortion. Publish each verified decision before continuing.",
+      "detail": "Both plots use the same rows. Each class must meet the requested variance agreement before projection. The default is 95%. Titles and the sampling audit identify the target. If no tested allocation qualifies, the descriptor reports a skip.",
       "sources": [
         {
           "path": "utils/descriptor_sampling.py",
-          "line": 479,
-          "end_line": 543
+          "line": 388,
+          "end_line": 426
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2693,
-          "end_line": 2716
+          "line": 2296,
+          "end_line": 2336
         },
         {
           "path": "utils/descriptor_summary.py",
-          "line": 48,
-          "end_line": 79
+          "line": 26,
+          "end_line": 52
         }
       ]
     }
@@ -1171,8 +1171,8 @@
       "citations": [
         {
           "path": "dataset_descriptor.py",
-          "line": 4916,
-          "end_line": 4959
+          "line": 4942,
+          "end_line": 4985
         },
         {
           "path": "utils/boot_context.py",
@@ -1194,20 +1194,21 @@
       "citations": [
         {
           "path": "utils/descriptor_retry.py",
-          "line": 25,
-          "end_line": 86
+          "line": 135,
+          "end_line": 160
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 224,
-          "end_line": 292
+          "line": 149,
+          "end_line": 169
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2340,
-          "end_line": 2419
+          "line": 177,
+          "end_line": 198
         }
-      ]
+      ],
+      "detail": "CLI settings override YAML. The sampler checks standardized per-class variance errors against the configured percentage. Reuse requires a matching target and verified sample."
     }
   ],
   "cards": [
