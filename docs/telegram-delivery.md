@@ -80,6 +80,48 @@ cannot be repaired by a delivery protocol. Pending events are not automatically
 expired or purged. Confirmed receipts currently remain indefinitely; plan disk
 capacity and inspect it periodically.
 
+## Automatic peer recovery during experiment launch
+
+For a shared Linux checkout with valid registration settings, run the usual
+experiment target, for example `make stacking` or `make dataset-descriptor`.
+The dependency step selects the producer before launching the experiment.
+The existing `make dataset_descriptor` spelling remains available.
+The checkout file stays unchanged. Existing local delivery and explicit
+service providers retain their established behavior.
+
+If a new producer cannot read the initial registry because of a transport
+outage, setup reports `QUEUED` and installs a supervised producer. The
+experiment can proceed once local storage and user services are ready.
+The producer keeps the same queue, producer identity and recovery manifest
+when a route becomes available. A lost response during an ownership write,
+inconsistent private state and rejected credentials still require a safe
+resolution before launch.
+
+Running producers with a committed election record announce the relay
+address, public TLS certificate and bot alias on private IPv4 interfaces.
+The announcement uses link-local multicast scope (TTL 1, 239.255.71.38,
+UDP port 45738). Hosts on that network can observe those route details.
+An authenticated group tag protects the announcement. Tokens, enrollment
+keys, chat IDs and messages stay out of discovery. Only mutually trusted
+participants should have group credentials. A waiting producer validates
+the announcement before pinning it and verifies TLS when connecting.
+A different announcement cannot replace an existing pin. Network segments
+that block multicast can still use the original registration endpoints.
+
+The service retries the original registry in the background. A restored
+empty registry can serialize the first claim, including after a failed
+startup. No machine gains polling authority from a timeout or the number
+of peers it sees. When **no member has an owner record and the original
+registry is unavailable**, messages remain queued indefinitely. A new
+group still needs a common first claim. This recovery path does not move
+the authority database or replace an unreachable owner on a different host.
+
+After connectivity returns, queued work retries automatically. The
+`peer_route` status reports `waiting` or `pinned` for a deferred producer.
+A route alone says nothing about polling health. An expired idle control
+session can rejoin with a fresh target after confirmed closure. An
+unacknowledged command still requires reconciliation.
+
 ## Automatic first start with one private registry
 
 Choose one trusted Linux server or Mac with a stable private address for
@@ -199,7 +241,7 @@ Setup pins the result under `$XDG_CONFIG_HOME/ddos-telegram/election` (default
 `~/.config/ddos-telegram/election`) by machine and account. Keep the checkout
 file and local settings intact. Registered accounts can resume without the
 registry process. Keep the relay host and user services online for delivery
-and polling. A newcomer without a trusted registry stops before launch. If setup was interrupted,
+and polling. A new producer can wait for an authenticated route in the background. If setup was interrupted,
 retry with the same state and registry. Setup reserves the saved TCP port
 through the claim. If the address is no longer local or the port is busy, restore
 the address or free the port before retrying. A conflict can still occur between

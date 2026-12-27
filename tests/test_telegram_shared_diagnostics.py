@@ -60,16 +60,26 @@ def read_report(text):
 def test_setup_reports_all_failed_attempts_without_claiming(checkout, monkeypatch, capsys):
     clients = [connection(ConnectionRefusedError(SECRET)), connection(TimeoutError(SECRET))]
     monkeypatch.setattr(http.client, 'HTTPSConnection', MagicMock(side_effect=clients))
-    assert service_setup.setup(checkout) == 2
-    report = read_report(capsys.readouterr().out)
-    assert report['reason'] == 'ConnectionError'
-    assert report['operation'] == 'read owner'
+    monkeypatch.setattr(service_setup, '_boot_choice', lambda config: None)
+    monkeypatch.setattr(service_setup.TelegramService, 'preflight', lambda self: None)
+    monkeypatch.setattr(service_setup.TelegramService, 'install', lambda self: {'role': self.role})
+    monkeypatch.setattr(boot_registry, 'bind_state_root', lambda *args, **kwargs: None)
+    original = (checkout / '.env').read_bytes()
+    assert service_setup.setup(checkout) == 0
+    output = capsys.readouterr().out
+    assert SECRET not in output and VALUES[election.ACCESS] not in output
+    report, active = map(json.loads, output.splitlines())
+    assert active['role'] == 'producer' and active['status'] == 'ACTIVE'
+    assert report['status'] == 'QUEUED'
     assert report['attempts'] == [
         {'endpoint': 1, 'failure': 'connection refused'},
         {'endpoint': 2, 'failure': 'timeout'},
     ]
-    for hint in ('make telegram-registry', 'registration host', 'firewall', 'make services-setup'):
-        assert hint in report['action']
+    assert 'automatically' in report['action'] and 'queued' in report['action']
+    assert (checkout / '.env').read_bytes() == original
+    selected = service_setup.configured_services(checkout, checkout / '.config')
+    assert selected == service_setup.configured_services(checkout, checkout / '.config', True)
+    assert 'ZENODO_ACCESS_TOKEN' not in service_setup._provider(selected[0][1])
     assert not list(checkout.rglob('owner.json'))
     assert not list(checkout.rglob('candidate'))
     for client in clients:

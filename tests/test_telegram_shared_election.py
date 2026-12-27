@@ -457,3 +457,61 @@ def test_registry_prepare_preserves_configured_group_senders(tmp_path, monkeypat
     assert transfer[election.USERS] == expected
     assert 'ZENODO_ACCESS_TOKEN' not in transfer
     assert (root / '.env').read_text() == content
+
+
+def test_deferred_first_claim_resumes_after_outage(installation, monkeypatch):
+    """A restored empty registry can elect one waiting peer with the original authenticated write."""
+    from utils import boot_registry, telegram_peers as peers, telegram_queue as queue, telegram_delivery
+
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'later')
+    monkeypatch.setattr(boot_registry, 'bind_state_root', lambda *args, **kwargs: None)
+    root = installation.parent / 'checkout'
+    root.mkdir()
+    monkeypatch.setattr(peers, '__file__', str(root / 'utils/telegram_peers.py'))
+    monkeypatch.setattr(setup, '_PRIVATE', (peers.ipaddress.ip_network('127.0.0.0/8'),))
+    installed = []
+    monkeypatch.setattr(service_setup.TelegramService, 'preflight', lambda self: None)
+    monkeypatch.setattr(service_setup.TelegramService, '_systemd_capability', lambda *args, **kwargs: None)
+    monkeypatch.setattr(service_setup.TelegramService, 'install', lambda self: installed.append(self.role))
+    with _listen(installation) as port:
+        settings = _provider(installation, port)
+        setup._write(root / '.env', setup._environment(settings) + 'ZENODO_ACCESS_TOKEN=preserve\n')
+        original = (root / '.env').read_bytes()
+        with monkeypatch.context() as outage:
+
+            def unreachable(*args):
+                raise election.diagnostics.RegistryUnavailable(False, ['timeout'])
+
+            outage.setattr(election, '_registry', unreachable)
+            selected = service_setup.configured_services(root, root / '.config', True)
+        assert [role for role, _ in selected] == ['producer']
+        path = selected[0][1]
+        values = service_setup._provider(path)
+        with queue.delivery_environment(values):
+            before = queue.queue_paths(TOKEN, '123')
+            assert telegram_delivery.queue_status(TOKEN, '123')['peer_route'] == 'waiting'
+        assert election._registry(settings) is None
+        with monkeypatch.context() as interrupted:
+
+            def shutdown(self):
+                raise OSError('simulated crash before service installation')
+
+            interrupted.setattr(service_setup.TelegramService, 'install', shutdown)
+            with pytest.raises(OSError, match='simulated crash'):
+                peers.recover(path)
+        # Another peer has already observed the committed record. This must not suppress local installation.
+        observed = election._registry(settings)
+        assert observed
+        peers.remember(values, peers.packet(election._decode(settings, observed)))
+        peers.recover(path)
+        record = election._registry(settings)
+        assert record and installed == ['relay']
+        assert peers.resolve(values)[election._URL] == election._decode(settings, record)[election._URL]
+        assert (root / '.env').read_bytes() == original
+    peers.recover(path)
+    assert installed == ['relay']
+    with queue.delivery_environment(values):
+        assert queue.queue_paths(TOKEN, '123') == before
+        assert telegram_delivery.queue_status(TOKEN, '123')['peer_route'] == 'pinned'
+    resumed = service_setup.configured_services(root, root / '.config', True)
+    assert resumed[1:] == selected and resumed[0][0] == 'relay'

@@ -24,12 +24,13 @@ from dotenv.parser import parse_stream
 import yaml
 
 from utils import telegram_diagnostics as diagnostics
-from utils import telegram_election, telegram_setup
+from utils import telegram_election, telegram_peers, telegram_setup
 from utils.boot_backend import Backend, BackendError
 
 ROUTING_VARIABLES = (
     telegram_election.MARKERS
     | telegram_setup.PORTABLE
+    | {telegram_peers.PEER}
     | {
         'DDOS_TELEGRAM_CONTROL_MODE',
         'DDOS_TELEGRAM_RELAY_URL',
@@ -220,6 +221,7 @@ def configured_services(repo: Path, config_home: Path, provision: bool = False) 
                 values,
                 directory,
                 provision=provision,
+                defer=True,
                 check=lambda authority, producer: _check_candidate(repo, config_home, authority, producer),
             )
         if enrolled:
@@ -256,6 +258,10 @@ def telegram_arguments(role: str, env_file: Path) -> list[str]:
                 raise diagnostics.SetupProblem('unsupported Telegram control mode', diagnostics.ROLE)
             if 'DDOS_TELEGRAM_CONTROL_MODE' in values and values.get('DDOS_TELEGRAM_CONTROL_API_KEY'):
                 raise diagnostics.SetupProblem('choose shared control or a dedicated control bot', diagnostics.ROLE)
+            if telegram_peers.PEER in values:
+                telegram_peers.validate(values)
+                telegram_setup.host_credential(values)
+                return ['-m', 'utils.telegram_delivery', 'serve', '--role', role]
             if not telegram_setup.PORTABLE.intersection(values):
                 secret = Path(values.get('DDOS_TELEGRAM_RELAY_SECRET_FILE', ''))
                 if not secret.is_absolute():
@@ -508,7 +514,10 @@ def setup(repo: Path) -> int:
             stage = f'telegram {role} validation'
             if role == 'producer':
                 values = _provider(env_file)
-                if telegram_setup.PORTABLE.intersection(values):
+                if telegram_peers.PEER in values:
+                    telegram_peers.validate(values)
+                    telegram_setup.host_credential(values, create=True)
+                elif telegram_setup.PORTABLE.intersection(values):
                     telegram_setup.portable_client(values, create=True)
         for role, env_file in selected:
             stage = f'telegram {role} validation'
@@ -595,7 +604,7 @@ def run_experiment(arguments: list[str]) -> int:
 
     repo = Path(__file__).resolve().parents[1]
     script = Path(arguments[0]).resolve()
-    eligible = script.parent == repo and script.name in {name + '.py' for name in EXPERIMENTS}
+    eligible = script.parent == repo and script.name in {name + '.py' for name in EXPERIMENTS | {'telegram_bot'}}
     if sys.platform != 'linux' or not eligible or INSPECTION.intersection(arguments[1:]):
         os.execv(sys.executable, [sys.executable, *arguments])
         return 0
@@ -643,11 +652,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == 'run-experiment':
             return run_experiment(args.arguments)
         arguments = telegram_arguments(args.role, args.env_file)
-        with service_environment(args.env_file):
+        with service_environment(args.env_file) as settings:
             if args.role == 'relay':
                 from utils.telegram_relay import main as dispatch
             else:
                 from utils.telegram_delivery import main as dispatch
+            if args.role == 'producer':
+                import threading
+
+                stop = threading.Event()
+                telegram_peers.start(args.env_file, settings, stop)
+                try:
+                    return dispatch(arguments[2:])
+                finally:
+                    stop.set()
             return dispatch(arguments[2:])
     except Exception as error:
         print(json.dumps(diagnostics.blocked(args.command, error)))

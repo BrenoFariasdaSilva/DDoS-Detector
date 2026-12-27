@@ -78,10 +78,21 @@ def queue_status(token: str, chat_id: str) -> dict[str, Any]:
                 ],
             }
         )
+    from utils import telegram_peers
+
+    peer_status = {}
+    settings = telegram_queue.environment()
+    if telegram_peers.PEER in settings:
+        try:
+            telegram_peers.resolve(settings)
+            peer_status = {'peer_route': 'pinned'}
+        except ConnectionError:
+            peer_status = {'peer_route': 'waiting', 'action': telegram_peers.WAITING}
     authority_path, _ = telegram_queue.authority_paths(token, chat_id)
     controls = telegram_queue.read_queue(authority_path)
     control = controls[0] if controls else {}
     return {
+        **peer_status,
         'bot_not_before': control.get('bot_not_before', 0),
         'chat_not_before': control.get('chats', {}),
         'credential_blocked': bool(control.get('credential_blocked')),
