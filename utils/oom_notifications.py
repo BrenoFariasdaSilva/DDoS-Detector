@@ -172,7 +172,11 @@ def prepare_launch_notifications(config: dict, script_name: str, cwd: str | None
         execution_id = execution_id.upper()
         os.environ[EXECUTION_ENV] = execution_id
         telegram = config.get('telegram', {})
-        enabled = isinstance(telegram, dict) and telegram.get('enabled', True) is True
+        enabled = (
+            not telegram_queue.notifications_disabled()
+            and isinstance(telegram, dict)
+            and telegram.get('enabled', True) is True
+        )
         context.update(
             execution_id=execution_id,
             script=script_name,
@@ -231,6 +235,8 @@ def _checkout_environment(cwd: str) -> dict[str, str]:
     from dotenv import dotenv_values
 
     values = dict(telegram_queue.environment())
+    if telegram_queue.notifications_disabled():
+        return values
     provider = Path(cwd) / '.env'
     if 'DDOS_TELEGRAM_ENV_FILE' not in values and provider.is_file():
         for key, value in dotenv_values(provider).items():
@@ -240,6 +246,8 @@ def _checkout_environment(cwd: str) -> dict[str, str]:
 
 
 def _credentials(cwd: str) -> tuple[str, str] | None:
+    if telegram_queue.notifications_disabled():
+        return None
     delivery = telegram_queue.environment()
     if delivery.get('TELEGRAM_API_KEY') and delivery.get('CHAT_ID'):
         return delivery['TELEGRAM_API_KEY'], delivery['CHAT_ID']
@@ -358,15 +366,26 @@ def _event_id(event: dict[str, Any]) -> str:
 
 
 def _kick_drainer(cwd: str, credentials: tuple[str, str] | None = None) -> None:
-    global _DRAINER
-    from utils.telegram_queue import notify_worker, worker_launch
+    from utils.telegram_queue import notify_worker
 
+    if telegram_queue.notifications_disabled():
+        return
     resolved = credentials or _credentials(cwd)
     if resolved is None:
         return
     token, chat = resolved
     notify_worker(token, chat)
-    with worker_launch(token, chat) as lease:
+    try:
+        _spawn_drainer(cwd, token, chat)
+    except TimeoutError:
+        _diagnostic('queue writer busy. Queued notices remain durable and execution continues.')
+
+
+def _spawn_drainer(cwd: str, token: str, chat: str) -> None:
+    global _DRAINER
+    from utils.telegram_queue import worker_launch
+
+    with worker_launch(token, chat, bounded=True) as lease:
         if lease is None:
             return
         descriptor = lease.fileno()
@@ -453,6 +472,7 @@ class OomNotificationCallback:
                 event_id=event_id,
                 stream_id=notification_stream_id(self.script_name, str(payload.get('execution_id', ''))),
                 context={'script': self.script_name, 'execution_id': payload.get('execution_id'), 'event_kind': kind},
+                bounded=True,
             )
             self.sent.add(event_id)
             try:

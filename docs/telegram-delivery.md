@@ -6,6 +6,28 @@ Telegram delivered it. Experiments do not wait for network calls or retry delays
 Keep the delivery service running independently of experiments so it can recover
 from a killed detached worker, logout, restart, and a final deferred message.
 
+## When an experiment cannot use Telegram
+
+Scientific Make targets prepare services before launching the script. If Telegram
+provider selection, validation, registration or service startup fails, the launcher
+reports a warning and continues that run with messaging and remote control
+disabled. Detached logs also record the warning. The private checkout settings
+stay unchanged. The next independent launch tries Telegram again. Explicit
+`make services-setup` remains a strict diagnostic.
+
+A shared producer waiting for a verified route can still queue messages. If
+the provider itself is unsafe, no new message is accepted and the run cannot
+fall back to an independent sender or poller. The disabled state follows
+workers and authenticated recovery. Existing queue files remain intact.
+A busy writer can delay each producer lock attempt by up to one second.
+A warning distinguishes a rejected enqueue from a delayed dispatch of an
+already durable message.
+
+Dependency, configuration, required boot recovery, scientific validation and
+experiment failures still propagate. Recovery of an existing run still checks
+its original provider fingerprints. An altered or missing authenticated input
+requires reconciliation.
+
 ## One authority per bot
 
 Single-host mode uses a local sender. Every process and worktree for the same
@@ -94,8 +116,8 @@ outage, setup reports `QUEUED` and installs a supervised producer. The
 experiment can proceed once local storage and user services are ready.
 The producer keeps the same queue, producer identity and recovery manifest
 when a route becomes available. A lost response during an ownership write,
-inconsistent private state and rejected credentials still require a safe
-resolution before launch.
+inconsistent private state and rejected credentials disable Telegram for the
+affected experiment until the problem is resolved on a later launch.
 
 Running producers with a committed election record announce the relay
 address, public TLS certificate and bot alias on private IPv4 interfaces.
@@ -205,7 +227,7 @@ The software does not configure routing or firewalls.
    make services-setup
    ```
 
-   Experiment targets also run service setup through `dependencies`.
+   Experiment targets also prepare services automatically before launch.
    The first eligible account to commit its claim in the registry database becomes
    the relay and a producer. Concurrent candidates read the same winning claim.
    Setup prefers the private SSH destination if active locally, otherwise it
@@ -498,7 +520,7 @@ already running service require a planned restart; setup does not interrupt it.
 
 Setup attempts noninteractive user lingering without sudo and verifies it. Denied
 permission, an unavailable user manager, invalid role files or conflicting manually
-installed units produce a blocked result and a failing Make target. Boot recovery
+installed units produce a blocked result during explicit service setup. Boot recovery
 can use its existing verified cron fallback; Telegram service supervision currently
 requires systemd with lingering. An administrator may still need to grant that host
 prerequisite. macOS and Windows report a clear skip and install no Linux services.

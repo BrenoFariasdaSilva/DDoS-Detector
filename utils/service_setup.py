@@ -422,7 +422,7 @@ class TelegramService(Backend):
         if self.platform != 'linux':
             raise BackendError('Telegram service provisioning requires Linux')
         telegram_arguments(self.role, self.env_file)
-        with self._lock(self.state / 'backend.lock'):
+        with self._lock(self.state / 'backend.lock', blocking=False):
             self.preflight()
             record = self._read_metadata()
             self._install_bootstrap(record)
@@ -479,7 +479,25 @@ def _boot_choice(config: dict[str, Any]) -> str | None:
     return next(iter(explicit), 'auto') if requested else None
 
 
-def setup(repo: Path) -> int:
+# Only the experiment launcher recognizes this status. Management commands remain strict.
+NOTIFICATIONS_UNAVAILABLE = 42
+
+
+def _warning(stage: str, error: Exception | None = None) -> None:
+    report = diagnostics.blocked(stage, error) if error is not None else {'stage': stage}
+    if isinstance(error, BackendError):
+        report['reason'] = 'Telegram service backend unavailable'
+    if isinstance(error, (BlockingIOError, TimeoutError)):
+        report['action'] = 'Check for a busy Telegram service or writer. Preserve queue and ownership files.'
+    report.update(
+        service='telegram',
+        status='WARNING',
+        effect='Telegram unavailable for this run. Scientific execution continues. Check make services-setup.',
+    )
+    print(json.dumps(report), file=sys.stderr, flush=True)
+
+
+def setup(repo: Path, *, experiment: bool = False, boot_only: bool = False) -> int:
     """Provision eligible services without enrolling, enabling or replaying jobs."""
     if sys.platform != 'linux':
         print(json.dumps({'status': 'SKIP', 'reason': 'automatic user services require Linux'}))
@@ -490,6 +508,7 @@ def setup(repo: Path) -> int:
         print(json.dumps({'status': 'SKIP', 'reason': 'repository configuration is unavailable'}))
         return 0
     stage = 'configuration'
+    state_root = None
     try:
         from utils import boot_recovery, boot_registry
 
@@ -508,7 +527,9 @@ def setup(repo: Path) -> int:
                 'Check HOME and XDG_CONFIG_HOME for absolute paths without symlinks on this account.',
             )
         stage = 'telegram provider selection and registration'
-        selected = configured_services(repo, config_home, True) if telegram.get('enabled', True) else []
+        selected = (
+            configured_services(repo, config_home, True) if not boot_only and telegram.get('enabled', True) else []
+        )
         # Create only the host credential before validation. No service starts until all checks pass.
         for role, env_file in selected:
             stage = f'telegram {role} validation'
@@ -540,6 +561,12 @@ def setup(repo: Path) -> int:
                 host = boot_registry.host_identity()
                 state = boot_registry.state_path(repo, host)
                 boot_registry.bind_state_root(state, host, create=False)
+                state_root = os.environ.get('XDG_STATE_HOME')
+                if experiment and state_root and os.environ.get('DDOS_CAPTURE_STATE_ROOT') == '1':
+                    if '\n' in state_root:
+                        raise ValueError('recovery state root must be a single line')
+                    with os.fdopen(os.dup(3), 'w') as channel:
+                        channel.write(state_root)
                 scope = boot_registry.scope_identity(repo, host)
                 for role, env_file in selected:
                     stage = f'telegram {role} preflight'
@@ -572,7 +599,9 @@ def setup(repo: Path) -> int:
                                 }
                             )
                         )
-                        return result
+                        return 2 if result == NOTIFICATIONS_UNAVAILABLE else result
+        if boot_only:
+            return 0
         if not selected:
             print(
                 json.dumps(
@@ -592,8 +621,54 @@ def setup(repo: Path) -> int:
             print(json.dumps({'service': 'telegram', 'status': 'ACTIVE', **service.install()}, sort_keys=True))
         return 0
     except Exception as error:
+        if experiment and (
+            stage.startswith('telegram ') or (stage == 'boot and service state' and boot_choice is None)
+        ):
+            _warning(stage, error)
+            # A Telegram preflight failure must not skip a requested boot installation.
+            if boot_choice is not None and not stage.endswith(' installation'):
+                previous = os.environ.get('XDG_STATE_HOME')
+                try:
+                    if state_root:
+                        os.environ['XDG_STATE_HOME'] = state_root
+                    result = setup(repo, boot_only=True)
+                finally:
+                    if previous is None:
+                        os.environ.pop('XDG_STATE_HOME', None)
+                    else:
+                        os.environ['XDG_STATE_HOME'] = previous
+                if result:
+                    return result
+            return NOTIFICATIONS_UNAVAILABLE
         print(json.dumps(diagnostics.blocked(stage, error)))
         return 2
+
+
+def _launch_environment(repo: Path, base: dict[str, str]) -> dict[str, str]:
+    config_home = Path(base.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+    providers = dict(configured_services(repo, config_home))
+    role = 'producer' if 'producer' in providers else 'local' if 'local' in providers else None
+    if role is None:
+        if providers:
+            raise diagnostics.SetupProblem(
+                'coordinator experiments require a separate producer environment', diagnostics.ROUTING
+            )
+        if ROUTING_VARIABLES.intersection(base) or not (base.get('TELEGRAM_API_KEY') and base.get('CHAT_ID')):
+            raise diagnostics.SetupProblem('no verified notification provider', diagnostics.PROVIDER)
+        return base
+    if role == 'local' and ROUTING_VARIABLES.intersection(base):
+        raise diagnostics.SetupProblem(
+            'refusing to replace producer routing with a local provider', diagnostics.ROUTING
+        )
+    provider = providers[role]
+    telegram_arguments(role, provider)
+    return load_provider_environment(provider, base=base)
+
+
+def _disabled_environment(base: dict[str, str]) -> dict[str, str]:
+    clean = {k: v for k, v in base.items() if k != 'CHAT_ID' and not k.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_'))}
+    clean['DDOS_NOTIFICATIONS_DISABLED'] = '1'
+    return clean
 
 
 def run_experiment(arguments: list[str]) -> int:
@@ -615,39 +690,43 @@ def run_experiment(arguments: list[str]) -> int:
     if config.get('telegram', {}).get('enabled', True) is False:
         os.execv(sys.executable, [sys.executable, *arguments])
         return 0
-    config_home = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
-    selected = configured_services(repo, config_home)
-    providers = {role: path for role, path in selected}
-    role = 'producer' if 'producer' in providers else 'local' if 'local' in providers else None
-    if role is None:
-        if providers:
-            raise diagnostics.SetupProblem(
-                'coordinator experiments require a separate producer environment', diagnostics.ROUTING
-            )
+    base = dict(os.environ)
+    failed = base.pop('DDOS_NOTIFICATION_SETUP_FAILED', '') == '1'
+    if failed or base.get('DDOS_NOTIFICATIONS_DISABLED') == '1':
+        _warning('telegram service setup')
+        environment = _disabled_environment(base)
+    else:
+        try:
+            environment = _launch_environment(repo, base)
+        except Exception as error:
+            if script.name == 'telegram_bot.py':
+                raise
+            _warning('telegram launch provider', error)
+            environment = _disabled_environment(base)
+    # Never retry a failed exec or mistake a scientific exit for a transport error.
+    original = dict(os.environ)
+    try:
+        os.environ.clear()
+        os.environ.update(environment)
         os.execv(sys.executable, [sys.executable, *arguments])
-        return 0
-    if role == 'local' and ROUTING_VARIABLES.intersection(os.environ):
-        raise diagnostics.SetupProblem(
-            'refusing to replace producer routing with a local provider', diagnostics.ROUTING
-        )
-    provider = providers[role]
-    telegram_arguments(role, provider)
-    with service_environment(provider, preserve_scientific=True):
-        os.execv(sys.executable, [sys.executable, *arguments])
+    finally:
+        os.environ.clear()
+        os.environ.update(original)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command')
+    commands.add_parser('prepare-experiment', help='prepare required services and report optional Telegram failures')
     experiment = commands.add_parser('run-experiment', help='preserve an experiment while applying its Telegram role')
     experiment.add_argument('arguments', nargs=argparse.REMAINDER)
     run = commands.add_parser('run-telegram', help='run one configured role after guarded bootstrap admission')
     run.add_argument('--role', choices=sorted(ROLES), required=True)
     run.add_argument('--env-file', type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.command is None:
-        return setup(Path(__file__).resolve().parents[1])
+    if args.command in (None, 'prepare-experiment'):
+        return setup(Path(__file__).resolve().parents[1], experiment=args.command == 'prepare-experiment')
     try:
         if args.command == 'run-experiment':
             return run_experiment(args.arguments)

@@ -70,7 +70,8 @@ def test_disabling_all_recovery_policies_does_not_install_backend(tmp_path, monk
     assert service_setup.setup(tmp_path) == 0
 
 
-def test_setup_and_experiment_use_same_configured_state_root(tmp_path, monkeypatch):
+@pytest.mark.parametrize('failure', [None, 'preflight', 'install'])
+def test_setup_and_experiment_use_same_configured_state_root(tmp_path, monkeypatch, failure):
     from utils import boot_recovery, boot_registry
 
     monkeypatch.setattr(service_setup.sys, 'platform', 'linux')
@@ -92,9 +93,12 @@ def test_setup_and_experiment_use_same_configured_state_root(tmp_path, monkeypat
             pass
 
         def preflight(self):
-            pass
+            if failure == 'preflight':
+                raise TimeoutError
 
         def install(self):
+            if failure == 'install':
+                raise TimeoutError
             return {'active': True}
 
     def state_path(*args):
@@ -111,7 +115,7 @@ def test_setup_and_experiment_use_same_configured_state_root(tmp_path, monkeypat
     monkeypatch.setattr(boot_recovery, 'management', install)
     monkeypatch.setattr(service_setup, 'TelegramService', Service)
     original = dict(os.environ)
-    assert service_setup.setup(tmp_path) == 0
+    assert service_setup.setup(tmp_path, experiment=True) == (42 if failure else 0)
     assert calls == [(['install', '--backend', 'auto'], str(state_root))]
     assert dict(os.environ) == original
 
@@ -518,8 +522,11 @@ def test_local_provider_cannot_clear_shared_intent(tmp_path, monkeypatch):
     local = private_env(tmp_path / 'local.env', 'TELEGRAM_API_KEY=private\nCHAT_ID=123\n')
     monkeypatch.setattr(service_setup, 'configured_services', lambda *_: [('local', local)])
     script = Path(__file__).resolve().parents[1] / 'stacking.py'
-    with pytest.raises(ValueError, match='refusing to replace'):
-        service_setup.run_experiment([str(script)])
+    launched = []
+    monkeypatch.setattr(service_setup.os, 'execv', lambda *args: launched.append(dict(os.environ)))
+    assert service_setup.run_experiment([str(script)]) == 0
+    assert len(launched) == 1 and launched[0]['DDOS_NOTIFICATIONS_DISABLED'] == '1'
+    assert not set(launched[0]).intersection({'TELEGRAM_API_KEY', 'CHAT_ID', 'DDOS_TELEGRAM_CONTROL_MODE'})
 
 
 def test_explicit_role_does_not_mask_portable_intent(tmp_path):
@@ -533,3 +540,128 @@ def test_explicit_role_does_not_mask_portable_intent(tmp_path):
     checkout.write_text('DDOS_TELEGRAM_CONTROL_MODE=shared\n')
     with pytest.raises(ValueError, match='conflicting'):
         service_setup.configured_services(tmp_path, config)
+
+
+@pytest.mark.parametrize('boot_result', [0, 2, 42])
+def test_experiment_telegram_failure_still_installs_required_recovery(tmp_path, monkeypatch, capsys, boot_result):
+    from utils import boot_registry, boot_recovery
+
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    (tmp_path / 'config.yaml').write_text('telegram: {enabled: true}\n')
+    monkeypatch.setattr(service_setup, '_boot_choice', lambda _: 'auto')
+    calls = []
+
+    class Registry:
+        def __init__(self, *_):
+            pass
+
+        def control(self):
+            return {'maintenance': False}
+
+    def fail(*_):
+        raise BackendError('private-token-not-for-output')
+
+    monkeypatch.setattr(service_setup, 'configured_services', fail)
+    monkeypatch.setattr(boot_registry, 'Registry', Registry)
+    monkeypatch.setattr(boot_registry, 'host_identity', lambda: 'fixture')
+    monkeypatch.setattr(boot_registry, 'bind_state_root', lambda *args, **kwargs: None)
+
+    def install(args):
+        calls.append(args)
+        return boot_result
+
+    monkeypatch.setattr(boot_recovery, 'management', install)
+    result = service_setup.setup(tmp_path, experiment=True)
+    assert result == (2 if boot_result else service_setup.NOTIFICATIONS_UNAVAILABLE)
+    assert calls == [['install', '--backend', 'auto']]
+    output = capsys.readouterr()
+    assert 'private-token' not in output.err + output.out
+    assert json.loads(output.err)['status'] == 'WARNING'
+
+
+@pytest.mark.parametrize('problem', ['selection', 'provider', 'setup'])
+def test_unavailable_run_isolated_without_masking_exec_failure(tmp_path, monkeypatch, capsys, problem):
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '4')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_SECRET_FILE', 'private-test-marker')
+    monkeypatch.setenv('TELEGRAM_API_KEY', 'private-test-marker')
+    monkeypatch.setenv('CHAT_ID', '123')
+    if problem == 'setup':
+        monkeypatch.setenv('DDOS_NOTIFICATION_SETUP_FAILED', '1')
+
+    def selection(*_):
+        if problem == 'setup':
+            pytest.fail('attempted to select a provider after failed preparation')
+        if problem == 'selection':
+            raise OSError('private-test-marker')
+        return [('producer', tmp_path / 'missing')]
+
+    monkeypatch.setattr(service_setup, 'configured_services', selection)
+    script = Path(__file__).resolve().parents[1] / 'stacking.py'
+    args = [str(script), '--process-name', 'sample run']
+    before = dict(os.environ)
+    calls = []
+
+    def execute(python, argv):
+        calls.append(argv)
+        assert os.environ['DDOS_NOTIFICATIONS_DISABLED'] == '1'
+        assert os.environ['CUDA_VISIBLE_DEVICES'] == '4'
+        assert not any(k.startswith(('DDOS_TELEGRAM_', 'TELEGRAM_')) or k == 'CHAT_ID' for k in os.environ)
+        raise OSError('scientific launch failed')
+
+    monkeypatch.setattr(os, 'execv', execute)
+    with pytest.raises(OSError, match='scientific launch failed'):
+        service_setup.run_experiment(args)
+    assert calls == [[sys.executable, *args]]
+    assert dict(os.environ) == before
+    output = capsys.readouterr()
+    assert 'private-test-marker' not in output.err + output.out
+    assert 'Scientific execution continues' in output.err
+
+
+@pytest.mark.skipif(os.name != 'posix' or shutil.which('make') is None, reason='POSIX Make fixture')
+@pytest.mark.parametrize(
+    'detached,setup_result,scientific_result', [(False, 42, 0), (True, 42, 0), (False, 2, 0), (False, 42, 13)]
+)
+def test_make_experiment_isolates_optional_failure(tmp_path, detached, setup_result, scientific_result):
+    repo = Path(__file__).resolve().parents[1]
+    python = tmp_path / 'fixture python'
+    marker = tmp_path / 'calls'
+    logs = tmp_path / 'logs'
+    python.write_text(
+        '#!/usr/bin/env python3\nimport json,sys,os\n'
+        f'with open({str(marker)!r}, "a") as out: out.write(json.dumps(sys.argv[1:])+"\\n")\n'
+        f'if "prepare-experiment" in sys.argv: os.write(3,b"/tmp/state root"); sys.exit({setup_result})\n'
+        'if "run-experiment" in sys.argv:\n'
+        '    assert os.environ["DDOS_NOTIFICATION_SETUP_FAILED"] == "1"\n'
+        '    assert os.environ["XDG_STATE_HOME"] == "/tmp/state root"\n'
+        '    print("launch continues", flush=True)\n'
+        f'    sys.exit({scientific_result})\n'
+    )
+    python.chmod(0o700)
+    result = subprocess.run(
+        [
+            'make',
+            '--silent',
+            'stacking',
+            f'PYTHON={python}',
+            f'VENV={tmp_path}',
+            f'LOG_DIR={logs}',
+            'LOG_FILE=session.log',
+            'CLEAR_CMD=true',
+            'DETACH=True' if detached else 'DETACH=',
+            'ARGS=--name "a b"',
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=12,
+    )
+    calls = [json.loads(line) for line in marker.read_text().splitlines()]
+    assert calls[2] == ['-m', 'utils.service_setup', 'prepare-experiment']
+    if setup_result == 42:
+        assert calls[3:] == [['-m', 'utils.service_setup', 'run-experiment', './stacking.py', '--name', 'a b']]
+        assert 'launch continues' in ((logs / 'session.log').read_text() if detached else result.stdout)
+    else:
+        assert len(calls) == 3
+    assert (result.returncode == 0) == (setup_result == 42 and not scientific_result)

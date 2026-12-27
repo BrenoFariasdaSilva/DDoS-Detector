@@ -37,6 +37,7 @@ SCRIPT_NAMES = {
 }
 CPU_ONLY_SCRIPTS = {'dataset_converter', 'dataset_descriptor', 'extra_trees', 'genetic_algorithm', 'pca', 'rfe'}
 ENVIRONMENT_KEYS = {
+    'DDOS_NOTIFICATIONS_DISABLED',
     'DDOS_DETECTOR_OOM_EXECUTION_ID',
     'DDOS_DETECTOR_RECOVERY_NOTICE_CONTEXT',
     'HOME',
@@ -723,6 +724,8 @@ def capture_context(
     if any(os.environ.get(key) for key in ('PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONINSPECT')):
         unsafe_reason = 'unsupported inherited Python startup environment'
     environment = {key: os.environ[key] for key in sorted(ENVIRONMENT_KEYS) if key in os.environ}
+    if environment.get('DDOS_NOTIFICATIONS_DISABLED') != '1':
+        environment.pop('DDOS_NOTIFICATIONS_DISABLED', None)
     environment.setdefault('HOME', str(Path.home()))
     environment.setdefault('PATH', os.defpath)
     if any(
