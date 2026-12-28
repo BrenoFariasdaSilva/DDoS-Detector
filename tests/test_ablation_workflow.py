@@ -319,6 +319,8 @@ def test_rebuild_preserves_paired_evidence(tmp_path: Path, monkeypatch) -> None:
     assert sorted(pair["run"] for pair in effect["pairs"]) == sorted(paths)
     for pair in effect["pairs"]:
         left, right = origins[pair["reference"]], origins[pair["candidate"]]
+        assert pair["reference"] != pair["candidate"]
+        assert (left["augmentation_ratio"], right["augmentation_ratio"]) == (0, 0.37)
         assert left["experiment_run"] == right["experiment_run"] == pair["run"]
         assert left["accuracy"] == 0.5
         assert right["accuracy"] - left["accuracy"] == {11: -0.25, 23: 0, 81: 0.25}[pair["run"]]
