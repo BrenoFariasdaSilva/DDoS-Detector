@@ -12,7 +12,7 @@ import yaml
 def execute(options: Namespace) -> int:
     """Run selected studies or inspect available datasets and measured dimensions."""
     from utils.ablation.observations import SCORES
-    from utils.ablation.runner import process, sources
+    from utils.ablation.runner import combine, process, sources
     from utils.ablation.studies import STUDIES
 
     if not options.enabled:
@@ -20,13 +20,17 @@ def execute(options: Namespace) -> int:
     if options.mode == "list-studies":
         print(*STUDIES, sep="\n")
         return 0
+    reports = []
     found = False
     for dataset, artifacts in sources(options):
         found = True
         if options.mode in {"dry-run", "list-datasets"}:
             print(dataset, len(artifacts), "candidate files")
             continue
-        report = process(dataset, artifacts, options)
+        reports.append(process(dataset, artifacts, options))
+    combine(reports)
+    for report in reports:
+        dataset = report.dataset
         if options.mode == "list-metrics":
             print(dataset, sorted(k for k in SCORES if any(r.row[k] is not None for r in report.results)))
         elif options.mode == "list-classifiers":

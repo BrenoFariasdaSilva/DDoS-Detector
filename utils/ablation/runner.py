@@ -11,10 +11,11 @@ from .configuration import FILTERS, SOURCES
 from .coverage import inventory
 from .discovery import STAGES, discover
 from .effects import Record
+from .matching import level
 from .matrices import enrich
 from .observations import Result, SCORES, reconcile
 from .readers import Artifact, read_directory
-from .studies import Analysis, analyze
+from .studies import Analysis, analyze, cross_dataset
 
 
 @dataclass
@@ -25,6 +26,7 @@ class DatasetReport:
     results: list[Result]
     analysis: Analysis
     coverage: dict[str, list[Record]]
+    components: list[Record]
 
 
 def sources(options: Namespace) -> Iterator[tuple[str, list[Artifact]]]:
@@ -89,6 +91,7 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
             row = dict(row)
             for name in set(SCORES) - set(options.metrics):
                 row[name] = None
+            row["per_class_f1_scores"] = None
             result = replace(result, row=row)
         selected.append(result)
     studies = [name for name, enabled in config["studies"].items() if enabled]
@@ -101,11 +104,42 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
     ):
         value = config["references"][key]
         if value is not None and value != default:
+            if factor == "classifier":
+                levels = {level(item.row, factor) for item in selected if item.row["model_name"] == value}
+                if len(levels) > 1:
+                    raise ValueError("Ambiguous classifier reference. Specify its complete level.")
+                value = next(iter(levels), value)
             references[factor] = str(float(value)) if factor == "augmentation" else str(value)
     if options.mode in ("list-classifiers", "list-metrics", "coverage-only"):
-        return DatasetReport(dataset, selected, Analysis({}, []), coverage)
+        return DatasetReport(dataset, selected, Analysis({}, []), coverage, [])
+    if "cross_dataset" in studies and "pipeline_components" not in studies:
+        studies.append("pipeline_components")
     analysis = analyze(
         selected, active, selected=studies, references=references, strict=options.strict, limit=options.comparison_limit
     )
+    components = analysis.tables.get("pipeline_components", [])
+    if not config["studies"]["pipeline_components"]:
+        analysis.tables.pop("pipeline_components", None)
+    if options.metrics:
+        for key in ("optimization_convergence", "generator_convergence"):
+            if key in analysis.tables:
+                analysis.tables[key] = [point for point in analysis.tables[key] if point["metric"] in options.metrics]
     coverage = inventory(dataset, results, artifacts, audit, analysis)
-    return DatasetReport(dataset, selected, analysis, coverage)
+    return DatasetReport(dataset, selected, analysis, coverage, components)
+
+
+def combine(reports: list[DatasetReport]) -> list[Record]:
+    """Summarize shared designs once, exposing only relevant contrasts per dataset."""
+    eligible = [report for report in reports if "cross_dataset" in report.analysis.tables]
+    if len(eligible) < 2:
+        return []
+    shared = cross_dataset(
+        (edge for report in eligible for edge in report.components),
+        {item.identity: item for report in eligible for item in report.results},
+    )
+    for report in eligible:
+        report.analysis.tables["cross_dataset"] = [entry for entry in shared if report.dataset in entry["means"]]
+        for row in report.coverage["Study_Availability"]:
+            if row["study"] == "cross_dataset":
+                row["status"] = report.analysis.availability["cross_dataset"]
+    return shared
