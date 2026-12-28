@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0fc0b63eff48ac826f70dedccbceeedf877d047c"
+      "revision": "7aeb1ace4a6d310b0500a094f7d473d651940dd4"
     }
   },
   "layout": {
@@ -576,12 +576,12 @@
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 79
+          "end_line": 60
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 97,
-          "end_line": 145
+          "line": 103,
+          "end_line": 151
         },
         {
           "path": "Makefile",
@@ -595,17 +595,17 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "A current.json pointer selects a complete snapshot with source hashes, estimates and optional figures. Render only supported panels when plots are enabled. Each panel identifies its source table and rows in the manifest.",
+      "detail": "Writers lock each output and verify stable inputs before switching current.json. Reuse requires matching sources, settings, analysis code and intact exports. Previous snapshots remain readable. The manifest links optional figures to the table rows they display.",
       "sources": [
         {
-          "path": "utils/ablation/reporting.py",
-          "line": 118,
-          "end_line": 155
+          "path": "utils/ablation/incremental.py",
+          "line": 68,
+          "end_line": 181
         },
         {
-          "path": "utils/ablation/publication.py",
-          "line": 103,
-          "end_line": 129
+          "path": "utils/ablation/reporting.py",
+          "line": 120,
+          "end_line": 168
         },
         {
           "path": "utils/ablation/render.py",
@@ -1276,12 +1276,12 @@
         {
           "path": "utils/ablation/runner.py",
           "line": 32,
-          "end_line": 56
+          "end_line": 62
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 67,
-          "end_line": 82
+          "line": 73,
+          "end_line": 88
         }
       ],
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
@@ -1294,7 +1294,7 @@
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 22
+          "end_line": 35
         },
         {
           "path": "utils/ablation/configuration.py",
@@ -1310,17 +1310,22 @@
       "label": "Publish analysis only",
       "citations": [
         {
+          "path": "utils/ablation/incremental.py",
+          "line": 68,
+          "end_line": 181
+        },
+        {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 22
+          "end_line": 35
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 158,
-          "end_line": 192
+          "line": 184,
+          "end_line": 231
         }
       ],
-      "detail": "Publish only in analysis mode with discovered artifacts. Lists, dry runs and coverage or gap previews do not write reports. A custom destination separates datasets by identity."
+      "detail": "Analysis mode checks the full selection for changes. Force a rebuild with --force. If sources keep changing after one retry, defer publication. Lists, dry runs and coverage previews do not publish."
     },
     {
       "from": "ablationreports",

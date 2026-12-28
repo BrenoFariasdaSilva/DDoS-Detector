@@ -140,3 +140,23 @@ retains the reference and candidate identities for every estimate. Resolve
 those identities through Observations and Source_Files to check the source
 records and digests. Local reports can contain paths and experimental labels.
 Review them before distributing any export.
+
+### Refresh during an experiment
+
+The [snapshot inspector](refresh.png) traces publication and reuse. The default
+run reads the selected results again and checks the analysis code, settings,
+source fingerprints and exported file checksums. A verified hit skips analysis
+and publication. Statistics can depend on the whole selection, so changing one
+input invalidates that selection. Use `--verbose` for diagnostics. Set
+`--workers` to check exports concurrently with up to eight threads.
+
+Writers acquire locks in path order. After five seconds waiting for a lock,
+the command exits with status 2. If the inputs change, it retries once. If they
+keep changing, rerun after the producers settle. The check detects changes
+during the read interval and cannot certify that an experiment is finished.
+
+Publication is atomic per pointer. For a consistent joint view, resolve the
+dataset snapshots recorded in the combined report. An interruption between
+pointer replacements can leave different generations current. Rerun to repair
+them. Prior generations remain available to readers. Use `--force` for a
+one-time rebuild or `--no-incremental` to disable reuse for this invocation.
