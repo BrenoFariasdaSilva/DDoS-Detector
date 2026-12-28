@@ -58,6 +58,7 @@ def main() -> None:
         st.error("Configured results directory does not exist.")
         return
 
+    results_root = root
     if st.sidebar.button("Refresh result inventory"):
         load_inventory.clear()
 
@@ -83,6 +84,7 @@ def main() -> None:
         "Overview",
         *[profile.title for profile in PROFILES.values()],
         "Research Workspace",
+        "Ablation Studies",
         "Methodology Comparison",
         "Data Augmentation Comparison",
         "Data Explorer",
@@ -118,7 +120,7 @@ def main() -> None:
             '<p>Explore experiment results, compare models, and inspect feature selection, '
             'optimization, and synthetic-data analyses.</p></div>'
         )
-    elif st.session_state.get(PAGE_KEY) != "Data Augmentation Comparison":
+    elif st.session_state.get(PAGE_KEY) not in {"Data Augmentation Comparison", "Ablation Studies"}:
         st.title("DDoS-Detector — Experiment Analytics")
         st.caption("Read-only scientific experiment results")
     page = st.sidebar.selectbox("Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed)
@@ -129,6 +131,12 @@ def main() -> None:
     selected = [item for item in inventory.artifacts if dataset == "All datasets" or item.dataset == dataset]
 
     st.sidebar.caption(f"Active dataset scope: {dataset} ({len(selected)} artifacts)")
+
+    if page == "Ablation Studies":
+        from Dashboards.research.ablation_page import ablation_page
+
+        ablation_page(results_root, dataset)
+        return
 
     if page == "Research Workspace":
         research_workspace(root, selected)

@@ -101,6 +101,8 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
 
     parts = path.parts
     directories = tuple(part.casefold() for part in parts[:-1])
+    if "ablation" in directories:
+        return None
     name = path.name.casefold()
     suffix = path.suffix.casefold()
 
@@ -204,7 +206,9 @@ def discover(root: Path, max_files: int = MAX_FILES) -> Inventory:
         subdirs[:] = sorted(
             name
             for name in subdirs
-            if not name.startswith(".") and name not in {"__pycache__", "venv"} and not (current / name).is_symlink()
+            if not name.startswith(".")
+            and name not in {"__pycache__", "venv", "ablation"}
+            and not (current / name).is_symlink()
         )
 
         for filename in sorted(filenames):

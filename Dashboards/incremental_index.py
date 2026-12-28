@@ -122,7 +122,7 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
                         errors.append(str(error))
             if truncated:
                 break
-            pending.extend(directory / name for name in reversed(dirs))
+            pending.extend(directory / name for name in reversed(dirs) if name != "ablation")
         except OSError as error:
             if len(errors) < 100:
                 errors.append(str(error))

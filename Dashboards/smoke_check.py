@@ -76,6 +76,7 @@ def main() -> None:
         for page in [
             *[profile.title for profile in PROFILES.values()],
             "Research Workspace",
+            "Ablation Studies",
             "Methodology Comparison",
             "Data Augmentation Comparison",
             "Data Explorer",
