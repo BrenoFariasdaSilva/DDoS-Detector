@@ -2,6 +2,7 @@
 
 import csv
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +18,9 @@ from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
 from utils.stacking.statistics_analysis import AUGMENTED, ORIGINAL
 
 
-def _cache(site: Path, run: int, *, verified: bool = True, population: str = "real_validation") -> Path:
+def _cache(
+    site: Path, run: int, *, verified: bool = True, population: str = "real_validation", accuracy: float = 0.625
+) -> Path:
     """Write two recorded outcomes using a nonstandard run and dose."""
     folder = site / "Stacking" / "Cache_Results"
     folder.mkdir(exist_ok=True, parents=True)
@@ -60,7 +63,7 @@ def _cache(site: Path, run: int, *, verified: bool = True, population: str = "re
                 augmentation_ratio=0.37,
                 data_source="TrainingAugmented@37%",
                 n_samples_train=137,
-                accuracy=0.625,
+                accuracy=accuracy,
             )
         )
     return file
@@ -283,3 +286,46 @@ def test_empty_and_large_inventory(tmp_path: Path, monkeypatch, capsys) -> None:
     assert not snapshot.table("Observations")
     assert len(snapshot.table("Source_Files")) == 1001
     assert "Partial freshness" in snapshot.freshness()
+
+
+def test_rebuild_preserves_paired_evidence(tmp_path: Path, monkeypatch) -> None:
+    """Compare serialized scientific tables across an incremental hit and a forced rebuild."""
+    monkeypatch.chdir(tmp_path)
+    site = Path("Datasets/paired")
+    paths = {}
+    for run, accuracy in ((11, 0.25), (23, 0.5), (81, 0.75)):
+        path = _cache(site, run, accuracy=accuracy)
+        paths[run] = sha256(path.read_bytes()).hexdigest()
+    args = ["--no-plots", "--strict-matching", "--studies", "augmentation", "--metrics", "accuracy"]
+    assert ablation.main(args) == 0
+    root = site / "ablation"
+    pointer = root / "current.json"
+    first = pointer.read_bytes()
+    snapshot = root / "snapshots" / json.loads(first)["snapshot"]
+    tables = {
+        file.name: file.read_bytes()
+        for file in snapshot.iterdir()
+        if file.suffix in {".csv", ".json"} and file.name != "manifest.json"
+    }
+    rows = json.loads(tables["Observations.json"])
+    origins = {row["identity"]: row for row in rows}
+    assert len(origins) == len(rows) == 6
+    for row in rows:
+        assert row["origins"][0]["digest"] == paths[row["experiment_run"]]
+    (effect,) = json.loads(tables["Effects.json"])
+    assert effect["grade"] == "A" and effect["Sample Count"] == 3
+    assert effect["Mean"] == 0.0 and effect["variance"] == 0.0625
+    assert (effect["wins"], effect["ties"], effect["losses"]) == (1, 1, 1)
+    assert sorted(pair["run"] for pair in effect["pairs"]) == sorted(paths)
+    for pair in effect["pairs"]:
+        left, right = origins[pair["reference"]], origins[pair["candidate"]]
+        assert left["experiment_run"] == right["experiment_run"] == pair["run"]
+        assert left["accuracy"] == 0.5
+        assert right["accuracy"] - left["accuracy"] == {11: -0.25, 23: 0, 81: 0.25}[pair["run"]]
+    assert ablation.main(args) == 0
+    assert pointer.read_bytes() == first
+    assert ablation.main([*args, "--force"]) == 0
+    rebuilt = root / "snapshots" / json.loads(pointer.read_bytes())["snapshot"]
+    assert rebuilt != snapshot
+    for name, expected in tables.items():
+        assert (rebuilt / name).read_bytes() == expected, name

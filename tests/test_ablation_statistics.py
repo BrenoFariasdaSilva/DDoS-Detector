@@ -104,3 +104,24 @@ def test_relative_change_and_source_eligibility() -> None:
     assert "interval" not in summary["inference"]
     edge.update(reference="b", candidate="a", deltas={"accuracy": -0.5})
     assert summarize([edge], index)[0]["mean_relative_percent"] == -100
+
+
+def test_unequal_replication_and_complete_test_family() -> None:
+    """Keep source weighting, zero exclusions and Holm family membership stable."""
+    groups: dict[str, dict[str, list[float]]] = {
+        "positive": {"a": [1, 3, 5], "b": [1], "c": [2], "d": [4], "e": [5]},
+        "mixed": {"a": [-1], "b": [1], "c": [1], "d": [1], "e": [1]},
+        "zero": {"a": [-1, 1], "b": [1], "c": [1], "d": [1], "e": [1]},
+        "short": {"a": [1] * 20, "b": [], "c": [1]},
+    }
+    policy = Policy(iterations=500, seed=123)
+    results = infer(groups, policy)
+    assert results == infer(dict(reversed(list(groups.items()))), policy)
+    assert results["positive"]["source_mean"] == 3
+    # Five nonzero sources give 32 possible sign assignments under the null.
+    assert results["positive"]["sign_p"] == 2 / 32
+    assert results["positive"]["sign_holm"] == 4 / 32
+    assert results["mixed"]["sign_p"] == results["mixed"]["sign_holm"] == 12 / 32
+    assert results["zero"]["status"] == "interval only"
+    assert "sign_p" not in results["zero"]
+    assert results["short"] == {"source_count": 2, "status": "insufficient independent sources"}
