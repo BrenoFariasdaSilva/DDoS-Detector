@@ -100,7 +100,16 @@ def _table(text: str, limits: Limits, errors: list[str]) -> Iterator[tuple[int, 
         header[0] = "index"
     if not header or not all(header) or len(set(header)) != len(header):
         raise ValueError("Empty or ambiguous CSV header")
-    for index, values in enumerate(reader, 2):
+    index = 1
+    while True:
+        index += 1
+        try:
+            values = next(reader)
+        except StopIteration:
+            return
+        except csv.Error as error:
+            errors.append(f"Record {index} ends the readable CSV prefix ({error})")
+            return
         if index - 1 > limits.rows or (index - 1) * len(header) > limits.cells:
             raise ValueError("Table exceeds configured limits")
         if len(values) != len(header):
@@ -123,11 +132,19 @@ def _number(value: str) -> float:
     return result
 
 
-def _documents(text: str, lines: bool, limits: Limits, features: bool) -> Iterator[tuple[int, dict[str, Any]]]:
+def _documents(
+    text: str, lines: bool, limits: Limits, features: bool, errors: list[str]
+) -> Iterator[tuple[int, dict[str, Any]]]:
     index = 0
     cells = 0
     for document in io.StringIO(text) if lines else (text,):
-        parsed = json.loads(document, object_pairs_hook=_object, parse_float=_number, parse_constant=_number)
+        try:
+            parsed = json.loads(document, object_pairs_hook=_object, parse_float=_number, parse_constant=_number)
+        except (ValueError, RecursionError) as error:
+            if not lines:
+                raise
+            errors.append(f"Record {index + 1} ends the readable JSONL prefix ({error})")
+            return
         if features and isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
             parsed = {"features_list": parsed}
         for record in parsed if isinstance(parsed, list) else [parsed]:
@@ -155,7 +172,7 @@ def decode(dataset: str, source: Path, data: bytes, limits: Limits) -> Artifact:
         if suffix == ".csv":
             records = tuple(_table(text, limits, errors))
         elif suffix in {".json", ".jsonl"}:
-            records = tuple(_documents(text, suffix == ".jsonl", limits, path.name.endswith("-features.json")))
+            records = tuple(_documents(text, suffix == ".jsonl", limits, path.name.endswith("-features.json"), errors))
         else:
             raise ValueError("Unsupported member type")
         if not records:
@@ -163,6 +180,10 @@ def decode(dataset: str, source: Path, data: bytes, limits: Limits) -> Artifact:
                 return Artifact(dataset, str(source), "empty", digest)
             raise ValueError("No complete records")
         kind = _kind(path, set(records[0][1]))
+        if suffix != ".csv":
+            for number, record in records:
+                if _kind(path, set(record)) != kind:
+                    raise ValueError(f"Mixed evidence roles at record {number}")
         if kind == "unsupported":
             errors.append("Unrecognized schema")
             records = ()

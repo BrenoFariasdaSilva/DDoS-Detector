@@ -91,3 +91,27 @@ def test_bounded_inputs(tmp_path: Path) -> None:
 def test_evidence_roles(name: str, data: bytes, expected: str) -> None:
     """Keep contextual records distinct from classifier measurements."""
     assert decode("test", Path(name), data, Limits()).kind == expected
+
+
+@pytest.mark.parametrize(
+    "name,payload,number",
+    [
+        (CACHE, CSV + b'"unfinished', 3),
+        ("results.jsonl", b'{"model":"m","accuracy":0.7}\n{"model":', 2),
+    ],
+)
+def test_incomplete_writes_preserve_complete_prefix(name: str, payload: bytes, number: int) -> None:
+    """Retain completed measurements and identify the first unreadable record."""
+    result = decode("test", Path(name), payload, Limits())
+    assert len(result.records) == 1
+    assert result.errors[0].startswith(f"Record {number} ")
+
+
+def test_quarantine_mixed_evidence_roles() -> None:
+    """A plan following a measurement must never become a second measurement."""
+    result = decode(
+        "test", Path("results.json"), b'[{"model":"m","accuracy":0.7},{"plan_kind":"grid","records":[]}]', Limits()
+    )
+    assert result.kind == "invalid"
+    assert not result.records
+    assert result.errors == ("Mixed evidence roles at record 2",)
