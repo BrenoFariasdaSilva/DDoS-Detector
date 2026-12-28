@@ -5,6 +5,9 @@ example](sensor-example.md) through the Stacking command, including its schedule
 cache, reports and recovery reader. It selects one individual estimator. No
 downloaded dataset, generator, tuned parameters or ensemble is needed.
 
+If you already have saved results, follow the [results-only ablation guide](ablation/README.md)
+to compare them without starting another classification experiment.
+
 ## Prepare a clean workspace
 
 Run the shell blocks in order in one Bash session from a clean checkout. Use

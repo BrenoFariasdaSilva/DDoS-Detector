@@ -96,6 +96,7 @@ In the 13-class CICDDoS2019 benchmark (approximately **48.7 million original net
     - [Stacking cache and recovery](#stacking-cache-and-recovery)
     - [Completed model retention](#completed-model-retention)
   - [Results](#results)
+    - [Results-only ablation](#results-only-ablation)
     - [Data augmentation comparison dashboard](#data-augmentation-comparison-dashboard)
     - [Methodology comparison dashboard](#methodology-comparison-dashboard)
   - [How to Cite?](#how-to-cite)
@@ -1259,6 +1260,15 @@ For the original-only default LSTM + RFE configuration, five available observati
 Preparation of the [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-dataset) is underway. Feature-selection, partial hyperparameter-search and synthetic-generation artifacts are available, but downstream classifier-grid results have not yet been recorded for LATAM in this snapshot.
 
 See [RESULTS.md](RESULTS.md) for the source cache identities, full ranked tables, coverage, augmentation comparisons, repeated-run statistics, historical selector artifacts, LATAM preparation results, and reproducibility limitations.
+
+### Results-only ablation
+
+Use `make ablation-dry-run` to discover saved results, then `make ablation`
+to analyze all available datasets. No models are trained. To inspect one
+dataset, run `python ablation.py --dataset-path "Datasets/My Study"`.
+Read the current report under `ablation/` or open **Ablation Studies** in
+the Research Dashboard. Start with [the analysis guide](docs/ablation/README.md)
+for ZIP inputs, YAML settings, evidence grades and reproducible comparisons.
 
 ### Data augmentation comparison dashboard
 

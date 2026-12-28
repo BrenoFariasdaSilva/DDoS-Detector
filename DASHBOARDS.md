@@ -18,6 +18,7 @@ The local Streamlit application reads results that the experiment programs have 
 | Review tuning trials and model diagnostics | [Hyperparameter Optimization](#hyperparameter-optimization) · [Stacking](#stacking) |
 | Inspect generator behavior and quality | [WGAN-GP](#wgan-gp) |
 | Compare multiple files or test a statistical question | [Research Workspace](#research-workspace) |
+| Inspect published component effects and missing evidence | [Ablation Studies](#ablation-studies) |
 | Compare a controlled factor or rank configurations | [Methodology Comparison](#methodology-comparison) |
 | Compare each original run with several training ratios | [Data Augmentation Comparison](#data-augmentation-comparison) |
 | Explore a single file or check score definitions | [Data Explorer](#data-explorer) · [Metric Definitions](#metric-definitions) |
@@ -425,6 +426,14 @@ Compare the configured ratio with the actual ratio of synthetic to original trai
 ![Synthetic quality and downstream observations in light mode](docs/dashboards/synthetic-quality-light.webp)
 
 </details>
+
+## Ablation Studies
+
+Run [results-only analysis](docs/ablation/README.md) separately, then refresh
+the result inventory. Start with **All datasets** to find combined reports.
+Choose **Effects** to inspect measured differences. Check the evidence grade
+and pair count before interpreting the sign. See the [page guide](docs/ablation/dashboard.md)
+for filters, downloads and diagnostics.
 
 ## Methodology Comparison
 

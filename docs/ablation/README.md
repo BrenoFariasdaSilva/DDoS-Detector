@@ -1,0 +1,255 @@
+# Results-only ablation
+
+An ablation asks how a measured outcome changes when one component changes.
+Here the experiments have already run. For example, to study augmentation,
+look for two records with the same evaluation population, classifier, feature
+set, tuning policy and run identifier, one with original training data and
+one with added samples. If no such pair exists, report the gap. The command
+never fills it by training, tuning, generating samples or loading models.
+
+[Run the analysis](#run-the-analysis) · [Configure](#configure) ·
+[Inspect evidence](#inspect-evidence) · [Read effects](#read-effects) ·
+[Recover](#recover) · [Dashboard](dashboard.md) · [Figures](figures.md)
+
+## Run the analysis
+
+Use the [project Python environment](../../README.md#setup) from the
+repository root. No GPU or original training data is required. First inspect
+the detected roots and the available study names.
+
+```bash
+make ablation-help
+make ablation-dry-run
+python ablation.py --list-datasets
+python ablation.py --list-studies
+python ablation.py --list-classifiers
+python ablation.py --list-metrics
+```
+
+With the default configuration, `make ablation` and `python ablation.py`
+analyze all detected datasets under `paths.datasets_dir` (fallback
+`Datasets`). All previews above leave reports unchanged. ZIP previews can
+read members to identify the datasets. To keep writes separate, choose an
+output parent outside the input tree. These examples use placeholder paths.
+Replace them with your saved results and use a fresh destination.
+
+```bash
+python ablation.py --dataset-root "Saved results" --output-dir Reports
+python ablation.py --dataset-path "Saved results/Site A" --output-dir Reports
+python ablation.py --dataset-path "Saved results/Site A" --dataset-path "Saved results/Site B" --output-dir Reports
+python ablation.py --archive "Saved results/site.zip" --output-dir Reports
+make ablation ARGS='--dataset-path "Saved results/Site A" --studies augmentation --metrics accuracy --output-dir Reports'
+```
+
+Repeat `--archive` to select multiple archives. An explicit path or archive
+selection replaces both configured input lists. A root alone resets both
+lists and resumes discovery. Avoid including the same experiment in a ZIP
+and a directory as separate sources. Use `--exclude-dataset` with a directory
+path or an exact archive-internal dataset root. Relative paths resolve from
+the working directory. Use `--no-recursive` when selecting a dataset root
+without searching for nested datasets.
+
+Use `make ablation-coverage` and `make ablation-missing` for run coverage and
+recorded gaps without publication. Each accepts the same quoted `ARGS`.
+`make ablation-force` requests a rebuild. `make ablation-test` runs the
+results-only tests. The [Makefile](../../Makefile) launches analysis
+independently of the experimental pipeline. For optional automation, invoke
+`python ablation.py --after-workflow` separately after a successful workflow.
+It requires both `ablation.enabled` and `ablation.after_workflow` in the
+effective configuration. The latter defaults to false.
+
+## Configure
+
+The [complete defaults](../../config.yaml) live under `ablation`. Omitted
+keys inherit defaults. An explicit `--config` selects a YAML file in place of
+the working directory's config.yaml. Explicit CLI options take precedence.
+Save this example as `study.yaml`.
+
+```yaml
+paths:
+  datasets_dir: Saved results
+ablation:
+  discovery:
+    include_partial_runs: true
+    include_legacy_results: true
+    prefer_cache_results: true
+  matching:
+    strict: true
+    comparison_limit: 500000
+  execution:
+    incremental: true
+    workers: 2
+  reporting:
+    generate_plots: false
+  output:
+    directory: Reports
+```
+
+```bash
+python ablation.py --config study.yaml --studies feature-selection,augmentation --verbose
+python ablation.py --config study.yaml --no-strict-matching --no-cross-dataset
+```
+
+- **Discovery and sources** — Use `discovery.stage_names` for custom result
+  folders. The `sources` switches control eligible evidence. Inspect the
+  complete source inventory even when some categories are disabled.
+- **Filters** — Repeat `--classifier`, `--classifier-type`, `--feature-set`,
+  `--hyperparameter-mode` or `--execution-mode` for literal values.
+  Supply comma-separated `--runs`, `--metrics` and `--augmentation-ratios`.
+  Runs are positive integers. Ratios are fractions, so 0.25 means 25%.
+  Keep both levels of a contrast. A metric filter suppresses per-class F1
+  fields. `--exclude-partial-runs` keeps only runs marked complete.
+- **Studies** — Each YAML switch inherits true unless explicitly disabled.
+  `--studies` selects just the named studies. Hyphens and underscores are
+  interchangeable in metric and study names. `--cross-dataset` and
+  `--no-cross-dataset` override that study separately.
+- **References** — By default all eligible level pairs can contribute.
+  Full Features and default hyperparameters sort first when present.
+  Ratios sort numerically. Nondefault `references` restrict the comparison
+  to a specified level. Inspect the exported before and after values.
+- **Reporting** — Choose CSV, JSON, LaTeX, Markdown and plot outputs in
+  `reporting`. Keep JSON or CSV enabled for dashboard tables. Use
+  `--no-plots` to omit figures and `--no-latex` to omit the typeset summary.
+  `--quiet` suppresses analysis summaries. `--verbose` explains reuse and
+  rebuilds on standard error.
+
+## Inspect evidence
+
+Open `ablation/current.json` inside a selected dataset. Its snapshot ID
+selects `ablation/snapshots/<id>/manifest.json`. A custom output parent
+uses `Reports/ablation/datasets/<dataset-hash>/` for individual pointers.
+ZIP reports use the same structure under the configured root by default.
+With multiple datasets and cross-dataset analysis enabled, the joint pointer
+lives directly under the output parent's `ablation/`. The joint Datasets
+table records the exact individual publications. Follow these references
+when comparing reports across refreshes.
+
+1. Check **Source_Files** for digests, roles and read errors. **Datasets**
+   counts selected observations. **Observation_Audit** identifies duplicate
+   evidence, conflicts and excluded records. Trace observation identities
+   through **Observations** and its origins.
+2. Read **Run_Coverage**, **Experiment_Coverage** and **Missing_Experiments**
+   before interpreting a gap. Coverage precedes observation filters. A plan
+   can establish an expected denominator. An absent plan cannot establish
+   that every combination was scheduled.
+3. Inspect **Study_Availability** and **Excluded_Comparisons**. A missing
+   score or an unsupported study supplies no zero-valued observation. A
+   Stacking cache can contain only individual classifiers.
+4. Use **Effects** and the study tables for estimates and contributing pairs.
+   Check **Summary.md** or include **Summary.tex** with the LaTeX
+   `longtable` package. See [figure interpretation](figures.md) and
+   [dashboard filters and downloads](dashboard.md).
+
+### Supported inputs
+
+Discovery recognizes saved result paths and stage directories, including
+Stacking and cache_results. The [readers](../../utils/ablation/readers.py)
+classify CSV, JSON and JSONL by fields and context. A Stacking table uses
+`model_name`, `feature_set` and `execution_mode`. A logical run filename
+can supply a missing run ID. Contradictory IDs fail validation. Evaluation
+exports can carry classifier names and test scores. A ranked summary cannot
+stand in for repeated observations.
+
+Plans and events describe coverage. Raw confusion counts can supply
+class evidence when their identity and ordering agree. Normalized matrices,
+backups, existing statistics and summaries cannot add independent repeats.
+Optimization trials, generator histories, feature metadata and importances
+support only the studies that can interpret them. Check the recorded role
+and errors for historical or unsupported schemas. Conflicting predictive
+measurements are quarantined. Timing-only disagreements can leave the
+predictive scores usable while withholding disputed timings.
+
+ZIP processing reads members without extraction. Use stored or deflated
+members, unique safe relative names and no links or encryption. Review
+`limits` for member bytes, archive bytes, member count, rows and cells.
+A rejected archive can stop the invocation. A damaged individual record
+can instead appear as a diagnostic. Never point discovery at untrusted
+live directories or use a private export as a public release without review.
+
+## Read effects
+
+The matcher holds the recorded evaluation context and other controls fixed
+within a run. Review [the matching rules](../../utils/ablation/matching.py)
+when deciding whether the historical metadata supports your claim.
+
+| Grade | Interpretation | Treatment |
+| --- | --- | --- |
+| A | Matching controls and explicit membership evidence | Eligible for strict comparisons |
+| B | Recorded controls match but membership verification is incomplete | Descriptive pairs unless strict matching excludes them |
+| C | Missing level or ineligible evaluation context | Exclude |
+| D | Ambiguous level or incompatible pair | Exclude |
+| E | Missing counterpart or requested reference | Exclude |
+
+Grade A requires task and class evidence, dataset, training and held-out
+membership digests, feature and parameter records and a seed. The reader
+cannot independently verify the producer's split construction. Timing
+comparisons also require the same recorded hardware. Use `--strict-matching`
+to reject metadata-only pairs. A matched difference remains observational.
+
+A signed delta is candidate minus reference. For example, hypothetical
+accuracy changing from 0.80 to 0.82 gives +0.02, or two percentage points.
+Relative change is +2.5% in this example. Zero baselines are omitted from
+relative means. A negative time delta can indicate improvement. Inspect the
+metric-specific sample count, spread, win and tie counts and provenance.
+
+### Study selection
+
+| Question | Study keys |
+| --- | --- |
+| Which representation changed? | feature_selection, feature_extraction, feature_groups, feature_reduction |
+| Which training data changed? | augmentation, augmentation_ratios, augmentation_methods |
+| Which model or settings changed? | hyperparameters, classifiers, stacking, ensemble_composition, deep_learning |
+| Do compatible contrasts recur? | pipeline_components, interactions, stability, cross_dataset |
+| What does secondary evidence show? | per_class, computational_efficiency, pareto, optimization_convergence, generator_convergence, xai_agreement |
+
+A positive ratio against zero tests augmentation. Two positive ratios
+compare doses. Group and ensemble membership comparisons require one
+changed member. An interaction needs compatible observations at all four
+corners of a two-factor contrast. Cross-dataset analysis compares shared
+designs after within-dataset matching. It cannot pair arbitrary best scores.
+
+### Statistical eligibility
+
+The [statistics module](../../utils/ablation/statistics.py) reuses the
+Stacking metric summaries and augmentation bootstrap and Holm functions.
+The pair mean describes recorded differences. Repeated seeds do not
+supply independent sources. Leave `ablation.source_units` empty unless
+independence is justified. Map each dataset path to a stable unit name,
+using the same name for dependent repeats. For archives use the exact
+dataset identifier printed by the CLI, including the archive and member root.
+
+Only grade A pairs with a reference population of `real_validation` and
+a declared unit contribute to inference. Differences are averaged within
+unit and design before giving units equal weight. The default minimum is
+five units. The default bootstrap uses 2,000 iterations, seed 42 and 95%
+confidence. A two-sided sign test needs at least the minimum number of
+nonzero units. Signed ranks additionally require `statistics.symmetric`,
+no zeros and no tied absolute differences. Holm correction covers the tests
+in the invocation. Check the inference status and source count separately
+from pair counts. Avoid selecting configurations on held-out test results.
+
+## Recover
+
+- **No results** — Check the root, stage names, exclusions and archive
+  layout with a dry run. Check `enabled` and any workflow gate.
+- **Missing contrasts** — Remove restrictive filters, inspect the evidence
+  grades and check coverage. Narrow a large selection if the comparison
+  budget is exhausted. Do not lower evidence requirements to create a claim.
+- **Changing inputs** — The reader retries an unstable inventory once.
+  If the command exits with status 2, inspect the diagnostic and rerun after
+  the producer settles. A lock timeout also returns 2. Leave active locks
+  and experiment recovery files alone.
+- **Stale reports** — An unchanged run verifies source, settings, analysis
+  and output fingerprints before reuse. A changed selection can rebuild
+  all reports because estimates can pool sources. A damaged export or
+  mixed generation triggers a rebuild. For an unrecognized pointer, choose
+  a fresh output parent and preserve the old directory for investigation.
+  See [publication and recovery](../architecture/README.md#refresh-during-an-experiment).
+
+For reproducibility retain the revision, invocation, effective configuration,
+source hashes, snapshot manifest and selected table rows. Review local paths
+and labels before sharing. To extend a schema, add a bounded fixture and
+update discovery, role detection and normalization. To add a study, register
+it in [studies.py](../../utils/ablation/studies.py), align configuration,
+document its required controls and test both matched and missing evidence.
+Verify deduplication, strict mode and identical incremental and forced tables.
