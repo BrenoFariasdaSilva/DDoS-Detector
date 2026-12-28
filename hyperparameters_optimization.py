@@ -53,6 +53,7 @@ from utils.hpo_dashboard import (  # noqa: F401 - shared runtime namespace depen
     publish_search_plan,  # shared runtime namespace dependency
 )  # noqa: F401 - live cache dependency
 from utils import notification_context
+from utils import hpo_controls
 from utils import hpo_orchestration
 from utils import hpo_evaluation
 from utils import hpo_trial_cache
@@ -212,6 +213,7 @@ def build_cli_parser():
         help='Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]',
     )
     parser.add_argument("--models", default=None, help="Comma-separated enabled classifier names (overrides YAML)")
+    hpo_controls.add_arguments(parser)
     add_oom_recovery_arguments(parser)
     return parser
 
@@ -621,6 +623,26 @@ def get_default_config() -> Dict[str, Any]:
     }
 
 
+class _HPOLoader(yaml.SafeLoader):
+    """Reject duplicate scheduling keys before PyYAML silently overwrites them."""
+
+    def construct_mapping(self, node, deep=False):
+        if isinstance(node, yaml.MappingNode):
+            seen = set()
+            for key, value in node.value:
+                if not isinstance(key, yaml.ScalarNode) or key.value not in hpo_controls.FIELDS:
+                    continue
+                if key.value in seen:
+                    raise ValueError(f"Duplicate HPO setting: {key.value}")
+                seen.add(key.value)
+                if key.value == "classifier_threads_by_model" and isinstance(value, yaml.MappingNode):
+                    self.flatten_mapping(value)
+                    names = [name.value for name, _ in value.value if isinstance(name, yaml.ScalarNode)]
+                    if len(names) != len(set(names)):
+                        raise ValueError("Duplicate classifier_threads_by_model entry")
+        return super().construct_mapping(node, deep=deep)
+
+
 def load_config_file(path: str = "config.yaml") -> Dict[str, Any]:
     """
     Load YAML config from `path` if present; return empty dict otherwise.
@@ -632,7 +654,7 @@ def load_config_file(path: str = "config.yaml") -> Dict[str, Any]:
     cfg = {}
     cfg_path = Path(path)
     if cfg_path.exists():
-        cfg = configuration.read_yaml(cfg_path, yaml.safe_load)
+        cfg = configuration.read_yaml(cfg_path, lambda stream: yaml.load(stream, Loader=_HPOLoader))
     return cfg
 
 
@@ -695,6 +717,9 @@ def validate_hyperopt_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         k not in {"ga", "rfe", "pca", "extra_trees"} or not isinstance(v, str) or not v for k, v in paths.items()
     ):
         raise ValueError("artifact_paths must map selected strategies to CSV paths")
+    managed = hpo_controls.controls(cfg, hp.get("enabled_models") or ())
+    if managed:
+        hp["execution"].update({key: value for key, value in managed.items() if key in hp["execution"]})
     fraction = hp["execution"].get("sample_fraction")
     if fraction is not None and not 0 < float(fraction) <= 1:
         raise ValueError("sample_fraction must be in (0, 1]")
@@ -805,7 +830,10 @@ def apply_cli_overrides_to_cfg(cfg: Dict[str, Any], args: argparse.Namespace) ->
     """
 
     hp = cfg.setdefault("hyperparameters_optimization", {})
-    execution = hp.setdefault("execution", {})
+    execution = configuration.require_mapping(
+        hp.setdefault("execution", {}), "hyperparameters_optimization.execution must be a mapping"
+    )
+    hpo_controls.apply_overrides(execution, args)
     export = hp.setdefault("export", {})
     dataset_processing = hp.setdefault("dataset_processing", {})
 
@@ -3944,7 +3972,10 @@ def main():
     dp = hp.get("dataset_processing", {})  # Extract dataset processing configuration sub-section
 
     VERBOSE = bool(exec_cfg.get("verbose", False))  # Set verbose flag from config
-    N_JOBS = int(exec_cfg.get("n_jobs", -2))  # Set parallel jobs count from config
+    # Managed prototypes stay serial until the scheduler assigns a positive lease.
+    requested_jobs = int(exec_cfg.get("n_jobs", -2))
+    managed = hpo_controls.controls(merged, hp["enabled_models"])
+    N_JOBS = 1 if managed else requested_jobs
     SKIP_TRAIN_IF_MODEL_EXISTS = bool(
         exec_cfg.get("skip_train_if_model_exists", False)
     )  # Set skip-train flag from config
@@ -3978,7 +4009,7 @@ def main():
     )  # Log the final resolved svm_max_iter value when verbose output is active
 
     ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS = bool(
-        exec_cfg.get("enable_parallel_for_non_n_jobs_classifiers", True)
+        not managed and exec_cfg.get("enable_parallel_for_non_n_jobs_classifiers", True)
     )  # Set parallel execution flag for non-n_jobs classifiers from config with True as default
     verbose_output(
         f"{BackgroundColors.GREEN}[DEBUG] enable_parallel_for_non_n_jobs_classifiers resolved to:"
@@ -3986,12 +4017,14 @@ def main():
     )  # Log the final resolved parallel execution flag when verbose output is active
 
     print(
-        f"{BackgroundColors.GREEN}[INFO] N_JOBS={BackgroundColors.CYAN}{N_JOBS}{BackgroundColors.GREEN} |"
+        f"{BackgroundColors.GREEN}[INFO] N_JOBS={BackgroundColors.CYAN}{requested_jobs}{BackgroundColors.GREEN} |"
         f" SVM_MAX_ITER={BackgroundColors.CYAN}{SVM_MAX_ITER}{BackgroundColors.GREEN} | Sample"
         f" fraction={BackgroundColors.CYAN}{HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION}{BackgroundColors.GREEN} |"
         f" LinearSVC for linear={BackgroundColors.CYAN}{USE_LINEAR_SVC_FOR_LINEAR_KERNEL}{BackgroundColors.GREEN} |"
         f" Parallel non-n_jobs={BackgroundColors.CYAN}{ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS}{Style.RESET_ALL}"
     )  # Log all performance config values at startup
+    if managed:
+        print(f"[HPO][SCHEDULER] Requested settings after CLI overrides: {managed}")
 
     RESULTS_FILENAME = export["results_filename"]  # Set results CSV filename from config
     MODEL_EXPORT_BASE = export.get("model_export_base_dir")  # Set model export directory from config
