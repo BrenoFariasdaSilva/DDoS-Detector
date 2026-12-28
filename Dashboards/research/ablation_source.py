@@ -10,10 +10,13 @@ from pathlib import Path
 import re
 from typing import Any
 
+import pandas as pd
+
 from Dashboards.catalog import MAX_FILES
 from Dashboards.readers import MAX_ROWS, read_bytes, safe_path
 
 SCHEMA = "ablation-v1"
+REPORT_ERRORS = (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError, csv.Error)
 NAME = re.compile(r"[A-Za-z0-9_-]+\.(csv|json|tex|md|svg|png)")
 Row = dict[str, Any]
 
@@ -95,6 +98,26 @@ class Snapshot:
             raise ValueError("Inconsistent report table")
         return rows
 
+    def diagnostics(self) -> list[str]:
+        """Report unavailable auxiliary tables independently from the selected study."""
+        notices = []
+        try:
+            if message := self.freshness():
+                notices.append(message)
+        except REPORT_ERRORS:
+            notices.append("Source Files unavailable. Source freshness could not be checked.")
+        if any("Run_Coverage." + ext in self.manifest["files"] for ext in ("json", "csv")):
+            try:
+                runs = self.table("Run_Coverage")
+                partial = sum(row.get("status") == "partial" for row in runs)
+                if partial:
+                    notices.append(
+                        f"Partial evidence in {partial} of {len(runs)} runs. Check Run Coverage for denominators."
+                    )
+            except REPORT_ERRORS:
+                notices.append("Run Coverage unavailable. Completion counts could not be checked.")
+        return notices
+
     def freshness(self) -> str:
         """Check local paths against publication time without trusting external locations."""
         parent = Path(self.folder).parent
@@ -168,3 +191,27 @@ def load_report(root: Path, folder: str) -> Snapshot:
     if not all(NAME.fullmatch(name) and re.fullmatch("[a-f0-9]{64}", str(value)) for name, value in files.items()):
         raise ValueError("Invalid report inventory")
     return Snapshot(root, folder, manifest)
+
+
+def evidence_frame(rows: list[Row]) -> pd.DataFrame:
+    """Serialize nested evidence without changing its numeric fields."""
+    result = []
+    for index, row in enumerate(rows, 1):
+        base = {
+            key: (
+                json.dumps(value, sort_keys=True) if isinstance(value, (dict, list)) else None if value == "" else value
+            )
+            for key, value in row.items()
+        }
+        base["Source row"] = index
+        deltas = row.get("deltas")
+        if isinstance(deltas, dict) and deltas:
+            for metric, value in deltas.items():
+                result.append({**base, "metric": metric, "Delta": value})
+        else:
+            result.append(base)
+    frame = pd.DataFrame(result)
+    for field in frame.select_dtypes(include="object"):
+        if pd.api.types.infer_dtype(frame[field], skipna=True).startswith("mixed"):
+            frame[field] = frame[field].astype("string")
+    return frame

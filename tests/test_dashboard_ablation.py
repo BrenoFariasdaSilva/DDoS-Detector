@@ -24,6 +24,7 @@ def _report(root: Path) -> Path:
         "Effects": [dict(metric="accuracy", Mean=0.125)],
         "Source_Files": [dict(source="score.csv", errors=[])],
     }
+    rows["Run_Coverage"] = [dict(status="partial")]
     manifest: Row = dict(
         schema="ablation-v1",
         snapshot=version,
@@ -81,10 +82,27 @@ def test_invalid_pointer(tmp_path: Path) -> None:
 
 def test_nullable_effects_and_nested_metrics() -> None:
     """Keep unsupported dispersion empty and project each paired metric once."""
-    from Dashboards.research.ablation_page import _frame
+    from Dashboards.research.ablation_source import evidence_frame
 
-    frame = _frame([{"spread": 0.25}, {"spread": ""}])
+    frame = evidence_frame([{"spread": 0.25}, {"spread": ""}])
     assert frame["spread"].dtype.kind == "f" and frame["spread"].isna().sum() == 1
-    expanded = _frame([dict(deltas={"accuracy": 0.5, "fpr": -0.25})])
+    expanded = evidence_frame([dict(deltas={"accuracy": 0.5, "fpr": -0.25})])
     assert expanded["Source row"].tolist() == [1, 1]
     assert expanded["Delta"].tolist() == [0.5, -0.25]
+
+
+def test_optional_diagnostics_are_independent(tmp_path: Path) -> None:
+    """Keep verified estimates available without presenting unverifiable auxiliary evidence."""
+    data = _report(tmp_path)
+    snapshot = load_report(tmp_path, "Trial/Converted/ablation")
+    assert any("Partial evidence" in message for message in snapshot.diagnostics())
+    (data / "Source_Files.json").write_text("[]")
+    (data / "Run_Coverage.json").unlink()
+    messages = snapshot.diagnostics()
+    assert len(messages) == 2
+    assert "Source Files unavailable" in messages[0] and "Run Coverage unavailable" in messages[1]
+    assert snapshot.table("Effects")[0]["Mean"] == 0.125
+    with pytest.raises(ValueError, match="checksum"):
+        snapshot.table("Source_Files")
+    with pytest.raises(FileNotFoundError):
+        snapshot.table("Run_Coverage")

@@ -1,8 +1,6 @@
 """Interactive exploration of verified, results-only snapshots."""
 
-import csv
 import html
-import json
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from Dashboards.research.ablation_source import Row, Snapshot, discover_reports, load_report
+from Dashboards.research.ablation_source import REPORT_ERRORS, Snapshot, evidence_frame, discover_reports, load_report
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.exports import publication_bundle
 from Dashboards.table_view import interactive_table
@@ -33,30 +31,6 @@ FIELDS = {
     "after": "Candidate",
     "dataset": "Dataset",
 }
-
-
-def _frame(rows: list[Row]) -> pd.DataFrame:
-    """Serialize nested evidence without changing its numeric fields."""
-    result = []
-    for index, row in enumerate(rows, 1):
-        base = {
-            key: (
-                json.dumps(value, sort_keys=True) if isinstance(value, (dict, list)) else None if value == "" else value
-            )
-            for key, value in row.items()
-        }
-        base["Source row"] = index
-        deltas = row.get("deltas")
-        if isinstance(deltas, dict) and deltas:
-            for metric, value in deltas.items():
-                result.append({**base, "metric": metric, "Delta": value})
-        else:
-            result.append(base)
-    frame = pd.DataFrame(result)
-    for field in frame.select_dtypes(include="object"):
-        if pd.api.types.infer_dtype(frame[field], skipna=True).startswith("mixed"):
-            frame[field] = frame[field].astype("string")
-    return frame
 
 
 def _filters(frame: pd.DataFrame, key: str) -> pd.DataFrame:
@@ -165,13 +139,8 @@ def _downloads(snapshot: Snapshot, frame: pd.DataFrame, table: str, key: str) ->
 def _show(snapshot: Snapshot, selector: Any) -> None:
     meta = snapshot.manifest
     specs = meta["tables"]
-    if message := snapshot.freshness():
+    for message in snapshot.diagnostics():
         st.warning(message)
-    if any("Run_Coverage." + extension in meta["files"] for extension in ("json", "csv")):
-        runs = snapshot.table("Run_Coverage")
-        partial = sum(row.get("status") == "partial" for row in runs)
-        if partial:
-            st.warning(f"Partial evidence in {partial} of {len(runs)} runs. Check Run Coverage for denominators.")
     metrics = st.columns(3)
     metrics[0].metric("Observations", f"{sum(item['observations'] for item in meta['datasets']):,}", border=True)
     metrics[1].metric("Effect estimates", f"{specs.get('Effects', {}).get('rows', 0):,}", border=True)
@@ -201,7 +170,7 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         "Study table", available, format_func=lambda k: k.replace("_", " ").title(), key=snapshot.version + "-study"
     )
     key = f"ablation-{snapshot.version}-{table}"
-    frame = _filters(_frame(snapshot.table(table)), key)
+    frame = _filters(evidence_frame(snapshot.table(table)), key)
     if frame.empty:
         st.info("No eligible evidence for this selection. Check Study Availability and Missing Experiments.")
     else:
@@ -251,7 +220,7 @@ def ablation_page(root: Path, scope: str) -> None:
         with st.spinner("Verifying the published snapshot…"):
             snapshot = load_report(root, folder)
         _show(snapshot, right)
-    except (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError, csv.Error) as error:
+    except REPORT_ERRORS as error:
         st.error(
             "Cannot display this report. Check the snapshot or choose a smaller export, then refresh."
             f" {type(error).__name__}"
