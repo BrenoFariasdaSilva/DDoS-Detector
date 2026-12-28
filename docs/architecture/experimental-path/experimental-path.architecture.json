@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6ff9bd48493e98303438d3444cf78c6d86035b07"
+      "revision": "9c12ee6533f157431ccb82cd7d4491d3a5cf9c04"
     }
   },
   "layout": {
@@ -571,17 +571,22 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Discover saved results in directories or ZIP archives. Compare compatible observations within each dataset. Summarize shared designs across datasets without pooling runs or starting experiments.",
+      "detail": "Run ablation.py directly or use make ablation with quoted ARGS. Both routes read saved evidence without preparing experiments. Compare within datasets before summarizing shared designs.",
       "sources": [
         {
           "path": "ablation.py",
-          "line": 11,
-          "end_line": 55
+          "line": 13,
+          "end_line": 78
         },
         {
           "path": "utils/ablation/runner.py",
           "line": 97,
           "end_line": 145
+        },
+        {
+          "path": "Makefile",
+          "line": 439,
+          "end_line": 455
         }
       ]
     }
@@ -1264,8 +1269,8 @@
       "citations": [
         {
           "path": "ablation.py",
-          "line": 11,
-          "end_line": 21
+          "line": 13,
+          "end_line": 23
         },
         {
           "path": "utils/ablation/configuration.py",
