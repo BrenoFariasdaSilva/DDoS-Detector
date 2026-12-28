@@ -184,8 +184,8 @@ independent sources. An empty shared table can indicate incompatible designs.
 
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
-views link to maintenance commands. The publication controls view links to
-the table selection in `combined.py` on
+views link to maintenance commands. The current view links to
+monitoring in `resources/monitor.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Measure resource use
