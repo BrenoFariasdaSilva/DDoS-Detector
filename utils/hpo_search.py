@@ -1,6 +1,7 @@
 """Versioned fold-local search, durable trial recovery and fitted model publication."""
 
 from typing import Any
+from contextvars import ContextVar
 
 import contextlib
 import importlib.metadata
@@ -40,6 +41,8 @@ from utils.runtime_progress import format_count_progress
 from utils.run_metadata import current_hardware
 
 VERSION = 1
+cache_only: ContextVar[bool] = ContextVar('hpo_cache_only', default=False)
+managed_worker: ContextVar[Any] = ContextVar('managed_hpo_worker', default=None)
 
 
 def jsonable(value):
@@ -274,11 +277,22 @@ def evaluate_trial(
                 )
         else:
             audit: list[Any] | None = [] if type(estimator) is GradientBoostingClassifier else None
+            worker = managed_worker.get()
+            if worker is not None:
+                worker.verify(estimator)
             fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)
+            if worker is not None:
+                # Keep tree probability accumulation in deterministic tree order.
+                if type(estimator).__name__ in {"RandomForestClassifier", "ExtraTreesClassifier"}:
+                    estimator.set_params(n_jobs=1)
             if audit:
                 admitted = max(event['workers'] for event in audit)
                 progress(f'fold {number}/{len(folds)} GB stage workers max={admitted}')
             transformed = pipeline[:-1].transform(X[val])
+            if worker is not None and type(estimator).__module__ == "lightgbm.sklearn":
+                # LightGBM assigns names even for ndarray training. Reuse these
+                # names for both prediction methods without reordering features.
+                transformed = pd.DataFrame(transformed, columns=estimator.feature_name_, copy=False)
             expected = y[val]
         pred = predict_estimator(estimator, transformed, performance_config)
         if metric_uses_config:
@@ -340,6 +354,27 @@ def preview(dataset, representation, name, model, combinations, cache_root, line
     return sum(1 for _ in valid_trials(cache, experiment, combinations, len(dataset.folds)))
 
 
+class NeedsWorker(Exception):
+    """A previewed cache needs computation after authoritative validation."""
+
+
+def _verified_export(manifest, bundle, experiment, winner, identity):
+    if not manifest.exists() or not bundle.exists():
+        return False
+    meta = json.loads(manifest.read_text())
+    return (
+        meta.get('experiment') == experiment
+        and meta.get('winner') == winner
+        and meta.get('bundle_sha256') == file_digest(bundle)
+        and meta.get('identity') == identity
+    )
+
+
+def _winner(trials, combinations):
+    # Grid order is the deterministic tie breaker, including recovered trials.
+    return max(range(len(combinations)), key=lambda i: (trials[i]['metrics']['f1_score'], -i))
+
+
 def run_search(
     dataset,
     representation,
@@ -395,7 +430,13 @@ def run_search(
         execution, position = context
     study = execution.studies[position]
     study.width = len(representation.outputs)
-    with locked(cache / '.lock'):
+    worker = managed_worker.get()
+    # Managed workers never hold a CPU lease while waiting for a competing invocation.
+    lock = cache / '.lock'
+    managed = worker is not None or cache_only.get()
+    if managed:
+        cache.mkdir(parents=True, exist_ok=True)
+    with FileLock(lock, timeout=0) if managed else locked(lock):
         try:
             identity_path = cache / 'identity.json'
             if identity_path.exists():
@@ -407,6 +448,15 @@ def run_search(
         except Exception:
             execution.reconcile(study, None)
             raise
+        reusable = False
+        if cache_only.get():
+            reusable = (
+                skip_existing
+                and len(trials) == len(combinations)
+                and _verified_export(manifest, bundle, experiment, _winner(trials, combinations), identity)
+            )
+            if not reusable:
+                raise NeedsWorker
         execution.begin(position, experiment, trials)
         recovered_count = len(trials)
         pending = [i for i in range(len(combinations)) if i not in trials]
@@ -424,10 +474,14 @@ def run_search(
                 f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
                 f'pending {len(pending)}, {recovery_eta} | {initial_progress}'
             )
-        emit_progress(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
+        notify = emit_progress if worker is None else lambda callback, event: callback(event)
+        notify(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
         if pending:
-            X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
-            y = dataset.y[dataset.sample]
+            if worker is None:
+                X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
+                y = dataset.y[dataset.sample]
+            else:
+                X, y = worker.sample, worker.labels
             X.setflags(write=False)
             # Reserve substantial headroom for fold copies and estimator allocations.
             memory = psutil.virtual_memory().available
@@ -451,15 +505,17 @@ def run_search(
                     workers = 1
             execution.workers = workers
             inner_jobs = 1 if workers > 1 else jobs
-            execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
-            progress(
-                f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available'
-                f' memory={memory // 1024**2} MiB'
-            )
+            execution_config = hpo_owner_config(performance_config, exclusive=workers == 1 and worker is None)
+            if worker is None:
+                progress(
+                    f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available'
+                    f' memory={memory // 1024**2} MiB'
+                )
             sequence_metadata = dataset.sequence_metadata.iloc[dataset.sample] if sequence_mode else None
             sequence_classes = np.arange(len(dataset.identity['classes'])) if sequence_mode else None
 
             def evaluate(i):
+                trial_jobs = inner_jobs if worker is None else worker.acquire("trial", i)
                 return evaluate_trial(
                     X,
                     y,
@@ -470,7 +526,7 @@ def run_search(
                     metric_fn,
                     linear_substitution,
                     svm_max_iter,
-                    inner_jobs,
+                    trial_jobs,
                     TrialReporter(
                         execution, i, lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}')
                     ),
@@ -494,7 +550,7 @@ def run_search(
                         f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
                         f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}'
                     )
-                emit_progress(
+                notify(
                     progress_callback,
                     SearchProgress('durable', len(trials), len(combinations), time.monotonic() - start),
                 )
@@ -509,7 +565,7 @@ def run_search(
                             persist(i, evaluate(i))
                         except Exception as exc:
                             execution.failure(i)
-                            if is_memory_exhaustion(exc):
+                            if worker is not None or is_memory_exhaustion(exc):
                                 raise
                             failures.append((i, repr(exc)))
                 else:
@@ -530,29 +586,28 @@ def run_search(
             if failures:
                 raise RuntimeError(f'{prefix}: failed trials (not complete): {failures}')
             del X, y
-        # Grid order is the deterministic tie breaker, including all recovered trials.
-        winner = max(range(len(combinations)), key=lambda i: (trials[i]['metrics']['f1_score'], -i))
+        winner = _winner(trials, combinations)
         best = trials[winner]
-        valid_export = False
-        if skip_existing and manifest.exists() and bundle.exists():
-            meta = json.loads(manifest.read_text())
-            valid_export = (
-                meta.get('experiment') == experiment
-                and meta.get('winner') == winner
-                and meta.get('bundle_sha256') == file_digest(bundle)
-                and meta.get('identity') == identity
-            )
+        valid_export = (
+            reusable
+            if cache_only.get()
+            else (skip_existing and _verified_export(manifest, bundle, experiment, winner, identity))
+        )
         phase = 'Reusing verified model export' if valid_export else 'Refitting winning model'
         progress(f'[HPO] {prefix} | Phase: {phase} | Trials saved: {len(trials)}/{len(combinations)}')
-        emit_progress(
+        notify(
             progress_callback,
             SearchProgress(
                 'reuse' if valid_export else 'refit', len(trials), len(combinations), time.monotonic() - start
             ),
         )
         if not valid_export:
+            if worker is not None:
+                jobs = worker.acquire("refit", winner)
             X_train = dataset.X.iloc[dataset.train].loc[:, list(representation.inputs)]
             estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
+            if worker is not None:
+                worker.verify(estimator)
             pipeline = pipeline_for(representation, estimator)
             with threadpool_limits(limits=1):
                 if sequence_mode:
@@ -570,8 +625,10 @@ def run_search(
                         pipeline,
                         X_train,
                         dataset.y[dataset.train],
-                        hpo_owner_config(performance_config, exclusive=True),
+                        hpo_owner_config(performance_config, exclusive=worker is None),
                     )
+            if worker is not None and model_name in {"Random Forest", "Extra Trees"}:
+                estimator.set_params(n_jobs=1)
             artifact = {
                 'pipeline': pipeline,
                 'input_features': list(representation.inputs),

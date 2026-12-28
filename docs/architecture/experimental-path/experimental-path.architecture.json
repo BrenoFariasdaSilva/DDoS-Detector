@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6edfcd41e8d9faaf19a4cfda8c3d1687688e9217"
+      "revision": "5b20cd34e81a8105263e776e0711d22db1f8f58c"
     }
   },
   "layout": {
@@ -99,8 +99,8 @@
         },
         {
           "path": "utils/hpo_features.py",
-          "line": 309,
-          "end_line": 322
+          "line": 314,
+          "end_line": 327
         }
       ],
       "detail": "Stacking prefers the combined directory or requested CSV. A verified individual ranking can transfer within a partition when the exact export is absent. Invalid exact rankings, duplicate headers and conflicting ownership stop loading. HPO keeps strict validation. Saved ranks determine order and width."
@@ -611,6 +611,102 @@
           "path": "utils/ablation/render.py",
           "line": 97,
           "end_line": 166
+        }
+      ]
+    },
+    {
+      "id": "hpo",
+      "type": "backend",
+      "label": "Manual HPO",
+      "sublabel": "Independent CLI",
+      "detail": "Prepare one file and representation at a time. Without classifier controls the existing sequential study loop owns trial parallelism.",
+      "sources": [
+        {
+          "path": "hyperparameters_optimization.py",
+          "line": 3974,
+          "end_line": 3981
+        },
+        {
+          "path": "utils/hpo_orchestration.py",
+          "line": 144,
+          "end_line": 173
+        },
+        {
+          "path": "utils/hpo_orchestration.py",
+          "line": 179,
+          "end_line": 206
+        }
+      ]
+    },
+    {
+      "id": "leases",
+      "type": "backend",
+      "label": "HPO scheduler",
+      "sublabel": "CPU and memory limits",
+      "detail": "Plan a cohort before distributing spare slots. Retain running leases through each trial. Stop dispatch on failure and reconcile durable trials after draining.",
+      "sources": [
+        {
+          "path": "utils/hpo_resources.py",
+          "line": 257,
+          "end_line": 280
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 384,
+          "end_line": 409
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 462,
+          "end_line": 491
+        }
+      ]
+    },
+    {
+      "id": "study",
+      "type": "backend",
+      "label": "Classifier worker",
+      "sublabel": "Isolated process",
+      "detail": "Map shared numeric inputs read-only. Request a positive allocation before each trial and winning refit. Fit preprocessing only on training rows.",
+      "sources": [
+        {
+          "path": "utils/hpo_worker.py",
+          "line": 66,
+          "end_line": 74
+        },
+        {
+          "path": "utils/hpo_worker.py",
+          "line": 104,
+          "end_line": 116
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 259,
+          "end_line": 293
+        }
+      ]
+    },
+    {
+      "id": "hpostore",
+      "type": "database",
+      "label": "HPO artifacts",
+      "sublabel": "Trials, models and CSV",
+      "detail": "Each experiment has a writer lock. Workers publish trials atomically and update a common CSV under a separate lock. Verified complete exports can bypass worker startup.",
+      "sources": [
+        {
+          "path": "utils/hpo_search.py",
+          "line": 433,
+          "end_line": 463
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 639,
+          "end_line": 651
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 701,
+          "end_line": 728
         }
       ]
     }
@@ -1234,13 +1330,13 @@
         },
         {
           "path": "utils/boot_context.py",
-          "line": 778,
-          "end_line": 798
+          "line": 793,
+          "end_line": 813
         },
         {
           "path": "utils/boot_context.py",
-          "line": 581,
-          "end_line": 628
+          "line": 596,
+          "end_line": 643
         }
       ],
       "detail": "Recovery records missing roots and fingerprints available CSVs using the same exclusions as discovery. Changes to source files or the appearance of an absent root block replay."
@@ -1348,6 +1444,147 @@
           "path": "Dashboards/research/ablation_page.py",
           "line": 139,
           "end_line": 243
+        }
+      ]
+    },
+    {
+      "from": "config",
+      "to": "hpo",
+      "label": "CLI and YAML",
+      "citations": [
+        {
+          "path": "utils/hpo_controls.py",
+          "line": 105,
+          "end_line": 140
+        },
+        {
+          "path": "hyperparameters_optimization.py",
+          "line": 3967,
+          "end_line": 3981
+        }
+      ]
+    },
+    {
+      "from": "datasets",
+      "to": "hpo",
+      "label": "Train split",
+      "citations": [
+        {
+          "path": "utils/hpo_orchestration.py",
+          "line": 98,
+          "end_line": 115
+        },
+        {
+          "path": "utils/hpo_features.py",
+          "line": 189,
+          "end_line": 208
+        }
+      ]
+    },
+    {
+      "from": "hpo",
+      "to": "leases",
+      "label": "Managed mode",
+      "citations": [
+        {
+          "path": "utils/hpo_orchestration.py",
+          "line": 144,
+          "end_line": 172
+        }
+      ]
+    },
+    {
+      "from": "leases",
+      "to": "study",
+      "label": "Admit or resize",
+      "citations": [
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 386,
+          "end_line": 404
+        },
+        {
+          "path": "utils/hpo_worker.py",
+          "line": 104,
+          "end_line": 116
+        }
+      ]
+    },
+    {
+      "from": "study",
+      "to": "leases",
+      "label": "Fold and commit events",
+      "citations": [
+        {
+          "path": "utils/hpo_worker.py",
+          "line": 76,
+          "end_line": 96
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 434,
+          "end_line": 453
+        }
+      ]
+    },
+    {
+      "from": "study",
+      "to": "hpostore",
+      "label": "Locked search",
+      "citations": [
+        {
+          "path": "utils/hpo_worker.py",
+          "line": 125,
+          "end_line": 136
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 536,
+          "end_line": 547
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 695,
+          "end_line": 706
+        }
+      ]
+    },
+    {
+      "from": "hpo",
+      "to": "hpostore",
+      "label": "Legacy or cached",
+      "citations": [
+        {
+          "path": "utils/hpo_orchestration.py",
+          "line": 179,
+          "end_line": 206
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 277,
+          "end_line": 306
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 445,
+          "end_line": 461
+        }
+      ]
+    },
+    {
+      "from": "hpostore",
+      "to": "plan",
+      "label": "Selected parameters",
+      "citations": [
+        {
+          "path": "utils/hpo_stacking.py",
+          "line": 53,
+          "end_line": 75
+        },
+        {
+          "path": "utils/hpo_stacking.py",
+          "line": 241,
+          "end_line": 266
         }
       ]
     }

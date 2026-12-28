@@ -460,6 +460,118 @@ Call it from an installed local evaluator with
 The spec supplies `search_space`, `seed`, `max_trials`, `update_budgets`, `real_validation_sha256`, and
 `scoring_policy`. The evaluator controls training on the supplied experiment data and cooperates with the deadline.
 
+### Sharing CPU and memory across HPO classifiers
+
+Manual HPO keeps its original execution policy when all five classifier settings are absent.
+Only `classifier_workers` above one or equal to `-1` enables concurrent classifiers. Use
+`--classifier-workers 1` to run one classifier at a time under the configured limits. Remove
+the five settings from YAML and the command line to restore legacy trial parallelism.
+
+For a bounded example, save this as `hpo.yaml` and use a separate directory containing a small
+labeled `tiny.csv` with enough examples per class for ten stratified folds. Each run writes
+results next to the CSV. Use fresh input directories to compare cold runs because changing
+the schedule alone can reuse completed trials.
+
+```yaml
+telegram:
+  enabled: false
+hyperparameters_optimization:
+  enabled_models: [Random Forest, XGBoost, Extra Trees, Decision Tree]
+  search_grids:
+    Random Forest: {n_estimators: [10, 20]}
+    XGBoost: {n_estimators: [10, 20]}
+    Extra Trees: {n_estimators: [10, 20]}
+    Decision Tree: {max_depth: [2, 4]}
+  execution:
+    classifier_workers: 4
+    classifier_cpu_budget: 8
+    classifier_threads: -1
+```
+
+These commands use the YAML schedule, request one slot per classifier, and then request
+three slots each for Random Forest and XGBoost plus one for each remaining classifier.
+The last example uses the Make target's existing `ARGS` forwarding with quoted model names.
+
+```bash
+python hyperparameters_optimization.py --config hpo.yaml --csv tiny.csv
+python hyperparameters_optimization.py --config hpo.yaml --csv tiny.csv \
+  --classifier-workers 4 --classifier-cpu-budget 4 --classifier-threads 1 --classifier-memory-budget-mb 4096
+make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv --classifier-workers 4 --classifier-cpu-budget 8 --classifier-threads 1 --classifier-threads-by-model "Random Forest=3" --classifier-threads-by-model "XGBoost=3"'
+```
+
+To request the same fixed split in YAML, replace the execution block with the following.
+
+```yaml
+  execution:
+    classifier_workers: 4
+    classifier_cpu_budget: 8
+    classifier_threads: 1
+    classifier_threads_by_model:
+      Random Forest: 3
+      XGBoost: 3
+```
+
+| Execution setting | Meaning |
+| --- | --- |
+| `classifier_workers` | Maximum simultaneous distinct classifiers, default one. `-1` selects the feasible count. |
+| `classifier_cpu_budget` | Logical CPU ceiling. `-1` uses effective capacity. `-2` leaves one slot free when possible. An omitted budget follows HPO `n_jobs`. |
+| `classifier_threads` | Positive fixed request per classifier or `-1` for dynamic sharing. Omission selects dynamic sharing when concurrency was requested. |
+| `classifier_threads_by_model` | Model-specific requests override the general setting. Use `-1` to join the dynamic pool. Repeat the CLI option once per model. |
+| `classifier_memory_budget_mb` | Optional positive ceiling in MiB for estimated shared and private memory. Available headroom can further reduce admission. |
+
+CLI overrides YAML by canonical model name. Use enabled catalog names or aliases such as
+`random_forest` and `xgb`. Duplicate aliases in one layer, disabled names, fractional counts,
+zero and unsupported negative values fail validation. Only the aggregate CPU budget accepts
+`-2`. These examples select automatic shares and reserve one slot or use all available slots.
+
+```bash
+python hyperparameters_optimization.py --config hpo.yaml --csv tiny.csv \
+  --classifier-workers 4 --classifier-cpu-budget -2 --classifier-threads -1
+python hyperparameters_optimization.py --config hpo.yaml --csv tiny.csv \
+  --classifier-workers=-1 --classifier-cpu-budget=-1 --classifier-threads=-1
+```
+
+A slot budgets compute without pinning cores. On 24 usable CPUs, `-2` yields 23 slots.
+Four scalable classifiers can receive 6, 6, 6 and 5. With one usable CPU the reservation
+is impossible and the process can use one slot. The scheduler considers affinity, cpusets,
+quotas and scheduler limits. It rounds fractional quotas down, allowing one throttled task
+for a positive quota below one CPU. A zero allocation cannot run work. An explicit CPU budget
+replaces the legacy global reservation so `n_jobs: -2` does not reserve a second slot.
+Managed studies evaluate one trial and one fold at a time, even with
+`enable_parallel_for_non_n_jobs_classifiers` enabled. Sampling and fold assignment stay unchanged.
+Low-memory mode, also activated by verbose mode, halves the available headroom after the
+safety reserve. Memory admission is an estimate. Four workers might not fit in 4096 MiB.
+
+A positive HPO `n_jobs` still caps each classifier. With one worker, omitting
+`classifier_threads` keeps the legacy estimator request within the CPU ceiling.
+An explicit `-1` gives that worker its useful share. A fixed request above an explicit
+positive aggregate budget fails validation. A lower live limit or a serial backend can
+reduce a request. The queue waits for temporary shortages in plan order.
+
+The coordinator handles one file and feature strategy at a time. It reserves fixed
+requests and one slot per automatic study before sharing spare slots in plan order.
+A queued replacement takes priority over expansion. Each isolated process reads
+numeric inputs and splits from read-only mappings. Each fold owns its copies, scaler,
+PCA and fitted estimator. Disk space, private copies, process startup and model size
+contribute to admission. Allow extra headroom for native allocations and temporary files.
+
+Random Forest and Extra Trees use threaded fitting up to the number of trees.
+Prediction accumulates probabilities serially to keep tree order stable. XGBoost
+receives its lease through `n_jobs`. Managed execution rejects `gblinear` grids because
+their default shotgun updater is nondeterministic. Other classical models run with one slot,
+including LightGBM, KNN and Gradient Boosting. Managed mode disables auxiliary
+prediction and stage pools. Neural studies run exclusively and require one Torch
+thread and no data loader subprocesses. Explicit GPU backends and ThunderSVM
+without verified CPU isolation require the legacy path.
+
+`[HPO][SCHEDULE]` distinguishes desired shares from leases held by actual processes.
+A quota drop freezes new work above capacity. The coordinator reallocates only after
+a trial has returned and its result is durable, or before refitting. A failed study
+stops dispatch. Restart with the same inputs to recover completed trials. A competing
+writer holding the same experiment lock causes a managed run to fail promptly.
+Verified complete exports can be reused with `--skip-train-if-model-exists` without
+starting another worker. Cold process startup can outweigh concurrency on tiny grids.
+
 ### Reading HPO progress
 
 Manual HPO reports one line per scored fold. These examples use a synthetic CSV. The earlier format showed only the trial and fold positions.
@@ -475,9 +587,9 @@ The same measurement now includes the execution plan and the next pending classi
 ```
 
 - **Global** counts validated trials across the selected CSVs, feature strategies and enabled classifiers. Each classifier contributes its own filtered grid. **Local** covers one CSV, strategy and classifier. A trial counts once after atomic publication or successful recovery. A completed fold, failed attempt or retry alone adds nothing.
-- **Dataset**, **File**, **Features**, **Classifier**, **Trial** and **Fold** follow execution order starting at one. The feature count is the representation's output width. Trial numbers identify grid positions even when workers finish out of order. F1 is the fold score. A missing F1 still fails evaluation.
-- The planner checks later studies for the loaded CSV without fitting models. A future CSV with a possible cache needs its own validated split and feature provenance. Until then, **partial** gives a lower bound on completions. Locked recovery replaces the preview. **Next** skips cached studies, shows the new scope at a boundary, and reads `unknown` for unresolved eligibility or `none` at exhaustion. Manual HPO searches separate files. Stacking's combined evaluation does not add trials to this plan.
-- **Elapsed** includes CLI preflight and uses a monotonic clock. Each restart starts a new clock and discards timing history. **Classifier ETA** uses the median of up to 31 new positive, finite trial durations and rounds the remaining work up to whole waves of admitted trial workers. It treats in-flight trials as a full wave. Fewer than three samples, a failed trial or a greater than fourfold spread makes the estimate unavailable.
+- **Dataset**, **File**, **Features**, **Classifier**, **Trial** and **Fold** follow plan order starting at one. The feature count is the representation's output width. Trial numbers identify grid positions even when workers finish out of order. F1 is the fold score. A missing F1 still fails evaluation.
+- The planner checks later studies for the loaded CSV without fitting models. A future CSV with a possible cache needs its own validated split and feature provenance. Until then, **partial** gives a lower bound on completions. Locked recovery replaces the preview. **Next** skips cached studies, shows the new scope at a boundary, and reads `unknown` for unresolved eligibility or `none` at exhaustion. During concurrent execution **Next** refers to the current queue and excludes running peers. Manual HPO searches separate files. Stacking's combined evaluation does not add trials to this plan.
+- **Elapsed** includes CLI preflight and uses a monotonic clock. Each restart starts a new clock and discards timing history. A changed CPU allocation clears that study’s timing window. **Classifier ETA** uses the median of up to 31 new positive, finite trial durations and rounds the remaining work up to whole waves of admitted trial workers. It treats in-flight trials as a full wave. Fewer than three samples, a failed trial or a greater than fourfold spread makes the estimate unavailable.
 - **Global ETA** uses that estimate only when all remaining trials belong to this classifier and recovery is resolved. Estimates marked `~` cover trial work. They exclude winner refitting and export, which can continue after trial progress reaches 100% and ETA reaches `0s`. Use the final execution record to check for success or failure.
 
 ### Stacking training augmentation

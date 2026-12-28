@@ -98,6 +98,7 @@ def _prepare_progress(runtime, dataset, representations, models, plans, cache_ro
 
 def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_dataset_path, *, _runtime):
     """Resolve all requested representations before searching any model for this CSV."""
+    from utils.hpo_controls import controls
     from utils.hpo_reporting import current_study
 
     dataset = _runtime.prepare_dataset(
@@ -140,12 +141,35 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_da
     execution, position = _prepare_progress(_runtime, dataset, representations, models, plans, cache_root)
     hardware_label = current_hardware(_runtime.get_hardware_specifications)
     settings = _runtime.TelegramSettings.from_config(_runtime.HPO_RUNTIME_CONFIG)
+    managed = controls(_runtime.HPO_RUNTIME_CONFIG, models)
     for representation in representations:
         started = _runtime.time.monotonic()
         _runtime.notify_hpo(
             f"HPO | {cfg_dataset_name} | {_runtime.Path(csv_path).name} | {representation.strategy} | "
             f"{len(models)} classifiers | {len(representation.outputs)} features"
         )
+        if managed is not None:
+            from utils.hpo_scheduler import run_scope
+
+            rows = run_scope(
+                _runtime,
+                dataset,
+                representation,
+                models,
+                plans,
+                (cache_root, export_root, results_path),
+                cfg_dataset_name,
+                settings,
+                hardware_label,
+                execution,
+                position,
+                managed,
+                _runtime.SKIP_TRAIN_IF_MODEL_EXISTS or int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0,
+            )
+            dir_results_list.extend(rows)
+            position += len(rows)
+            print(f"HPO {representation.strategy} completed in {_runtime.time.monotonic() - started:.1f}s")
+            continue
         for model_index, (name, (model, _)) in enumerate(models.items(), 1):
             context = (
                 f"{cfg_dataset_name} | {_runtime.Path(csv_path).name} | {representation.strategy} | "

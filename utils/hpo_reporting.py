@@ -222,7 +222,7 @@ class Execution:
             self.invalidated += max(0, prior - (done or 0))
             self.summary("PLAN CHANGED - cache revalidated")
 
-    def begin(self, index: int, experiment: str, recovered: Iterable[int]) -> None:
+    def begin(self, index: int, experiment: str, recovered: Iterable[int], *, next_name: str | None = None) -> None:
         """Recheck membership and compute the successor once per classifier."""
         study = self.studies[index]
         self.active = study
@@ -245,6 +245,8 @@ class Execution:
                 if (future.unit, future.strategy) != (study.unit, study.strategy):
                     self.next_name += f" ({future.unit.describe().replace(' | ', ', ')}, {label(future.strategy)})"
             break
+        if next_name is not None:
+            self.next_name = next_name
         if not self.legacy_sink:
             self.event("START", f"Recovered: {len(self.seen)} | Pending: {study.total - len(self.seen)}")
 
