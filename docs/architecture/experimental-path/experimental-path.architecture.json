@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "186ca8eca96f1743011ee300d26445a9c29c4375"
+      "revision": "6ff9bd48493e98303438d3444cf78c6d86035b07"
     }
   },
   "layout": {
@@ -563,6 +563,25 @@
           "path": "utils/descriptor_summary.py",
           "line": 26,
           "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "ablation",
+      "type": "backend",
+      "label": "Results-only ablation",
+      "sublabel": "Independent analysis CLI",
+      "detail": "Discover saved results in directories or ZIP archives. Compare compatible observations within each dataset. Summarize shared designs across datasets without pooling runs or starting experiments.",
+      "sources": [
+        {
+          "path": "ablation.py",
+          "line": 11,
+          "end_line": 55
+        },
+        {
+          "path": "utils/ablation/runner.py",
+          "line": 97,
+          "end_line": 145
         }
       ]
     }
@@ -1219,6 +1238,42 @@
         }
       ],
       "detail": "A changed input list requires fresh report statistics. Verified plot pairs can survive when the source, settings and reconstructed sample match. A deferred check preserves the completed pair."
+    },
+    {
+      "from": "cache",
+      "to": "ablation",
+      "label": "Read saved results only",
+      "citations": [
+        {
+          "path": "utils/ablation/runner.py",
+          "line": 32,
+          "end_line": 56
+        },
+        {
+          "path": "utils/ablation/runner.py",
+          "line": 67,
+          "end_line": 82
+        }
+      ],
+      "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
+    },
+    {
+      "from": "config",
+      "to": "ablation",
+      "label": "Gate post-processing",
+      "citations": [
+        {
+          "path": "ablation.py",
+          "line": 11,
+          "end_line": 21
+        },
+        {
+          "path": "utils/ablation/configuration.py",
+          "line": 88,
+          "end_line": 96
+        }
+      ],
+      "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
     }
   ],
   "cards": [

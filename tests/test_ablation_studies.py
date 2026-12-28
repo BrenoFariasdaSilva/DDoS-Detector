@@ -112,3 +112,37 @@ def test_population_boundaries_and_independent_class_support() -> None:
     ]
     assert analyze(rows).tables["per_class"][0]["deltas"] == {"f1_score": 0.25}
     assert not analyze(rows, strict=True).tables["per_class"]
+
+
+def test_filtered_cross_dataset_cli(monkeypatch, tmp_path, capsys) -> None:
+    """Compare selected design contrasts once even when component output is disabled."""
+    import json
+    import ablation
+    from utils.ablation import runner
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "sources", lambda options: [(name, []) for name in ("d", "other")])
+    for_cli = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
+    monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(for_cli), []))
+    assert ablation.main(["--studies", "cross-dataset,per-class", "--metrics", "accuracy"]) == 0
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert len(reports) == 2
+    assert all(report["studies"] == {"cross_dataset": 1, "per_class": 0} for report in reports)
+
+
+def test_classifier_reference(monkeypatch, tmp_path) -> None:
+    """Resolve one display name without collapsing competing implementations."""
+    import pytest
+    from utils.ablation import runner
+    from utils.ablation.configuration import resolve
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text("ablation: {references: {classifier: M}}")
+    options = resolve(["--studies", "classifiers"])
+    rows = [sample(0.5), sample(0.75, model_name="A", model="Another")]
+    monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (rows, []))
+    pairs = runner.process("d", [], options).analysis.tables["classifiers"]
+    assert len(pairs) == 1 and pairs[0]["reference"] == rows[0].identity
+    rows.append(sample(0.625, model="Other"))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        runner.process("d", [], options)

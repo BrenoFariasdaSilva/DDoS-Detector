@@ -1,0 +1,233 @@
+"""Validated results-only CLI settings with explicit overrides of shared YAML."""
+
+import argparse
+import math
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .observations import SCORES
+from .readers import Limits
+from .statistics import Policy
+from .studies import STUDIES
+
+FILTERS = {
+    "classifiers": "model_name",
+    "classifier_types": "classifier_type",
+    "feature_sets": "feature_set",
+    "augmentation_ratios": "augmentation_ratio",
+    "hyperparameter_modes": "hyperparameter_mode",
+    "execution_modes": "execution_mode",
+    "runs": "experiment_run",
+    "metrics": "metrics",
+}
+SOURCES = {
+    "stacking_cache": ("cache",),
+    "stacking_results": ("consolidated",),
+    "feature_analysis": ("evaluation", "feature_summary", "selection_history"),
+    "hyperparameter_optimization": ("optimization", "trial"),
+    "data_augmentation": ("generation", "generator_history"),
+    "confusion_matrices": ("matrix", "normalized_matrix", "classification_report"),
+    "experiment_metadata": ("metadata", "context"),
+    "dashboard_events": ("plan", "event"),
+    "existing_statistics": ("derived",),
+    "xai": ("importance",),
+}
+DEFAULTS: dict[str, Any] = {
+    "enabled": True,
+    "after_workflow": False,
+    "discovery": dict(
+        dataset_paths=[],
+        exclude_datasets=[],
+        archives=[],
+        recursive=True,
+        stage_names=[],
+        include_partial_runs=True,
+        include_legacy_results=True,
+        prefer_cache_results=True,
+    ),
+    "filters": {k: [] for k in FILTERS},
+    "sources": dict.fromkeys(SOURCES, True),
+    "studies": dict.fromkeys(STUDIES, True),
+    "references": dict(
+        feature_set="Full Features", augmentation_ratio=0.0, hyperparameter_mode="default", classifier=None
+    ),
+    "statistics": dict(
+        confidence_level=0.95,
+        bootstrap_iterations=2000,
+        random_seed=42,
+        minimum_independent_sources=5,
+        multiple_testing_correction="holm",
+        symmetric=False,
+    ),
+    "source_units": {},
+    "matching": dict(strict=False, comparison_limit=500000),
+    "execution": dict(incremental=True, workers=1, progress=True),
+    "reporting": dict(
+        coverage=True,
+        missing_experiments=True,
+        excluded_comparisons=True,
+        conflicting_observations=True,
+        export_csv=True,
+        export_json=True,
+        export_latex=True,
+        export_markdown=True,
+        generate_plots=True,
+        plot_formats=["png", "svg"],
+    ),
+    "output": dict(directory="ablation"),
+    "limits": vars(Limits()),
+}
+
+
+def parser() -> argparse.ArgumentParser:
+    """Expose repeated paths, comma-separated numeric lists and literal classifier names."""
+    p = argparse.ArgumentParser(
+        description="Analyze persisted experimental results without training.",
+        argument_default=argparse.SUPPRESS,
+        allow_abbrev=False,
+    )
+    p.add_argument("--version", action="version", version="ablation 1")
+    p.add_argument("--config", type=Path)
+    p.add_argument("--after-workflow", action="store_true", help="Run only when the YAML post-processing flag is set")
+    p.add_argument("--dataset-root", type=Path)
+    for option, dest in (
+        ("dataset-path", "dataset_paths"),
+        ("exclude-dataset", "exclude_datasets"),
+        ("archive", "archives"),
+        ("classifier", "classifiers"),
+        ("feature-set", "feature_sets"),
+        ("classifier-type", "classifier_types"),
+        ("execution-mode", "execution_modes"),
+        ("hyperparameter-mode", "hyperparameter_modes"),
+    ):
+        p.add_argument("--" + option, dest=dest, action="append")
+    for option in ("runs", "metrics", "studies", "augmentation-ratios"):
+        p.add_argument("--" + option, action="append", metavar="VALUES", help="Comma-separated values")
+    for option in ("bootstrap-iterations", "random-seed", "workers", "comparison-limit"):
+        p.add_argument("--" + option, type=int)
+    p.add_argument("--confidence-level", type=float)
+    p.add_argument("--output-dir", dest="directory")
+    for flag, dest in (
+        ("recursive", "recursive"),
+        ("cross-dataset", "cross_dataset"),
+        ("incremental", "incremental"),
+        ("plots", "generate_plots"),
+        ("latex", "export_latex"),
+        ("strict-matching", "strict"),
+    ):
+        p.add_argument("--" + flag, dest=dest, action=argparse.BooleanOptionalAction)
+    partial = p.add_mutually_exclusive_group()
+    partial.add_argument("--include-partial-runs", dest="include_partial_runs", action="store_true")
+    partial.add_argument("--exclude-partial-runs", dest="include_partial_runs", action="store_false")
+    p.add_argument("--force", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    for option in (
+        "dry-run",
+        "coverage-only",
+        "missing-only",
+        "list-datasets",
+        "list-studies",
+        "list-classifiers",
+        "list-metrics",
+    ):
+        mode.add_argument("--" + option, dest="mode", action="store_const", const=option)
+    verbosity = p.add_mutually_exclusive_group()
+    for flag in ("verbose", "quiet"):
+        verbosity.add_argument("--" + flag, action="store_true")
+    return p
+
+
+def _merge(defaults: dict, supplied: dict) -> dict:
+    if not isinstance(supplied, dict) or set(supplied) - set(defaults):
+        raise ValueError("Unknown or malformed ablation settings")
+    merged = {}
+    for key, default in defaults.items():
+        value = supplied.get(key, default)
+        if isinstance(default, dict) and default:
+            value = _merge(default, value)
+        elif (
+            default is not None
+            and type(value) is not type(default)
+            and not (isinstance(default, float) and type(value) is int)
+        ):
+            raise ValueError(f"Invalid setting {key}")
+        merged[key] = value
+    return merged
+
+
+def resolve(argv: list[str] | None = None) -> argparse.Namespace:
+    """Apply explicit command-line selections after loading only relevant YAML fields."""
+    args = vars(parser().parse_args(argv))
+    explicit_config = "config" in args
+    path = args.pop("config", Path("config.yaml"))
+    shared = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() or explicit_config else {}
+    if not isinstance(shared, dict) or not all(isinstance(shared.get(k, {}), dict) for k in ("paths", "stacking")):
+        raise ValueError("Expected a YAML mapping")
+    config = _merge(DEFAULTS, shared.get("ablation", {}))
+    if "dataset_root" in args:
+        config["discovery"].update(dataset_paths=[], archives=[])
+    if "archives" in args or "dataset_paths" in args:
+        config["discovery"].update(dataset_paths=[], archives=[])
+    for key in ("metrics", "studies", "runs", "augmentation_ratios"):
+        if key in args:
+            values = [v.strip() for group in args[key] for v in group.split(",")]
+            args[key] = [v.replace("-", "_") for v in values] if key in ("metrics", "studies") else values
+    if "studies" in args:
+        choices = args.pop("studies")
+        if set(choices) - set(STUDIES):
+            raise ValueError("Unknown study")
+        config["studies"] = {key: key in choices for key in STUDIES}
+    if "cross_dataset" in args:
+        config["studies"]["cross_dataset"] = args.pop("cross_dataset")
+    sections = [
+        config[key] for key in ("filters", "discovery", "statistics", "execution", "output", "matching", "reporting")
+    ]
+    for section in sections:
+        if isinstance(section, dict):
+            for name in section.keys() & args.keys():
+                section[name] = args.pop(name)
+    settings = {key: value for section in sections for key, value in section.items()}
+    settings.update(args)
+    for key in ("quiet", "verbose", "force", "after_workflow"):
+        settings.setdefault(key, False)
+    settings.update(config=config, mode=args.get("mode", "analyze"), enabled=config["enabled"])
+    paths = shared.get("paths", {})
+    if paths.get("datasets_dir") and not isinstance(paths["datasets_dir"], str):
+        raise ValueError("Invalid dataset root")
+    settings.setdefault("dataset_root", Path(paths.get("datasets_dir") or "Datasets"))
+    for section, key in (("stacking", "results_dir"), ("paths", "output_dir"), ("paths", "data_augmentation_dir")):
+        if name := shared.get(section, {}).get(key):
+            settings["stage_names"] = [*settings["stage_names"], str(name)]
+    for key in (*FILTERS, "dataset_paths", "archives", "exclude_datasets", "stage_names", "plot_formats"):
+        allowed = (str, float, int) if key in ("runs", "augmentation_ratios") else (str,)
+        if any(type(v) not in allowed or not str(v).strip() for v in settings[key]):
+            raise ValueError(f"Invalid {key}")
+    settings["runs"] = [int(str(v)) for v in settings["runs"]]
+    ratios = settings["augmentation_ratios"] = [float(v) for v in settings["augmentation_ratios"]]
+    if any(n <= 0 for n in settings["runs"]) or any(not math.isfinite(v) or v < 0 for v in ratios):
+        raise ValueError("Invalid run or augmentation ratio")
+    if set(settings["metrics"]) - set(SCORES) or set(settings["plot_formats"]) - {"png", "svg"}:
+        raise ValueError("Unknown metric or plot format")
+    if settings["workers"] < 1 or settings["comparison_limit"] < 1 or settings["multiple_testing_correction"] != "holm":
+        raise ValueError("Invalid execution or inference policy")
+    if not settings["directory"].strip() or not any(config["studies"].values()):
+        raise ValueError("Select an output directory and at least one study")
+    if not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in config["source_units"].items()):
+        raise ValueError("Invalid independent source declarations")
+    refs = config["references"]
+    ratio = refs["augmentation_ratio"]
+    if not math.isfinite(ratio) or ratio < 0:
+        raise ValueError("Invalid augmentation reference")
+    if refs["classifier"] is not None and not isinstance(refs["classifier"], str):
+        raise ValueError("Invalid classifier reference")
+    settings["policy"] = Policy(
+        settings["confidence_level"],
+        settings["bootstrap_iterations"],
+        settings["minimum_independent_sources"],
+        settings["random_seed"],
+        settings["symmetric"],
+    )
+    settings["bounds"] = Limits(**config["limits"])
+    return argparse.Namespace(**settings)

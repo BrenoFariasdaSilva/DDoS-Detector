@@ -1106,3 +1106,104 @@ dataset_descriptor:
       - "./Datasets/UGR-16/uniq/"
     UNSW-NB15-Dataset:
       - "./Datasets/UNSW-NB15-Dataset/Converted/"
+
+# Results-only analysis. Explicit CLI options override these settings and built-in defaults.
+# Empty paths and filters select all available evidence.
+# after_workflow enables analysis when invoked with --after-workflow after a successful workflow.
+# Declare source_units only for independently collected validation populations.
+ablation:
+  enabled: true
+  after_workflow: false
+  discovery:
+    dataset_paths: []
+    exclude_datasets: []
+    archives: []
+    recursive: true
+    stage_names: []
+    include_partial_runs: true
+    include_legacy_results: true
+    prefer_cache_results: true
+  filters:
+    classifiers: []
+    classifier_types: []
+    feature_sets: []
+    augmentation_ratios: []
+    hyperparameter_modes: []
+    execution_modes: []
+    runs: []
+    metrics: []
+  sources:
+    stacking_cache: true
+    stacking_results: true
+    feature_analysis: true
+    hyperparameter_optimization: true
+    data_augmentation: true
+    confusion_matrices: true
+    experiment_metadata: true
+    dashboard_events: true
+    existing_statistics: true
+    xai: true
+  studies:
+    feature_selection: true
+    feature_extraction: true
+    augmentation: true
+    augmentation_ratios: true
+    augmentation_methods: true
+    hyperparameters: true
+    classifiers: true
+    stacking: true
+    ensemble_composition: true
+    feature_groups: true
+    deep_learning: true
+    interactions: true
+    computational_efficiency: true
+    stability: true
+    per_class: true
+    cross_dataset: true
+    optimization_convergence: true
+    generator_convergence: true
+    feature_reduction: true
+    pareto: true
+    pipeline_components: true
+    xai_agreement: true
+  references:
+    feature_set: Full Features
+    augmentation_ratio: 0.0
+    hyperparameter_mode: default
+    classifier: null
+  statistics:
+    confidence_level: 0.95
+    bootstrap_iterations: 2000
+    random_seed: 42
+    minimum_independent_sources: 5
+    multiple_testing_correction: holm
+    symmetric: false
+  source_units: {}
+  matching:
+    strict: false
+    comparison_limit: 500000
+  execution:
+    incremental: true
+    workers: 1
+    progress: true
+  reporting:
+    coverage: true
+    missing_experiments: true
+    excluded_comparisons: true
+    conflicting_observations: true
+    export_csv: true
+    export_json: true
+    export_latex: true
+    export_markdown: true
+    generate_plots: true
+    plot_formats:
+    - png
+    - svg
+  output:
+    directory: ablation
+  limits:
+    member_bytes: 33554432
+    archive_bytes: 536870912
+    members: 50000
+    rows: 100000
+    cells: 2000000

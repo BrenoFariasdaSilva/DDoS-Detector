@@ -1,0 +1,90 @@
+"""Check CLI and shared YAML resolution without invoking training entry points."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+import ablation
+from utils.ablation.configuration import resolve
+
+
+def test_precedence_and_selection(tmp_path: Path) -> None:
+    """Override only explicit settings, including Boolean and repeated arguments."""
+    config = tmp_path / "custom.yml"
+    config.write_text("ablation:\n  filters: {runs: [7], classifiers: [Custom]}\n  matching: {strict: true}\n")
+    settings = resolve(
+        [
+            "--config",
+            str(config),
+            "--runs",
+            "2,41",
+            "--augmentation-ratios",
+            "0,.32",
+            "--dataset-path",
+            "one",
+            "--dataset-path",
+            "two",
+            "--no-plots",
+            "--studies",
+            "per-class",
+        ]
+    )
+    assert settings.runs == [2, 41] and settings.augmentation_ratios == [0.0, 0.32]
+    assert settings.dataset_paths == ["one", "two"] and settings.classifiers == ["Custom"]
+    assert settings.strict and not settings.generate_plots
+    assert [k for k, v in settings.config["studies"].items() if v] == ["per_class"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--runs", "0"],
+        ["--augmentation-ratios", "nan"],
+        ["--studies", "bad"],
+        ["--workers", "0"],
+        ["--confidence-level", "1"],
+    ],
+)
+def test_invalid_arguments(args, tmp_path: Path, monkeypatch) -> None:
+    """Reject invalid scientific and execution controls."""
+    monkeypatch.chdir(tmp_path)
+    assert ablation.main(args) == 2
+
+
+def test_default_and_explicit_roots(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Discover all available roots and honor narrower user input without runtime imports."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("one", "second site"):
+        stage = Path("Datasets") / name / "Stacking"
+        stage.mkdir(parents=True)
+        (stage / "example_Results.csv").write_text(
+            "model_name,feature_set,execution_mode,accuracy\ncustom,all,combined_files,0.5\n"
+        )
+    assert ablation.main(["--dry-run"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 2
+    assert ablation.main(["--dataset-path", "Datasets/second site"]) == 0
+    assert json.loads(capsys.readouterr().out)["observations"] == 1
+    assert not list(tmp_path.rglob("ablation"))
+    source = Path(ablation.__file__).parent
+    script = f"""import sys
+sys.path.insert(0,{str(source)!r})
+from ablation import main
+assert main(['--list-classifiers'])==0
+assert not set(sys.modules).intersection({{'main','stacking','wgangp','torch','tensorflow'}})
+"""
+    subprocess.run([sys.executable, "-W", "error", "-c", script], check=True, capture_output=True)
+
+
+def test_success_hook_is_opt_in(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Gate explicit post-processing without importing a recovery-sensitive entry point."""
+    monkeypatch.chdir(tmp_path)
+    args = ["--after-workflow", "--list-studies"]
+    assert ablation.main(args) == 0 and not capsys.readouterr().out
+    path = tmp_path / "config.yaml"
+    path.write_text("ablation: {after_workflow: false}")
+    assert ablation.main(args) == 0 and not capsys.readouterr().out
+    path.write_text("ablation: {after_workflow: true}")
+    assert ablation.main(args) == 0 and "augmentation" in capsys.readouterr().out
