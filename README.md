@@ -557,7 +557,8 @@ contribute to admission. Allow extra headroom for native allocations and tempora
 
 Random Forest and Extra Trees use threaded fitting up to the number of trees.
 Prediction accumulates probabilities serially to keep tree order stable. XGBoost
-receives its lease through `n_jobs`. Other classical models run with one slot,
+receives its lease through `n_jobs`. Managed execution rejects `gblinear` grids because
+their default shotgun updater is nondeterministic. Other classical models run with one slot,
 including LightGBM, KNN and Gradient Boosting. Managed mode disables auxiliary
 prediction and stage pools. Neural studies run exclusively and require one Torch
 thread and no data loader subprocesses. Explicit GPU backends and ThunderSVM

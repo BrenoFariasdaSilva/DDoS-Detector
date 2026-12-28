@@ -45,6 +45,8 @@ def _request(name, model, grid, controls, jobs, size, rows, classes):
         raise ValueError("ThunderSVM cannot verify classifier CPU limits; use legacy sequential HPO")
     for choice in grid:
         effective = params | choice
+        if name == "XGBoost" and effective.get("booster") == "gblinear":
+            raise ValueError("Managed XGBoost excludes gblinear because its shotgun updater is nondeterministic")
         if any(effective.get(key) is not None for key in ("nthread", "num_threads", "nthreads", "num_thread")):
             raise ValueError(f"{name}: conflicting native thread override")
         if any(
@@ -210,7 +212,7 @@ def _resident(states, requests):
         if state.process:
             try:
                 private = psutil.Process(state.process.pid).memory_full_info().uss // _MIB
-                total += min(private, requests[name].memory(state.slots))
+                total += min(private, requests[name].private_mb)
             except (psutil.Error, AttributeError, NotImplementedError):
                 continue
     return total

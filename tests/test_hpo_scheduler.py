@@ -189,3 +189,19 @@ def test_memory_refusal_before_staging(scope):
     with pytest.raises(RuntimeError, match="memory pressure"):
         scope.run()
     assert not scope.processes and not any(p.exists() for p in scope.paths)
+
+
+def test_unverified_booster_refused_before_admission():
+    """The default parallel linear updater can vary across schedules despite a fixed seed."""
+    from xgboost import XGBClassifier
+
+    with pytest.raises(ValueError, match="shotgun"):
+        scheduler._request("XGBoost", XGBClassifier(random_state=42), [{"booster": "gblinear"}], {}, -1, 1, 128, 3)
+
+
+def test_resident_credit_excludes_returned_slots(monkeypatch):
+    """Retained scratch after a large fit must not fund another grant."""
+    memory = SimpleNamespace(uss=160 * 1024**2)
+    monkeypatch.setattr(scheduler.psutil, "Process", lambda pid: SimpleNamespace(memory_full_info=lambda: memory))
+    paused = SimpleNamespace(process=SimpleNamespace(pid=1), slots=6)
+    assert scheduler._resident({"A": paused}, {"A": Request(-1, 8, 100, 10)}) == 100
