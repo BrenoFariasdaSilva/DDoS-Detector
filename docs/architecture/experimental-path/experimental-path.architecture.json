@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "28c5b947da1489b686a3dd704900600607c9d1b3"
+      "revision": "1b49ad2f81d08da98b59765f7d69859f7242afef"
     }
   },
   "layout": {
@@ -571,17 +571,17 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Discover saved results in directories or ZIP archives. Reconcile duplicate rows and compare compatible observations. Report coverage and missing evidence without starting experiments.",
+      "detail": "Discover saved results in directories or ZIP archives. Compare compatible observations within each dataset. Summarize shared designs across datasets without pooling runs or starting experiments.",
       "sources": [
         {
           "path": "ablation.py",
           "line": 12,
-          "end_line": 51
+          "end_line": 56
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 65,
-          "end_line": 111
+          "line": 97,
+          "end_line": 145
         }
       ]
     }
@@ -1246,13 +1246,13 @@
       "citations": [
         {
           "path": "utils/ablation/runner.py",
-          "line": 30,
-          "end_line": 54
+          "line": 32,
+          "end_line": 56
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 65,
-          "end_line": 80
+          "line": 67,
+          "end_line": 82
         }
       ],
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
@@ -1269,8 +1269,8 @@
         },
         {
           "path": "ablation.py",
-          "line": 66,
-          "end_line": 78
+          "line": 70,
+          "end_line": 82
         }
       ],
       "detail": "After a successful return, run analysis only when after_workflow is enabled. A failed analysis returns exit status 2. Standalone execution requires no baseline run."
