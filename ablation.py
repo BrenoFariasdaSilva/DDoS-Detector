@@ -13,6 +13,7 @@ import yaml
 def execute(options: Namespace) -> int:
     """Run selected studies or inspect available datasets and measured dimensions."""
     from utils.ablation.observations import SCORES
+    from utils.ablation.reporting import publish
     from utils.ablation.runner import combine, process, sources
     from utils.ablation.studies import STUDIES
 
@@ -29,7 +30,7 @@ def execute(options: Namespace) -> int:
             print(dataset, len(artifacts), "candidate files")
             continue
         reports.append(process(dataset, artifacts, options))
-    combine(reports)
+    publish(reports, combine(reports), options)
     for report in reports:
         dataset = report.dataset
         if options.mode == "list-metrics":

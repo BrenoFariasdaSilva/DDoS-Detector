@@ -140,6 +140,7 @@ def summarize(
     relative: dict[str, list[float]] = defaultdict(list)
     units: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     metadata: dict[str, Record] = {}
+    pairs: dict[str, list[Record]] = defaultdict(list)
     seen = set()
     for edge in edges:
         left, right = (observations[edge[k]].row for k in ("reference", "candidate"))
@@ -170,7 +171,11 @@ def summarize(
             baseline = class_scores(left).get(edge["label"]) if "label" in edge else left.get(name)
             if baseline:
                 relative[key].append(100 * value / baseline)
+            pairs[key].append(dict(reference=edge["reference"], candidate=edge["candidate"], run=edge["run"]))
             metadata[key] = dict(
+                pairs=pairs[key],
+                model_name=left["model_name"],
+                unit="seconds" if timing else "native score",
                 dataset=dataset,
                 design=design,
                 factor=edge["factor"],
