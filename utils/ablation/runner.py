@@ -9,7 +9,7 @@ from pathlib import Path
 from .archives import read_archive
 from .configuration import FILTERS, SOURCES
 from .coverage import inventory
-from .discovery import STAGES, discover
+from .discovery import Inventory, STAGES, discover
 from .effects import Record
 from .matching import level
 from .matrices import enrich
@@ -29,8 +29,8 @@ class DatasetReport:
     components: list[Record]
 
 
-def sources(options: Namespace) -> Iterator[tuple[str, list[Artifact]]]:
-    """Load one directory at a time and retain dataset boundaries inside archives."""
+def inputs(options: Namespace) -> Inventory:
+    """Resolve the selected result inventory without opening source files."""
     roots = list(map(Path, options.dataset_paths))
     if not roots and not options.archives:
         roots = [options.dataset_root]
@@ -40,6 +40,12 @@ def sources(options: Namespace) -> Iterator[tuple[str, list[Artifact]]]:
     found = discover(roots, exclude=excluded, recursive=options.recursive, stage_names=options.stage_names)
     if found.errors:
         raise ValueError(" | ".join(found.errors))
+    return found
+
+
+def sources(options: Namespace) -> Iterator[tuple[str, list[Artifact]]]:
+    """Load one directory at a time and retain dataset boundaries inside archives."""
+    found = inputs(options)
     stages = STAGES.union(name.casefold() for name in options.stage_names)
     preview = options.mode in ("dry-run", "list-datasets")
     for root, paths in found.datasets.items():

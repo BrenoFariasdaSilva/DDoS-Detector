@@ -1,6 +1,8 @@
 """Build traceable, complete report snapshots separately from experiment storage."""
 
 from argparse import Namespace
+from collections.abc import Callable
+from contextlib import ExitStack
 from hashlib import sha256
 from itertools import chain
 import json
@@ -115,36 +117,48 @@ def _safe_root(folder: Path) -> None:
             raise ValueError("Unrecognized publication pointer")
 
 
-def _publish(folder: Path, tables: dict[str, list[Record]], options: Namespace) -> Record:
-    """Expose immutable files through one atomic pointer, leaving previous versions readable."""
+def _stage(
+    stack: ExitStack,
+    staged: dict[Path, Path],
+    folder: Path,
+    tables: dict[str, list[Record]],
+    options: Namespace,
+    refresh: Record,
+) -> Record:
+    """Prepare immutable exports without replacing a readable version."""
     snapshots = folder / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     version = uuid4().hex
-    with tempfile.TemporaryDirectory(dir=snapshots) as temporary:
-        stage = Path(temporary)
-        index = {name: write_table(stage, name, rows, options.config["reporting"]) for name, rows in tables.items()}
-        for latex, enabled in ((False, options.export_markdown), (True, options.export_latex)):
-            if enabled:
-                publication(stage, tables, latex)
-        figures = []
-        if options.generate_plots and options.plot_formats:
-            from .render import render
+    stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=snapshots)))
+    index = {name: write_table(stage, name, rows, options.config["reporting"]) for name, rows in tables.items()}
+    for latex, enabled in ((False, options.export_markdown), (True, options.export_latex)):
+        if enabled:
+            publication(stage, tables, latex)
+    figures = []
+    if options.generate_plots and options.plot_formats:
+        from .render import render
 
-            figures = render(stage, tables, options.plot_formats)
-        files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir())}
-        manifest = dict(
-            schema=SCHEMA,
-            snapshot=version,
-            tables=index,
-            files=files,
-            figures=figures,
-            limitations=LIMITATIONS,
-            datasets=tables["Datasets"],
-            settings=options.config,
-        )
-        (stage / "manifest.json").write_text(encode(manifest) + "\n", encoding="utf-8")
-        stage.rename(snapshots / version)
-    pointer = dict(schema=SCHEMA, snapshot=version, digest=token(manifest))
+        figures = render(stage, tables, options.plot_formats)
+    files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir())}
+    manifest = dict(
+        schema=SCHEMA,
+        snapshot=version,
+        tables=index,
+        files=files,
+        figures=figures,
+        limitations=LIMITATIONS,
+        datasets=tables["Datasets"],
+        settings=options.config,
+        refresh=refresh,
+    )
+    (stage / "manifest.json").write_text(encode(manifest) + "\n", encoding="utf-8")
+    staged[stage] = snapshots / version
+    return dict(schema=SCHEMA, snapshot=version, digest=token(manifest))
+
+
+def promote(folder: Path, pointer: Record) -> None:
+    """Commit one complete publication with an atomic pointer replacement."""
+    version = pointer["snapshot"]
     temp = folder / f".{version}.tmp"
     with temp.open("x", encoding="utf-8") as stream:
         stream.write(encode(pointer) + "\n")
@@ -152,41 +166,66 @@ def _publish(folder: Path, tables: dict[str, list[Record]], options: Namespace) 
         os.replace(temp, folder / "current.json")
     finally:
         temp.unlink(missing_ok=True)
-    return pointer
 
 
-def publish(reports: list[DatasetReport], shared: list[Record], options: Namespace) -> None:
-    """Publish selected per-source results, then an optional joint inventory and analysis."""
-    if not reports or options.mode != "analyze":
-        return
-    combined = len(reports) > 1 and options.config["studies"]["cross_dataset"]
-    roots = [destination(r.dataset, options) for r in reports]
+def destinations(datasets: list[str], options: Namespace) -> list[Path]:
+    """Validate disjoint publication roots before locking or writing."""
+    combined = len(datasets) > 1 and options.config["studies"]["cross_dataset"]
+    roots = [destination(dataset, options) for dataset in datasets]
     if combined:
         roots.append(destination(None, options))
     if len({path.resolve() for path in roots}) != len(roots):
         raise ValueError("Overlapping dataset and combined report paths. Specify --output-dir.")
     for root in roots:
         _safe_root(root)
+    return roots
+
+
+def publish(
+    reports: list[DatasetReport],
+    shared: list[Record],
+    options: Namespace,
+    *,
+    refresh: Record | None = None,
+    summaries: list[Record] | None = None,
+    verify: Callable[[], None] | None = None,
+) -> None:
+    """Stage all exports and verify inputs before advancing any publication pointer."""
+    if not reports or options.mode != "analyze":
+        return
+    roots = destinations([r.dataset for r in reports], options)
+    pending = {}
+    staged: dict[Path, Path] = {}
+    by_dataset = {s["dataset"]: s for s in summaries or []}
     summary = build(reports, shared, options)
-    for report, root, entry in zip(reports, roots[: len(reports)], summary["Datasets"], strict=True):
-        tables = _data(report, options)
-        for name in ("Datasets", "Effects"):
-            tables[name] = [row for row in summary[name] if row["dataset"] == report.dataset]
-        entry["publication"] = _publish(root, tables, options)
-    if combined:
-        for name in (
-            "Source_Files",
-            "Study_Availability",
-            "Experimental_Dimensions",
-            "Run_Coverage",
-            "Missing_Experiments",
-        ):
-            if (
-                name == "Run_Coverage"
-                and not options.coverage
-                or name == "Missing_Experiments"
-                and not options.missing_experiments
+    with ExitStack() as stack:
+        for report, root, entry in zip(reports, roots[: len(reports)], summary["Datasets"], strict=True):
+            tables = _data(report, options)
+            for name in ("Datasets", "Effects"):
+                tables[name] = [row for row in summary[name] if row["dataset"] == report.dataset]
+            entry["publication"] = pending[root] = _stage(
+                stack, staged, root, tables, options, dict(refresh or {}, summary=by_dataset.get(report.dataset))
+            )
+        if len(roots) > len(reports):
+            for name in (
+                "Source_Files",
+                "Study_Availability",
+                "Experimental_Dimensions",
+                "Run_Coverage",
+                "Missing_Experiments",
             ):
-                continue
-            summary[name] = [dict(row, dataset=r.dataset) for r in reports for row in r.coverage[name]]
-        _publish(roots[-1], summary, options)
+                if (
+                    name == "Run_Coverage"
+                    and not options.coverage
+                    or name == "Missing_Experiments"
+                    and not options.missing_experiments
+                ):
+                    continue
+                summary[name] = [dict(row, dataset=r.dataset) for r in reports for row in r.coverage[name]]
+            pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, refresh or {})
+        if verify:
+            verify()
+        for stage, final in staged.items():
+            stage.rename(final)
+    for root, pointer in pending.items():
+        promote(root, pointer)

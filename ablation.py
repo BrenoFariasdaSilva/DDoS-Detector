@@ -13,14 +13,26 @@ import yaml
 def execute(options: Namespace) -> int:
     """Run selected studies or inspect available datasets and measured dimensions."""
     from utils.ablation.observations import SCORES
-    from utils.ablation.reporting import publish
-    from utils.ablation.runner import combine, process, sources
+    from utils.ablation.runner import process, sources
     from utils.ablation.studies import STUDIES
 
     if not options.enabled or (options.after_workflow and not options.config["after_workflow"]):
         return 0
     if options.mode == "list-studies":
         print(*STUDIES, sep="\n")
+        return 0
+    if options.mode == "analyze":
+        from utils.ablation.incremental import refresh
+
+        summaries = refresh(options)
+        for summary in summaries:
+            availability = summary.pop("availability")
+            if not options.quiet:
+                print(json.dumps(summary))
+            if options.verbose:
+                print(json.dumps(availability), file=sys.stderr)
+        if not summaries and not options.quiet:
+            print("No result artifacts found.")
         return 0
     reports = []
     found = False
@@ -30,7 +42,6 @@ def execute(options: Namespace) -> int:
             print(dataset, len(artifacts), "candidate files")
             continue
         reports.append(process(dataset, artifacts, options))
-    publish(reports, combine(reports), options)
     for report in reports:
         dataset = report.dataset
         if options.mode == "list-metrics":
@@ -41,16 +52,6 @@ def execute(options: Namespace) -> int:
             print(json.dumps(report.coverage["Run_Coverage"]))
         elif options.mode == "missing-only":
             print(json.dumps(report.coverage["Missing_Experiments"]))
-        elif not options.quiet:
-            print(
-                json.dumps(
-                    dict(
-                        dataset=dataset,
-                        observations=len(report.results),
-                        studies={k: len(v) for k, v in report.analysis.tables.items()},
-                    )
-                )
-            )
         if options.verbose:
             print(json.dumps(report.analysis.availability), file=sys.stderr)
     if not found and not options.quiet:

@@ -121,6 +121,7 @@ def test_filtered_cross_dataset_cli(monkeypatch, tmp_path, capsys) -> None:
     from utils.ablation import runner
 
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "Datasets").mkdir()
     monkeypatch.setattr(runner, "sources", lambda options: [(name, []) for name in ("d", "other")])
     for_cli = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
     monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(for_cli), []))
@@ -155,6 +156,7 @@ def test_cross_dataset_only_exports(tmp_path, monkeypatch) -> None:
     from utils.ablation import runner
 
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "Datasets").mkdir()
     monkeypatch.setattr(runner, "sources", lambda options: [(name, []) for name in ("d", "other")])
     rows = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
     monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(rows), []))
