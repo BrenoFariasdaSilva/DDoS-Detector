@@ -83,3 +83,23 @@ def test_timing_conflict_keeps_agreed_scores() -> None:
     assert issues[0].status == "conflict"
     assert rows[0].row["accuracy"] == 0.8
     assert rows[0].row["elapsed_time_s"] is None
+
+
+def test_scientific_context_prevents_cross_population_enrichment() -> None:
+    """Never borrow missing scores from differently encoded or partitioned observations."""
+    for changes in ({"label_mapping": {"0": "b"}}, {"train_indices_sha256": "c"}, {"hyperparameters_enabled": True}):
+        rows, audit = reconcile([sample(), sample(macro_f1_score=0.4, **changes)])
+        assert len(rows) == 2 and not audit
+        assert {item.row["macro_f1_score"] for item in rows} == {None, 0.4}
+    rows, audit = reconcile([sample(hyperparameters_enabled=True, hyperparameter_mode="Default Hyperparameters")])
+    assert not rows and audit[0].status == "invalid"
+
+
+def test_weighted_stage_aliases_do_not_borrow_validation_scores() -> None:
+    """Use the held-out weighted metric names emitted by the feature tools."""
+    for tool in ("PCA", "RFE", "Genetic Algorithm", "Extra Trees", "unverified"):
+        stage = sample(tool=tool, test_f1_score=0.6, test_precision=0.7, test_recall=0.8, cv_f1_score=0.95)
+        results, _ = reconcile([replace(stage, kind="evaluation")])
+        row = results[0].row
+        metrics = row["weighted_f1_score"], row["weighted_precision"], row["weighted_recall"]
+        assert metrics == ((0.6, 0.7, 0.8) if tool != "unverified" else (None, None, None))

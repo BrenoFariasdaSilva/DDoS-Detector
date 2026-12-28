@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 from pathlib import Path
 
+from utils.stacking.cache_schema import parse_cache_flag
 from utils.stacking.statistics_analysis import METRICS, metric_value, text
 from utils.stacking.statistics_cache import parse_logical_run_filename
 from utils.stacking.statistics_identity import observation_variant, token
@@ -30,6 +31,15 @@ CONTEXT = (
     "test_indices_sha256",
     "test_population_sha256",
     "dataset_sha256",
+    "label_mapping",
+    "class_label_mapping",
+    "classes",
+    "feature_selection_enabled",
+    "hyperparameters_enabled",
+    "data_augmentation_enabled",
+    "split_id",
+    "test_partition_id",
+    "train_partition_id",
     "seed",
     "random_state",
     "augmentation_method",
@@ -107,12 +117,15 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
             if not count.is_integer() or count <= 0:
                 raise ValueError(f"Invalid {name}")
             row[name] = int(count)
+    weighted_test = stage and raw.get("tool") in ("PCA", "RFE", "Genetic Algorithm", "Extra Trees")
     for metric in SCORES:
         value = raw.get(metric)
         if not text(value) and metric in ALIASES and not stage:
             value = raw.get(ALIASES[metric])
         if stage and not text(value):
             value = raw.get("test_" + metric)
+        if weighted_test and not text(value) and metric in ALIASES:
+            value = raw.get("test_" + ALIASES[metric])
         row[metric] = metric_value({metric: value}, metric)
     attacks = _parse(raw.get("attack_types_combined"))
     scope = json.dumps(sorted(map(str, attacks))) if isinstance(attacks, list) else text(attacks)
@@ -125,6 +138,21 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
         ratio = str(amount)
     mode = text(raw.get("hyperparameter_mode"))
     hp = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(mode, mode)
+    for flag in ("feature_selection_enabled", "hyperparameters_enabled", "data_augmentation_enabled"):
+        if text(row.get(flag)):
+            row[flag] = parse_cache_flag(row[flag])
+            if row[flag] is None:
+                raise ValueError(f"Invalid {flag}")
+        else:
+            row[flag] = None
+    enabled = row["hyperparameters_enabled"]
+    if enabled is not None and hp in ("default", "optimized") and enabled != (hp == "optimized"):
+        raise ValueError("Hyperparameter mode contradicts flag")
+    augmented = row["data_augmentation_enabled"]
+    if augmented is not None and ratio and augmented != (float(ratio) > 0):
+        raise ValueError("Augmentation ratio contradicts flag")
+    if row["feature_selection_enabled"] and row.get("feature_set") == "Full Features":
+        raise ValueError("Full feature set contradicts selection flag")
     identity = [
         text(row.get("execution_mode")),
         text(row.get("data_source")),
@@ -142,6 +170,7 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
     scores = raw.get("per_class_f1_scores")
     row["per_class_f1_scores"] = _parse(scores) if text(scores) else None
     context = {name: row.get(name) for name in CONTEXT}
+    context.update({k: v for k, v in row.items() if k.endswith(("_sha256", "_hash"))})
     if stage:
         context.update(tool=row.get("tool"), timestamp=row.get("timestamp"), source=filename)
     if row["experiment_run"] is None:
