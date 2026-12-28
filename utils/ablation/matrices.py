@@ -1,5 +1,6 @@
 """Enrich an exact observed result from its linked, ordered raw confusion counts."""
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable
 from math import isclose
@@ -46,6 +47,35 @@ def derive(matrix: Artifact, labels: list[str], total: int) -> Record:
     return metrics
 
 
+def _check_labels(row: Record, mapping: Record, labels: list[str]) -> None:
+    """Reject contradictory membership, order or encoded identities before enrichment."""
+    for key in ("attack_types_combined", "classes", "class_label_mapping", "label_mapping"):
+        value = row.get(key)
+        if value is None or value == "":
+            continue
+        if isinstance(value, str):
+            value = json.loads(value)
+        if isinstance(value, dict):
+            value = [value[str(i)] for i in range(len(value))]
+        if not isinstance(value, list) or sorted(map(str, value)) != sorted(labels):
+            raise ValueError(f"Conflicting class evidence in {key}")
+        if key != "attack_types_combined" and list(map(str, value)) != labels:
+            raise ValueError(f"Conflicting class order in {key}")
+    if "classification_report_order" in mapping and list(map(str, mapping["classification_report_order"])) != labels:
+        raise ValueError("Conflicting classification report order")
+    if "encoded_to_class" in mapping:
+        entries = mapping["encoded_to_class"]
+        if not isinstance(entries, list) or len(entries) != len(labels):
+            raise ValueError("Incomplete encoded mapping")
+        for index, entry in enumerate(entries):
+            if (
+                type(entry["encoded_label"]) is not int
+                or entry["encoded_label"] != index
+                or str(entry["class_label"]) != labels[index]
+            ):
+                raise ValueError("Conflicting encoded mapping")
+
+
 def enrich(results: list[Result], artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]:
     """Only enrich groups with colocated identity, mapping and raw counts. Preserve originals."""
     groups: dict[tuple[str, Path], dict[str, Artifact]] = defaultdict(dict)
@@ -86,6 +116,7 @@ def enrich(results: list[Result], artifacts: Iterable[Artifact]) -> tuple[list[R
             labels = mapping.records[0][1]["confusion_matrix_order"]
             if not isinstance(labels, list):
                 raise ValueError("Missing ordered labels")
+            _check_labels(observed.row, mapping.records[0][1], list(map(str, labels)))
             metrics = derive(matrix, list(map(str, labels)), observed.row["n_samples_test"])
             row = dict(observed.row)
             added = []
@@ -101,6 +132,6 @@ def enrich(results: list[Result], artifacts: Iterable[Artifact]) -> tuple[list[R
                     raise ValueError(f"Conflicting {key}")
             row["derived_metrics"] = added
             index[identity] = Result(identity, row, observed.origins + sources)
-        except (KeyError, TypeError, ValueError, OverflowError) as error:
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
             audit.append(Audit(identity, "unverified_matrix", sources, str(error)))
     return list(index.values()), audit

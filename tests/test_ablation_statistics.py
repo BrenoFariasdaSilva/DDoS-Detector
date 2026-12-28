@@ -62,6 +62,18 @@ def test_verified_matrix() -> None:
     enriched, issues = enrich(results, [counts, meta, mapping])
     assert not issues and enriched[0].row["accuracy"] == 0.75
     assert results[0].row["accuracy"] is None
+    for mismatch in ({"classes": ["cat", "dog"]}, {"attack_types_combined": '["cat","dog"]'}):
+        row.update(mismatch)
+        incompatible, _ = reconcile([Artifact("site", "results.csv", "consolidated", "results", ((1, row),))])
+        unchanged, rejected = enrich(incompatible, [counts, meta, mapping])
+        assert unchanged == incompatible and rejected[0].status == "unverified_matrix"
+        row.pop(next(iter(mismatch)))
+    mapping.records[0][1]["encoded_to_class"] = [
+        {"encoded_label": 0, "class_label": "b"},
+        {"encoded_label": 1, "class_label": "a"},
+    ]
+    assert enrich(results, [counts, meta, mapping])[1][0].reason == "Conflicting encoded mapping"
+    del mapping.records[0][1]["encoded_to_class"]
     row["experiment_id"] = "other"
     assert enrich(results, [counts, meta, mapping])[1][0].status == "unverified_matrix"
 
