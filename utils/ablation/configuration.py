@@ -71,6 +71,7 @@ DEFAULTS: dict[str, Any] = {
     "reporting": dict(
         individual_reports=True,
         combined_report="auto",
+        combined_report_mode="standard",
         coverage=True,
         missing_experiments=True,
         excluded_comparisons=True,
@@ -115,6 +116,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--" + option, type=int)
     p.add_argument("--confidence-level", type=float)
     p.add_argument("--output-dir", dest="directory")
+    p.add_argument("--combined-report-mode", choices=("compact", "standard", "full", "index"))
     for flag, dest in (
         ("recursive", "recursive"),
         ("cross-dataset", "cross_dataset"),
@@ -222,6 +224,8 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
             for name in section.keys() & args.keys():
                 section[name] = args.pop(name)
     settings = {key: value for section in sections for key, value in section.items()}
+    if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
+        raise ValueError("Unsupported combined report mode")
     settings["retention"] = retention.configure(config.pop("retention"), args)
     configured_roots = config.pop("inventory")["report_roots"]
     if "report_roots" in args and args.get("mode") not in (*retention.ACTIONS, "snapshots", "storage", "verify"):

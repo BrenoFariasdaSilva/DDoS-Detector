@@ -100,14 +100,60 @@ def _verify(root: Path) -> dict[str, int]:
     joint = []
     individual: Counter[bytes] = Counter()
     combined: Counter[bytes] = Counter()
+    compare_effects = True
+    local_records: list[Row] = []
+    shared_effects: list[Row] = []
     for pointer in pointers:
         folder, manifest, record = _snapshot(pointer)
         totals["exports"] += len(manifest["files"])
+        sites = manifest["datasets"]
+        linked = any("publication" in site for site in sites)
+        standalone = manifest["settings"]["reporting"].get("individual_reports") is False
+        mode = manifest["settings"]["reporting"].get("combined_report_mode", "standard")
+        if linked and mode in ("compact", "index"):
+            _check(
+                "Effects" not in manifest["tables"] and "Observations" not in manifest["tables"],
+                "Duplicated local tables",
+            )
+            if mode == "compact" and manifest["settings"]["studies"]["cross_dataset"]:
+                details = json.loads((folder / "Cross_Dataset_Effects.json").read_bytes())
+                summaries = json.loads((folder / "Cross_Dataset_Summary.json").read_bytes())
+                for detail, summary in zip(details, summaries, strict=True):
+                    _check(len(detail["means"]) == summary["dataset_count"] >= 2, "Invalid dataset count")
+                    _check(isclose(mean(detail["means"].values()), summary["mean_delta"]), "Incorrect shared effect")
+            compare_effects = False
+            joint.extend(sites)
+            continue
         effects = json.loads((folder / "Effects.json").read_bytes())
-        signatures = (sha256(json.dumps(row, sort_keys=True, allow_nan=False).encode()).digest() for row in effects)
-        if "Observations" not in manifest["tables"]:
+        subsets = manifest["settings"].get("cross_dataset", {}).get("publish_individual_subsets", True)
+        signatures = (
+            sha256(
+                json.dumps(
+                    row if subsets else {k: v for k, v in row.items() if k != "inference"},
+                    sort_keys=True,
+                    allow_nan=False,
+                ).encode()
+            ).digest()
+            for row in effects
+        )
+        if standalone:
+            _check(mode == "full", "Independent arithmetic verification requires observations")
+            records = json.loads((folder / "Observations.json").read_bytes())
+            _check(len(records) == sum(site["observations"] for site in sites), "Full observation count mismatch")
+            totals["datasets"] += len(sites)
+            totals["observations"] += len(records)
+            totals["effects"] += len(effects)
+            totals["differences"] += verify_effects(records, effects)
+            continue
+        if linked:
+            if mode == "full":
+                records = json.loads((folder / "Observations.json").read_bytes())
+                _check(len(records) == sum(site["observations"] for site in sites), "Full observation count mismatch")
+                verify_effects(records, effects)
+            if not subsets:
+                shared_effects.extend(effects)
             combined.update(signatures)
-            joint.extend(manifest["datasets"])
+            joint.extend(sites)
             continue
         (site,) = manifest["datasets"]
         _check(site["dataset"] not in selected, "Repeated dataset")
@@ -116,12 +162,18 @@ def _verify(root: Path) -> dict[str, int]:
         individual.update(signatures)
         _check(len(records) == site["observations"], "Observation count mismatch")
         totals["datasets"] += 1
+        if not subsets:
+            local_records.extend(records)
         totals["observations"] += len(records)
         totals["effects"] += len(effects)
         totals["differences"] += verify_effects(records, effects)
-    _check(bool(selected), "No individual reports")
+    _check(totals["datasets"] > 0, "No observation reports")
     if joint:
-        _check(individual == combined, "Combined effects differ")
+        if shared_effects:
+            verify_effects(local_records, shared_effects)
+            _check(individual <= combined, "Missing local effects")
+        elif compare_effects:
+            _check(individual == combined, "Combined effects differ")
         _check(len(joint) == len(selected), "Missing datasets")
         _check({row["dataset"]: row["publication"] for row in joint} == selected, "Mixed snapshots")
     return totals

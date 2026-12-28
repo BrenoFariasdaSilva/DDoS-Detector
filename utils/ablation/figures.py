@@ -87,7 +87,8 @@ def points(tables: dict[str, list[Record]]) -> Iterator[Record]:
                 index=i,
                 support=f"{row['completed']}/{row['eligible']}",
             )
-    for i, row in enumerate(tables.get("cross_dataset", [])):
+    shared_table = "Cross_Dataset_Effects" if "Cross_Dataset_Effects" in tables else "cross_dataset"
+    for i, row in enumerate(tables.get(shared_table, [])):
         for dataset, value in row["means"].items():
             yield dict(
                 kind="cross_dataset",
@@ -95,7 +96,7 @@ def points(tables: dict[str, list[Record]]) -> Iterator[Record]:
                 label=Path(dataset).name + " / " + token(dataset)[:6],
                 y=value,
                 index=i,
-                table="cross_dataset",
+                table=shared_table,
                 group=token(row["design"]),
                 support=f"{row['grade']}  n={row['sample_counts'][dataset]}",
             )

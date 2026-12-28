@@ -154,15 +154,33 @@ report and removes pooled inference from local effects.
 `reporting.combined_report` to true, false or `auto`. Auto preserves
 the historical joint publication condition of multiple datasets and
 enabled shared analysis. Explicit `--combined-report` also works for one
-dataset. Use `--no-individual-reports --combined-report` for a combined
+dataset. Use `--no-individual-reports --combined-report --combined-report-mode full` for a combined
 destination alone. A selection without an output or with no destination
 for requested shared results fails before writing. Disabling a destination
 leaves its existing publications untouched.
 
+### Combined report contents
+
+Choose a mode with `make ablation ARGS="--combined-report --combined-report-mode compact"`
+or set `ablation.reporting.combined_report_mode` in YAML. The mode selects
+tables only when combined publication is active.
+
+| Mode | Contents |
+| --- | --- |
+| `compact` | Dataset references and study availability plus shared coverage, comparisons, equal-dataset means and available inference when shared analysis is active. Both supplied configurations select this mode. |
+| `standard` | Consolidated effects, inventory, coverage and shared comparisons. Omitting the mode preserves this historical setting. |
+| `full` | Consolidated observations, study evidence, effects and coverage. Disable individual reports to make a self-contained snapshot without local dependencies. |
+| `index` | Dataset references and study availability only. Shared results require individual subsets. |
+
+Compact and index require individual reports. Keep the referenced snapshots
+available. A compact mean gives each included dataset one vote regardless
+of run count. The pair count describes evidence volume and does not count
+independent sources. An empty shared table can indicate incompatible designs.
+
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The publication controls view links to
-the inference gate in `reporting.py` on
+the table selection in `combined.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Inspect evidence

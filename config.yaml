@@ -1213,6 +1213,7 @@ ablation:
   reporting:
     individual_reports: true
     combined_report: auto
+    combined_report_mode: compact
     coverage: true
     missing_experiments: true
     excluded_comparisons: true
