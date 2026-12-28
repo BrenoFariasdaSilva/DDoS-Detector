@@ -142,6 +142,7 @@ def test_results_only_boundary(tmp_path: Path) -> None:
     before = inventory()
     # Audit hooks cannot be removed. Keep this one confined to a fresh interpreter.
     script = """
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 import os
@@ -150,11 +151,33 @@ inputs = Path('inputs').resolve()
 allowed = Path(sys.argv[1]).resolve()
 violations = []
 
+class RejectExperimentalImports:
+    blocked = {
+        'stacking', 'main', 'wgangp', 'hyperparameters_optimization', 'torch', 'tensorflow',
+        'sklearn', 'optuna', 'joblib', 'xgboost', 'catboost', 'lightgbm',
+    }
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in self.blocked:
+            violations.append(fullname)
+            raise AssertionError(fullname)
+        return None
+
+sys.meta_path.insert(0, RejectExperimentalImports())
+# Resolution stops at the finder. Probes never execute the named modules.
+for module in ('sklearn', 'joblib', 'hyperparameters_optimization'):
+    assert module not in sys.modules
+    try:
+        find_spec(module)
+    except AssertionError:
+        assert violations.pop() == module
+    else:
+        raise AssertionError(f"Missing import guard for {module}")
+    assert module not in sys.modules
+
 def audit(event, args):
     forbidden = event in {'socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system',
                           'pickle.find_class', 'os.posix_spawn'}
-    if event == 'import':
-        forbidden = args[0].split('.')[0] in {'stacking','main','wgangp','torch','tensorflow','optuna'}
     if event == 'open' and isinstance(args[0], (str, bytes)):
         path = Path(os.fsdecode(args[0])).absolute()
         if path.is_relative_to(inputs):
