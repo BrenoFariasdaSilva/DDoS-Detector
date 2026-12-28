@@ -1,0 +1,222 @@
+"""Reconcile overlapping evidence while preserving measurement and source identity."""
+
+import json
+import math
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+from pathlib import Path
+
+from utils.stacking.statistics_analysis import METRICS, metric_value, text
+from utils.stacking.statistics_cache import parse_logical_run_filename
+from utils.stacking.statistics_identity import observation_variant, token
+from utils.stacking.statistics_summary import AGGREGATED_METRICS
+
+from .readers import Artifact
+
+ALIASES = {name: alias for name, _, _, alias in AGGREGATED_METRICS if alias}
+SCORES = (*METRICS, "balanced_accuracy", "macro_precision", "macro_recall")
+CONTEXT = (
+    "dataset",
+    "experiment_run",
+    "execution_mode",
+    "cv_method",
+    "n_samples_test",
+    "n_features",
+    "task",
+    "classifier_type",
+    "partition_identity",
+    "test_indices_sha256",
+    "test_population_sha256",
+    "dataset_sha256",
+    "seed",
+    "random_state",
+    "augmentation_method",
+    "augmentation_allocation",
+    "architecture",
+    "feature_groups",
+    "base_classifiers",
+    "evaluation_population",
+    "train_test_split",
+)
+
+
+@dataclass(frozen=True)
+class Origin:
+    """Locate a logical record in its exact input snapshot."""
+
+    dataset: str
+    source: str
+    digest: str
+    number: int
+    role: str
+    experiment_id: str
+    schema: str
+    hardware: str
+
+
+@dataclass(frozen=True)
+class Audit:
+    """Explain the disposition of sources sharing a scientific identity."""
+
+    identity: str
+    status: str
+    origins: tuple[Origin, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class Result:
+    """Retain the original context alongside normalized measurements and provenance."""
+
+    identity: str
+    row: dict[str, Any]
+    origins: tuple[Origin, ...]
+
+
+def _parse(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Origin) -> Result:
+    row = dict(raw)
+    stage = artifact.kind == "evaluation"
+    filename = Path(artifact.source).name
+    parsed = parse_logical_run_filename(filename) if not stage else None
+    run = text(row.get("experiment_run"))
+    if run and (not run.isascii() or not run.isdecimal() or int(run) < 1):
+        raise ValueError("Invalid run")
+    if parsed and run and int(run) != parsed[1]:
+        raise ValueError("Run contradicts filename")
+    row["experiment_run"] = int(run) if run else parsed[1] if parsed else None
+    row["Hardware"] = text(raw.get("Hardware")) or text(raw.get("hardware"))
+    row["model_name"] = text(raw.get("model_name")) or text(raw.get("model")) or text(raw.get("classifier"))
+    if not row["model_name"]:
+        raise ValueError("Missing model")
+    value: Any
+    for name in ("n_features", "n_samples_train", "n_samples_test"):
+        value = text(raw.get(name))
+        if value:
+            count = float(value)
+            if not count.is_integer() or count <= 0:
+                raise ValueError(f"Invalid {name}")
+            row[name] = int(count)
+    for metric in SCORES:
+        value = raw.get(metric)
+        if not text(value) and metric in ALIASES and not stage:
+            value = raw.get(ALIASES[metric])
+        if stage and not text(value):
+            value = raw.get("test_" + metric)
+        row[metric] = metric_value({metric: value}, metric)
+    attacks = _parse(raw.get("attack_types_combined"))
+    scope = json.dumps(sorted(map(str, attacks))) if isinstance(attacks, list) else text(attacks)
+    ratio = text(raw.get("augmentation_ratio"))
+    if ratio:
+        amount = float(ratio)
+        if not math.isfinite(amount) or amount < 0 or (raw.get("experiment_mode") == "original_only" and amount):
+            raise ValueError("Invalid augmentation ratio")
+        row["augmentation_ratio"] = amount
+        ratio = str(amount)
+    mode = text(raw.get("hyperparameter_mode"))
+    hp = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(mode, mode)
+    identity = [
+        text(row.get("execution_mode")),
+        text(row.get("data_source")),
+        text(row.get("experiment_mode")),
+        ratio,
+        scope,
+        hp,
+        text(row.get("feature_set")),
+        row["model_name"],
+    ]
+    row["cache_identity"] = json.dumps(identity)
+    family = parsed[0] if parsed and artifact.kind == "cache" else "export"
+    row["cache_family"] = token([artifact.dataset, family])
+    row["evidence_role"] = artifact.kind
+    scores = raw.get("per_class_f1_scores")
+    row["per_class_f1_scores"] = _parse(scores) if text(scores) else None
+    context = {name: row.get(name) for name in CONTEXT}
+    if stage:
+        context.update(tool=row.get("tool"), timestamp=row.get("timestamp"), source=filename)
+    if row["experiment_run"] is None:
+        context.update(unpaired_source=artifact.source, record=number)
+    variant = observation_variant(row) if row["experiment_run"] else token(raw)
+    key = token([artifact.dataset, identity, context, variant])
+    return Result(key, row, (origin,))
+
+
+def _differences(items: list[Result]) -> list[str]:
+    differences = []
+    for name in (*SCORES, "per_class_f1_scores"):
+        values = [item.row[name] for item in items if item.row[name] is not None]
+        if not values:
+            continue
+        if name == "per_class_f1_scores":
+            different = any(value != values[0] for value in values)
+        else:
+            different = any(not math.isclose(value, values[0], rel_tol=1e-12, abs_tol=1e-14) for value in values)
+        if different:
+            differences.append(name)
+    return differences
+
+
+def reconcile(artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]:
+    """Deduplicate by dataset and scientific context, excluding unresolved measurement conflicts."""
+    groups: dict[str, list[Result]] = defaultdict(list)
+    audit: list[Audit] = []
+    for artifact in artifacts:
+        if artifact.kind not in {"cache", "consolidated", "evaluation"}:
+            continue
+        for number, raw in artifact.records:
+            origin = Origin(
+                artifact.dataset,
+                artifact.source,
+                artifact.digest,
+                number,
+                artifact.kind,
+                text(raw.get("experiment_id")),
+                text(raw.get("cache_schema_version")),
+                text(raw.get("Hardware") or raw.get("hardware")),
+            )
+            if artifact.kind == "evaluation" and text(raw.get("run_index")) == "ranked":
+                audit.append(Audit("", "feature_evidence", (origin,), "Feature ranking row"))
+                continue
+            try:
+                result = _normalize(artifact, number, raw, origin)
+            except (TypeError, ValueError, OverflowError, RecursionError) as error:
+                audit.append(Audit("", "invalid", (origin,), str(error)))
+                continue
+            groups[result.identity].append(result)
+    observations = []
+    for key, items in sorted(groups.items()):
+        items.sort(key=lambda item: (item.origins[0].role != "cache", item.origins[0].source, item.origins[0].number))
+        origins = tuple(item.origins[0] for item in items)
+        families = {item.row["cache_family"] for item in items if item.origins[0].role == "cache"}
+        if len(families) > 1:
+            audit.append(Audit(key, "ambiguous", origins, "Multiple logical cache families"))
+            continue
+        differences = _differences(items)
+        if differences:
+            audit.append(Audit(key, "conflict", origins, ", ".join(differences)))
+            if any(not name.endswith("_s") for name in differences):
+                continue
+        row = dict(items[0].row)
+        if len(items) > 1:
+            if not differences:
+                audit.append(Audit(key, "duplicate", origins, "Overlapping source records"))
+            for name in (*SCORES, "per_class_f1_scores"):
+                if name in differences or (name.endswith("_s") and len({origin.hardware for origin in origins}) > 1):
+                    row[name] = None
+                    continue
+                if row[name] is None:
+                    row[name] = next((item.row[name] for item in items if item.row[name] is not None), None)
+        observations.append(Result(key, row, origins))
+    return observations, sorted(
+        audit, key=lambda entry: (entry.identity, entry.origins[0].source, entry.origins[0].number)
+    )
