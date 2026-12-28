@@ -101,8 +101,10 @@ In the [original cache view](cache-before.png), the outgoing route resumes
 compatible work in the experiment planner. In the
 [analysis view](analysis-after.png), select **Results-only ablation** to see
 the additional route from saved scores. This route never loads fitted models.
-The second incoming arrow represents an optional call from `main.py` after
-success. Run `python ablation.py --dry-run` independently to check discovery.
+The second incoming arrow shows the configuration gate. A successful workflow
+can invoke `python ablation.py --after-workflow` as a separate step. It runs
+only if `ablation.after_workflow` is enabled in YAML. Run
+`python ablation.py --dry-run` independently to check discovery.
 
 In the [mobile inspector](analysis-mobile.png), select a source line range
 to open the revision used for the diagram. The inspector scrolls separately

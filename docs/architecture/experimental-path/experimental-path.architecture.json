@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "1b49ad2f81d08da98b59765f7d69859f7242afef"
+      "revision": "6ff9bd48493e98303438d3444cf78c6d86035b07"
     }
   },
   "layout": {
@@ -575,8 +575,8 @@
       "sources": [
         {
           "path": "ablation.py",
-          "line": 12,
-          "end_line": 56
+          "line": 11,
+          "end_line": 55
         },
         {
           "path": "utils/ablation/runner.py",
@@ -1258,22 +1258,22 @@
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
     },
     {
-      "from": "baseline",
+      "from": "config",
       "to": "ablation",
-      "label": "Opt in after success",
+      "label": "Gate post-processing",
       "citations": [
         {
-          "path": "main.py",
-          "line": 2547,
-          "end_line": 2551
+          "path": "ablation.py",
+          "line": 11,
+          "end_line": 21
         },
         {
-          "path": "ablation.py",
-          "line": 70,
-          "end_line": 82
+          "path": "utils/ablation/configuration.py",
+          "line": 88,
+          "end_line": 96
         }
       ],
-      "detail": "After a successful return, run analysis only when after_workflow is enabled. A failed analysis returns exit status 2. Standalone execution requires no baseline run."
+      "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
     }
   ],
   "cards": [
