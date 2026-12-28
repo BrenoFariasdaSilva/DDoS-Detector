@@ -62,7 +62,7 @@ def _exports(manifest: Record) -> None:
     formats = ("csv", "json", "markdown", "latex")
     if not isinstance(flags, dict) or any(type(flags.get("export_" + fmt)) is not bool for fmt in formats):
         raise ValueError("Invalid report settings")
-    expected = set()
+    expected: set[str] = set()
     for key, spec in manifest["tables"].items():
         if (
             not re.fullmatch("[A-Za-z0-9_]+", key)
