@@ -49,13 +49,20 @@ def _digest(path: Path) -> str:
 
 def _analysis() -> str:
     here = Path(__file__).parent
+    repo = here.parents[1]
     stacking = here.parent / "stacking"
+    dashboard = repo / "Dashboards"
     files = [
         *here.glob("*.py"),
         *stacking.glob("statistics*.py"),
         stacking / "cache_schema.py",
+        stacking / "cache_identity.py",
+        stacking / "planning.py",
+        dashboard / "analytics.py",
+        dashboard / "research" / "identity.py",
+        dashboard / "research" / "coverage.py",
         here.parent / "augmentation_ablation.py",
-        here.parents[1] / "ablation.py",
+        repo / "ablation.py",
     ]
     libraries: dict[str, str | None] = {}
     for name in ("numpy", "scipy", "pandas", "matplotlib"):
@@ -63,7 +70,7 @@ def _analysis() -> str:
             libraries[name] = version(name)
         except PackageNotFoundError:
             libraries[name] = None
-    return token([sys.version, libraries, [(p.name, _digest(p)) for p in sorted(files)]])
+    return token([sys.version, libraries, [(p.relative_to(repo).as_posix(), _digest(p)) for p in sorted(files)]])
 
 
 def _cached(root: Path, key: Record, pool: ThreadPoolExecutor) -> Record:
@@ -138,6 +145,8 @@ def _refresh(options: Namespace) -> list[Record]:
                 summaries = [entry["summary"] for entry in entries[: len(dependencies)]]
                 if [row["dataset"] for row in summaries] != list(dependencies):
                     raise ValueError("Inconsistent dataset inventory")
+            except FileNotFoundError:
+                _note(options, "Rebuilding reports (missing snapshot or export)")
             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                 _note(options, f"Rebuilding reports ({error})")
             else:

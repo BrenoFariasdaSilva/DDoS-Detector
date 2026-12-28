@@ -170,3 +170,23 @@ def test_archive_and_lock_safety(source):
     lock.unlink(missing_ok=True)
     lock.symlink_to(source)
     assert ablation.main(args) == 2 and source.read_text() == DATA
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "utils/stacking/cache_identity.py",
+        "utils/stacking/planning.py",
+        "Dashboards/research/coverage.py",
+        "Dashboards/research/identity.py",
+        "Dashboards/analytics.py",
+        "utils/ablation/coverage.py",
+    ],
+)
+def test_shared_dependency_invalidation(relative, monkeypatch):
+    """Distinguish scientific dependencies even when their file names coincide."""
+    before = incremental._analysis()
+    target = Path(incremental.__file__).parents[2] / relative
+    digest = incremental._digest
+    monkeypatch.setattr(incremental, "_digest", lambda path: "changed" if path == target else digest(path))
+    assert incremental._analysis() != before
