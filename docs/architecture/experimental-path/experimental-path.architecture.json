@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "63b3203e5c0c87d9ca8619b8f94aded08545f9fe"
+      "revision": "6edfcd41e8d9faaf19a4cfda8c3d1687688e9217"
     }
   },
   "layout": {
@@ -1331,7 +1331,7 @@
       "from": "ablationreports",
       "to": "dashboard",
       "label": "Open Ablation Studies",
-      "detail": "The optional dashboard page verifies a published pointer, manifest and requested files. Filter and download evidence without modifying the results. Missing or invalid reports do not start analysis.",
+      "detail": "The optional dashboard verifies the pointer, manifest and requested files. If Effects exceeds the file or row budget, start with Study Availability when exported. Filtering and downloads never start analysis.",
       "variant": "dashed",
       "citations": [
         {
@@ -1341,13 +1341,13 @@
         },
         {
           "path": "Dashboards/research/ablation_source.py",
-          "line": 98,
-          "end_line": 193
+          "line": 77,
+          "end_line": 110
         },
         {
           "path": "Dashboards/research/ablation_page.py",
-          "line": 204,
-          "end_line": 227
+          "line": 139,
+          "end_line": 243
         }
       ]
     }
