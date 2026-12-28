@@ -13,7 +13,7 @@ from typing import Any
 import pandas as pd
 
 from Dashboards.catalog import MAX_FILES
-from Dashboards.readers import MAX_ROWS, read_bytes, safe_path
+from Dashboards.readers import MAX_BYTES, MAX_ROWS, read_bytes, safe_path
 
 SCHEMA = "ablation-v1"
 REPORT_ERRORS = (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError, csv.Error)
@@ -73,6 +73,18 @@ class Snapshot:
         if sha256(data).hexdigest() != self.manifest["files"][name]:
             raise ValueError("Report checksum mismatch. Refresh after publication completes.")
         return data
+
+    def exceeds_budget(self, name: str) -> bool:
+        """Check the declared rows and preferred export size before selecting a table."""
+        if self.manifest["tables"][name]["rows"] > MAX_ROWS:
+            return True
+        suffix = ".json" if name + ".json" in self.manifest["files"] else ".csv"
+        try:
+            path = safe_path(self.root, f"{self.folder}/snapshots/{self.version}/{name}{suffix}")
+            return path.stat().st_size > MAX_BYTES
+        except (OSError, ValueError):
+            # Unavailable files are diagnosed by the verified reader only when selected.
+            return False
 
     def table(self, name: str) -> list[Row]:
         """Verify table shape and count. Never truncate an analysis silently."""
