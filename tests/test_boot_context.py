@@ -762,3 +762,18 @@ def test_descriptor_absence_is_not_a_general_input_bypass(checkout):
     (checkout / 'broken').symlink_to(checkout / 'absent')
     with pytest.raises(boot_context.ContextNotReady, match='unavailable'):
         capture(checkout, 'dataset_descriptor', {'dataset_descriptor': {'datasets': {'set': ['data', 'broken']}}})
+
+
+def test_hpo_replay_preserves_scheduler_ceilings(checkout, monkeypatch):
+    """Reboot without scheduler environment must retain the original resource constraints."""
+    name = 'hyperparameters_optimization'
+    keys = ('LOKY_MAX_CPU_COUNT', 'SLURM_CPUS_PER_TASK', 'SLURM_CPUS_ON_NODE', 'NSLOTS', 'PBS_NP')
+    for key in keys:
+        monkeypatch.setenv(key, '2')
+    arguments = ['--classifier-workers', '-1', '--classifier-cpu-budget=-2']
+    context = capture(checkout, name, {name: {'datasets': {'fixture': ['data']}}}, arguments=arguments)
+    for key in keys:
+        monkeypatch.delenv(key)
+    boot_context.validate_context(context, checkout)
+    assert context['argv'][-3:] == arguments
+    assert all(boot_context.replay_environment(context)[key] == '2' for key in keys)

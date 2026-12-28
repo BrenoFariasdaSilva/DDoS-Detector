@@ -38,6 +38,21 @@ SCRIPT_NAMES = {
     'rfe',
 }
 CPU_ONLY_SCRIPTS = {'dataset_converter', 'dataset_descriptor', 'extra_trees', 'genetic_algorithm', 'pca', 'rfe'}
+
+
+def _environment_keys(script_name: str) -> set[str]:
+    """Keep scheduler ceilings on HPO replay without changing unrelated launches."""
+    if script_name == 'hyperparameters_optimization':
+        return ENVIRONMENT_KEYS | {
+            'LOKY_MAX_CPU_COUNT',
+            'SLURM_CPUS_PER_TASK',
+            'SLURM_CPUS_ON_NODE',
+            'NSLOTS',
+            'PBS_NP',
+        }
+    return ENVIRONMENT_KEYS
+
+
 ENVIRONMENT_KEYS = {
     'DDOS_NOTIFICATIONS_DISABLED',
     'DDOS_DETECTOR_OOM_EXECUTION_ID',
@@ -743,7 +758,7 @@ def capture_context(
         unsafe_reason = 'cached rerun allocation is not replayable automatically'
     if any(os.environ.get(key) for key in ('PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONINSPECT')):
         unsafe_reason = 'unsupported inherited Python startup environment'
-    environment = {key: os.environ[key] for key in sorted(ENVIRONMENT_KEYS) if key in os.environ}
+    environment = {key: os.environ[key] for key in sorted(_environment_keys(script_name)) if key in os.environ}
     if environment.get('DDOS_NOTIFICATIONS_DISABLED') != '1':
         environment.pop('DDOS_NOTIFICATIONS_DISABLED', None)
     environment.setdefault('HOME', str(Path.home()))
@@ -997,7 +1012,7 @@ def validate_context(context: dict, repo: Path) -> None:
         if actual != expected:
             raise ContextError('configuration or private environment provider changed')
     environment = context['environment']
-    if not isinstance(environment, dict) or set(environment).difference(ENVIRONMENT_KEYS):
+    if not isinstance(environment, dict) or set(environment).difference(_environment_keys(context['script_name'])):
         raise ContextError('replay environment contains unsupported keys')
     if _interpreter_dependencies(str(interpreter), environment) != context['dependencies']:
         raise ContextError('enrolled Python dependency versions changed')
