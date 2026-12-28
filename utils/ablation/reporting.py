@@ -2,6 +2,7 @@
 
 from argparse import Namespace
 from hashlib import sha256
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -71,7 +72,21 @@ def build(reports: list[DatasetReport], shared: list[Record], options: Namespace
         str(Path(key).resolve()) if "!/" not in key else key: value
         for key, value in options.config["source_units"].items()
     }
-    effects = summarize(edges, observations, policy=options.policy, source_units=units)
+    supporting = (
+        dict(
+            dataset=dataset,
+            factor=study["factor"],
+            before=study["before"],
+            after=study["after"],
+            grade=study["grade"],
+            deltas={study["metric"]: pair["delta"]},
+            **pair,
+        )
+        for study in shared
+        for dataset, pairs in study["pairs"].items()
+        for pair in pairs
+    )
+    effects = summarize(chain(edges, supporting), observations, policy=options.policy, source_units=units)
     datasets = [
         dict(dataset=r.dataset, observations=len(r.results), source_digest=token(r.coverage["Source_Files"]))
         for r in reports
