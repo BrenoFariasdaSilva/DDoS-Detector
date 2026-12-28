@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "59fb55c3a4e55c9125f58087f42ce96e01f109b9"
+      "revision": "e7a46ca2020f68ba1490b8f568e4cf9e525f58c1"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Run make ablation to analyze saved results. The snapshots, storage and verify targets inspect published generations independently of source experiments.",
+      "detail": "Run make ablation to analyze saved results. The snapshots, storage and verify targets inspect published generations even when scientific execution is disabled.",
       "sources": [
         {
           "path": "ablation.py",
@@ -586,7 +586,7 @@
         {
           "path": "utils/ablation/snapshots/commands.py",
           "line": 16,
-          "end_line": 50
+          "end_line": 59
         }
       ]
     },
@@ -609,8 +609,8 @@
         },
         {
           "path": "utils/ablation/snapshots/inventory.py",
-          "line": 74,
-          "end_line": 156
+          "line": 110,
+          "end_line": 200
         }
       ]
     },
@@ -1399,7 +1399,7 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 185,
+          "line": 165,
           "end_line": 205
         }
       ],
@@ -1422,8 +1422,8 @@
         },
         {
           "path": "utils/ablation/snapshots/commands.py",
-          "line": 54,
-          "end_line": 105
+          "line": 63,
+          "end_line": 114
         }
       ],
       "detail": "Analysis publishes after stable reads. Inspection checks selected generations under refresh locks. Only storage exports a maintenance inventory after successful verification. Unresolved references fail verification."
