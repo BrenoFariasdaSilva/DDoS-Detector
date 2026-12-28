@@ -1,6 +1,8 @@
 """Standalone results-only ablation analysis. No experimental runtime is initialized."""
 
 import json
+import os
+import shlex
 import sys
 from argparse import Namespace
 from zipfile import BadZipFile
@@ -64,6 +66,16 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError, BadZipFile, yaml.YAMLError) as error:
         print(f"ablation: {error}", file=sys.stderr)
         return 2
+
+
+def make_main() -> int:
+    """Parse quoted Make arguments as data, preserving spaces and literal metacharacters."""
+    try:
+        args = shlex.split(os.environ.get("ARGS", ""))
+    except ValueError as error:
+        print(f"ablation: {error}", file=sys.stderr)
+        return 2
+    return main([*sys.argv[1:], *args])
 
 
 if __name__ == "__main__":

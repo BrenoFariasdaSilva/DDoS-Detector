@@ -109,3 +109,17 @@ only if `ablation.after_workflow` is enabled in YAML. Run
 In the [mobile inspector](analysis-mobile.png), select a source line range
 to open the revision used for the diagram. The inspector scrolls separately
 from the surrounding page.
+
+### Make shortcuts
+
+Run `make ablation` from the repository root. The target calls the same
+analysis entry point using the project interpreter. Use `make ablation-help`
+to see available flags. For example, use
+`make ablation-dry-run ARGS='--dataset-path "Datasets/My Study"'` to inspect
+one location. The launcher parses `ARGS` as quoted words without shell
+evaluation. Use forward slashes or quote paths containing backslashes.
+
+Use `make ablation-coverage` for run coverage, `make ablation-missing` for
+missing experiments and `make ablation-force` to request a fresh analysis.
+`make ablation-test` runs the results-only tests with warnings treated as errors.
+None of these targets installs packages or starts a training service.
