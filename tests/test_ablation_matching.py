@@ -47,7 +47,7 @@ def test_grade_direction_and_hardware() -> None:
     assert pair.grade == "B" and pair.reference == original.identity
     assert pair.deltas == {"accuracy": 0.25}
     assert not compare(original, candidate, "augmentation", strict=True).deltas
-    verified = dict(dataset_sha256="a" * 64, train_indices_sha256="b" * 64, test_indices_sha256="c" * 64)
+    verified = dict(task="binary", dataset_sha256="a" * 64, train_indices_sha256="b" * 64, test_indices_sha256="c" * 64)
     pair = compare(
         observation(0.0, **verified), observation(0.375, training_time_s=5, **verified), "augmentation", strict=True
     )
@@ -90,3 +90,20 @@ def test_one_factor_and_limits() -> None:
         match(rows, "augmentation", limit=2)
     assert {p.grade for p in match([full, full, subset], "feature")} == {"D", "E"}
     assert match([observation(cv_method="")], "hp")[0].grade == "C"
+
+
+def test_strict_mode_requires_consistent_sources_labels_and_model_seeds() -> None:
+    """Partition fingerprints cannot replace design, randomization or label evidence."""
+    proof = dict(task="binary", dataset_sha256="a" * 64, train_indices_sha256="b" * 64, test_indices_sha256="c" * 64)
+    baseline = observation(0.0, **proof)
+    invalid = observation(0.25, data_source="Original", **proof)
+    assert compare(baseline, invalid, "augmentation", strict=True).grade == "D"
+    default = observation(0.0, hyperparameters='{"model":{"random_state":77}}', **proof)
+    optimized = observation(
+        0.0, hyperparameters='{"model":{"random_state":12}}', hyperparameter_mode="optimized", **proof
+    )
+    assert compare(default, optimized, "hp", strict=True).grade == "D"
+    for missing in ({"task": ""}, {"attack_types_combined": "[]"}):
+        context = proof | missing
+        contrast = compare(observation(0.0, **context), observation(0.25, **context), "augmentation", strict=True)
+        assert contrast.grade == "B" and not contrast.deltas

@@ -56,6 +56,21 @@ def level(row: dict[str, Any], factor: str) -> str:
     return stats.text(row.get(factor))
 
 
+def _seeds(value: Any) -> dict[str, Any]:
+    """Keep nested randomization controls even when estimator parameters vary."""
+    if isinstance(value, list):
+        value = dict(enumerate(value))
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    for key, child in value.items():
+        if str(key).split("__")[-1] in {"seed", "random_state", "random_seed"}:
+            result[str(key)] = child
+        elif nested := _seeds(child):
+            result[str(key)] = nested
+    return result
+
+
 def controls(row: dict[str, Any], varying: frozenset[str]) -> str:
     """Hash non-target controls and preserve recorded partition and seed evidence."""
     omit = set(varying)
@@ -79,6 +94,7 @@ def controls(row: dict[str, Any], varying: frozenset[str]) -> str:
         settings["features"] = persisted_value(row, "features_list")
     if not varying.intersection({"hp", "classifier"}):
         settings["parameters"] = persisted_value(row, "hyperparameters")
+    settings["model_seeds"] = _seeds(persisted_value(row, "hyperparameters"))
     settings["attack_scope"] = stats.context(row)
     return token(settings)
 
@@ -99,6 +115,10 @@ def exclusion(row: dict[str, Any]) -> str:
     ratio = finite_number(level(row, "augmentation"))
     if ratio is None or ratio < 0 or (ratio == 0) != (row["experiment_mode"] == stats.ORIGINAL):
         return "Inconsistent augmentation level"
+    if row["execution_mode"] not in {"combined_files", "separate_files"}:
+        return "Unknown execution mode"
+    if not math.isfinite(ratio * 100) or stats.factor_key(row, "Augmentation") is None:
+        return "Inconsistent augmentation source"
     return ""
 
 
@@ -109,7 +129,12 @@ def _verified(row: dict[str, Any]) -> bool:
         return bool(re.fullmatch("[a-fA-F0-9]{64}", stats.text(row.get(key))))
 
     return (
-        digest("dataset_sha256")
+        bool(stats.text(row.get("task")))
+        and any(
+            isinstance(value := persisted_value(row, key), (dict, list)) and len(value) >= 2
+            for key in ("classes", "label_mapping", "class_label_mapping", "attack_types_combined")
+        )
+        and digest("dataset_sha256")
         and (digest("test_indices_sha256") or digest("test_population_sha256"))
         and digest("train_indices_sha256")
         and bool(stats.text(row.get("features_list")))
