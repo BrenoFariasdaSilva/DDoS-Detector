@@ -520,6 +520,7 @@ SOUND_COMMANDS = {
     "Windows": "start",
 }  # The commands to play a sound for each operating system
 
+_SCRIPT_PATH = __file__  # Retain the script location for path checks during interpreter shutdown.
 SOUND_FILE = "./.assets/Sounds/NotificationSound.wav"  # The path to the sound file
 
 # RUN_FUNCTIONS:
@@ -1082,7 +1083,7 @@ def verify_filepath_exists(filepath):
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
             filepath,
-            source_file=__file__,
+            source_file=_SCRIPT_PATH,
             verbose_output=verbose_output,
             colors=BackgroundColors,
             style=Style,

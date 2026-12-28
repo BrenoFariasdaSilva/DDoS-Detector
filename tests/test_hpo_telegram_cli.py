@@ -12,6 +12,14 @@ pytest.importorskip("telegram")
 import hyperparameters_optimization as hpo  # noqa: E402
 
 
+def test_shutdown_path_lookup_after_script_metadata_is_cleared(tmp_path, monkeypatch):
+    """CPython can remove __main__.__file__ before running the completion callback."""
+    fixture = tmp_path / "tiny.csv"
+    fixture.touch()
+    monkeypatch.delattr(hpo, "__file__")
+    assert hpo.verify_filepath_exists(str(fixture))
+
+
 def test_setup_respects_disabled_and_missing_env(monkeypatch):
     factory = Mock()
     verifier = Mock(return_value=False)
