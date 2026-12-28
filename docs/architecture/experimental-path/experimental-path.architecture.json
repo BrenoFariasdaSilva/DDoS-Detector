@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "972ab1542700301e916a73274808732e7bb089a7"
+      "revision": "186ca8eca96f1743011ee300d26445a9c29c4375"
     }
   },
   "layout": {
@@ -523,22 +523,22 @@
       "type": "backend",
       "label": "Dataset descriptor",
       "sublabel": "File and pooled samples",
-      "detail": "Streams cleaned files and optionally retries empty inputs without fully missing predictors. Pools common features by verified labels. Binary UGR-16 stays unavailable without ground truth. Multiclass requires three observed classes.",
+      "detail": "File scans and pooled t-SNE share input filters. Generated caches, reports and augmented CSVs are excluded. Converted datasets remain eligible. Pooled analysis uses common features and verified labels. Multiclass requires three observed classes.",
       "sources": [
         {
-          "path": "dataset_descriptor.py",
-          "line": 4978,
-          "end_line": 5014
-        },
-        {
-          "path": "dataset_descriptor.py",
-          "line": 2509,
-          "end_line": 2524
+          "path": "utils/descriptor_inputs.py",
+          "line": 114,
+          "end_line": 139
         },
         {
           "path": "utils/descriptor_groups.py",
-          "line": 108,
-          "end_line": 146
+          "line": 21,
+          "end_line": 35
+        },
+        {
+          "path": "utils/descriptor_groups.py",
+          "line": 109,
+          "end_line": 147
         }
       ]
     },
@@ -556,8 +556,8 @@
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2296,
-          "end_line": 2336
+          "line": 2244,
+          "end_line": 2284
         },
         {
           "path": "utils/descriptor_summary.py",
@@ -1180,22 +1180,22 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "dataset_descriptor.py",
-          "line": 4942,
-          "end_line": 4985
+          "path": "utils/descriptor_inputs.py",
+          "line": 34,
+          "end_line": 79
         },
         {
           "path": "utils/boot_context.py",
-          "line": 764,
-          "end_line": 788
+          "line": 778,
+          "end_line": 798
         },
         {
           "path": "utils/boot_context.py",
-          "line": 575,
-          "end_line": 620
+          "line": 581,
+          "end_line": 628
         }
       ],
-      "detail": "The descriptor reports absent locations and continues with available datasets. Boot admission records missing roots alongside available input fingerprints. Replay stops if an absent root appears or enrolled data changes."
+      "detail": "Recovery records missing roots and fingerprints available CSVs using the same exclusions as discovery. Changes to source files or the appearance of an absent root block replay."
     },
     {
       "from": "descriptor",
@@ -1204,21 +1204,21 @@
       "citations": [
         {
           "path": "utils/descriptor_retry.py",
-          "line": 135,
-          "end_line": 160
+          "line": 175,
+          "end_line": 207
         },
         {
-          "path": "utils/descriptor_groups.py",
-          "line": 149,
-          "end_line": 169
+          "path": "utils/descriptor_checkpoint.py",
+          "line": 75,
+          "end_line": 115
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 177,
-          "end_line": 198
+          "line": 2646,
+          "end_line": 2676
         }
       ],
-      "detail": "CLI settings override YAML. The sampler checks standardized per-class variance errors against the configured percentage. Reuse requires a matching target and verified sample."
+      "detail": "A changed input list requires fresh report statistics. Verified plot pairs can survive when the source, settings and reconstructed sample match. A deferred check preserves the completed pair."
     }
   ],
   "cards": [

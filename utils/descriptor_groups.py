@@ -12,6 +12,7 @@ import pandas as pd
 import sklearn
 
 from utils.descriptor_checkpoint import FileCheckpoint
+from utils.descriptor_inputs import configured_paths, input_rules
 from utils.descriptor_retry import _verified_sample
 from utils.descriptor_statistics import MAX_CLASSES, MAX_LABEL_CHARACTERS
 from utils.oom_artifact import file_sha256, output_lock
@@ -19,7 +20,7 @@ from utils.oom_artifact import file_sha256, output_lock
 
 def _sources(paths, config, descriptor):
     files: set[Path] = set()
-    for path in paths:
+    for path in configured_paths(paths, input_rules(config)):
         matches, _ = descriptor.collect_report_input_files(str(path), ".csv", config)
         if not matches:
             return []
@@ -171,7 +172,10 @@ def _reusable(cache, ceiling, retry, percent=95):
 def run_group(name, paths, config, descriptor, *, complete=True, decision=None):
     """Produce one independently sampled pair per supported class scheme."""
     files = _sources(paths, config, descriptor) if complete else []
-    first = Path(paths[0]).resolve()
+    roots = configured_paths(paths, input_rules(config))
+    if not roots:
+        return []
+    first = Path(roots[0]).resolve()
     root = first.parent if first.is_file() or (not first.exists() and first.suffix == ".csv") else first
     slug = re.sub(r"[^a-zA-Z0-9_-]", "_", name)[:60] or "dataset"
     suffix = hashlib.sha256(name.encode()).hexdigest()[:12]

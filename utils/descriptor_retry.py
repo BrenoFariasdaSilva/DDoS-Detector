@@ -170,3 +170,38 @@ def restore_file(checkpoint, cfg, low_memory, headers_map, code_digest, sha, aug
     except (IndexError, KeyError, OSError, TypeError, ValueError, RecursionError):
         return None
     return None
+
+
+# Reviewed pre-filter descriptor and implementation at b567768f. The sampling,
+# feature transformation, fitting and rendering code is unchanged.
+_PRE_FILTER = (
+    "2031207b4d488d4e46d6db0b030228b6c0b9ab8258dadc4860057fa1a7d449fd",
+    "3389cedadcdaeaa8b2930e689cb81572a2814b1b4a664eed4b03432ac2dcbf44",
+)
+
+
+def restore_projection(checkpoint, current):
+    """Compare a fresh deterministic sample with the completed plot pair, never reuse old rows."""
+    try:
+        prior = checkpoint.projection()
+        if prior is None or prior["algorithm"] != "adaptive-v2" or prior["outcome"] != "generated":
+            return None
+        if not current["source_sha256"] or not _verified_sample(
+            prior, current["tsne_max_samples"], current["tsne_variability_percent"]
+        ):
+            return None
+        version = ("descriptor_sha256", "implementation_sha256")
+        if tuple(prior[k] for k in version) not in (_PRE_FILTER, tuple(current[k] for k in version)):
+            return None
+
+        def evidence(record):
+            # Available workspace fluctuates. The actual chunking, search limits,
+            # ordered positions, class checks, settings and library versions must match.
+            omit = (*version, "workspace_bytes", "status", "outcome", "plots", "plot_sha256")
+            return json.dumps({k: v for k, v in record.items() if k not in omit}, sort_keys=True, allow_nan=False)
+
+        if evidence(prior) == evidence(current):
+            return tuple(prior["plots"])
+    except (IndexError, KeyError, OSError, TypeError, ValueError, OverflowError, RecursionError):
+        pass
+    return None
