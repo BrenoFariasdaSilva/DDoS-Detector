@@ -33,6 +33,7 @@ not authenticate the publisher.
 | [No reports](../dashboards/ablation-empty.webp) | Check the scope, report root and current pointer. |
 | [Insufficient evidence](../dashboards/ablation-insufficient.webp) | Inspect Study Availability, Run Coverage and Missing Experiments. |
 | [Potentially stale](../dashboards/ablation-stale.webp) | Check missing or newer source files. The automatic timestamp check covers at most 1,000 recorded files and cannot detect every change or addition. |
+| [Partial report](../dashboards/ablation-partial.webp) | The selected table is verified. Check the warning for unavailable auxiliary evidence. |
 | [Unavailable report](../dashboards/ablation-error.webp) | Check the pointer, manifest and file digests. For large tables, select a narrower export. |
 
 The dashboard uses the existing limits of 32 MiB per data file and 50,000
