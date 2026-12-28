@@ -92,10 +92,6 @@ def discover(
             continue
         for directory, children, names in os.walk(root, onerror=record):
             current = Path(directory)
-            if current in visited:
-                children.clear()
-                continue
-            visited.add(current)
             children[:] = sorted(
                 name
                 for name in children
@@ -110,5 +106,8 @@ def discover(
                 if parent is None or path.is_symlink() or not path.is_file():
                     continue
                 dataset = root / parent
+                if (not recursive and dataset != root) or path in visited:
+                    continue
+                visited.add(path)
                 files[dataset].add(path.relative_to(dataset))
     return Inventory({key: tuple(sorted(files[key])) for key in sorted(files)}, tuple(sorted(errors)))

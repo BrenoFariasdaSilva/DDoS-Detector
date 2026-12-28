@@ -71,4 +71,7 @@ def test_stage_names_above_partitions_and_custom_paths(tmp_path: Path) -> None:
     inventory = discover([tmp_path], stage_names=["custom/out"])
     assert set(inventory.datasets) == {site, *partitions}
     assert inventory.datasets[site] == (Path("custom/out/summary.json"),)
-    assert site in discover([site], recursive=False, stage_names=["custom/out"]).datasets
+    selected = discover([site], recursive=False, stage_names=["custom/out"])
+    assert set(selected.datasets) == {site}
+    explicit = discover([site, partitions[0]], recursive=False, stage_names=["custom/out"])
+    assert set(explicit.datasets) == {site, partitions[0]}
