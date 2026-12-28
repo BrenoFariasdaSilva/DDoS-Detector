@@ -195,7 +195,7 @@ def _differences(items: list[Result]) -> list[str]:
     return differences
 
 
-def reconcile(artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]:
+def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tuple[list[Result], list[Audit]]:
     """Deduplicate by dataset and scientific context, excluding unresolved measurement conflicts."""
     groups: dict[str, list[Result]] = defaultdict(list)
     audit: list[Audit] = []
@@ -224,7 +224,13 @@ def reconcile(artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]
             groups[result.identity].append(result)
     observations = []
     for key, items in sorted(groups.items()):
-        items.sort(key=lambda item: (item.origins[0].role != "cache", item.origins[0].source, item.origins[0].number))
+        items.sort(
+            key=lambda item: (
+                item.origins[0].role != ("cache" if prefer_cache else "consolidated"),
+                item.origins[0].source,
+                item.origins[0].number,
+            )
+        )
         origins = tuple(item.origins[0] for item in items)
         families = {item.row["cache_family"] for item in items if item.origins[0].role == "cache"}
         if len(families) > 1:
@@ -236,6 +242,8 @@ def reconcile(artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]
             if any(not name.endswith("_s") for name in differences):
                 continue
         row = dict(items[0].row)
+        if families:
+            row["cache_family"] = next(iter(families))
         if len(items) > 1:
             if not differences:
                 audit.append(Audit(key, "duplicate", origins, "Overlapping source records"))
