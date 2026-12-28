@@ -79,3 +79,17 @@ def test_plan_counts_only_eligible_scoped_measurements() -> None:
     (summary,) = tables["Run_Coverage"]
     assert summary["eligible"] == 2 and summary["coverage"] == 0.5
     assert len(tables["Missing_Experiments"]) == 1
+
+
+def test_separate_file_scope_and_local_availability() -> None:
+    """Accept an input filename only in its declared parent and isolate study availability."""
+    task = plan()
+    task.records[0][1]["dataset_reference"] = "Datasets/site/input.csv"
+    analysis = Analysis(
+        {"augmentation": [{"dataset": "other"}], "cross_dataset": [{"means": {"site": 1, "other": 2}}]}, []
+    )
+    tables = inventory("site", [], [task], [], analysis)
+    assert not tables["Plan_Errors"]
+    assert [entry["status"] for entry in tables["Study_Availability"]] == ["insufficient evidence", "available"]
+    task.records[0][1]["dataset_reference"] = "Datasets/other/input.csv"
+    assert inventory("site", [], [task], [], analysis)["Plan_Errors"]

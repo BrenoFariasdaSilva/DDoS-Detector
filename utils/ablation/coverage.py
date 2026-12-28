@@ -50,8 +50,12 @@ def _plan(artifact: Artifact, payload: Record) -> list[Record]:
     declared = coverage(records, pd.DataFrame()).to_dict("records")
     scope = PurePosixPath(artifact.dataset.split("!/")[-1]).parts
     reference = payload.get("dataset_reference")
+    filename = None
     if reference:
         recorded = PurePosixPath(str(reference).replace(chr(92), "/")).parts
+        if mode == "separate_files" and recorded:
+            filename = recorded[-1]
+            recorded = recorded[:-1]
         if recorded and recorded[0] == "Datasets":
             recorded = recorded[1:]
         if not recorded or not scope or scope[-len(recorded) :] != recorded:
@@ -66,6 +70,7 @@ def _plan(artifact: Artifact, payload: Record) -> list[Record]:
             raise ValueError("Inconsistent plan scope")
         item.update(
             dataset=artifact.dataset,
+            filename=filename,
             plan=artifact.source,
             skip=task["skip"],
             resource_pending=task.get("resource_pending", False),
@@ -134,6 +139,11 @@ def inventory(
             status = "planned_not_observed"
         elif len(items) > 1:
             status = "ambiguous_observation"
+        elif (
+            task["filename"]
+            and PurePosixPath(str(items[0].row.get("dataset", "")).replace(chr(92), "/")).name != task["filename"]
+        ):
+            status = "source_mismatch"
         elif items[0].row["weighted_f1_score"] is None:
             status = "missing_metric"
         else:
@@ -193,6 +203,16 @@ def inventory(
                 status="unknown" if fraction is None else "complete" if fraction == 1 else "partial",
             )
         )
+
+    def belongs(entry: Record) -> bool:
+        if "means" in entry:
+            return dataset in entry["means"]
+        if "identity" in entry:
+            return entry["identity"] in selected
+        if "observations" in entry:
+            return any(key in selected for key in entry["observations"])
+        return entry.get("dataset") == dataset
+
     return {
         "Run_Coverage": summaries,
         "Source_Files": sources,
@@ -200,7 +220,10 @@ def inventory(
         "Metric_Availability": [
             dict(metric=k, available=metrics[k, "available"], missing=metrics[k, "missing"]) for k in SCORES
         ],
-        "Study_Availability": [dict(study=k, status=v) for k, v in analysis.availability.items()],
+        "Study_Availability": [
+            dict(study=k, status="available" if any(map(belongs, v)) else "insufficient evidence")
+            for k, v in analysis.tables.items()
+        ],
         "Experiment_Coverage": rows,
         "Missing_Experiments": missing,
         "Excluded_Comparisons": exclusions,
