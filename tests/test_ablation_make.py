@@ -41,7 +41,18 @@ def test_make_targets(tmp_path: Path) -> None:
         )
 
     args = '--dataset-path "saved $results; literal" --output-dir reports --no-plots'
-    for suffix in ("", "-help", "-dry-run", "-coverage", "-missing", "-force", "-test"):
+    for suffix in (
+        "",
+        "-help",
+        "-dry-run",
+        "-coverage",
+        "-missing",
+        "-force",
+        "-snapshots",
+        "-storage",
+        "-verify",
+        "-test",
+    ):
         target = "ablation" + suffix
         preview = run(target, dry=True)
         assert preview.returncode == 0

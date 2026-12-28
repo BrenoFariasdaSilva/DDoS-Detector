@@ -37,6 +37,7 @@ SOURCES = {
 DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "after_workflow": False,
+    "inventory": dict(report_roots=[]),
     "discovery": dict(
         dataset_paths=[],
         exclude_datasets=[],
@@ -122,8 +123,12 @@ def parser() -> argparse.ArgumentParser:
     partial.add_argument("--include-partial-runs", dest="include_partial_runs", action="store_true")
     partial.add_argument("--exclude-partial-runs", dest="include_partial_runs", action="store_false")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--report-root", dest="report_roots", action="append")
     mode = p.add_mutually_exclusive_group()
     for option in (
+        "snapshots",
+        "storage",
+        "verify",
         "dry-run",
         "coverage-only",
         "missing-only",
@@ -160,6 +165,10 @@ def _merge(defaults: dict, supplied: dict) -> dict:
 def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     """Apply explicit command-line selections after loading only relevant YAML fields."""
     args = vars(parser().parse_args(argv))
+    selectors = {"dataset_root", "dataset_paths", "archives", "directory", "exclude_datasets"}
+    explicit_selection = bool(selectors.intersection(args))
+    if explicit_selection and "report_roots" in args:
+        raise ValueError("Use either --report-root or dataset and output selectors")
     explicit_config = "config" in args
     path = args.pop("config", Path("config.yaml"))
     shared = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() or explicit_config else {}
@@ -189,6 +198,10 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
             for name in section.keys() & args.keys():
                 section[name] = args.pop(name)
     settings = {key: value for section in sections for key, value in section.items()}
+    configured_roots = config.pop("inventory")["report_roots"]
+    if "report_roots" in args and args.get("mode") not in ("snapshots", "storage", "verify"):
+        raise ValueError("--report-root requires an inventory command")
+    settings["report_roots"] = [] if explicit_selection else configured_roots
     settings.update(args)
     for key in ("quiet", "verbose", "force", "after_workflow"):
         settings.setdefault(key, False)
@@ -200,7 +213,15 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     for section, key in (("stacking", "results_dir"), ("paths", "output_dir"), ("paths", "data_augmentation_dir")):
         if name := shared.get(section, {}).get(key):
             settings["stage_names"] = [*settings["stage_names"], str(name)]
-    for key in (*FILTERS, "dataset_paths", "archives", "exclude_datasets", "stage_names", "plot_formats"):
+    for key in (
+        *FILTERS,
+        "report_roots",
+        "dataset_paths",
+        "archives",
+        "exclude_datasets",
+        "stage_names",
+        "plot_formats",
+    ):
         allowed = (str, float, int) if key in ("runs", "augmentation_ratios") else (str,)
         if any(type(v) not in allowed or not str(v).strip() for v in settings[key]):
             raise ValueError(f"Invalid {key}")

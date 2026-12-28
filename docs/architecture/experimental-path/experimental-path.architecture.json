@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "5b20cd34e81a8105263e776e0711d22db1f8f58c"
+      "revision": "e7a46ca2020f68ba1490b8f568e4cf9e525f58c1"
     }
   },
   "layout": {
@@ -571,22 +571,22 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Run ablation.py directly or use make ablation with quoted ARGS. Both routes read saved evidence without preparing experiments. Compare within datasets before summarizing shared designs.",
+      "detail": "Run make ablation to analyze saved results. The snapshots, storage and verify targets inspect published generations even when scientific execution is disabled.",
       "sources": [
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 60
-        },
-        {
-          "path": "utils/ablation/runner.py",
-          "line": 103,
-          "end_line": 151
+          "end_line": 64
         },
         {
           "path": "Makefile",
-          "line": 439,
-          "end_line": 455
+          "line": 440,
+          "end_line": 459
+        },
+        {
+          "path": "utils/ablation/snapshots/commands.py",
+          "line": 16,
+          "end_line": 59
         }
       ]
     },
@@ -595,7 +595,7 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Writers lock each output and verify stable inputs before switching current.json. Reuse requires matching sources, settings, analysis code and intact exports. Previous snapshots remain readable. The manifest links optional figures to the table rows they display.",
+      "detail": "Writers verify stable inputs before switching current.json. Readers lock selected roots and check manifests, file hashes and dataset references. Storage inventory stays outside immutable generations.",
       "sources": [
         {
           "path": "utils/ablation/incremental.py",
@@ -608,9 +608,9 @@
           "end_line": 168
         },
         {
-          "path": "utils/ablation/render.py",
-          "line": 97,
-          "end_line": 166
+          "path": "utils/ablation/snapshots/inventory.py",
+          "line": 110,
+          "end_line": 200
         }
       ]
     },
@@ -1396,6 +1396,11 @@
           "path": "utils/ablation/configuration.py",
           "line": 88,
           "end_line": 96
+        },
+        {
+          "path": "utils/ablation/configuration.py",
+          "line": 165,
+          "end_line": 205
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1403,7 +1408,7 @@
     {
       "from": "ablation",
       "to": "ablationreports",
-      "label": "Publish analysis only",
+      "label": "Publish or inspect",
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
@@ -1411,17 +1416,17 @@
           "end_line": 190
         },
         {
-          "path": "ablation.py",
-          "line": 13,
-          "end_line": 35
-        },
-        {
           "path": "utils/ablation/reporting.py",
           "line": 184,
           "end_line": 231
+        },
+        {
+          "path": "utils/ablation/snapshots/commands.py",
+          "line": 63,
+          "end_line": 114
         }
       ],
-      "detail": "Analysis mode checks the full selection for changes. Force a rebuild with --force. If sources keep changing after one retry, defer publication. Lists, dry runs and coverage previews do not publish."
+      "detail": "Analysis publishes after stable reads. Inspection checks selected generations under refresh locks. Only storage exports a maintenance inventory after successful verification. Unresolved references fail verification."
     },
     {
       "from": "ablationreports",

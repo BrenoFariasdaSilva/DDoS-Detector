@@ -16,6 +16,10 @@ def execute(options: Namespace) -> int:
     from utils.ablation.runner import process, sources
     from utils.ablation.studies import STUDIES
 
+    if options.mode in ("snapshots", "storage", "verify"):
+        from utils.ablation.snapshots.commands import inspect
+
+        return inspect(options)
     if not options.enabled or (options.after_workflow and not options.config["after_workflow"]):
         return 0
     if options.mode == "list-studies":

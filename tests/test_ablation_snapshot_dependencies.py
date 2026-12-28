@@ -1,0 +1,140 @@
+"""Exercise scoped inspection with real v1 publication fixtures."""
+
+import json
+from pathlib import Path
+import shutil
+
+import pytest
+from filelock import FileLock, Timeout
+
+import ablation
+from utils.ablation.snapshots.commands import leases
+from utils.ablation.snapshots.inventory import inventory
+
+
+@pytest.fixture
+def reports(tmp_path: Path, monkeypatch) -> list[Path]:
+    """Generate two independent roots and a referring combined publication."""
+    monkeypatch.chdir(tmp_path)
+    sites = [Path("Datasets") / name for name in ("Site A", "Site B")]
+    for site in sites:
+        stage = site / "Stacking"
+        stage.mkdir(parents=True)
+        (stage / "example_Results.csv").write_text(
+            "model_name,feature_set,execution_mode,accuracy\nexample,all,combined_files,0.5\n"
+        )
+    assert ablation.main(["--no-plots"]) == 0
+    return [site / "ablation" for site in [*sites, Path("Datasets")]]
+
+
+def test_storage_and_leases(reports: list[Path]) -> None:
+    """Verify exact references, logical bytes, output isolation and lock ownership."""
+    rows = inventory(reports)
+    assert len(rows) == 3 and all(row.current and not row.errors for row in rows)
+    assert [row.referenced for row in rows] == [True, True, False]
+    assert len(rows[-1].references) == 2
+    with leases(reports):
+        with pytest.raises(Timeout):
+            FileLock(str(reports[0] / ".refresh.lock")).acquire(timeout=0)
+    assert ablation.main(["--storage"]) == 0
+    for row in rows:
+        files = list((row.root / "snapshots" / row.version).iterdir())
+        assert row.size_bytes == sum(file.stat().st_size for file in files)
+        assert row.file_count == len(files)
+        folder = row.root / "maintenance"
+        (saved,) = json.loads((folder / "Storage_Inventory.json").read_bytes())
+        assert saved["version"] == row.version and saved["size_bytes"] == row.size_bytes
+        assert (folder / "Storage_Inventory.csv").is_file()
+
+
+def test_invalid_dependency(reports: list[Path]) -> None:
+    """Fail closed on missing destinations, ambiguous identities and corrupt evidence."""
+    single, other, combined = reports
+    assert inventory([combined])[0].errors
+    clone = single.parent / "copy"
+    shutil.copytree(single, clone)
+    assert all(row.errors for row in inventory([single, clone]))
+    export = next((other / "snapshots").glob("*/Observations.json"))
+    export.write_bytes(b"[]")
+    rows = inventory(reports)
+    assert rows[1].errors and rows[2].errors
+    assert ablation.main(["--storage"]) == 2
+    assert not (single / "maintenance").exists()
+
+
+def test_unsafe_references(reports: list[Path]) -> None:
+    """Reject pointer traversal and symlinked exports without following either."""
+    root = reports[0]
+    export = next((root / "snapshots").glob("*/Observations.json"))
+    export.unlink()
+    export.symlink_to((root / "current.json").absolute())
+    assert ablation.main(["--verify"]) == 2
+    pointer = root / "current.json"
+    record = json.loads(pointer.read_bytes())
+    pointer.write_text(json.dumps(dict(record, snapshot="../elsewhere")))
+    assert ablation.main(["--snapshots"]) == 2
+
+
+def test_explicit_scope(reports: list[Path]) -> None:
+    """Honor a repeated CLI root over a selected configuration without reading results."""
+    root = reports[0]
+    Path("settings.yaml").write_text("ablation:\n  inventory:\n    report_roots: [missing]\n")
+    args = ["--config", "settings.yaml", "--verify"]
+    assert ablation.main(args) == 2
+    assert ablation.main([*args, "--report-root", str(root)]) == 0
+    assert ablation.main(["--report-root", str(root)]) == 2
+
+
+def test_unmanaged_root(tmp_path: Path) -> None:
+    """A mistaken destination must not initialize an unrelated directory."""
+    assert ablation.main(["--verify", "--report-root", str(tmp_path)]) == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_self_reference(reports: list[Path]) -> None:
+    """Reject a self edge even if the enclosing pointer was recomputed."""
+    from utils.stacking.statistics_identity import token
+
+    root = reports[-1]
+    pointer = root / "current.json"
+    record = json.loads(pointer.read_bytes())
+    path = root / "snapshots" / record["snapshot"] / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["datasets"][0]["publication"] = record
+    path.write_text(json.dumps(manifest))
+    pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
+    assert inventory(reports)[-1].errors
+
+
+def test_scoped_custom_storage(reports: list[Path]) -> None:
+    """Explicit dataset selection must not write inventories to other publications."""
+    from utils.stacking.statistics_identity import token
+
+    assert ablation.main(["--output-dir", "custom", "--no-plots"]) == 0
+    Path("config.yaml").write_text("ablation:\n  enabled: false\n  inventory:\n    report_roots: [missing]\n")
+    args = ["--output-dir", "custom", "--dataset-path", str(reports[0].parent)]
+    assert ablation.main(["--storage", *args]) == 0
+    root = Path("custom/ablation/datasets") / token(str(reports[0].parent.resolve()))
+    assert list(Path("custom").rglob("maintenance")) == [root / "maintenance"]
+    assert ablation.main(["--verify"]) == 2
+    assert ablation.main(["--verify", *args, "--report-root", str(root)]) == 2
+
+
+def test_manifest_only_and_malformed_table(reports: list[Path]) -> None:
+    """Support disabled exports while refusing invalid table metadata."""
+    from utils.stacking.statistics_identity import token
+
+    flags = ("csv", "json", "markdown", "latex")
+    Path("config.yaml").write_text("ablation:\n  reporting:\n" + "".join(f"    export_{k}: false\n" for k in flags))
+    assert ablation.main(["--no-plots"]) == 0
+    assert ablation.main(["--verify"]) == 0
+    root = reports[0]
+    pointer = root / "current.json"
+    record = json.loads(pointer.read_bytes())
+    path = root / "snapshots" / record["snapshot"] / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    assert manifest["files"] == {}
+    manifest["tables"]["Datasets"] = None
+    path.write_text(json.dumps(manifest))
+    pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
+    assert ablation.main(["--verify"]) == 2
