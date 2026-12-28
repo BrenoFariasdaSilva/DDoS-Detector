@@ -531,3 +531,51 @@ def test_reference_modes_require_destinations(tmp_path: Path, monkeypatch) -> No
     assert len(report.table("Observations")) == 4
     assert all("publication" not in row for row in report.table("Datasets"))
     assert ablation.main(["--verify"]) == 0
+
+
+def test_compact_inference_support(tmp_path: Path, monkeypatch) -> None:
+    """Trace independent units to observed pairs when only the combined report retains shared results."""
+    monkeypatch.chdir(tmp_path)
+    sites = [Path("Datasets") / f"site-{i}" for i in range(6)]
+    for site in sites:
+        for run in (1, 2):
+            _cache(site, run, population="real_validation")
+    units = {str(site): f"group-{min(index, 4)}" for index, site in enumerate(sites)}
+    Path("config.yaml").write_text(yaml.safe_dump({"ablation": {"source_units": units}}))
+    args = [
+        "--no-plots",
+        "--studies",
+        "cross-dataset",
+        "--metrics",
+        "accuracy",
+        "--combined-report-mode",
+        "compact",
+        "--no-publish-individual-subsets",
+    ]
+    assert ablation.main(args) == 0
+    joint = load_report(Path("Datasets"), "ablation")
+    (result,) = joint.table("Cross_Dataset_Inference")
+    (summary,) = joint.table("Cross_Dataset_Summary")
+    assert result["inference"]["source_count"] == 5
+    assert result["inference"]["sign_p"] == 0.0625
+    assert result["model_name"] and result["inference_design"]
+    assert {entry["dataset"] for entry in result["support"]} == {str(site.resolve()) for site in sites}
+    for entry in result["support"]:
+        site = Path(entry["dataset"])
+        report = load_report(site, "ablation")
+        assert not report.table("Effects")
+        identities = {row["identity"] for row in report.table("Observations")}
+        assert entry["source_unit"] == units[str(site.relative_to(tmp_path))]
+        assert entry["shared_designs"] == [summary["design"]]
+        assert {pair["run"] for pair in entry["pairs"]} == {1, 2}
+        assert {pair[key] for pair in entry["pairs"] for key in ("reference", "candidate")} == identities
+
+
+@pytest.mark.parametrize("mode", ["compact", "index", "full"])
+def test_combined_evidence_requires_tables(tmp_path: Path, monkeypatch, mode: str) -> None:
+    """Avoid silently losing evidence when both tabular formats are disabled."""
+    monkeypatch.chdir(tmp_path)
+    _cache(Path("Datasets/site"), 1)
+    Path("config.yaml").write_text("ablation: {reporting: {export_json: false, export_csv: false}}")
+    assert ablation.main(["--combined-report", "--combined-report-mode", mode]) == 2
+    assert not list(Path("Datasets").rglob("current.json"))

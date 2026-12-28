@@ -46,16 +46,37 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
         )
         for row in shared
     ]
-    inference = {}
-    for effect in summary["Effects"]:
-        result = effect["inference"]
-        if "source_count" in result:
-            inference[effect["design"]] = {
-                key: effect[key] for key in ("design", "factor", "before", "after", "metric", "label", "grade")
-            }
-            inference[effect["design"]]["inference"] = result
-    tables["Cross_Dataset_Inference"] = list(inference.values())
+    tables["Cross_Dataset_Inference"] = _inference(summary["Effects"], shared)
     return tables
+
+
+def _inference(effects: list[Record], shared: list[Record]) -> list[Record]:
+    """Link strict inference strata to contributing observations and compatible shared contrasts."""
+    links = {}
+    for contrast in shared:
+        design = token(contrast["design"])
+        for pairs in contrast["pairs"].values():
+            for pair in pairs:
+                links[pair["reference"], pair["candidate"], contrast["factor"], contrast["metric"]] = design
+    strata: dict[str, Record] = {}
+    for effect in effects:
+        if "source_count" not in effect["inference"]:
+            continue
+        key = effect["design"]
+        if key not in strata:
+            fields = ("model_name", "factor", "before", "after", "metric", "label", "grade", "inference")
+            strata[key] = dict(inference_design=key, support=[], **{field: effect[field] for field in fields})
+        support = {field: effect[field] for field in ("dataset", "source_unit", "pairs")}
+        support["shared_designs"] = sorted(
+            {
+                links[index]
+                for pair in effect["pairs"]
+                if effect["label"] is None
+                and (index := (pair["reference"], pair["candidate"], effect["factor"], effect["metric"])) in links
+            }
+        )
+        strata[key]["support"].append(support)
+    return list(strata.values())
 
 
 def combined_tables(

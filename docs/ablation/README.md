@@ -172,6 +172,11 @@ tables only when combined publication is active.
 | `full` | Consolidated observations, study evidence, effects and coverage. Disable individual reports to make a self-contained snapshot without local dependencies. |
 | `index` | Dataset references and study availability only. Shared results require individual subsets. |
 
+Enable CSV or JSON for compact, index and full. Compact inference uses
+`inference_design` for the stricter statistical grouping. Each support
+entry identifies a dataset, source unit, observation pairs and matching
+`shared_designs` in the descriptive summary when applicable.
+
 Compact and index require individual reports. Keep the referenced snapshots
 available. A compact mean gives each included dataset one vote regardless
 of run count. The pair count describes evidence volume and does not count

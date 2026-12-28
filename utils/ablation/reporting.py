@@ -184,6 +184,8 @@ def destinations(datasets: list[str], options: Namespace) -> list[Path]:
     """Validate disjoint publication roots before locking or writing."""
     shared = len(datasets) > 1 and options.config["studies"]["cross_dataset"]
     combined = shared if options.combined_report == "auto" else options.combined_report
+    if combined and options.combined_report_mode != "standard" and not (options.export_csv or options.export_json):
+        raise ValueError("Enable CSV or JSON for combined evidence tables")
     if not combined and not options.individual_reports:
         raise ValueError("Enable individual reports or a combined publication")
     if combined and options.combined_report_mode in ("compact", "index") and not options.individual_reports:
