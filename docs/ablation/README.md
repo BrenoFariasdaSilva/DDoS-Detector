@@ -300,3 +300,16 @@ used at publication. This inspects only the corresponding individual root.
 Use `--output-dir` alone to inspect the complete custom publication tree.
 Do not combine explicit report roots with dataset or output selectors.
 Inspection remains available when scientific execution is disabled.
+
+### Locate the verifier in the architecture viewer
+
+Open **Ablation snapshots** in the [experimental path](../architecture/README.md).
+The verified sources panel links to the exact code revision. Older viewers
+link to the figure renderer in the third position. In the inspection view,
+follow `inventory.py` to check reference resolution and export integrity.
+The layout below shows where to find the same links on smaller screens.
+
+| Viewer | Desktop | Mobile |
+| --- | --- | --- |
+| Earlier publication view | [Desktop](inspection-before-1440.webp) | [Mobile](inspection-before-430.webp) |
+| Snapshot inspection | [Desktop](inspection-after-1440.webp) | [Mobile](inspection-after-430.webp) |
