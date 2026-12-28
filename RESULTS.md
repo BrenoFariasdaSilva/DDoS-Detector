@@ -6,6 +6,10 @@
 
 This document summarizes the experiment artifacts inspected on **December 14, 2026**. The primary benchmark contains 484 distinct recorded individual-classifier configurations across five numbered CICDDoS2019 `01-12` combined-files runs. The grid is incomplete. Results from single-file, binary, one-vs-rest, feature-selection, hyperparameter-search, and ensemble experiments are not pooled into the headline multi-class ranking.
 
+For a fresh inventory, [inspect CICDDoS2019 and LATAM DDoS IoT](docs/ablation/README.md#inspect-cicddos2019-and-latam-ddos-iot)
+without retraining. The command reads your current result directories.
+The measurements below remain tied to the dated snapshot.
+
 ## Table of Contents
 
 - [CICDDoS2019 Dataset Results](#cicddos2019-results)
