@@ -305,14 +305,17 @@ Inspection remains available when scientific execution is disabled.
 
 Open **Ablation snapshots** in the [experimental path](../architecture/README.md).
 The verified sources panel links to the exact code revision. Older viewers
-link to the figure renderer in the third position. In the inspection view,
-follow `inventory.py` to check reference resolution and export integrity.
+link to the figure renderer in the third position. The inspection view links to
+`inventory.py` for reference resolution and export integrity. In the current
+retention view, open `retention.py` for policy decisions or `cleanup.py` for
+the quarantine and recovery sequence.
 The layout below shows where to find the same links on smaller screens.
 
 | Viewer | Desktop | Mobile |
 | --- | --- | --- |
 | Earlier publication view | [Desktop](inspection-before-1440.webp) | [Mobile](inspection-before-430.webp) |
 | Snapshot inspection | [Desktop](inspection-after-1440.webp) | [Mobile](inspection-after-430.webp) |
+| Retention and cleanup | [Desktop](retention-1440.webp) | [Mobile](retention-430.webp) |
 
 ## Retain and protect snapshots
 
