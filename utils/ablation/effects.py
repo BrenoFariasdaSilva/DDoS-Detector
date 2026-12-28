@@ -1,17 +1,17 @@
 """Derive secondary evidence only from explicitly recorded measurements."""
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from itertools import combinations
 from statistics import mean, stdev
 from typing import Any
 
 from utils.stacking.statistics_analysis import metric_value, repeated_groups
-from utils.stacking.statistics_identity import token
+from utils.stacking.statistics_identity import observation_variant, token
 from utils.stacking.statistics_summary import finite_number
 
-from .observations import Result, SCORES
+from .observations import CONTEXT, Result, SCORES
 from .readers import Artifact
 
 Record = dict[str, Any]
@@ -102,27 +102,48 @@ def histories(artifacts: Iterable[Artifact]) -> Iterator[tuple[str, Record]]:
                 for name, series in row.items():
                     if name == "steps" or not isinstance(series, list) or len(series) != len(steps):
                         continue
-                    for step, value in zip(steps, series, strict=True):
-                        x, y = finite_number(step), finite_number(value)
-                        if x is not None and y is not None:
-                            yield "generator_convergence", dict(**source, series=a.source, step=x, metric=name, value=y)
+                    points = [
+                        (x, y)
+                        for step, value in zip(steps, series, strict=True)
+                        if (x := finite_number(step)) is not None and (y := finite_number(value)) is not None
+                    ]
+                    if points:
+                        yield "generator_convergence", dict(**source, series=a.source, metric=name, points=points)
+
+
+def _population(row: Record, *, repeat: bool = False) -> str:
+    """Preserve population evidence when comparing configurations or repeated runs."""
+    fields = set(CONTEXT) | {key for key in row if key.endswith(("_sha256", "_hash"))}
+    fields.update(("cache_family", "attack_types_combined"))
+    if repeat:
+        fields.discard("experiment_run")
+        fields.update(("cache_identity", "model", "n_samples_train"))
+    else:
+        fields.add("Hardware")
+        fields.difference_update(
+            (
+                "n_features",
+                "classifier_type",
+                "feature_selection_enabled",
+                "hyperparameters_enabled",
+                "data_augmentation_enabled",
+                "augmentation_method",
+                "augmentation_allocation",
+                "architecture",
+                "feature_groups",
+                "base_classifiers",
+            )
+        )
+    return token({key: row.get(key) for key in fields})
 
 
 def stability(results: list[Result]) -> Iterator[Record]:
     """Compute within-configuration variation across recorded logical runs."""
     rows = [dict(r.row, identity=r.identity) for r in results if r.row.get("experiment_run")]
     for row in rows:
-        row["cache_family"] = token(
-            [
-                row["cache_family"],
-                row.get("task"),
-                row.get("label_mapping"),
-                row.get("evaluation_population"),
-                row.get("dataset_sha256"),
-                row.get("augmentation_method"),
-                row.get("architecture"),
-            ]
-        )
+        row["cache_family"] = token([_population(row, repeat=True), observation_variant(row)])
+    counts = Counter((r["cache_family"], r["experiment_run"]) for r in rows)
+    rows = [r for r in rows if counts[r["cache_family"], r["experiment_run"]] == 1]
     for group in repeated_groups(rows).values():
         records = list(group["run_rows"].values())
         for metric in SCORES:
@@ -149,29 +170,7 @@ def pareto(results: list[Result], score: str, cost: str) -> Iterator[Record]:
         row = result.row
         if not row["Hardware"] or row.get(score) is None or row.get(cost) is None:
             continue
-        key = token(
-            [
-                row.get(k)
-                for k in (
-                    "cache_family",
-                    "dataset",
-                    "experiment_run",
-                    "Hardware",
-                    "n_samples_test",
-                    "attack_types_combined",
-                    "cv_method",
-                    "execution_mode",
-                    "partition_identity",
-                    "test_indices_sha256",
-                    "test_population_sha256",
-                    "dataset_sha256",
-                    "task",
-                    "label_mapping",
-                    "evaluation_population",
-                    "seed",
-                )
-            ]
-        )
+        key = _population(row)
         groups[key].append((row[cost], -row[score], result.identity))
     for key, points in groups.items():
         if len(points) < 2:

@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from statistics import mean
 
+from utils.stacking.statistics_identity import token
 from utils.stacking.statistics_summary import finite_number
 
 from .effects import Record, class_scores, histories, interactions, members, pareto, stability
@@ -145,7 +146,7 @@ def analyze(
         ):
             continue
         for pair in match(index.values(), factor, reference=(references or {}).get(factor), strict=strict, limit=limit):
-            if not pair.candidate or not pair.deltas:
+            if not pair.candidate or pair.grade not in ({"A"} if strict else {"A", "B"}):
                 rejected.append(pair)
                 continue
             a, b = index[pair.reference], index[pair.candidate]
@@ -179,6 +180,12 @@ def analyze(
                 deltas=pair.deltas,
                 reason=pair.reason,
             )
+            if "per_class" in tables:
+                x, y = class_scores(left), class_scores(right)
+                for label in sorted(x.keys() & y.keys()):
+                    tables["per_class"].append({**entry, "label": label, "deltas": {"f1_score": y[label] - x[label]}})
+            if not pair.deltas:
+                continue
             if "pipeline_components" in categories:
                 components.append(entry)
             for name in categories:
@@ -189,10 +196,6 @@ def analyze(
                 raise ValueError("Study comparison budget exceeded")
             if "computational_efficiency" in tables and any(k.endswith("_s") for k in pair.deltas):
                 tables["computational_efficiency"].append(entry)
-            if "per_class" in tables:
-                x, y = class_scores(left), class_scores(right)
-                for label in sorted(x.keys() & y.keys()):
-                    tables["per_class"].append({**entry, "label": label, "deltas": {"f1_score": y[label] - x[label]}})
             if (
                 factor == "feature"
                 and "feature_reduction" in tables
@@ -231,7 +234,35 @@ def cross_dataset(edges: Iterable[Record], observations: Mapping[str, Result]) -
         for metric, delta in edge["deltas"].items():
             if metric.endswith("_s"):
                 continue
+            endpoints = tuple(
+                token(
+                    {
+                        key: observations[edge[side]].row.get(key)
+                        for key in (
+                            "model",
+                            "model_name",
+                            "classifier_type",
+                            "feature_set",
+                            "hyperparameter_mode",
+                            "hyperparameters",
+                            "augmentation_method",
+                            "augmentation_allocation",
+                            "evaluation_population",
+                            "architecture",
+                            "base_classifiers",
+                            "experiment_mode",
+                            "task",
+                            "classes",
+                            "label_mapping",
+                            "class_label_mapping",
+                            "attack_types_combined",
+                        )
+                    }
+                )
+                for side in ("reference", "candidate")
+            )
             key = (
+                endpoints,
                 row["task"],
                 row["execution_mode"],
                 row["cv_method"],
