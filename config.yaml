@@ -1207,7 +1207,12 @@ ablation:
     incremental: true
     workers: 1
     progress: true
+  cross_dataset:
+    inference_enabled: true
+    publish_individual_subsets: true
   reporting:
+    individual_reports: true
+    combined_report: auto
     coverage: true
     missing_experiments: true
     excluded_comparisons: true

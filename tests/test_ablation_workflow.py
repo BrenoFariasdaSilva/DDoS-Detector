@@ -331,3 +331,88 @@ def test_rebuild_preserves_paired_evidence(tmp_path: Path, monkeypatch) -> None:
     assert rebuilt != snapshot
     for name, expected in tables.items():
         assert (rebuilt / name).read_bytes() == expected, name
+
+
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("combined", [False, True])
+def test_publication_matrix(tmp_path: Path, monkeypatch, shared: bool, combined: bool) -> None:
+    """Shared science and publication are independent even with declared source units."""
+    from utils.ablation import incremental, statistics
+
+    monkeypatch.chdir(tmp_path)
+    sites = [Path("Datasets") / f"site-{i}" for i in range(5)]
+    for site in sites:
+        _cache(site, 11)
+    units = {str(site): site.name for site in sites}
+    Path("config.yaml").write_text(yaml.safe_dump({"ablation": {"source_units": units}}))
+    if not shared:
+        monkeypatch.setattr(incremental, "combine", lambda *_: pytest.fail("unexpected shared analysis"))
+        monkeypatch.setattr(statistics, "infer", lambda *_: pytest.fail("unexpected pooling"))
+    args = [
+        "--no-plots",
+        "--metrics",
+        "accuracy",
+        "--studies",
+        "augmentation",
+        "--cross-dataset" if shared else "--no-cross-dataset",
+        "--combined-report" if combined else "--no-combined-report",
+    ]
+    assert ablation.main(args) == 0
+    assert (Path("Datasets") / "ablation").exists() is combined
+    for site in sites:
+        report = load_report(Path("Datasets"), f"{site.name}/ablation")
+        (effect,) = report.table("Effects")
+        assert effect["Mean"] == 0.125
+        if shared:
+            assert effect["inference"]["source_count"] == 5
+            assert report.table("cross_dataset")
+        else:
+            assert effect["inference"] == {"status": "cross-dataset inference disabled"}
+    if combined:
+        joint = load_report(Path("Datasets"), "ablation")
+        assert len(joint.table("Datasets")) == 5
+        assert bool(joint.table("cross_dataset")) is shared
+
+
+def test_standalone_combined_reuse(tmp_path: Path, monkeypatch) -> None:
+    """Combined-only publications verify and reuse without individual pointers."""
+    from utils.ablation import incremental
+
+    monkeypatch.chdir(tmp_path)
+    for site in ("first", "second"):
+        _cache(Path("Datasets") / site, 1)
+    args = ["--no-plots", "--combined-report", "--no-individual-reports"]
+    assert ablation.main(args) == 0
+    assert not list(Path("Datasets").glob("*/ablation/current.json"))
+    assert ablation.main(["--verify"]) == 0
+    monkeypatch.setattr(incremental, "process", lambda *_: pytest.fail("unexpected recomputation"))
+    assert ablation.main(args) == 0
+
+
+def test_publication_validation(tmp_path: Path, monkeypatch) -> None:
+    """Reject missing destinations before creating output or locks."""
+    monkeypatch.chdir(tmp_path)
+    for site in ("first", "second"):
+        _cache(Path("Datasets") / site, 1)
+    assert ablation.main(["--no-combined-report", "--no-individual-reports"]) == 2
+    assert ablation.main(["--no-combined-report", "--no-publish-individual-subsets"]) == 2
+    assert not list(Path("Datasets").rglob("ablation"))
+    Path("config.yaml").write_text("ablation: {reporting: {combined_report: always}}")
+    assert ablation.main([]) == 2
+
+
+def test_individual_subset_and_inference_controls(tmp_path: Path, monkeypatch) -> None:
+    """Disable pooling independently and withhold shared tables from local readers."""
+    from utils.ablation import statistics
+
+    monkeypatch.chdir(tmp_path)
+    for site in ("first", "second"):
+        _cache(Path("Datasets") / site, 1)
+    Path("config.yaml").write_text(
+        "ablation:\n  cross_dataset: {inference_enabled: false, publish_individual_subsets: false}\n"
+        "  reporting: {combined_report: false}\n"
+    )
+    monkeypatch.setattr(statistics, "infer", lambda *_: pytest.fail("unexpected inference"))
+    assert ablation.main(["--no-plots", "--combined-report"]) == 0
+    assert load_report(Path("Datasets"), "ablation").table("cross_dataset")
+    assert not list(Path("Datasets/first/ablation").rglob("cross_dataset.json"))

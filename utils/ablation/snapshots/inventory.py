@@ -151,6 +151,9 @@ class Generation:
         ):
             raise ValueError("Incomplete manifest or unexpected files")
         _exports(manifest)
+        standalone = manifest["settings"]["reporting"].get("individual_reports") is False
+        if standalone and "summaries" not in manifest.get("refresh", {}):
+            raise ValueError("Missing standalone publication metadata")
         for item in datasets:
             if (
                 not isinstance(item, dict)
@@ -162,7 +165,10 @@ class Generation:
                 or not re.fullmatch("[0-9a-f]{64}", item["source_digest"])
             ):
                 raise ValueError("Missing dataset identity")
-            if len(datasets) == 1 and "publication" not in item:
+            if standalone:
+                if "publication" in item:
+                    raise ValueError("Unexpected standalone dependency")
+            elif len(datasets) == 1 and "publication" not in item:
                 self.dataset = item["dataset"]
             else:
                 pointer = item.get("publication")

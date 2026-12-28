@@ -134,6 +134,7 @@ def summarize(
     *,
     source_units: Mapping[str, str] | None = None,
     policy: Policy = Policy(),
+    inference_enabled: bool = True,
 ) -> list[Record]:
     """Keep metric-specific support and isolate unverified or undeclared source populations."""
     samples: dict[str, list[tuple[int, float]]] = defaultdict(list)
@@ -189,17 +190,26 @@ def summarize(
                 source_unit=source,
             )
             samples[key].append((edge["run"], value))
-            if source and edge["grade"] == "A" and left.get("evaluation_population") == "real_validation":
+            if (
+                inference_enabled
+                and source
+                and edge["grade"] == "A"
+                and left.get("evaluation_population") == "real_validation"
+            ):
                 units[design][source].append(value)
-    inference = infer(units, policy)
+    inference = infer(units, policy) if inference_enabled else {}
     return [
         {
             **metadata[k],
             **describe(samples[k], metadata[k]["metric"]),
             "inference": (
-                inference.get(metadata[k]["design"], {"status": "no verified independent validation evidence"})
-                if metadata[k]["source_unit"]
-                else {"status": "undeclared source"}
+                {"status": "cross-dataset inference disabled"}
+                if not inference_enabled
+                else (
+                    inference.get(metadata[k]["design"], {"status": "no verified independent validation evidence"})
+                    if metadata[k]["source_unit"]
+                    else {"status": "undeclared source"}
+                )
             ),
         }
         for k in sorted(metadata)

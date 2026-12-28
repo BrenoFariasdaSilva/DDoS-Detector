@@ -67,7 +67,10 @@ DEFAULTS: dict[str, Any] = {
     "source_units": {},
     "matching": dict(strict=False, comparison_limit=500000),
     "execution": dict(incremental=True, workers=1, progress=True),
+    "cross_dataset": dict(inference_enabled=True, publish_individual_subsets=True),
     "reporting": dict(
+        individual_reports=True,
+        combined_report="auto",
         coverage=True,
         missing_experiments=True,
         excluded_comparisons=True,
@@ -115,6 +118,10 @@ def parser() -> argparse.ArgumentParser:
     for flag, dest in (
         ("recursive", "recursive"),
         ("cross-dataset", "cross_dataset"),
+        ("cross-dataset-inference", "inference_enabled"),
+        ("publish-individual-subsets", "publish_individual_subsets"),
+        ("individual-reports", "individual_reports"),
+        ("combined-report", "combined_report"),
         ("incremental", "incremental"),
         ("plots", "generate_plots"),
         ("latex", "export_latex"),
@@ -154,7 +161,10 @@ def _merge(defaults: dict, supplied: dict) -> dict:
     merged = {}
     for key, default in defaults.items():
         value = supplied.get(key, default)
-        if isinstance(default, dict) and default:
+        if key == "combined_report":
+            if type(value) is not bool and value != "auto":
+                raise ValueError("combined_report must be true, false or auto")
+        elif isinstance(default, dict) and default:
             value = _merge(default, value)
         elif (
             default is not None
@@ -195,7 +205,17 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     if "cross_dataset" in args:
         config["studies"]["cross_dataset"] = args.pop("cross_dataset")
     sections = [
-        config[key] for key in ("filters", "discovery", "statistics", "execution", "output", "matching", "reporting")
+        config[key]
+        for key in (
+            "filters",
+            "discovery",
+            "statistics",
+            "execution",
+            "output",
+            "matching",
+            "reporting",
+            "cross_dataset",
+        )
     ]
     for section in sections:
         if isinstance(section, dict):

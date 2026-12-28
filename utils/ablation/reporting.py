@@ -57,10 +57,15 @@ def _data(report: DatasetReport, options: Namespace) -> dict[str, list[Record]]:
         for item in report.results
     ]
     tables.update(report.analysis.tables)
+    if not options.publish_individual_subsets:
+        tables.pop("cross_dataset", None)
+        tables["Study_Availability"] = [r for r in tables["Study_Availability"] if r["study"] != "cross_dataset"]
     return tables
 
 
-def build(reports: list[DatasetReport], shared: list[Record], options: Namespace) -> dict[str, list[Record]]:
+def build(
+    reports: list[DatasetReport], shared: list[Record], options: Namespace, *, local: bool = False
+) -> dict[str, list[Record]]:
     """Calculate summary statistics across eligible sources once before partitioning exports."""
     observations = {item.identity: item for report in reports for item in report.results}
     edges = (
@@ -88,7 +93,13 @@ def build(reports: list[DatasetReport], shared: list[Record], options: Namespace
         for dataset, pairs in study["pairs"].items()
         for pair in pairs
     )
-    effects = summarize(chain(edges, supporting), observations, policy=options.policy, source_units=units)
+    effects = summarize(
+        chain(edges, supporting),
+        observations,
+        policy=options.policy,
+        source_units=units,
+        inference_enabled=not local and options.config["studies"]["cross_dataset"] and options.inference_enabled,
+    )
     datasets = [
         dict(dataset=r.dataset, observations=len(r.results), source_digest=token(r.coverage["Source_Files"]))
         for r in reports
@@ -170,8 +181,13 @@ def promote(folder: Path, pointer: Record) -> None:
 
 def destinations(datasets: list[str], options: Namespace) -> list[Path]:
     """Validate disjoint publication roots before locking or writing."""
-    combined = len(datasets) > 1 and options.config["studies"]["cross_dataset"]
-    roots = [destination(dataset, options) for dataset in datasets]
+    shared = len(datasets) > 1 and options.config["studies"]["cross_dataset"]
+    combined = shared if options.combined_report == "auto" else options.combined_report
+    if not combined and not options.individual_reports:
+        raise ValueError("Enable individual reports or a combined publication")
+    if shared and not combined and not options.publish_individual_subsets:
+        raise ValueError("Shared studies require individual subsets or a combined publication")
+    roots = [destination(dataset, options) for dataset in datasets] if options.individual_reports else []
     if combined:
         roots.append(destination(None, options))
     if len({path.resolve() for path in roots}) != len(roots):
@@ -199,14 +215,19 @@ def publish(
     by_dataset = {s["dataset"]: s for s in summaries or []}
     summary = build(reports, shared, options)
     with ExitStack() as stack:
-        for report, root, entry in zip(reports, roots[: len(reports)], summary["Datasets"], strict=True):
+        individual = reports if options.individual_reports else []
+        for index, report in enumerate(individual):
+            root, entry = roots[index], summary["Datasets"][index]
             tables = _data(report, options)
-            for name in ("Datasets", "Effects"):
-                tables[name] = [row for row in summary[name] if row["dataset"] == report.dataset]
+            tables["Datasets"] = [entry]
+            if options.publish_individual_subsets or not options.config["studies"]["cross_dataset"]:
+                tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
+            else:
+                tables["Effects"] = build([report], [], options, local=True)["Effects"]
             entry["publication"] = pending[root] = _stage(
                 stack, staged, root, tables, options, dict(refresh or {}, summary=by_dataset.get(report.dataset))
             )
-        if len(roots) > len(reports):
+        if len(roots) > len(individual):
             for name in (
                 "Source_Files",
                 "Study_Availability",
@@ -222,7 +243,10 @@ def publish(
                 ):
                     continue
                 summary[name] = [dict(row, dataset=r.dataset) for r in reports for row in r.coverage[name]]
-            pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, refresh or {})
+            joint_refresh = refresh or {}
+            if not individual:
+                joint_refresh = dict(joint_refresh, summaries=summaries or [])
+            pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, joint_refresh)
         if verify:
             verify()
         for stage, final in staged.items():

@@ -142,7 +142,11 @@ def _refresh(options: Namespace) -> list[Record]:
                     entries = [_cached(root, key, pool) for root in roots]
                 if len({entry["generation"] for entry in entries}) != 1:
                     raise ValueError("Interrupted publication")
-                summaries = [entry["summary"] for entry in entries[: len(dependencies)]]
+                summaries = (
+                    [entry["summary"] for entry in entries[: len(dependencies)]]
+                    if options.individual_reports
+                    else entries[0]["summaries"]
+                )
                 if [row["dataset"] for row in summaries] != list(dependencies):
                     raise ValueError("Inconsistent dataset inventory")
             except FileNotFoundError:
@@ -164,7 +168,7 @@ def _refresh(options: Namespace) -> list[Record]:
         verify()
         if [r.dataset for r in reports] != list(dependencies):
             raise Changed("Dataset selection changed between reads")
-        shared = combine(reports)
+        shared = combine(reports) if options.config["studies"]["cross_dataset"] else []
         summaries = [
             dict(
                 dataset=r.dataset,

@@ -52,6 +52,7 @@ def test_make_targets(tmp_path: Path) -> None:
         "-snapshots",
         "-storage",
         "-verify",
+        "-cross-dataset",
         "-cleanup-dry-run",
         "-cleanup",
         "-test",
