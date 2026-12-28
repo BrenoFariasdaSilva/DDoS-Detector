@@ -1,0 +1,94 @@
+"""Check inference eligibility, descriptive direction and raw-count enrichment."""
+
+import pytest
+
+from utils.ablation.matrices import derive, enrich
+from utils.ablation.observations import reconcile
+from utils.ablation.readers import Artifact
+from utils.ablation.statistics import Policy, describe, infer
+from utils.augmentation_ablation import holm
+
+
+def test_source_level_inference() -> None:
+    """Repeated observations must not inflate independent support."""
+    groups = {
+        "one": {"a": [0.5] * 100},
+        "ties": {str(i): [0.0] for i in range(6)},
+        "many": {str(i): [i / 10] * (20 if i == 1 else 1) for i in range(1, 7)},
+    }
+    policy = Policy(symmetric=True)
+    report = infer(groups, policy)
+    assert report == infer(groups, policy)
+    assert "interval" not in report["one"]
+    assert report["ties"]["status"] == "interval only"
+    assert report["many"]["source_mean"] == pytest.approx(0.35)
+    assert report["many"]["sign_p"] == 0.03125
+    assert report["many"]["signed_rank_holm"] == 0.0625
+    assert holm([0.2, 0.01, 0.05]) == pytest.approx([0.2, 0.03, 0.1])
+    with pytest.raises(ValueError):
+        Policy(minimum_sources=4)
+
+
+def test_cost_direction_and_missing_spread() -> None:
+    """Keep raw changes separate from improvement direction."""
+    report = describe([(2, -1), (4, 0), (5, -2)], "training_time_s")
+    assert report["Mean"] == -1 and report["improvement"] == 1
+    assert report["wins"] == 2 and report["ties"] == 1
+    assert describe([(1, 0.5)], "accuracy")["variance"] is None
+
+
+def test_verified_matrix() -> None:
+    """Verify held-out count, ordered labels, raw integers and exact experiment linkage."""
+    counts = Artifact(
+        "site",
+        "confusion_matrix_raw.csv",
+        "matrix",
+        "hash",
+        ((2, {"true_label": "a", "a": "2", "b": "1"}), (3, {"true_label": "b", "a": "0", "b": "1"})),
+    )
+    labels = ["a", "b"]
+    metrics = derive(counts, labels, 4)
+    assert metrics["accuracy"] == 0.75
+    assert metrics["macro_f1_score"] == pytest.approx((0.8 + 2 / 3) / 2)
+    for order, total in ((labels, 3), (labels[::-1], 4)):
+        with pytest.raises(ValueError):
+            derive(counts, order, total)
+    row = dict(model_name="custom", experiment_run=1, n_samples_test=4, experiment_id="x")
+    results, _ = reconcile([Artifact("site", "results.csv", "consolidated", "results", ((1, row),))])
+    meta = Artifact(
+        "site", "experiment_metrics_metadata.json", "metadata", "m", ((1, {"artifact_identity": {"result": row}}),)
+    )
+    mapping = Artifact("site", "class_label_mapping.json", "metadata", "l", ((1, {"confusion_matrix_order": labels}),))
+    enriched, issues = enrich(results, [counts, meta, mapping])
+    assert not issues and enriched[0].row["accuracy"] == 0.75
+    assert results[0].row["accuracy"] is None
+    row["experiment_id"] = "other"
+    assert enrich(results, [counts, meta, mapping])[1][0].status == "unverified_matrix"
+
+
+def test_relative_change_and_source_eligibility() -> None:
+    """Do not divide by zero or promote metadata matches to independent evidence."""
+    from utils.ablation.statistics import summarize
+
+    raw = dict(model_name="custom", experiment_run=1, experiment_id="x", evaluation_population="real_validation")
+    a, b = (
+        reconcile([Artifact("site", "results.csv", "consolidated", "digest", ((1, dict(raw, accuracy=x)),))])[0][0]
+        for x in [0, 0.5]
+    )
+    index = {"a": a, "b": b}
+    edge = dict(
+        reference="a",
+        candidate="b",
+        dataset="site",
+        grade="B",
+        factor="feature",
+        before="full",
+        after="subset",
+        run=1,
+        deltas={"accuracy": 0.5},
+    )
+    (summary,) = summarize([edge, edge], index, source_units={"site": "population"})
+    assert summary["relative_count"] == 0 and summary["Sample Count"] == 1
+    assert "interval" not in summary["inference"]
+    edge.update(reference="b", candidate="a", deltas={"accuracy": -0.5})
+    assert summarize([edge], index)[0]["mean_relative_percent"] == -100
