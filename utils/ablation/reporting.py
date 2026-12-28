@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from utils.stacking.statistics_identity import token
 
+from .combined import combined_tables
 from .coverage import DIMENSIONS
 from .effects import Record
 from .observations import SCORES
@@ -183,9 +184,13 @@ def destinations(datasets: list[str], options: Namespace) -> list[Path]:
     """Validate disjoint publication roots before locking or writing."""
     shared = len(datasets) > 1 and options.config["studies"]["cross_dataset"]
     combined = shared if options.combined_report == "auto" else options.combined_report
+    if combined and options.combined_report_mode != "standard" and not (options.export_csv or options.export_json):
+        raise ValueError("Enable CSV or JSON for combined evidence tables")
     if not combined and not options.individual_reports:
         raise ValueError("Enable individual reports or a combined publication")
-    if shared and not combined and not options.publish_individual_subsets:
+    if combined and options.combined_report_mode in ("compact", "index") and not options.individual_reports:
+        raise ValueError("Reference-based modes require individual reports. Use full for standalone publication.")
+    if shared and (not combined or options.combined_report_mode == "index") and not options.publish_individual_subsets:
         raise ValueError("Shared studies require individual subsets or a combined publication")
     roots = [destination(dataset, options) for dataset in datasets] if options.individual_reports else []
     if combined:
@@ -228,21 +233,7 @@ def publish(
                 stack, staged, root, tables, options, dict(refresh or {}, summary=by_dataset.get(report.dataset))
             )
         if len(roots) > len(individual):
-            for name in (
-                "Source_Files",
-                "Study_Availability",
-                "Experimental_Dimensions",
-                "Run_Coverage",
-                "Missing_Experiments",
-            ):
-                if (
-                    name == "Run_Coverage"
-                    and not options.coverage
-                    or name == "Missing_Experiments"
-                    and not options.missing_experiments
-                ):
-                    continue
-                summary[name] = [dict(row, dataset=r.dataset) for r in reports for row in r.coverage[name]]
+            summary = combined_tables(reports, summary, options, _data)
             joint_refresh = refresh or {}
             if not individual:
                 joint_refresh = dict(joint_refresh, summaries=summaries or [])

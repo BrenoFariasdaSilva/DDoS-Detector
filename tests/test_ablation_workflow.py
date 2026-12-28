@@ -471,3 +471,111 @@ def test_malformed_standalone(tmp_path: Path, monkeypatch, capsys, broken) -> No
     assert ablation.main([*args, "--force"]) == 0
     assert "maintenance failed" in capsys.readouterr().err
     assert json.loads((root / "current.json").read_bytes())["snapshot"] != path.parent.name
+
+
+@pytest.mark.parametrize("mode", ["standard", "compact", "index", "full"])
+def test_combined_contents(tmp_path: Path, monkeypatch, mode: str) -> None:
+    """Exercise explicit modes with a shared design and unequal recorded run counts."""
+    monkeypatch.chdir(tmp_path)
+    for name, values in (("first", [0.875, 0.625]), ("second", [0.5])):
+        for run, value in enumerate(values, 1):
+            _cache(Path("Datasets") / name, run, accuracy=value)
+    args = [
+        "--combined-report-mode",
+        mode,
+        "--studies",
+        "augmentation,cross-dataset",
+        "--metrics",
+        "accuracy",
+        "--no-plots",
+    ]
+    assert ablation.main(args) == 0
+    assert ablation.main(["--verify", "--quiet"]) == 0
+    report = load_report(Path("Datasets"), "ablation")
+    tables = report.manifest["tables"]
+    assert len(report.table("Datasets")) == 2
+    assert all(row.get("publication") for row in report.table("Datasets"))
+    if mode == "index":
+        assert set(tables) == {"Datasets", "Study_Availability"}
+    elif mode == "compact":
+        assert not {"Effects", "Observations", "Source_Files"} & set(tables)
+        (summary,) = report.table("Cross_Dataset_Summary")
+        assert summary["dataset_count"] == 2 and summary["paired_count"] == 3
+        assert summary["mean_delta"] == 0.125
+        assert len(report.table("Cross_Dataset_Effects")) == 1
+        assert len(report.table("Cross_Dataset_Coverage")) == 2
+    else:
+        assert len(report.table("Effects")) == 2
+        assert "Source_Files" in tables
+        if mode == "full":
+            assert len(report.table("Observations")) == 6
+            assert len(report.table("augmentation")) == 3
+        else:
+            assert "Observations" not in tables
+    assert ablation.main(args) == 0
+    assert load_report(Path("Datasets"), "ablation").version == report.version
+
+
+def test_reference_modes_require_destinations(tmp_path: Path, monkeypatch) -> None:
+    """Require a real destination for all shared and local evidence."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("first", "second"):
+        _cache(Path("Datasets") / name, 5)
+    args = ["--combined-report", "--no-plots", "--combined-report-mode"]
+    for mode in ("index", "compact"):
+        assert ablation.main([*args, mode, "--no-individual-reports"]) == 2
+    assert ablation.main([*args, "index", "--no-publish-individual-subsets"]) == 2
+    assert not list(Path("Datasets").rglob("ablation"))
+    assert ablation.main([*args, "full", "--no-individual-reports"]) == 0
+    report = load_report(Path("Datasets"), "ablation")
+    assert len(report.table("Observations")) == 4
+    assert all("publication" not in row for row in report.table("Datasets"))
+    assert ablation.main(["--verify"]) == 0
+
+
+def test_compact_inference_support(tmp_path: Path, monkeypatch) -> None:
+    """Trace independent units to observed pairs when only the combined report retains shared results."""
+    monkeypatch.chdir(tmp_path)
+    sites = [Path("Datasets") / f"site-{i}" for i in range(6)]
+    for site in sites:
+        for run in (1, 2):
+            _cache(site, run, population="real_validation")
+    units = {str(site): f"group-{min(index, 4)}" for index, site in enumerate(sites)}
+    Path("config.yaml").write_text(yaml.safe_dump({"ablation": {"source_units": units}}))
+    args = [
+        "--no-plots",
+        "--studies",
+        "cross-dataset",
+        "--metrics",
+        "accuracy",
+        "--combined-report-mode",
+        "compact",
+        "--no-publish-individual-subsets",
+    ]
+    assert ablation.main(args) == 0
+    joint = load_report(Path("Datasets"), "ablation")
+    (result,) = joint.table("Cross_Dataset_Inference")
+    (summary,) = joint.table("Cross_Dataset_Summary")
+    assert result["inference"]["source_count"] == 5
+    assert result["inference"]["sign_p"] == 0.0625
+    assert result["model_name"] and result["inference_design"]
+    assert {entry["dataset"] for entry in result["support"]} == {str(site.resolve()) for site in sites}
+    for entry in result["support"]:
+        site = Path(entry["dataset"])
+        report = load_report(site, "ablation")
+        assert not report.table("Effects")
+        identities = {row["identity"] for row in report.table("Observations")}
+        assert entry["source_unit"] == units[str(site.relative_to(tmp_path))]
+        assert entry["shared_designs"] == [summary["design"]]
+        assert {pair["run"] for pair in entry["pairs"]} == {1, 2}
+        assert {pair[key] for pair in entry["pairs"] for key in ("reference", "candidate")} == identities
+
+
+@pytest.mark.parametrize("mode", ["compact", "index", "full"])
+def test_combined_evidence_requires_tables(tmp_path: Path, monkeypatch, mode: str) -> None:
+    """Avoid silently losing evidence when both tabular formats are disabled."""
+    monkeypatch.chdir(tmp_path)
+    _cache(Path("Datasets/site"), 1)
+    Path("config.yaml").write_text("ablation: {reporting: {export_json: false, export_csv: false}}")
+    assert ablation.main(["--combined-report", "--combined-report-mode", mode]) == 2
+    assert not list(Path("Datasets").rglob("current.json"))

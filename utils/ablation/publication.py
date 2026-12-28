@@ -78,7 +78,7 @@ def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
         for row in tables["Study_Availability"]
     ]
     effects = []
-    for row in tables["Effects"]:
+    for row in tables.get("Effects", []):
         label = f' / {row["label"]}' if row.get("label") is not None else ""
         key = f'{codes[row["dataset"]]} / {row["model_name"]} / {row["metric"]}{label}'
         detail = (
@@ -88,7 +88,21 @@ def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
             f'Design {row["design"][:12]}.'
         )
         effects.append((key, detail))
-    return {"Datasets": datasets, "Study availability": studies, "Paired effects": effects}
+    sections = {"Datasets": datasets, "Study availability": studies}
+    if "Effects" in tables:
+        sections["Paired effects"] = effects
+    if "Cross_Dataset_Summary" in tables:
+        sections["Shared effects"] = [
+            (
+                f"{row['factor']} / {row['metric']} / {row['design'][:12]}",
+                (
+                    f"Grade {row['grade']}, {row['dataset_count']} datasets, {row['paired_count']} pairs. "
+                    f"Equal-dataset mean change {row['mean_delta']:.6g}."
+                ),
+            )
+            for row in tables["Cross_Dataset_Summary"]
+        ]
+    return sections
 
 
 def _wrap(value: str) -> str:

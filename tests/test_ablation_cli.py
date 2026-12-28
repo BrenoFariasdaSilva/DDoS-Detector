@@ -89,3 +89,17 @@ def test_success_hook_is_opt_in(tmp_path: Path, monkeypatch, capsys) -> None:
     assert ablation.main(args) == 0 and not capsys.readouterr().out
     path.write_text("ablation: {after_workflow: true}")
     assert ablation.main(args) == 0 and "augmentation" in capsys.readouterr().out
+
+
+def test_combined_mode_migration(tmp_path: Path, monkeypatch) -> None:
+    """Only configurations explicitly requesting compact output should select it."""
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(tmp_path)
+    assert resolve([]).combined_report_mode == "standard"
+    for name in ("config.yaml", "config.yaml.example"):
+        args = ["--config", str(root / name)]
+        assert resolve(args).combined_report_mode == "compact"
+        assert resolve([*args, "--combined-report-mode", "full"]).combined_report_mode == "full"
+    Path("config.yaml").write_text("ablation: {reporting: {combined_report_mode: unspecified}}")
+    with pytest.raises(ValueError, match="report mode"):
+        resolve([])
