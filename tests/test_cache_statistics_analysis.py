@@ -266,3 +266,28 @@ def test_pca_fixed_seed_remains_fixed_across_logical_runs():
     for observation, seed in ((first, 42), (second, 43)):
         observation["hyperparameters"] = json.dumps({"random_state": seed, "pca_policy": {"random_state": 42}})
     assert observation_variant(first) == observation_variant(second)
+
+
+def test_ablation_preserves_pair_identity_and_metric_specific_support():
+    """Keep contrast coverage distinct from valid measurement counts across sparse runs."""
+    reference = row(7, f1=0.875, accuracy=0.75)
+    candidate = row(7, ratio=0.125, f1=0.625, accuracy=0.875)
+    rows = [
+        candidate,
+        row(19, ratio=0.125, f1=None, accuracy=0.625),
+        row(13, f1=1.0),
+        row(19, f1=0.5, accuracy=0.875),
+        reference,
+    ]
+    pairs = analysis.matched_pairs(rows, "Augmentation")
+    assert len(pairs) == 2
+    for pair in pairs:
+        assert pair["baseline_identity"] == reference["cache_identity"]
+        assert pair["candidate_identity"] == candidate["cache_identity"]
+    summary = {entry["metric"]: entry for entry in analysis.paired_summary(pairs)}
+    score = summary["weighted_f1_score"]
+    assert score["matched_runs"] == "7,19"
+    assert score["Sample Count"] == 1
+    assert score["Mean"] == -0.25
+    assert summary["accuracy"]["Sample Count"] == 2
+    assert summary["accuracy"]["Mean"] == -0.0625
