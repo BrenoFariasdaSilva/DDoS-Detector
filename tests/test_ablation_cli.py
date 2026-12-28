@@ -78,17 +78,13 @@ assert not set(sys.modules).intersection({{'main','stacking','wgangp','torch','t
     subprocess.run([sys.executable, "-W", "error", "-c", script], check=True, capture_output=True)
 
 
-def test_success_hook_is_opt_in(tmp_path: Path, monkeypatch) -> None:
-    """Dispatch the standalone analysis only when configured."""
-    calls: list[list[str]] = []
-
-    def record(args: list[str]) -> int:
-        calls.append(args)
-        return 0
-
-    monkeypatch.setattr(ablation, "main", record)
-    path = tmp_path / "configuration.yaml"
+def test_success_hook_is_opt_in(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Gate explicit post-processing without importing a recovery-sensitive entry point."""
+    monkeypatch.chdir(tmp_path)
+    args = ["--after-workflow", "--list-studies"]
+    assert ablation.main(args) == 0 and not capsys.readouterr().out
+    path = tmp_path / "config.yaml"
     path.write_text("ablation: {after_workflow: false}")
-    assert ablation.postprocess(str(path)) == 0 and not calls
+    assert ablation.main(args) == 0 and not capsys.readouterr().out
     path.write_text("ablation: {after_workflow: true}")
-    assert ablation.postprocess(str(path)) == 0 and calls == [["--config", str(path)]]
+    assert ablation.main(args) == 0 and "augmentation" in capsys.readouterr().out

@@ -1175,7 +1175,7 @@ dataset_descriptor:
 
 # Results-only analysis. Explicit CLI options override these settings and built-in defaults.
 # Empty paths and filters select all available evidence.
-# after_workflow opts into post-processing following a successful main.py run.
+# after_workflow enables analysis when invoked with --after-workflow after a successful workflow.
 # Declare source_units only for independently collected validation populations.
 ablation:
   enabled: true

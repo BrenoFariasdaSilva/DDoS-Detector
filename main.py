@@ -2544,8 +2544,3 @@ if __name__ == "__main__":
             pass  # Continue to re-raise after best-effort cleanup
         exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics and non-zero exit code
-    else:
-        from ablation import postprocess
-
-        if postprocess(runtime_args.config):
-            raise SystemExit(2)

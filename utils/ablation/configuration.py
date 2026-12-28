@@ -90,6 +90,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version="ablation 1")
     p.add_argument("--config", type=Path)
+    p.add_argument("--after-workflow", action="store_true", help="Run only when the YAML post-processing flag is set")
     p.add_argument("--dataset-root", type=Path)
     for option, dest in (
         ("dataset-path", "dataset_paths"),
@@ -189,7 +190,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
                 section[name] = args.pop(name)
     settings = {key: value for section in sections for key, value in section.items()}
     settings.update(args)
-    for key in ("quiet", "verbose", "force"):
+    for key in ("quiet", "verbose", "force", "after_workflow"):
         settings.setdefault(key, False)
     settings.update(config=config, mode=args.get("mode", "analyze"), enabled=config["enabled"])
     paths = shared.get("paths", {})

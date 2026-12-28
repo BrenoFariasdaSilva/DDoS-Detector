@@ -3,7 +3,6 @@
 import json
 import sys
 from argparse import Namespace
-from pathlib import Path
 from zipfile import BadZipFile
 
 import yaml
@@ -15,7 +14,7 @@ def execute(options: Namespace) -> int:
     from utils.ablation.runner import combine, process, sources
     from utils.ablation.studies import STUDIES
 
-    if not options.enabled:
+    if not options.enabled or (options.after_workflow and not options.config["after_workflow"]):
         return 0
     if options.mode == "list-studies":
         print(*STUDIES, sep="\n")
@@ -65,21 +64,6 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError, BadZipFile, yaml.YAMLError) as error:
         print(f"ablation: {error}", file=sys.stderr)
         return 2
-
-
-def postprocess(config: str | None) -> int:
-    """Opt into the same standalone analysis after a successful workflow."""
-    path = Path(config or "config.yaml")
-    if not path.is_file():
-        return 0
-    shared = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if (
-        isinstance(shared, dict)
-        and isinstance(shared.get("ablation"), dict)
-        and shared["ablation"].get("after_workflow") is True
-    ):
-        return main(["--config", str(path)])
-    return 0
 
 
 if __name__ == "__main__":
