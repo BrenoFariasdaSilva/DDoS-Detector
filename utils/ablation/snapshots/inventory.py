@@ -55,6 +55,42 @@ def _identity(pointer: Record) -> tuple[str, str]:
     return version, digest
 
 
+def _exports(manifest: Record) -> None:
+    """Derive the expected file set from the v1 export contract."""
+    settings = manifest.get("settings")
+    flags = settings.get("reporting") if isinstance(settings, dict) else None
+    formats = ("csv", "json", "markdown", "latex")
+    if not isinstance(flags, dict) or any(type(flags.get("export_" + fmt)) is not bool for fmt in formats):
+        raise ValueError("Invalid report settings")
+    expected = set()
+    for key, spec in manifest["tables"].items():
+        if (
+            not re.fullmatch("[A-Za-z0-9_]+", key)
+            or not isinstance(spec, dict)
+            or not isinstance(spec.get("columns"), list)
+            or not all(isinstance(col, str) for col in spec["columns"])
+            or type(spec.get("rows")) is not int
+            or spec["rows"] < 0
+        ):
+            raise ValueError("Invalid table metadata")
+        expected.update(f"{key}.{fmt}" for fmt in ("csv", "json") if flags["export_" + fmt])
+    for fmt, ext in (("markdown", "md"), ("latex", "tex")):
+        if flags["export_" + fmt]:
+            expected.add("Summary." + ext)
+    figures = manifest.get("figures", [])
+    if not isinstance(figures, list):
+        raise ValueError("Invalid figure inventory")
+    for figure in figures:
+        if not isinstance(figure, dict) or not isinstance(figure.get("files"), list):
+            raise ValueError("Invalid figure entry")
+        for name in figure["files"]:
+            if not isinstance(name, str) or not name.endswith((".png", ".svg")):
+                raise ValueError("Invalid figure file")
+            expected.add(name)
+    if expected != set(manifest["files"]):
+        raise ValueError("Inconsistent export inventory")
+
+
 @dataclass
 class Generation:
     """Distinguish a locally consistent manifest from an authenticated reference."""
@@ -92,7 +128,6 @@ class Generation:
         if (
             manifest.get("snapshot") != self.version
             or not isinstance(files, dict)
-            or not files
             or "manifest.json" in files
             or set(files) != {p.name for p in entries} - {"manifest.json"}
             or not isinstance(datasets, list)
@@ -101,8 +136,17 @@ class Generation:
             or "Datasets" not in manifest["tables"]
         ):
             raise ValueError("Incomplete manifest or unexpected files")
+        _exports(manifest)
         for item in datasets:
-            if not isinstance(item, dict) or not isinstance(item.get("dataset"), str) or not item["dataset"]:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("dataset"), str)
+                or not item["dataset"]
+                or type(item.get("observations")) is not int
+                or item["observations"] < 0
+                or not isinstance(item.get("source_digest"), str)
+                or not re.fullmatch("[0-9a-f]{64}", item["source_digest"])
+            ):
                 raise ValueError("Missing dataset identity")
             if len(datasets) == 1 and "publication" not in item:
                 self.dataset = item["dataset"]

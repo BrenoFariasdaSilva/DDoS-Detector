@@ -293,3 +293,10 @@ with repeated `--report-root` arguments through `ARGS`. These override
 roots when verifying a combined publication. References are resolved by
 dataset, version and digest within this selection. A false referenced flag
 cannot establish the absence of external references or permission to delete.
+
+Explicit dataset or output selectors override configured report roots.
+For custom output with `--dataset-path`, give the exact dataset directory
+used at publication. This inspects only the corresponding individual root.
+Use `--output-dir` alone to inspect the complete custom publication tree.
+Do not combine explicit report roots with dataset or output selectors.
+Inspection remains available when scientific execution is disabled.

@@ -104,3 +104,37 @@ def test_self_reference(reports: list[Path]) -> None:
     path.write_text(json.dumps(manifest))
     pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
     assert inventory(reports)[-1].errors
+
+
+def test_scoped_custom_storage(reports: list[Path]) -> None:
+    """Explicit dataset selection must not write inventories to other publications."""
+    from utils.stacking.statistics_identity import token
+
+    assert ablation.main(["--output-dir", "custom", "--no-plots"]) == 0
+    Path("config.yaml").write_text("ablation:\n  enabled: false\n  inventory:\n    report_roots: [missing]\n")
+    args = ["--output-dir", "custom", "--dataset-path", str(reports[0].parent)]
+    assert ablation.main(["--storage", *args]) == 0
+    root = Path("custom/ablation/datasets") / token(str(reports[0].parent.resolve()))
+    assert list(Path("custom").rglob("maintenance")) == [root / "maintenance"]
+    assert ablation.main(["--verify"]) == 2
+    assert ablation.main(["--verify", *args, "--report-root", str(root)]) == 2
+
+
+def test_manifest_only_and_malformed_table(reports: list[Path]) -> None:
+    """Support disabled exports while refusing invalid table metadata."""
+    from utils.stacking.statistics_identity import token
+
+    flags = ("csv", "json", "markdown", "latex")
+    Path("config.yaml").write_text("ablation:\n  reporting:\n" + "".join(f"    export_{k}: false\n" for k in flags))
+    assert ablation.main(["--no-plots"]) == 0
+    assert ablation.main(["--verify"]) == 0
+    root = reports[0]
+    pointer = root / "current.json"
+    record = json.loads(pointer.read_bytes())
+    path = root / "snapshots" / record["snapshot"] / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    assert manifest["files"] == {}
+    manifest["tables"]["Datasets"] = None
+    path.write_text(json.dumps(manifest))
+    pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
+    assert ablation.main(["--verify"]) == 2

@@ -12,6 +12,9 @@ from typing import Iterator
 
 from filelock import FileLock
 
+from utils.ablation.publication import cell
+from utils.ablation.reporting import destination
+
 from .inventory import Generation, directory, inventory, regular
 
 
@@ -21,6 +24,12 @@ def roots(options: Namespace) -> list[Path]:
         return sorted({Path(root).absolute() for root in options.report_roots})
     if options.archives:
         raise ValueError("Use --report-root to inspect archived publications")
+    if options.directory != "ablation" and options.dataset_paths:
+        selected = {Path(p).resolve() for p in options.dataset_paths}
+        selected.difference_update(Path(p).resolve() for p in options.exclude_datasets)
+        return sorted(destination(str(path), options).absolute() for path in selected)
+    if options.directory != "ablation" and options.exclude_datasets:
+        raise ValueError("Specify selected dataset paths for custom output exclusions")
     if options.directory != "ablation":
         start = [Path(options.directory) / "ablation"]
     else:
@@ -83,7 +92,7 @@ def _export(root: Path, rows: list[Generation]) -> None:
             writer = csv.DictWriter(stream, fieldnames=list(records[0]))
             writer.writeheader()
             for record in records:
-                writer.writerow({k: json.dumps(v) if isinstance(v, list) else v for k, v in record.items()})
+                writer.writerow({k: cell(v) for k, v in record.items()})
         for file in Path(temp).iterdir():
             os.replace(file, folder / file.name)
 

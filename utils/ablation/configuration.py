@@ -165,6 +165,10 @@ def _merge(defaults: dict, supplied: dict) -> dict:
 def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     """Apply explicit command-line selections after loading only relevant YAML fields."""
     args = vars(parser().parse_args(argv))
+    selectors = {"dataset_root", "dataset_paths", "archives", "directory", "exclude_datasets"}
+    explicit_selection = bool(selectors.intersection(args))
+    if explicit_selection and "report_roots" in args:
+        raise ValueError("Use either --report-root or dataset and output selectors")
     explicit_config = "config" in args
     path = args.pop("config", Path("config.yaml"))
     shared = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() or explicit_config else {}
@@ -197,7 +201,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     configured_roots = config.pop("inventory")["report_roots"]
     if "report_roots" in args and args.get("mode") not in ("snapshots", "storage", "verify"):
         raise ValueError("--report-root requires an inventory command")
-    settings["report_roots"] = configured_roots
+    settings["report_roots"] = [] if explicit_selection else configured_roots
     settings.update(args)
     for key in ("quiet", "verbose", "force", "after_workflow"):
         settings.setdefault(key, False)
