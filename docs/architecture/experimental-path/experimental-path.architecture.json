@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "e7a46ca2020f68ba1490b8f568e4cf9e525f58c1"
+      "revision": "e5354eebd3bc63caf923b720e63db3794360ccff"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Run make ablation to analyze saved results. The snapshots, storage and verify targets inspect published generations even when scientific execution is disabled.",
+      "detail": "Run make ablation to analyze saved evidence. Inspection, pinning, cleanup and dry runs share publication locks and work independently of the analysis switch.",
       "sources": [
         {
           "path": "ablation.py",
@@ -580,13 +580,13 @@
         },
         {
           "path": "Makefile",
-          "line": 440,
-          "end_line": 459
+          "line": 442,
+          "end_line": 464
         },
         {
           "path": "utils/ablation/snapshots/commands.py",
-          "line": 16,
-          "end_line": 59
+          "line": 61,
+          "end_line": 102
         }
       ]
     },
@@ -595,22 +595,22 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Writers verify stable inputs before switching current.json. Readers lock selected roots and check manifests, file hashes and dataset references. Storage inventory stays outside immutable generations.",
+      "detail": "Keep current, pinned, referenced and historical snapshots. A partial root selection protects external dependencies. Cleanup journals each move to quarantine and rechecks retained reports before deletion.",
       "sources": [
         {
-          "path": "utils/ablation/incremental.py",
-          "line": 50,
-          "end_line": 190
+          "path": "utils/ablation/snapshots/registry.py",
+          "line": 86,
+          "end_line": 140
         },
         {
-          "path": "utils/ablation/reporting.py",
-          "line": 120,
-          "end_line": 168
+          "path": "utils/ablation/snapshots/retention.py",
+          "line": 115,
+          "end_line": 189
         },
         {
-          "path": "utils/ablation/snapshots/inventory.py",
-          "line": 110,
-          "end_line": 200
+          "path": "utils/ablation/snapshots/cleanup.py",
+          "line": 95,
+          "end_line": 191
         }
       ]
     },
@@ -1399,8 +1399,8 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 165,
-          "end_line": 205
+          "line": 167,
+          "end_line": 214
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1408,12 +1408,12 @@
     {
       "from": "ablation",
       "to": "ablationreports",
-      "label": "Publish or inspect",
+      "label": "Publish or maintain",
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 50,
-          "end_line": 190
+          "line": 118,
+          "end_line": 185
         },
         {
           "path": "utils/ablation/reporting.py",
@@ -1421,12 +1421,12 @@
           "end_line": 231
         },
         {
-          "path": "utils/ablation/snapshots/commands.py",
-          "line": 63,
-          "end_line": 114
+          "path": "utils/ablation/snapshots/cleanup.py",
+          "line": 194,
+          "end_line": 248
         }
       ],
-      "detail": "Analysis publishes after stable reads. Inspection checks selected generations under refresh locks. Only storage exports a maintenance inventory after successful verification. Unresolved references fail verification."
+      "detail": "Stable analysis publishes first. New generations register after verification. Automatic retention requires successful publication. Maintenance failures leave the scientific result available."
     },
     {
       "from": "ablationreports",
