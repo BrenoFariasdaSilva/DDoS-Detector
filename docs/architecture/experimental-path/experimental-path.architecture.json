@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "e30c1f4872fa3ffc33f30ba3ee1090948b69bbfd"
+      "revision": "f66849d61ccc5a11e55ce557b3659d87e3ed3529"
     }
   },
   "layout": {
@@ -585,8 +585,8 @@
         },
         {
           "path": "utils/ablation/combined.py",
-          "line": 61,
-          "end_line": 91
+          "line": 53,
+          "end_line": 112
         }
       ]
     },
@@ -1394,13 +1394,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 94,
-          "end_line": 135
+          "line": 95,
+          "end_line": 137
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 179,
-          "end_line": 226
+          "line": 181,
+          "end_line": 230
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1418,7 +1418,7 @@
         {
           "path": "utils/ablation/reporting.py",
           "line": 182,
-          "end_line": 244
+          "end_line": 246
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
