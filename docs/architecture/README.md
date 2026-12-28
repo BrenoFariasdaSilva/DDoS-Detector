@@ -93,3 +93,17 @@ Reopen the public URL and check for these links before claiming coverage.
 If the hosted overview omits a component, record the omission in the issue
 and link the [reviewed diagram](https://brenofariasdasilva.github.io/DDoS-Detector/).
 Keep tokens, local reports and private bundles out of diagram services.
+
+## Follow the results-only path
+
+Use the cache inspector to distinguish the two ways of reusing completed runs.
+In the [original cache view](cache-before.png), the outgoing route resumes
+compatible work in the experiment planner. In the
+[analysis view](analysis-after.png), select **Results-only ablation** to see
+the additional route from saved scores. This route never loads fitted models.
+The second incoming arrow represents an optional call from `main.py` after
+success. Run `python ablation.py --dry-run` independently to check discovery.
+
+In the [mobile inspector](analysis-mobile.png), select a source line range
+to open the revision used for the diagram. The inspector scrolls separately
+from the surrounding page.
