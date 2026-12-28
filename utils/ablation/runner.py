@@ -15,6 +15,7 @@ from .matching import level
 from .matrices import enrich
 from .observations import Result, SCORES, reconcile
 from .readers import Artifact, read_directory
+from .resources.monitor import stage
 from .studies import Analysis, analyze, cross_dataset
 
 
@@ -37,7 +38,8 @@ def inputs(options: Namespace) -> Inventory:
     excluded = [Path(p) for p in options.exclude_datasets]
     if options.directory != "ablation":
         excluded.append(Path(options.directory))
-    found = discover(roots, exclude=excluded, recursive=options.recursive, stage_names=options.stage_names)
+    with stage("discovery"):
+        found = discover(roots, exclude=excluded, recursive=options.recursive, stage_names=options.stage_names)
     if found.errors:
         raise ValueError(" | ".join(found.errors))
     return found
@@ -81,8 +83,9 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
             for a in active
             if a.kind not in {"cache", "consolidated"} or all(row.get("cache_schema_version") for _, row in a.records)
         ]
-    results, audit = reconcile(active, prefer_cache=options.prefer_cache_results)
-    results, matrix_issues = enrich(results, active)
+    with stage("normalization", dataset):
+        results, audit = reconcile(active, prefer_cache=options.prefer_cache_results)
+        results, matrix_issues = enrich(results, active)
     audit.extend(matrix_issues)
     coverage = inventory(dataset, results, artifacts, audit, Analysis({}, []))
     complete = {(item["family"], item["run"]) for item in coverage["Run_Coverage"] if item["status"] == "complete"}
@@ -120,9 +123,15 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
         return DatasetReport(dataset, selected, Analysis({}, []), coverage, [])
     if "cross_dataset" in studies and "pipeline_components" not in studies:
         studies.append("pipeline_components")
-    analysis = analyze(
-        selected, active, selected=studies, references=references, strict=options.strict, limit=options.comparison_limit
-    )
+    with stage("matching", dataset):
+        analysis = analyze(
+            selected,
+            active,
+            selected=studies,
+            references=references,
+            strict=options.strict,
+            limit=options.comparison_limit,
+        )
     components = analysis.tables.get("pipeline_components", [])
     if not config["studies"]["pipeline_components"]:
         analysis.tables.pop("pipeline_components", None)

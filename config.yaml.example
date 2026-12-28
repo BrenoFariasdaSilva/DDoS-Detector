@@ -1185,6 +1185,17 @@ dataset_descriptor:
 # Declare source_units only for independently collected validation populations.
 ablation:
   enabled: true
+  resources:
+    enabled: true
+    sampling_interval_seconds: 1.0
+    monitor_cpu: true
+    monitor_memory: true
+    monitor_disk: true
+    monitor_execution_time: true
+    monitor_process_tree: true
+    per_dataset: true
+    per_stage: true
+    include_system_context: true
   after_workflow: false
   inventory:
     report_roots: []

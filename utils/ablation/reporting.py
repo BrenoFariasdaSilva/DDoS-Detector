@@ -18,6 +18,7 @@ from .coverage import DIMENSIONS
 from .effects import Record
 from .observations import SCORES
 from .publication import LIMITATIONS, encode, publication, write_table
+from .resources.monitor import stage as measure_stage, staged as count_staged
 from .runner import DatasetReport
 from .statistics import summarize
 
@@ -150,7 +151,8 @@ def _stage(
     if options.generate_plots and options.plot_formats:
         from .render import render
 
-        figures = render(stage, tables, options.plot_formats)
+        with measure_stage("plots"):
+            figures = render(stage, tables, options.plot_formats)
     files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir())}
     manifest = dict(
         schema=SCHEMA,
@@ -164,6 +166,7 @@ def _stage(
         refresh=refresh,
     )
     (stage / "manifest.json").write_text(encode(manifest) + "\n", encoding="utf-8")
+    count_staged(stage, refresh.get("summary", {}).get("dataset") if refresh.get("summary") else None)
     staged[stage] = snapshots / version
     return dict(schema=SCHEMA, snapshot=version, digest=token(manifest))
 
@@ -218,7 +221,8 @@ def publish(
     pending = {}
     staged: dict[Path, Path] = {}
     by_dataset = {s["dataset"]: s for s in summaries or []}
-    summary = build(reports, shared, options)
+    with measure_stage("statistics"):
+        summary = build(reports, shared, options)
     with ExitStack() as stack:
         individual = reports if options.individual_reports else []
         for index, report in enumerate(individual):
@@ -229,15 +233,17 @@ def publish(
                 tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
             else:
                 tables["Effects"] = build([report], [], options, local=True)["Effects"]
-            entry["publication"] = pending[root] = _stage(
-                stack, staged, root, tables, options, dict(refresh or {}, summary=by_dataset.get(report.dataset))
-            )
+            with measure_stage("export", report.dataset):
+                entry["publication"] = pending[root] = _stage(
+                    stack, staged, root, tables, options, dict(refresh or {}, summary=by_dataset.get(report.dataset))
+                )
         if len(roots) > len(individual):
-            summary = combined_tables(reports, summary, options, _data)
-            joint_refresh = refresh or {}
-            if not individual:
-                joint_refresh = dict(joint_refresh, summaries=summaries or [])
-            pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, joint_refresh)
+            with measure_stage("export"):
+                summary = combined_tables(reports, summary, options, _data)
+                joint_refresh = refresh or {}
+                if not individual:
+                    joint_refresh = dict(joint_refresh, summaries=summaries or [])
+                pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, joint_refresh)
         if verify:
             verify()
         for stage, final in staged.items():

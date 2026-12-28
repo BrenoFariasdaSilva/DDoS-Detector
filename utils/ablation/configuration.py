@@ -38,6 +38,18 @@ SOURCES = {
 DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "after_workflow": False,
+    "resources": dict(
+        enabled=True,
+        sampling_interval_seconds=1.0,
+        monitor_cpu=True,
+        monitor_memory=True,
+        monitor_disk=True,
+        monitor_execution_time=True,
+        monitor_process_tree=True,
+        per_dataset=True,
+        per_stage=True,
+        include_system_context=True,
+    ),
     "retention": vars(retention.Retention()),
     "inventory": dict(report_roots=[]),
     "discovery": dict(
@@ -96,6 +108,19 @@ def parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     p.add_argument("--version", action="version", version="ablation 1")
+    p.add_argument("--resource-monitoring", action=argparse.BooleanOptionalAction)
+    p.add_argument("--resource-sampling-interval", type=float, metavar="SECONDS")
+    for key in (
+        "monitor_cpu",
+        "monitor_memory",
+        "monitor_disk",
+        "monitor_execution_time",
+        "monitor_process_tree",
+        "per_dataset",
+        "per_stage",
+        "include_system_context",
+    ):
+        p.add_argument("--resource-" + key.replace("_", "-"), action=argparse.BooleanOptionalAction)
     p.add_argument("--config", type=Path)
     p.add_argument("--after-workflow", action="store_true", help="Run only when the YAML post-processing flag is set")
     p.add_argument("--dataset-root", type=Path)
@@ -226,6 +251,12 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     settings = {key: value for section in sections for key, value in section.items()}
     if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
         raise ValueError("Unsupported combined report mode")
+    resources = settings["resources"] = config.pop("resources")
+    for key in resources:
+        suffix = {"enabled": "monitoring", "sampling_interval_seconds": "sampling_interval"}.get(key, key)
+        resources[key] = args.pop("resource_" + suffix, resources[key])
+    if not 0.01 <= resources["sampling_interval_seconds"] <= 86400:
+        raise ValueError("Resource sampling interval must be between 0.01 and 86400 seconds")
     settings["retention"] = retention.configure(config.pop("retention"), args)
     configured_roots = config.pop("inventory")["report_roots"]
     if "report_roots" in args and args.get("mode") not in (*retention.ACTIONS, "snapshots", "storage", "verify"):

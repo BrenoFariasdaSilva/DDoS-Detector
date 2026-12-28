@@ -159,7 +159,15 @@ def _documents(
 
 def decode(dataset: str, source: Path, data: bytes, limits: Limits) -> Artifact:
     """Validate a snapshot and isolate malformed or unrecognized evidence."""
-    digest = hashlib.sha256(data).hexdigest()
+    from .resources.monitor import stage
+
+    with stage("hashing", dataset):
+        digest = hashlib.sha256(data).hexdigest()
+    with stage("parsing", dataset):
+        return _parse(dataset, source, data, limits, digest)
+
+
+def _parse(dataset: str, source: Path, data: bytes, limits: Limits, digest: str) -> Artifact:
     errors: list[str] = []
     try:
         if len(data) > limits.member_bytes:
