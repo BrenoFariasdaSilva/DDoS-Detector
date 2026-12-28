@@ -6,6 +6,7 @@ from collections import deque
 from contextvars import ContextVar
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import cached_property
 import math
 from pathlib import Path
 from statistics import median
@@ -13,6 +14,7 @@ from threading import Lock
 import time
 
 from Logger import ANSI_ESCAPE_REGEX
+from utils.hpo_features import logical_source
 from utils.runtime_progress import emit_progress_record
 
 
@@ -59,6 +61,11 @@ class Unit:
     file_index: int = 1
     files: int = 1
     sources: int | str | None = None
+
+    @cached_property
+    def namespace(self) -> tuple[Path, str]:
+        """Match both the resolved storage location and the scientific source name."""
+        return self.path.resolve().parent, logical_source(self.path)
 
     @classmethod
     def from_dataset(cls, name: str, path: Path, identity: dict) -> Unit:
@@ -128,7 +135,7 @@ class Execution:
         self.clock = clock
         self.lock = Lock()
         self.studies: list[Study] = []
-        self.offsets: dict[Path, int] = {}
+        self.offsets: dict[tuple[Path, str], int] = {}
         self.total = self.completed = self.unresolved = 0
         self.failed: set[int] = set()
         self.invalidated = 0
@@ -152,7 +159,7 @@ class Execution:
         self.planned = True
         for unit in units:
             # A directory can appear under more than one configured dataset label.
-            key = unit.path.absolute()
+            key = unit.namespace
             if key not in self.offsets:
                 self.offsets[key] = len(self.studies)
                 self.studies.extend(self._studies(unit, strategies, sizes))
@@ -162,10 +169,10 @@ class Execution:
 
     def resolve_unit(self, unit: Unit, strategies: list[str], sizes: dict[str, int]) -> int:
         """Reconcile the actual filtered grids if model availability changes between files."""
-        start = self.offsets[unit.path.absolute()]
+        start = self.offsets[unit.namespace]
         expected = [(strategy, name, size) for strategy in strategies for name, size in sizes.items()]
         end = start
-        while end < len(self.studies) and self.studies[end].unit.path.absolute() == unit.path.absolute():
+        while end < len(self.studies) and self.studies[end].unit.namespace == unit.namespace:
             end += 1
         existing = self.studies[start:end]
         if expected != [(s.strategy, s.name, s.total) for s in existing]:

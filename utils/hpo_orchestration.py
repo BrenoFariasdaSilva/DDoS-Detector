@@ -11,6 +11,7 @@ import time
 from typing import Any
 import os
 
+from utils.execution_identity import ensure_execution_id
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.run_metadata import current_hardware
 
@@ -198,9 +199,8 @@ def run_optimization(*, _runtime):
     from utils.hpo_reporting import Execution
 
     started = invocation_start.get()
-    identifier = _runtime.HPO_RUNTIME_CONFIG.get("runtime", {}).get("execution_id") or os.environ.get(
-        "DDOS_DETECTOR_OOM_EXECUTION_ID", "local"
-    )
+    metadata = _runtime.HPO_RUNTIME_CONFIG.get("runtime")
+    identifier = ensure_execution_id({"runtime": dict(metadata) if isinstance(metadata, dict) else {}})
     execution = Execution(time.monotonic() if started is None else started, identifier)
     success = False
     try:

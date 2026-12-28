@@ -194,7 +194,7 @@ def test_multi_file_execution(tmp_path, monkeypatch, capsys):
         "Other": (DecisionTreeClassifier(random_state=42), {"max_depth": [1]}),
     }
     settings = dict(
-        HPO_RUNTIME_CONFIG={"telegram": {"enabled": False}},
+        HPO_RUNTIME_CONFIG={"telegram": {"enabled": False}, "runtime": None},
         TELEGRAM_BOT=None,
         HPO_FEATURE_SETS=["full", "explicit"],
         HPO_EXPLICIT_FEATURES=["b"],
@@ -218,9 +218,11 @@ def test_multi_file_execution(tmp_path, monkeypatch, capsys):
     )
     for key, value in settings.items():
         monkeypatch.setattr(hpo, key, value)
+    monkeypatch.setenv("DDOS_DETECTOR_OOM_EXECUTION_ID", "FIXTURE")
     hpo.run_optimization()
     lines = capsys.readouterr().out.splitlines()
     folds = [line for line in lines if "[HPO][FOLD]" in line]
+    assert any("[PLAN] | Execution: FIXTURE" in line for line in lines)
     assert len(folds) == 180
     assert "Dataset: 1/2 - First | File: 1/2 - a.csv" in folds[0]
     assert "Features: 2/2 - explicit (1)" in folds[-1]
@@ -256,3 +258,19 @@ def test_replanned_grid_and_repeated_selection():
     assert report.total == 6
     assert report.resolve_unit(second, ["full"], {"M": 1}) == 2
     assert "filtered grids" in lines[-1]
+
+
+def test_cache_namespace_aliases(tmp_path):
+    """Count aliases only once when the cache root and logical source both agree."""
+    data = tmp_path / "data"
+    data.mkdir()
+    first = Unit("A", data / "tiny.csv")
+    alias = Unit("B", data / ".." / "data" / "tiny.csv")
+    report = Execution(0, "test", write=lambda _: None)
+    report.plan([first, alias], ["full"], {"M": 1})
+    assert report.total == 1
+    assert report.resolve_unit(alias, ["full"], {"M": 1}) == 0
+    distinct = Unit("C", tmp_path / "Datasets" / "group" / ".." / ".." / "data" / "tiny.csv")
+    other = Execution(0, "test", write=lambda _: None)
+    other.plan([first, distinct], ["full"], {"M": 1})
+    assert other.total == 2
