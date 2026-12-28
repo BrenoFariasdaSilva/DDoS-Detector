@@ -416,3 +416,58 @@ def test_individual_subset_and_inference_controls(tmp_path: Path, monkeypatch) -
     assert ablation.main(["--no-plots", "--combined-report"]) == 0
     assert load_report(Path("Datasets"), "ablation").table("cross_dataset")
     assert not list(Path("Datasets/first/ablation").rglob("cross_dataset.json"))
+
+
+def test_empty_without_destination(tmp_path: Path, monkeypatch) -> None:
+    """Reject impossible output even if discovery cannot produce evidence."""
+    monkeypatch.chdir(tmp_path)
+    Path("Datasets").mkdir()
+    assert ablation.main(["--no-individual-reports", "--no-combined-report"]) == 2
+
+
+@pytest.mark.parametrize("individual", [True, False])
+def test_single_site_joint(tmp_path: Path, monkeypatch, individual: bool) -> None:
+    """Explicit combined publication accepts one dataset with or without local output."""
+    monkeypatch.chdir(tmp_path)
+    _cache(Path("Datasets/site"), 3)
+    args = ["--no-plots", "--combined-report"]
+    if not individual:
+        args.append("--no-individual-reports")
+    assert ablation.main(args) == 0
+    assert Path("Datasets/ablation/current.json").is_file()
+    assert Path("Datasets/site/ablation/current.json").exists() is individual
+    assert ablation.main(["--verify"]) == 0
+
+
+def test_standalone_transition(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Defer historical dependency cleanup until all participating roots are leased."""
+    monkeypatch.chdir(tmp_path)
+    for site in ("first", "second"):
+        _cache(Path("Datasets") / site, 3)
+    assert ablation.main(["--no-plots"]) == 0
+    joint = Path("Datasets/ablation")
+    before = (joint / "current.json").read_bytes()
+    assert ablation.main(["--no-plots", "--no-individual-reports", "--combined-report"]) == 0
+    assert not capsys.readouterr().err
+    assert before != (joint / "current.json").read_bytes()
+    assert len(list((joint / "snapshots").iterdir())) == 2
+    assert ablation.main(["--verify", "--report-root", str(joint)]) == 2
+    assert ablation.main(["--verify"]) == 0
+
+
+@pytest.mark.parametrize("broken", [None, {"summaries": None}, {"summaries": [{"dataset": "wrong"}]}])
+def test_malformed_standalone(tmp_path: Path, monkeypatch, capsys, broken) -> None:
+    """Corrupt standalone history blocks maintenance without breaking fresh publication."""
+    monkeypatch.chdir(tmp_path)
+    _cache(Path("Datasets/site"), 3)
+    args = ["--no-plots", "--no-individual-reports", "--combined-report"]
+    assert ablation.main(args) == 0
+    root = Path("Datasets/ablation")
+    path = next((root / "snapshots").glob("*/manifest.json"))
+    manifest = json.loads(path.read_bytes())
+    manifest["refresh"] = broken
+    path.write_text(json.dumps(manifest))
+    assert ablation.main(["--verify"]) == 2
+    assert ablation.main([*args, "--force"]) == 0
+    assert "maintenance failed" in capsys.readouterr().err
+    assert json.loads((root / "current.json").read_bytes())["snapshot"] != path.parent.name

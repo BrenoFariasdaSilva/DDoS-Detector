@@ -152,8 +152,6 @@ class Generation:
             raise ValueError("Incomplete manifest or unexpected files")
         _exports(manifest)
         standalone = manifest["settings"]["reporting"].get("individual_reports") is False
-        if standalone and "summaries" not in manifest.get("refresh", {}):
-            raise ValueError("Missing standalone publication metadata")
         for item in datasets:
             if (
                 not isinstance(item, dict)
@@ -175,6 +173,20 @@ class Generation:
                 if not isinstance(pointer, dict):
                     raise ValueError("Missing publication reference")
                 self.references.append((item["dataset"], *_identity(pointer)))
+        if standalone:
+            refresh = manifest.get("refresh")
+            summaries = refresh.get("summaries") if isinstance(refresh, dict) else None
+            if not isinstance(summaries, list) or len(summaries) != len(datasets):
+                raise ValueError("Missing standalone publication metadata")
+            for entry, site in zip(summaries, datasets, strict=True):
+                if (
+                    not isinstance(entry, dict)
+                    or entry.get("dataset") != site["dataset"]
+                    or entry.get("observations") != site["observations"]
+                    or not isinstance(entry.get("availability"), dict)
+                    or not isinstance(entry.get("studies"), dict)
+                ):
+                    raise ValueError("Inconsistent standalone publication metadata")
         if len({item["dataset"] for item in datasets}) != len(datasets):
             raise ValueError("Duplicate dataset")
         for path in entries:

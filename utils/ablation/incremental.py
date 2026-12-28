@@ -107,6 +107,8 @@ def _signature(artifacts: list[Artifact]) -> str:
 
 
 def _refresh(options: Namespace) -> list[Record]:
+    if not options.individual_reports and options.combined_report is False:
+        raise ValueError("Enable individual reports or a combined publication")
     before = _stamp(options)
 
     def verify() -> None:
@@ -147,6 +149,13 @@ def _refresh(options: Namespace) -> list[Record]:
                     if options.individual_reports
                     else entries[0]["summaries"]
                 )
+                if any(
+                    not isinstance(row, dict)
+                    or not isinstance(row.get("availability"), dict)
+                    or not isinstance(row.get("studies"), dict)
+                    for row in summaries
+                ):
+                    raise ValueError("Incomplete cached summaries")
                 if [row["dataset"] for row in summaries] != list(dependencies):
                     raise ValueError("Inconsistent dataset inventory")
             except FileNotFoundError:

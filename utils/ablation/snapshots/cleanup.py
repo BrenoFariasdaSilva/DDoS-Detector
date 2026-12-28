@@ -243,6 +243,22 @@ def after_publish(roots: list[Path], options: Namespace, generation: str) -> Non
         rows = inventory(roots, checks=checks)
         register(rows, generation)
         if options.retention.automatic():
+            # Previously combined publications can refer to roots outside today's leases.
+            # Leave the entire selection intact until the full graph is available.
+            failures = [row for row in rows if row.errors]
+            if failures:
+                scope = {str(root.resolve()) for root in roots}
+                enrolled = registrations(roots)
+                if all(
+                    not row.current
+                    and row.version in enrolled
+                    and not set(enrolled[row.version].roots) <= scope
+                    and all(error.startswith("Unresolved dependency ") for error in row.errors)
+                    for row in failures
+                ):
+                    if options.verbose:
+                        print("ablation: retention deferred for external dependencies", file=sys.stderr)
+                    return
             maintain(roots, options, automatic=True, checks=checks)
     except (OSError, ValueError, RecursionError) as exc:
         print(f"ablation: maintenance failed after publication: {exc}", file=sys.stderr)
