@@ -142,6 +142,12 @@ class Dataset:
     sequence_metadata_mode: str | None = None
 
 
+def logical_source(path: Path) -> str:
+    """Return the path component used by the established HPO dataset identity."""
+    parts = path.parts
+    return '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
+
+
 def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_metadata=False):
     path = Path(path)
     content = file_digest(path)
@@ -198,8 +204,7 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
         raise ValueError(f'{path}: every sampled class must contain at least 10 rows for 10-fold CV')
     folds = FoldPlan(y[sample])
     row_ids = df.index.to_numpy()
-    parts = path.parts
-    logical = '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
+    logical = logical_source(path)
     identity = {
         'scope': 'separate_files',
         'logical_source': logical,
