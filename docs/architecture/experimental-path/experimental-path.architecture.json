@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "827d810e0cb98713cf48dc56e42773c7f76f637a"
+      "revision": "4709cd939d2aeb0cc24c6d855f4cb753a6498909"
     }
   },
   "layout": {
@@ -599,8 +599,8 @@
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
-          "line": 103,
-          "end_line": 134
+          "line": 118,
+          "end_line": 149
         },
         {
           "path": "utils/ablation/publication.py",
@@ -1306,13 +1306,13 @@
       "citations": [
         {
           "path": "ablation.py",
-          "line": 25,
-          "end_line": 34
+          "line": 13,
+          "end_line": 22
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 137,
-          "end_line": 171
+          "line": 152,
+          "end_line": 186
         }
       ],
       "detail": "Publish only in analysis mode with discovered artifacts. Lists, dry runs and coverage or gap previews do not write reports. A custom destination separates datasets by identity."
