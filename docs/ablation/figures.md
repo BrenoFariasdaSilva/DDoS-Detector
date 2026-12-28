@@ -25,7 +25,8 @@ in table order. Refer to the full table for the remaining values.
 
 The horizontal axis uses observed augmentation ratios. A flat sequence is a
 useful rendering check. The panel draws no interpolated line across untested
-conditions. Each study and metric uses the largest available eligible panel
+conditions. Doses must share the same classifier, evidence grade, baseline
+ratio and exact reference observations. Each study and metric uses the largest available eligible panel
 by record count, with ties resolved by input order. Distinct Pareto cohorts
 and optimization histories remain separate.
 
