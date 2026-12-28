@@ -40,7 +40,8 @@ def _categorical(ax: Any, rows: list[Record]) -> None:
     ax.axvline(0, color=NAVY, linewidth=0.9)
     for i, item in enumerate(rows):
         y = item["y"]
-        labels.append(f"{item['index'] + 1}  {label_text(item['label'], 34)}")
+        detail = "\n" + item["endpoints"] if "endpoints" in item else ""
+        labels.append(f"{item['index'] + 1}  {label_text(item['label'], 36)}{detail}")
         if "interval" in item:
             low, high = item["interval"]
             ax.plot([low, high], [i, i], color=TEAL, lw=2.5, marker="|", ms=10)
@@ -114,7 +115,7 @@ def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) ->
             kind = first["kind"]
             scatter = "x" in first
             rows = panel if scatter else panel[:MAX_LABELS]
-            height = 5.6 if scatter else max(3.7, 2.6 + len(rows) * 0.42)
+            height = 5.6 if scatter else max(3.7, 2.6 + len(rows) * 0.56)
             figure = Figure(figsize=(12, height), dpi=200)
             try:
                 ax = figure.subplots()
