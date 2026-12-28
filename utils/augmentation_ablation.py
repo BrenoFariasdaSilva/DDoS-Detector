@@ -92,12 +92,7 @@ def summarize_paired_ablations(runs: Sequence[AblationRun], *, seed: int = 42) -
                 "holm_adjusted_p_value": None,
             }
             if len(unit_means) >= 5:
-                bootstraps = np.empty(2000)
-                for start in range(0, len(bootstraps), 64):
-                    end = min(start + 64, len(bootstraps))
-                    samples = rng.integers(len(unit_means), size=(end - start, len(unit_means)))
-                    bootstraps[start:end] = unit_means[samples].mean(axis=1)
-                summary["bootstrap_95_percent_interval"] = np.quantile(bootstraps, (0.025, 0.975)).tolist()
+                summary["bootstrap_95_percent_interval"] = bootstrap_interval(unit_means, rng)
                 positives = int(np.count_nonzero(unit_means > 0))
                 nonzero = int(np.count_nonzero(unit_means))
                 if nonzero >= 5:
@@ -107,9 +102,7 @@ def summarize_paired_ablations(runs: Sequence[AblationRun], *, seed: int = 42) -
             comparison["metrics"][metric] = summary
         comparisons.append(comparison)
 
-    adjusted = 0.0
-    for index, (pvalue, summary) in enumerate(sorted(significance, key=lambda result: result[0])):
-        adjusted = max(adjusted, min(1.0, (len(significance) - index) * pvalue))
+    for (_, summary), adjusted in zip(significance, holm([p for p, _ in significance]), strict=True):
         summary["holm_adjusted_p_value"] = adjusted
     return {
         "schema_version": 1,
@@ -118,3 +111,30 @@ def summarize_paired_ablations(runs: Sequence[AblationRun], *, seed: int = 42) -
         "minimum_units_for_inference": 5,
         "comparisons": comparisons,
     }
+
+
+def bootstrap_interval(
+    values: np.ndarray, rng: np.random.Generator, iterations: int = 2000, confidence: float = 0.95
+) -> list[float]:
+    """Return a bounded-batch percentile interval over independent source means."""
+    if iterations < 1 or not 0 < confidence < 1 or len(values) == 0:
+        raise ValueError("Invalid bootstrap parameters")
+    bootstraps = np.empty(iterations)
+    for start in range(0, iterations, 64):
+        end = min(start + 64, iterations)
+        samples = rng.integers(len(values), size=(end - start, len(values)))
+        bootstraps[start:end] = values[samples].mean(axis=1)
+    tail = 0.025 if confidence == 0.95 else (1 - confidence) / 2
+    return np.quantile(bootstraps, (tail, 1 - tail)).tolist()
+
+
+def holm(probabilities: Sequence[float]) -> list[float]:
+    """Apply the Holm step-down adjustment and restore input ordering."""
+    result = [0.0] * len(probabilities)
+    adjusted = 0.0
+    for index, (position, value) in enumerate(sorted(enumerate(probabilities), key=lambda item: item[1])):
+        if not 0 <= value <= 1:
+            raise ValueError("Invalid probability")
+        adjusted = max(adjusted, min(1.0, (len(probabilities) - index) * value))
+        result[position] = adjusted
+    return result
