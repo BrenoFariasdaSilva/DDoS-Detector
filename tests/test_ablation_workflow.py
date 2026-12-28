@@ -1,0 +1,285 @@
+"""Exercise the public analysis boundary with portable, serialized evidence."""
+
+import csv
+from hashlib import sha256
+import os
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+import yaml
+
+import ablation
+from Dashboards.research.ablation_source import discover_reports, load_report
+from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
+from utils.stacking.statistics_analysis import AUGMENTED, ORIGINAL
+
+
+def _cache(site: Path, run: int, *, verified: bool = True, population: str = "real_validation") -> Path:
+    """Write two recorded outcomes using a nonstandard run and dose."""
+    folder = site / "Stacking" / "Cache_Results"
+    folder.mkdir(exist_ok=True, parents=True)
+    file = folder / f"Cache-Probe_Results_Run_{run}.csv"
+    base = dict(
+        dataset=site.name,
+        model_name="Probe",
+        model="UnregisteredEstimator",
+        classifier_type="Individual",
+        execution_mode="separate_files",
+        experiment_mode=ORIGINAL,
+        augmentation_ratio=0,
+        data_source="Original",
+        hyperparameter_mode="default",
+        feature_set="Custom subset",
+        features_list='["x","y"]',
+        hyperparameters='{"depth":3}',
+        n_samples_test=40,
+        n_samples_train=100,
+        seed=5,
+        experiment_run=run,
+        cv_method="split",
+        attack_types_combined='["a","b"]',
+        accuracy=0.5,
+        task="binary",
+        evaluation_population=population,
+    )
+    if verified:
+        for key in ("dataset_sha256", "train_indices_sha256", "test_indices_sha256"):
+            base[key] = sha256(f"{site.name}-{key}".encode()).hexdigest()
+        base["cache_schema_version"] = CACHE_SCHEMA_VERSION
+    with file.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(base))
+        writer.writeheader()
+        writer.writerow(base)
+        writer.writerow(
+            dict(
+                base,
+                experiment_mode=AUGMENTED,
+                augmentation_ratio=0.37,
+                data_source="TrainingAugmented@37%",
+                n_samples_train=137,
+                accuracy=0.625,
+            )
+        )
+    return file
+
+
+def test_independent_units_through_publication(tmp_path: Path, monkeypatch) -> None:
+    """Only independent validation units support inference across repeated runs."""
+    monkeypatch.chdir(tmp_path)
+    sites = [Path("Datasets") / f"unit-{i}" for i in range(7)]
+    for site in sites:
+        for run in (9, 73):
+            _cache(site, run, population="real_test" if site == sites[-1] else "real_validation")
+    units = {str(site): f"group-{min(index, 4)}" for index, site in enumerate(sites)}
+    units[str(sites[-1])] = "held-out"
+    Path("config.yaml").write_text(yaml.safe_dump({"ablation": {"source_units": units}}))
+    args = ["--no-plots", "--strict-matching", "--studies", "augmentation,cross-dataset", "--metrics", "accuracy"]
+    assert ablation.main(args) == 0
+    root = tmp_path / "Datasets"
+    assert len(discover_reports(root, "All datasets")) == 8
+    joint = load_report(root, "ablation")
+    effects = joint.table("Effects")
+    assert len(effects) == 7
+    for effect in effects:
+        assert effect["grade"] == "A" and effect["Sample Count"] == 2
+        assert {pair["run"] for pair in effect["pairs"]} == {9, 73}
+        assert effect["Mean"] == 0.125
+        evidence = effect["inference"]
+        if effect["source_unit"] == "held-out":
+            assert "sign_p" not in evidence
+        else:
+            assert evidence["source_count"] == 5
+            assert evidence["sign_p"] == 0.0625
+            assert evidence["sign_holm"] == 0.0625
+    assert ablation.main(args) == 0
+    assert load_report(root, "ablation").version == joint.version
+
+
+@pytest.mark.parametrize("archive", [False, True])
+def test_legacy_export_and_strict_refresh(tmp_path: Path, monkeypatch, archive: bool) -> None:
+    """Trace a partial historical experiment through CSV-only dashboard reads."""
+    monkeypatch.chdir(tmp_path)
+    site = Path("Datasets/legacy")
+    cache = _cache(site, 81, verified=False)
+    damaged = cache.parent / "incomplete.json"
+    damaged.write_text('{"records":')
+    args = ["--no-plots", "--output-dir", "reports", "--studies", "augmentation"]
+    if archive:
+        with ZipFile("input.zip", "w") as handle:
+            for file in (cache, damaged):
+                handle.write(file, file.relative_to(site.parent))
+        args.extend(["--archive", "input.zip"])
+    Path("config.yaml").write_text("ablation: {reporting: {export_json: false}}")
+    assert ablation.main(args) == 0
+    root = tmp_path / "reports"
+    (folder,) = discover_reports(root, "All datasets")
+    snapshot = load_report(root, folder)
+    rows = snapshot.table("Source_Files")
+    assert len(rows) == 2 and any(row["kind"] == "invalid" for row in rows)
+    (edge,) = snapshot.table("augmentation")
+    assert edge["grade"] == "B" and edge["deltas"]["accuracy"] == 0.125
+    for flag in ("--strict-matching", "--exclude-partial-runs"):
+        assert ablation.main([*args, flag]) == 0
+        assert not load_report(root, folder).table("Effects")
+    assert snapshot.table("augmentation") == [edge]
+
+
+def test_results_only_boundary(tmp_path: Path) -> None:
+    """Fail closed on source mutation, raw reads, deserialization and external actions."""
+    inputs = tmp_path / "inputs"
+    cache = _cache(inputs, 57)
+    for name in ("Models/pipeline.pkl", "checkpoints/state.pt", "Samples/generated.csv", "data.csv"):
+        file = inputs / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"forbidden")
+
+    def inventory():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in inputs.rglob("*") if p.is_file()}
+
+    before = inventory()
+    # Audit hooks cannot be removed. Keep this one confined to a fresh interpreter.
+    script = """
+from importlib.util import find_spec
+from pathlib import Path
+import sys
+import os
+
+inputs = Path('inputs').resolve()
+allowed = Path(sys.argv[1]).resolve()
+violations = []
+
+class RejectExperimentalImports:
+    blocked = {
+        'stacking', 'main', 'wgangp', 'hyperparameters_optimization', 'torch', 'tensorflow',
+        'sklearn', 'optuna', 'joblib', 'xgboost', 'catboost', 'lightgbm',
+    }
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in self.blocked:
+            violations.append(fullname)
+            raise AssertionError(fullname)
+        return None
+
+sys.meta_path.insert(0, RejectExperimentalImports())
+# Resolution stops at the finder. Probes never execute the named modules.
+for module in ('sklearn', 'joblib', 'hyperparameters_optimization'):
+    assert module not in sys.modules
+    try:
+        find_spec(module)
+    except AssertionError:
+        assert violations.pop() == module
+    else:
+        raise AssertionError(f"Missing import guard for {module}")
+    assert module not in sys.modules
+
+def audit(event, args):
+    forbidden = event in {'socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system',
+                          'pickle.find_class', 'os.posix_spawn'}
+    if event == 'open' and isinstance(args[0], (str, bytes)):
+        path = Path(os.fsdecode(args[0])).absolute()
+        if path.is_relative_to(inputs):
+            forbidden = path != allowed or bool(args[2] & (os.O_CREAT | os.O_WRONLY | os.O_RDWR | os.O_TRUNC))
+    if forbidden:
+        violations.append(event)
+        raise AssertionError(event)
+
+sys.addaudithook(audit)
+import ablation
+args = ['--dataset-path', 'inputs', '--output-dir', 'reports', '--no-plots']
+for mode in [[], ['--force'], ['--list-metrics'], ['--coverage-only'], ['--missing-only']]:
+    assert ablation.main(args + mode) == 0
+assert not violations, violations
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-W", "error", "-c", script, str(cache)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(Path(ablation.__file__).parent)},
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    assert result.returncode == 0 and not result.stderr, result.stderr
+    assert '"observations": 2' in result.stdout
+    assert inventory() == before
+
+
+def test_producer_schema_and_missing_context(tmp_path: Path, monkeypatch) -> None:
+    """Read exact producer columns and keep incomplete contexts out of comparisons."""
+    monkeypatch.chdir(tmp_path)
+    site = Path("Datasets/current")
+    file = _cache(site, 117)
+    with file.open(newline="", encoding="utf-8") as stream:
+        records = list(csv.DictReader(stream))
+    with file.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=CACHE_COLUMNS)
+        writer.writeheader()
+        for index, row in enumerate(records):
+            writer.writerow({**{key: row.get(key, "") for key in CACHE_COLUMNS}, "experiment_id": index + 1})
+    Path("config.yaml").write_text("ablation: {discovery: {include_legacy_results: false}}")
+    args = ["--no-plots", "--studies", "augmentation"]
+    assert ablation.main(args) == 0
+    root = tmp_path / "Datasets"
+    initial = load_report(root, "current/ablation")
+    (edge,) = initial.table("augmentation")
+    assert edge["grade"] == "B"
+    file.write_text(file.read_text().replace(",current,", ",,"))
+    assert ablation.main(args) == 0
+    changed = load_report(root, "current/ablation")
+    assert len(changed.table("Observations")) == 2
+    assert not changed.table("Effects")
+    assert {item["grade"] for item in changed.table("Excluded_Comparisons")} == {"C"}
+
+
+def test_archive_failure_boundaries(tmp_path: Path, monkeypatch) -> None:
+    """Reject unsafe archives before publication and isolate a single CRC failure."""
+    monkeypatch.chdir(tmp_path)
+    file = _cache(Path("private/site"), 95)
+    args = ["--archive", "archive.zip", "--output-dir", "results", "--no-plots"]
+    archive = Path("archive.zip")
+    with ZipFile(archive, "w") as handle:
+        handle.write(file, file.relative_to("private"))
+        handle.writestr("../escape.csv", "unsafe")
+    assert ablation.main(args) == 2
+    assert not Path("results").exists() and not (tmp_path.parent / "escape.csv").exists()
+    with ZipFile(archive, "w") as handle:
+        handle.write(file, file.relative_to("private"))
+        handle.writestr("site/Stacking/trace.json", '{"order":14569}')
+    payload = archive.read_bytes()
+    assert payload.count(b"14569") == 1
+    archive.write_bytes(payload.replace(b"14569", b"24569"))
+    assert ablation.main(args) == 0
+    root = tmp_path / "results"
+    (folder,) = discover_reports(root, "All datasets")
+    report = load_report(root, folder)
+    assert len(report.table("Observations")) == 2
+    (invalid,) = [row for row in report.table("Source_Files") if row["kind"] == "invalid"]
+    assert "CRC" in str(invalid["errors"])
+    archive.write_bytes(b"unfinished")
+    assert ablation.main(args) == 2
+    assert load_report(root, folder).version == report.version
+
+
+def test_empty_and_large_inventory(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Keep previews and report-only discovery distinct from experiment observations."""
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "Datasets"
+    root.mkdir()
+    assert ablation.main([]) == 0
+    assert "No result artifacts" in capsys.readouterr().out
+    assert not list(root.iterdir())
+    directory = root / "site" / "Stacking"
+    directory.mkdir(parents=True)
+    for index in range(1001):
+        (directory / f"info-{index}.json").write_text('{"generated_num_samples":5}')
+    assert ablation.main(["--dry-run"]) == 0
+    assert "1001 candidate files" in capsys.readouterr().out
+    assert ablation.main(["--no-plots", "--quiet"]) == 0
+    assert not capsys.readouterr().out
+    snapshot = load_report(root, "site/ablation")
+    assert not snapshot.table("Observations")
+    assert len(snapshot.table("Source_Files")) == 1001
+    assert "Partial freshness" in snapshot.freshness()
