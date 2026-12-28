@@ -460,6 +460,26 @@ Call it from an installed local evaluator with
 The spec supplies `search_space`, `seed`, `max_trials`, `update_budgets`, `real_validation_sha256`, and
 `scoring_policy`. The evaluator controls training on the supplied experiment data and cooperates with the deadline.
 
+### Reading HPO progress
+
+Manual HPO reports one line per scored fold. These examples use a synthetic CSV. The earlier format showed only the trial and fold positions.
+
+```text
+28/12/2026 - 14h14m36s: tiny.csv | full | Random Forest | 845fb4f3fadf trial 1/3 fold 1/10 F1=1.000000
+```
+
+The same measurement now includes the execution plan and the next pending classifier.
+
+```text
+28/12/2026 - 14h39m21s: [HPO][FOLD] | Dataset: Fixture | File: 1/1 - tiny.csv | Features: 1/1 - full (2) | Classifier: 1/2 - Random Forest | Global: 0/4 (0.00%) | Local: 0/3 (0.00%) | Trial: 1/3 | Fold: 1/10 | F1: 1.000000 | Elapsed: 0s | Classifier ETA: unavailable | Global ETA: unavailable | Next: KNN
+```
+
+- **Global** counts validated trials across the selected CSVs, feature strategies and enabled classifiers. Each classifier contributes its own filtered grid. **Local** covers one CSV, strategy and classifier. A trial counts once after atomic publication or successful recovery. A completed fold, failed attempt or retry alone adds nothing.
+- **Dataset**, **File**, **Features**, **Classifier**, **Trial** and **Fold** follow execution order starting at one. The feature count is the representation's output width. Trial numbers identify grid positions even when workers finish out of order. F1 is the fold score. A missing F1 still fails evaluation.
+- The planner checks later studies for the loaded CSV without fitting models. A future CSV with a possible cache needs its own validated split and feature provenance. Until then, **partial** gives a lower bound on completions. Locked recovery replaces the preview. **Next** skips cached studies, shows the new scope at a boundary, and reads `unknown` for unresolved eligibility or `none` at exhaustion. Manual HPO searches separate files. Stacking's combined evaluation does not add trials to this plan.
+- **Elapsed** includes CLI preflight and uses a monotonic clock. Each restart starts a new clock and discards timing history. **Classifier ETA** uses the median of up to 31 new positive, finite trial durations and rounds the remaining work up to whole waves of admitted trial workers. It treats in-flight trials as a full wave. Fewer than three samples, a failed trial or a greater than fourfold spread makes the estimate unavailable.
+- **Global ETA** uses that estimate only when all remaining trials belong to this classifier and recovery is resolved. Estimates marked `~` cover trial work. They exclude winner refitting and export, which can continue after trial progress reaches 100% and ETA reaches `0s`. Use the final execution record to check for success or failure.
+
 ### Stacking training augmentation
 
 Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore
