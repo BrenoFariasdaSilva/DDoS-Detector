@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "e5354eebd3bc63caf923b720e63db3794360ccff"
+      "revision": "f4d558f9723718e827c5918eff984ebaa26642b3"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Run make ablation to analyze saved evidence. Inspection, pinning, cleanup and dry runs share publication locks and work independently of the analysis switch.",
+      "detail": "Analyze saved evidence with make ablation. Shared comparisons and independent-source inference can be disabled separately. Individual and combined outputs have independent publication controls.",
       "sources": [
         {
           "path": "ablation.py",
@@ -580,13 +580,13 @@
         },
         {
           "path": "Makefile",
-          "line": 442,
-          "end_line": 464
+          "line": 443,
+          "end_line": 466
         },
         {
-          "path": "utils/ablation/snapshots/commands.py",
-          "line": 61,
-          "end_line": 102
+          "path": "utils/ablation/reporting.py",
+          "line": 66,
+          "end_line": 107
         }
       ]
     },
@@ -1394,13 +1394,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 88,
-          "end_line": 96
+          "line": 94,
+          "end_line": 135
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 167,
-          "end_line": 214
+          "line": 179,
+          "end_line": 226
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1408,17 +1408,17 @@
     {
       "from": "ablation",
       "to": "ablationreports",
-      "label": "Publish or maintain",
+      "label": "Select publications",
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
           "line": 118,
-          "end_line": 185
+          "end_line": 189
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 184,
-          "end_line": 231
+          "line": 182,
+          "end_line": 255
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
@@ -1426,7 +1426,7 @@
           "end_line": 248
         }
       ],
-      "detail": "Stable analysis publishes first. New generations register after verification. Automatic retention requires successful publication. Maintenance failures leave the scientific result available."
+      "detail": "Auto combines multiple datasets when shared analysis is enabled. Shared results need a combined destination or local subsets. Writers lock only selected roots. Verified generations register before automatic retention."
     },
     {
       "from": "ablationreports",

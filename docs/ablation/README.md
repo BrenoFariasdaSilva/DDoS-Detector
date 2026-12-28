@@ -159,6 +159,12 @@ destination alone. A selection without an output or with no destination
 for requested shared results fails before writing. Disabling a destination
 leaves its existing publications untouched.
 
+In the architecture viewer, select **Results-only ablation**. The earlier
+[desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
+views link to maintenance commands. The publication controls view links to
+the inference gate in `reporting.py` on
+[desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
+
 ## Inspect evidence
 
 Open `ablation/current.json` inside a selected dataset. Its snapshot ID
