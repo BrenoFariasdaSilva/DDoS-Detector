@@ -129,15 +129,51 @@ python ablation.py --config study.yaml --no-strict-matching --no-cross-dataset
   `--quiet` suppresses analysis summaries. `--verbose` explains reuse and
   rebuilds on standard error.
 
+## Choose shared analysis and publication independently
+
+| Make arguments | Shared studies | Combined publication |
+| --- | --- | --- |
+| `--cross-dataset --combined-report` | Enabled | Enabled |
+| `--cross-dataset --no-combined-report` | Relevant comparisons in individual reports | Disabled |
+| `--no-cross-dataset --combined-report` | No pooling or shared comparisons | Consolidated inventory and local summaries |
+| `--no-cross-dataset --no-combined-report` | Independent analyses | Disabled |
+
+Run `make ablation-cross-dataset ARGS="--no-combined-report"` for shared
+analysis without a joint publication. To skip shared inference while
+retaining descriptive contrasts, use
+`make ablation ARGS="--cross-dataset --no-cross-dataset-inference"`.
+
+In YAML, `studies.cross_dataset` controls shared science,
+`cross_dataset.inference_enabled` permits eligible inference and
+`cross_dataset.publish_individual_subsets` includes shared comparisons
+in individual reports. All three default to true. Setting
+`--no-publish-individual-subsets` keeps the shared results in the combined
+report and removes pooled inference from local effects.
+
+`reporting.individual_reports` defaults to true. Set
+`reporting.combined_report` to true, false or `auto`. Auto preserves
+the historical joint publication condition of multiple datasets and
+enabled shared analysis. Explicit `--combined-report` also works for one
+dataset. Use `--no-individual-reports --combined-report` for a combined
+destination alone. A selection without an output or with no destination
+for requested shared results fails before writing. Disabling a destination
+leaves its existing publications untouched.
+
+In the architecture viewer, select **Results-only ablation**. The earlier
+[desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
+views link to maintenance commands. The publication controls view links to
+the inference gate in `reporting.py` on
+[desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
+
 ## Inspect evidence
 
 Open `ablation/current.json` inside a selected dataset. Its snapshot ID
 selects `ablation/snapshots/<id>/manifest.json`. A custom output parent
 uses `Reports/ablation/datasets/<dataset-hash>/` for individual pointers.
 ZIP reports use the same structure under the configured root by default.
-With multiple datasets and cross-dataset analysis enabled, the joint pointer
-lives directly under the output parent's `ablation/`. The joint Datasets
-table records the exact individual publications. Follow these references
+When enabled, the joint pointer lives directly under the output parent's
+`ablation/`. The joint Datasets table references the exact individual
+publications when those are enabled. Follow these references
 when comparing reports across refreshes.
 
 1. Check **Source_Files** for digests, roles and read errors. **Datasets**
