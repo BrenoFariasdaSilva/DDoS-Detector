@@ -232,10 +232,16 @@ def test_size_order(monkeypatch) -> None:
 
     versions_in_order = iter(["f" * 32, "e" * 32, "d" * 32, "c" * 32])
     monkeypatch.setattr(reporting, "uuid4", lambda: SimpleNamespace(hex=next(versions_in_order)))
-    ids = [publish("--no-auto-cleanup") for _ in range(4)]
+    ids = [publish("--no-auto-cleanup")]
+    (ROOT.parent / "Stacking" / "more_Results.csv").write_text(
+        "model_name,accuracy\n" + "".join(f"method-{i},0.75\n" for i in range(5))
+    )
+    ids.extend(publish("--no-auto-cleanup") for _ in range(3))
     data = registrations([ROOT])
-    assert data[ids[0]].created <= data[ids[1]].created
-    rows = inventory([ROOT])
-    size = sum(row.size_bytes for row in rows)
-    assert ablation.main(["--cleanup", "--retention-policy", "size", "--max-size-mb", str((size - 1) / 1024**2)]) == 0
-    assert versions() == set(ids[1:])
+    assert data[ids[0]].created < data[ids[1]].created
+    sizes = {row.version: row.size_bytes for row in inventory([ROOT])}
+    assert sizes[ids[1]] > sizes[ids[0]]
+    # Removing the second first would satisfy this limit and strand the oldest.
+    budget = sum(sizes.values()) - sizes[ids[0]] - 1
+    assert ablation.main(["--cleanup", "--retention-policy", "size", "--max-size-mb", str(budget / 1024**2)]) == 0
+    assert versions() == set(ids[2:])
