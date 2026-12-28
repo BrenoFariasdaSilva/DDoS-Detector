@@ -126,12 +126,18 @@ def _publish(folder: Path, tables: dict[str, list[Record]], options: Namespace) 
         for latex, enabled in ((False, options.export_markdown), (True, options.export_latex)):
             if enabled:
                 publication(stage, tables, latex)
+        figures = []
+        if options.generate_plots and options.plot_formats:
+            from .render import render
+
+            figures = render(stage, tables, options.plot_formats)
         files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir())}
         manifest = dict(
             schema=SCHEMA,
             snapshot=version,
             tables=index,
             files=files,
+            figures=figures,
             limitations=LIMITATIONS,
             datasets=tables["Datasets"],
             settings=options.config,

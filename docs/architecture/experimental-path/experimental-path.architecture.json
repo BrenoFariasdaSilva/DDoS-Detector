@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "4709cd939d2aeb0cc24c6d855f4cb753a6498909"
+      "revision": "b0267c7569700b4cbb740ce6bd6ed7d6b1db5e25"
     }
   },
   "layout": {
@@ -595,17 +595,22 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Each ablation directory has a current.json pointer. It selects a complete snapshot with source hashes, paired estimates and configurable publication exports. Combined reports retain dataset boundaries.",
+      "detail": "A current.json pointer selects a complete snapshot with source hashes, estimates and optional figures. Render only supported panels when plots are enabled. Each panel identifies its source table and rows in the manifest.",
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
           "line": 118,
-          "end_line": 149
+          "end_line": 155
         },
         {
           "path": "utils/ablation/publication.py",
           "line": 103,
           "end_line": 129
+        },
+        {
+          "path": "utils/ablation/render.py",
+          "line": 97,
+          "end_line": 166
         }
       ]
     }
@@ -1311,8 +1316,8 @@
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 152,
-          "end_line": 186
+          "line": 158,
+          "end_line": 192
         }
       ],
       "detail": "Publish only in analysis mode with discovered artifacts. Lists, dry runs and coverage or gap previews do not write reports. A custom destination separates datasets by identity."
