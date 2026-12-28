@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "f4d558f9723718e827c5918eff984ebaa26642b3"
+      "revision": "64bd8b472cf2f47a99e3d1987e877ab5638a99ac"
     }
   },
   "layout": {
@@ -1412,8 +1412,8 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 118,
-          "end_line": 189
+          "line": 109,
+          "end_line": 198
         },
         {
           "path": "utils/ablation/reporting.py",
@@ -1423,10 +1423,10 @@
         {
           "path": "utils/ablation/snapshots/cleanup.py",
           "line": 194,
-          "end_line": 248
+          "end_line": 264
         }
       ],
-      "detail": "Auto combines multiple datasets when shared analysis is enabled. Shared results need a combined destination or local subsets. Writers lock only selected roots. Verified generations register before automatic retention."
+      "detail": "Auto combines multiple datasets when shared analysis is enabled. Shared results need a combined destination or local subsets. Writers lock only selected roots. Historical references outside the locked selection defer retention."
     },
     {
       "from": "ablationreports",
