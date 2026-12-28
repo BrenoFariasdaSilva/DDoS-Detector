@@ -36,10 +36,26 @@ Replace them with your saved results and use a fresh destination.
 ```bash
 python ablation.py --dataset-root "Saved results" --output-dir Reports
 python ablation.py --dataset-path "Saved results/Site A" --output-dir Reports
-python ablation.py --dataset-path "Saved results/Site A" --dataset-path "Saved results/Site B" --output-dir Reports
 python ablation.py --archive "Saved results/site.zip" --output-dir Reports
-make ablation ARGS='--dataset-path "Saved results/Site A" --studies augmentation --metrics accuracy --output-dir Reports'
+make ablation ARGS='--dataset-root "Saved results" --output-dir Reports'
 ```
+
+### Inspect CICDDoS2019 and LATAM DDoS IoT
+
+For the following layout, inspect both local directories without writing
+reports. The paths select datasets explicitly. The reader discovers the
+runs and classifiers in each directory. A candidate file count does not
+measure experimental coverage.
+
+```bash
+python ablation.py --dry-run \
+  --dataset-path "Datasets/CICDDoS2019/01-12" \
+  --dataset-path "Datasets/LATAM DDoS IoT/Converted"
+```
+
+For a separate report, replace `--dry-run` with `--output-dir Reports`.
+The [dated results](../../RESULTS.md) describe an earlier inventory.
+Ongoing runs can change both the observed counts and the eligible pairs.
 
 Repeat `--archive` to select multiple archives. An explicit path or archive
 selection replaces both configured input lists. A root alone resets both
