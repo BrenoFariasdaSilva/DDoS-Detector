@@ -14,6 +14,20 @@ from utils.ablation.reporting import SCHEMA
 from utils.stacking.statistics_identity import token
 
 Record = dict[str, Any]
+Checks = dict[Path, tuple[int, int, int, int, int, str]]
+
+
+def _check_export(path: Path, digest: str, checks: Checks | None) -> None:
+    """Reuse a verified digest only within one locked scan of unchanged files."""
+    info = path.stat()
+    stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, digest)
+    if checks is not None and checks.get(path) == stamp:
+        return
+    with path.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError(f"Checksum mismatch for {path.name}")
+    if checks is not None:
+        checks[path] = stamp
 
 
 def regular(path: Path) -> None:
@@ -107,7 +121,7 @@ class Generation:
     allocated_bytes: int | None = 0
     file_count: int = 0
 
-    def inspect(self, folder: Path) -> None:
+    def inspect(self, folder: Path, checks: Checks | None = None) -> None:
         """Verify flat v1 exports without opening any path supplied by a manifest."""
         directory(folder)
         if not re.fullmatch("[0-9a-f]{32}", self.version):
@@ -159,12 +173,10 @@ class Generation:
             raise ValueError("Duplicate dataset")
         for path in entries:
             if path.name != "manifest.json":
-                with path.open("rb") as stream:
-                    if file_digest(stream, "sha256").hexdigest() != files[path.name]:
-                        raise ValueError(f"Checksum mismatch for {path.name}")
+                _check_export(path, files[path.name], checks)
 
 
-def inventory(roots: list[Path]) -> list[Generation]:
+def inventory(roots: list[Path], *, checks: Checks | None = None) -> list[Generation]:
     """Resolve v1 combined-to-individual edges only within the selected roots."""
     rows: list[Generation] = []
     for root in roots:
@@ -178,7 +190,7 @@ def inventory(roots: list[Path]) -> list[Generation]:
             rows.append(row)
             found |= row.current
             try:
-                row.inspect(folder)
+                row.inspect(folder, checks)
                 if row.current and digest != row.digest:
                     raise ValueError("Current manifest digest mismatch")
             except (ValueError, OSError, RecursionError) as exc:

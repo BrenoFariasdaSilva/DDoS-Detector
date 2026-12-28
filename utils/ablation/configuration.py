@@ -9,6 +9,7 @@ import yaml
 
 from .observations import SCORES
 from .readers import Limits
+from .snapshots import retention
 from .statistics import Policy
 from .studies import STUDIES
 
@@ -37,6 +38,7 @@ SOURCES = {
 DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "after_workflow": False,
+    "retention": vars(retention.Retention()),
     "inventory": dict(report_roots=[]),
     "discovery": dict(
         dataset_paths=[],
@@ -124,8 +126,10 @@ def parser() -> argparse.ArgumentParser:
     partial.add_argument("--exclude-partial-runs", dest="include_partial_runs", action="store_false")
     p.add_argument("--force", action="store_true")
     p.add_argument("--report-root", dest="report_roots", action="append")
+    retention.arguments(p)
     mode = p.add_mutually_exclusive_group()
     for option in (
+        *retention.ACTIONS,
         "snapshots",
         "storage",
         "verify",
@@ -198,8 +202,9 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
             for name in section.keys() & args.keys():
                 section[name] = args.pop(name)
     settings = {key: value for section in sections for key, value in section.items()}
+    settings["retention"] = retention.configure(config.pop("retention"), args)
     configured_roots = config.pop("inventory")["report_roots"]
-    if "report_roots" in args and args.get("mode") not in ("snapshots", "storage", "verify"):
+    if "report_roots" in args and args.get("mode") not in (*retention.ACTIONS, "snapshots", "storage", "verify"):
         raise ValueError("--report-root requires an inventory command")
     settings["report_roots"] = [] if explicit_selection else configured_roots
     settings.update(args)

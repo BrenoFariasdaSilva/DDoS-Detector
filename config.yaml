@@ -1122,6 +1122,19 @@ ablation:
   after_workflow: false
   inventory:
     report_roots: []
+  retention:
+    enabled: true
+    policy: count
+    keep_last: 3
+    minimum_valid_snapshots: 2
+    max_age_days: null
+    max_size_mb: null
+    automatic_cleanup: true
+    cleanup_after_success: true
+    protect_pinned_snapshots: true
+    protect_referenced_snapshots: true
+    remove_orphaned_snapshots: false
+    migration_policy: preserve_existing
   discovery:
     dataset_paths: []
     exclude_datasets: []

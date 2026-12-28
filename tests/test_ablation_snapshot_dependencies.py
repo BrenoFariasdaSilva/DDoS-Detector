@@ -58,8 +58,9 @@ def test_invalid_dependency(reports: list[Path]) -> None:
     export.write_bytes(b"[]")
     rows = inventory(reports)
     assert rows[1].errors and rows[2].errors
+    before = {p: p.read_bytes() for p in (single / "maintenance").iterdir()}
     assert ablation.main(["--storage"]) == 2
-    assert not (single / "maintenance").exists()
+    assert {p: p.read_bytes() for p in (single / "maintenance").iterdir()} == before
 
 
 def test_unsafe_references(reports: list[Path]) -> None:
@@ -113,9 +114,12 @@ def test_scoped_custom_storage(reports: list[Path]) -> None:
     assert ablation.main(["--output-dir", "custom", "--no-plots"]) == 0
     Path("config.yaml").write_text("ablation:\n  enabled: false\n  inventory:\n    report_roots: [missing]\n")
     args = ["--output-dir", "custom", "--dataset-path", str(reports[0].parent)]
+    before = {p: p.read_bytes() for p in Path("custom").rglob("maintenance/*")}
     assert ablation.main(["--storage", *args]) == 0
     root = Path("custom/ablation/datasets") / token(str(reports[0].parent.resolve()))
-    assert list(Path("custom").rglob("maintenance")) == [root / "maintenance"]
+    after = {p: p.read_bytes() for p in Path("custom").rglob("maintenance/*")}
+    assert all(after[p] == raw for p, raw in before.items())
+    assert set(after) - set(before) == {root / "maintenance" / f"Storage_Inventory.{ext}" for ext in ("json", "csv")}
     assert ablation.main(["--verify"]) == 2
     assert ablation.main(["--verify", *args, "--report-root", str(root)]) == 2
 

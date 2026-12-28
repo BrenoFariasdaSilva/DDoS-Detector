@@ -16,7 +16,9 @@ def execute(options: Namespace) -> int:
     from utils.ablation.runner import process, sources
     from utils.ablation.studies import STUDIES
 
-    if options.mode in ("snapshots", "storage", "verify"):
+    from utils.ablation.snapshots.retention import ACTIONS
+
+    if options.mode in (*ACTIONS, "snapshots", "storage", "verify"):
         from utils.ablation.snapshots.commands import inspect
 
         return inspect(options)

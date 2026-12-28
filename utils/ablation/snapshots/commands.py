@@ -2,20 +2,18 @@
 
 from argparse import Namespace
 from contextlib import ExitStack, contextmanager
-import csv
 from dataclasses import asdict
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Iterator
 
 from filelock import FileLock
 
-from utils.ablation.publication import cell
 from utils.ablation.reporting import destination
 
-from .inventory import Generation, directory, inventory, regular
+from .inventory import directory, inventory, regular
+from .registry import export
 
 
 def roots(options: Namespace) -> list[Path]:
@@ -80,29 +78,19 @@ def leases(selected: list[Path]) -> Iterator[None]:
         yield
 
 
-def _export(root: Path, rows: list[Generation]) -> None:
-    folder = root / "maintenance"
-    folder.mkdir(exist_ok=True)
-    directory(folder)
-    records = [asdict(row) for row in rows if row.root == root]
-    with TemporaryDirectory(dir=folder) as temp:
-        base = Path(temp) / "Storage_Inventory"
-        base.with_suffix(".json").write_text(json.dumps(records, default=str) + "\n", encoding="utf-8")
-        with base.with_suffix(".csv").open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.DictWriter(stream, fieldnames=list(records[0]))
-            writer.writeheader()
-            for record in records:
-                writer.writerow({k: cell(v) for k, v in record.items()})
-        for file in Path(temp).iterdir():
-            os.replace(file, folder / file.name)
-
-
 def inspect(options: Namespace) -> int:
     """Report scoped dependency and integrity diagnostics without scientific processing."""
     selected = roots(options)
     if not selected:
         raise ValueError("No ablation publications found")
+    from .retention import ACTIONS
+
     with leases(selected):
+        if options.mode in ACTIONS:
+            from .cleanup import maintain
+
+            maintain(selected, options)
+            return 0
         rows = inventory(selected)
         valid = all(not row.errors for row in rows)
         if not options.quiet:
@@ -110,5 +98,5 @@ def inspect(options: Namespace) -> int:
                 print(json.dumps(asdict(row), default=str))
         if valid and options.mode == "storage":
             for root in selected:
-                _export(root, rows)
+                export(root, "Storage_Inventory", [asdict(row) for row in rows if row.root == root])
         return 0 if valid else 2

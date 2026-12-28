@@ -1,5 +1,6 @@
 """Exercise Make launchers with bounded results in an isolated working directory."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -51,6 +52,8 @@ def test_make_targets(tmp_path: Path) -> None:
         "-snapshots",
         "-storage",
         "-verify",
+        "-cleanup-dry-run",
+        "-cleanup",
         "-test",
     ):
         target = "ablation" + suffix
@@ -63,5 +66,10 @@ def test_make_targets(tmp_path: Path) -> None:
         result = run(target, args)
         assert result.returncode == 0 and not result.stderr, result.stderr
         assert result.stdout.strip()
+    pointer = next((tmp_path / "reports").rglob("current.json"))
+    version = json.loads(pointer.read_bytes())["snapshot"]
+    for target in ("ablation-pin", "ablation-unpin"):
+        assert run(target, args + " --snapshot-id " + version).returncode == 0
+        assert run(target, args).returncode != 0
     assert run("ablation", '--config "missing file"').returncode != 0
     assert run("ablation", '--config "unfinished').returncode != 0

@@ -305,11 +305,78 @@ Inspection remains available when scientific execution is disabled.
 
 Open **Ablation snapshots** in the [experimental path](../architecture/README.md).
 The verified sources panel links to the exact code revision. Older viewers
-link to the figure renderer in the third position. In the inspection view,
-follow `inventory.py` to check reference resolution and export integrity.
+link to the figure renderer in the third position. The inspection view links to
+`inventory.py` for reference resolution and export integrity. In the current
+retention view, open `retention.py` for policy decisions or `cleanup.py` for
+the quarantine and recovery sequence.
 The layout below shows where to find the same links on smaller screens.
 
 | Viewer | Desktop | Mobile |
 | --- | --- | --- |
 | Earlier publication view | [Desktop](inspection-before-1440.webp) | [Mobile](inspection-before-430.webp) |
 | Snapshot inspection | [Desktop](inspection-after-1440.webp) | [Mobile](inspection-after-430.webp) |
+| Retention and cleanup | [Desktop](retention-1440.webp) | [Mobile](retention-430.webp) |
+
+## Retain and protect snapshots
+
+Run `make ablation-cleanup-dry-run` before changing a retention policy. Each
+JSON line reports a generation, age in days, logical bytes, pin status,
+decision, reason and any remaining storage excess in bytes. The preview
+takes refresh locks but never moves generations or changes retention state.
+
+```sh
+make ablation-snapshots
+make ablation-pin ARGS="--snapshot-id $SNAPSHOT_ID"
+make ablation-cleanup-dry-run ARGS="--keep-last 5"
+make ablation-cleanup ARGS="--keep-last 5"
+make ablation-cleanup-dry-run ARGS="--retention-policy age --max-age-days 30"
+make ablation-cleanup-dry-run ARGS="--retention-policy size --max-size-mb 5120"
+make ablation-unpin ARGS="--snapshot-id $SNAPSHOT_ID"
+make ablation ARGS="--no-auto-cleanup"
+```
+
+Set `SNAPSHOT_ID` to the exact 32-character version from the inventory.
+Use repeated `--report-root` selectors to disambiguate copies and include
+all dependencies. Never remove directories to resolve an ambiguous ID.
+
+| Policy under `ablation.retention` | Behavior |
+| --- | --- |
+| `disabled` | Preserve all generations |
+| `latest` | Preserve current and recovery generations |
+| `count` | Retain the newest `keep_last` valid generations, default three |
+| `age` | Expire generations older than `max_age_days` |
+| `size` | Apply `max_size_mb` in MiB of logical files per root, oldest first |
+| `hybrid` | Apply count and any configured age and size limits together |
+| `manual` | Apply the count limit only through explicit cleanup |
+
+Protection always takes precedence. The default `minimum_valid_snapshots`
+is two. Pinned or referenced generations can increase the retained count.
+The size limit excludes maintenance files and cannot override protection.
+Inspect `unmet_bytes` when a limit cannot be met. New publications register
+only their own versions and original root set. A missing registration
+protects historical generations. There is no automatic migration.
+With a partial root selection, registrations involving absent roots are
+protected. An incomplete dependency graph blocks cleanup.
+
+Automatic cleanup requires `enabled`, `automatic_cleanup` and
+`cleanup_after_success` under retention. It follows verification of a
+fresh publication while the writer holds all selected leases. An unchanged
+incremental hit leaves generations untouched. Changes to maintenance
+settings alone do not invalidate scientific results. Inspection and cleanup
+coordinate with writers using the same ordered locks. Independent readers
+that do not acquire these leases should pin the version before long reads.
+
+The `maintenance/` directory holds registration and pin state, a quarantine
+journal, `Snapshot_Retention.csv` and `.json` plans and
+`Cleanup_History.csv` and `.jsonl` receipts. Creation times are UTC Unix
+seconds recorded at registration. Reclaimed bytes count removed logical
+files. Allocated bytes use filesystem block counts where available and
+cannot predict free space on shared or compressed storage.
+
+After interruption, run `make ablation-cleanup` with the same scope.
+An uncommitted move is restored before planning. A committed removal
+resumes only after checks on retained reports and remaining files.
+A damaged journal, unsafe redirect or corrupt publication stops maintenance.
+Preserve the affected directories and recover from verified backups.
+Maintenance errors after successful publication are reported on standard
+error and leave the published scientific result available.
