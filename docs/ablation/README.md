@@ -269,3 +269,27 @@ update discovery, role detection and normalization. To add a study, register
 it in [studies.py](../../utils/ablation/studies.py), align configuration,
 document its required controls and test both matched and missing evidence.
 Verify deduplication, strict mode and identical incremental and forced tables.
+
+## Inspect saved generations
+
+Run `make ablation-snapshots` to list generations or `make ablation-verify`
+to check the selected inventory. Both print one JSON record per generation
+unless `--quiet` is set. A missing publication, invalid pointer, ambiguous
+identity, checksum failure or unresolved reference returns a nonzero status.
+These commands share the writer lock while inspecting each selected root.
+They do not run scientific analysis or load experiment data.
+
+Use `make ablation-storage` to additionally write `Storage_Inventory.csv` and
+`Storage_Inventory.json` under each verified root's `maintenance/` directory.
+Logical and allocated bytes cover files in each snapshot, including the
+manifest. Allocated bytes are null when the platform lacks block counts.
+Invalid generations can have incomplete counts. A historical manifest without
+a retained pointer permits internal consistency checks only.
+
+By default, discovery searches the configured dataset tree. Use the original
+`--output-dir` for a custom publication or select exact report directories
+with repeated `--report-root` arguments through `ARGS`. These override
+`ablation.inventory.report_roots` in YAML. Include all referenced individual
+roots when verifying a combined publication. References are resolved by
+dataset, version and digest within this selection. A false referenced flag
+cannot establish the absence of external references or permission to delete.

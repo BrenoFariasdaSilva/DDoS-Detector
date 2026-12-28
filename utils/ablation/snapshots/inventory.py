@@ -1,0 +1,156 @@
+"""Validate immutable generations and resolve exact publication dependencies."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from hashlib import file_digest
+from pathlib import Path
+from typing import Any
+
+from utils.ablation.reporting import SCHEMA
+from utils.stacking.statistics_identity import token
+
+Record = dict[str, Any]
+
+
+def regular(path: Path) -> None:
+    """Reject redirected, shared or nonregular files before opening them."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError(f"Unsafe file {path.name}")
+
+
+def directory(path: Path) -> None:
+    """Reject redirects at any level, including a redirected report root."""
+    if ".." in path.parts or any(p.is_symlink() for p in (*path.absolute().parents, path)):
+        raise ValueError(f"Unsafe directory {path}")
+    if not path.is_dir():
+        raise ValueError(f"Missing directory {path}")
+
+
+def _object(path: Path, limit: int) -> Record:
+    regular(path)
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"Oversized {path.name}")
+    value = json.loads(raw)
+    if not isinstance(value, dict) or value.get("schema") != SCHEMA:
+        raise ValueError(f"Unknown schema in {path.name}")
+    return value
+
+
+def _identity(pointer: Record) -> tuple[str, str]:
+    version, digest = pointer.get("snapshot"), pointer.get("digest")
+    if (
+        pointer.get("schema") != SCHEMA
+        or not isinstance(version, str)
+        or not re.fullmatch("[0-9a-f]{32}", version)
+        or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+    ):
+        raise ValueError("Malformed publication reference")
+    return version, digest
+
+
+@dataclass
+class Generation:
+    """Distinguish a locally consistent manifest from an authenticated reference."""
+
+    root: Path
+    version: str
+    current: bool
+    digest: str = ""
+    dataset: str = ""
+    references: list[tuple[str, str, str]] = field(default_factory=list)
+    referenced: bool = False
+    errors: list[str] = field(default_factory=list)
+    size_bytes: int = 0
+    allocated_bytes: int | None = 0
+    file_count: int = 0
+
+    def inspect(self, folder: Path) -> None:
+        """Verify flat v1 exports without opening any path supplied by a manifest."""
+        directory(folder)
+        if not re.fullmatch("[0-9a-f]{32}", self.version):
+            raise ValueError("Unrecognized generation")
+        entries = sorted(folder.iterdir())
+        for path in entries:
+            regular(path)
+            info = path.stat()
+            self.size_bytes += info.st_size
+            if self.allocated_bytes is not None:
+                self.allocated_bytes = (
+                    self.allocated_bytes + info.st_blocks * 512 if hasattr(info, "st_blocks") else None
+                )
+            self.file_count += 1
+        manifest = _object(folder / "manifest.json", 32 * 1024**2)
+        self.digest = token(manifest)
+        files, datasets = manifest.get("files"), manifest.get("datasets")
+        if (
+            manifest.get("snapshot") != self.version
+            or not isinstance(files, dict)
+            or not files
+            or "manifest.json" in files
+            or set(files) != {p.name for p in entries} - {"manifest.json"}
+            or not isinstance(datasets, list)
+            or not datasets
+            or not isinstance(manifest.get("tables"), dict)
+            or "Datasets" not in manifest["tables"]
+        ):
+            raise ValueError("Incomplete manifest or unexpected files")
+        for item in datasets:
+            if not isinstance(item, dict) or not isinstance(item.get("dataset"), str) or not item["dataset"]:
+                raise ValueError("Missing dataset identity")
+            if len(datasets) == 1 and "publication" not in item:
+                self.dataset = item["dataset"]
+            else:
+                pointer = item.get("publication")
+                if not isinstance(pointer, dict):
+                    raise ValueError("Missing publication reference")
+                self.references.append((item["dataset"], *_identity(pointer)))
+        if len({item["dataset"] for item in datasets}) != len(datasets):
+            raise ValueError("Duplicate dataset")
+        for path in entries:
+            if path.name != "manifest.json":
+                with path.open("rb") as stream:
+                    if file_digest(stream, "sha256").hexdigest() != files[path.name]:
+                        raise ValueError(f"Checksum mismatch for {path.name}")
+
+
+def inventory(roots: list[Path]) -> list[Generation]:
+    """Resolve v1 combined-to-individual edges only within the selected roots."""
+    rows: list[Generation] = []
+    for root in roots:
+        directory(root)
+        version, digest = _identity(_object(root / "current.json", 4096))
+        snapshots = root / "snapshots"
+        directory(snapshots)
+        found = False
+        for folder in sorted(snapshots.iterdir()):
+            row = Generation(root, folder.name, folder.name == version)
+            rows.append(row)
+            found |= row.current
+            try:
+                row.inspect(folder)
+                if row.current and digest != row.digest:
+                    raise ValueError("Current manifest digest mismatch")
+            except (ValueError, OSError, RecursionError) as exc:
+                row.errors.append(str(exc))
+        if not found:
+            raise ValueError(f"Missing current snapshot in {root}")
+    counts = Counter(row.version for row in rows)
+    by_version = {row.version: row for row in rows}
+    for row in rows:
+        if counts[row.version] > 1:
+            row.errors.append("Ambiguous snapshot identifier")
+    for row in rows:
+        for dataset, version, digest in row.references:
+            target = by_version.get(version)
+            if not target or target.errors or target.dataset != dataset or target.digest != digest:
+                row.errors.append(f"Unresolved dependency {version}")
+            else:
+                target.referenced = True
+    return rows

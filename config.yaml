@@ -1120,6 +1120,8 @@ dataset_descriptor:
 ablation:
   enabled: true
   after_workflow: false
+  inventory:
+    report_roots: []
   discovery:
     dataset_paths: []
     exclude_datasets: []

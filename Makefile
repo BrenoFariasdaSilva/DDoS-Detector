@@ -334,6 +334,7 @@ dashboards-test: dashboard-dependencies
 # User-owned Linux recovery management; these targets never install dependencies.
 help:
 	@echo 'make ablation ARGS="--config config.yaml"  Analyze saved results across datasets'
+	@echo 'make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports'
 	@echo 'make ablation-help  Show selectors and output options'
 	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
 	@echo 'make ablation-force  Rebuild reports from existing results'
@@ -437,12 +438,15 @@ zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+ABLATION_TARGETS := ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
 ifneq ($(filter $(ABLATION_TARGETS),$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
 endif
 ablation: ABLATION_FLAG :=
+ablation-snapshots: ABLATION_FLAG := --snapshots
+ablation-storage: ABLATION_FLAG := --storage
+ablation-verify: ABLATION_FLAG := --verify
 ablation-help: ABLATION_FLAG := --help
 ablation-dry-run: ABLATION_FLAG := --dry-run
 ablation-coverage: ABLATION_FLAG := --coverage-only
