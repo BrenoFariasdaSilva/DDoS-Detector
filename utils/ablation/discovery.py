@@ -41,7 +41,20 @@ def artifact_root(relative: Path, stages: frozenset[str] = STAGES) -> Path | Non
     folders = [name.casefold() for name in parts[:-1]]
     if any(name in PRUNED for name in folders):
         return None
-    stage = next((i for i, name in enumerate(folders) if name in stages), None)
+    # Prefer the deepest matching suffix. A stage name may also occur above a dataset.
+    patterns = sorted((Path(name).parts for name in stages if Path(name).parts), key=len, reverse=True)
+    stage = None
+    for end in range(len(folders), 0, -1):
+        if stage is not None and end != stage:
+            continue
+        for pattern in patterns:
+            start = end - len(pattern)
+            if start >= 0 and tuple(folders[start:end]) == pattern:
+                stage = start
+                break
+        else:
+            if stage is not None:
+                break
     if not RESULT.fullmatch(relative.name):
         if stage is None or relative.suffix.lower() not in {".json", ".jsonl", ".csv"}:
             return None
@@ -61,6 +74,7 @@ def discover(
 ) -> Inventory:
     """Find distinct datasets below selected roots, pruning outputs and directory links."""
     stages = STAGES.union(name.casefold() for name in stage_names)
+    first = {Path(name).parts[0] for name in stages if Path(name).parts}
     blocked = {path.resolve() for path in exclude}
     files: dict[Path, set[Path]] = defaultdict(set)
     errors: list[str] = []
@@ -88,7 +102,7 @@ def discover(
                 if name.casefold() not in PRUNED
                 and (current / name) not in blocked
                 and not (current / name).is_symlink()
-                and (recursive or current != root or name.casefold() in stages or name.casefold() == "cache_results")
+                and (recursive or current != root or name.casefold() in first or name.casefold() == "cache_results")
             )
             for name in names:
                 path = current / name

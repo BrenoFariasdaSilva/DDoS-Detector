@@ -55,3 +55,20 @@ def test_overlapping_stage_roots_do_not_duplicate_files(tmp_path: Path) -> None:
     output.mkdir()
     (output / "Statistical_Results.csv").touch()
     assert not discover([output]).datasets
+
+
+def test_stage_names_above_partitions_and_custom_paths(tmp_path: Path) -> None:
+    """Separate populations even when their common ancestor resembles a stage."""
+    site = tmp_path / "site"
+    partitions = [site / "Stacking" / fold for fold in ("first", "second")]
+    for partition in partitions:
+        cache = partition / "Stacking" / "Cache_Results"
+        cache.mkdir(parents=True)
+        (cache / "Cache-source_Results_Run_2.csv").touch()
+    custom = site / "custom" / "out"
+    custom.mkdir(parents=True)
+    (custom / "summary.json").touch()
+    inventory = discover([tmp_path], stage_names=["custom/out"])
+    assert set(inventory.datasets) == {site, *partitions}
+    assert inventory.datasets[site] == (Path("custom/out/summary.json"),)
+    assert site in discover([site], recursive=False, stage_names=["custom/out"]).datasets
