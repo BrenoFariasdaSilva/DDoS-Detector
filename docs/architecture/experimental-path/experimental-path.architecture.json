@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "b0267c7569700b4cbb740ce6bd6ed7d6b1db5e25"
+      "revision": "6fecbb2bc230afa8bc848f1412b37d5d4bda95e3"
     }
   },
   "layout": {
@@ -399,7 +399,7 @@
         {
           "path": "Dashboards/app.py",
           "line": 52,
-          "end_line": 69
+          "end_line": 71
         }
       ]
     },
@@ -1063,7 +1063,7 @@
         {
           "path": "Dashboards/app.py",
           "line": 52,
-          "end_line": 69
+          "end_line": 71
         }
       ]
     },
@@ -1321,6 +1321,30 @@
         }
       ],
       "detail": "Publish only in analysis mode with discovered artifacts. Lists, dry runs and coverage or gap previews do not write reports. A custom destination separates datasets by identity."
+    },
+    {
+      "from": "ablationreports",
+      "to": "dashboard",
+      "label": "Open Ablation Studies",
+      "detail": "The optional dashboard page verifies a published pointer, manifest and requested files. Filter and download evidence without modifying the results. Missing or invalid reports do not start analysis.",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "Dashboards/app.py",
+          "line": 125,
+          "end_line": 139
+        },
+        {
+          "path": "Dashboards/research/ablation_source.py",
+          "line": 129,
+          "end_line": 170
+        },
+        {
+          "path": "Dashboards/research/ablation_page.py",
+          "line": 235,
+          "end_line": 258
+        }
+      ]
     }
   ],
   "cards": [
