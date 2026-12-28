@@ -68,7 +68,7 @@ class FileCheckpoint:
         atomic_write(self.path, lambda staged: Path(staged).write_bytes(record))
         return True
 
-    def load(self) -> tuple[dict, list[dict]] | None:
+    def _read(self):
         """Treat a missing, truncated, incompatible or modified checkpoint as a cache miss."""
         if self.path.is_symlink() or not self.path.is_file():
             return None
@@ -78,9 +78,38 @@ class FileCheckpoint:
             if hashlib.sha256(_encode(payload)).hexdigest() != record["sha256"]:
                 return None
             identity, info, metrics, hashes = payload
-            if identity != self.identity or hashes != self._artifacts(info, metrics):
+            if len(identity) != 3 or identity[:2] != self.identity[:2] or hashes != self._artifacts(info, metrics):
                 return None
             info["t-SNE Plot"] = tuple(info["t-SNE Plot"])
-            return info, metrics
+            return identity, info, metrics, hashes
         except (KeyError, OSError, TypeError, ValueError, RecursionError):
             return None
+
+    def load(self) -> tuple[dict, list[dict]] | None:
+        """Report rows require the entire original context, including all headers."""
+        result = self._read()
+        if result is not None and result[0] == self.identity:
+            return result[1], result[2]
+        return None
+
+    def projection(self):
+        """Malformed projection evidence is a miss even during a concurrent replacement."""
+        try:
+            return self._projection()
+        except (KeyError, OSError, TypeError, ValueError, RecursionError):
+            return None
+
+    def _projection(self):
+        """Return only the artifact evidence for independent sample verification."""
+        if self.metadata.is_symlink() or any(path.is_symlink() for path in self.plots):
+            return None
+        result = self._read()
+        if result is None or result[1]["t-SNE Status"] != "completed":
+            return None
+        payload = self.metadata.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != result[3][self.metadata.name]:
+            return None
+        record = json.loads(payload)
+        if record["selected"] == result[1]["t-SNE Samples"]:
+            return record
+        return None

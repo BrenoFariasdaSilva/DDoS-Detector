@@ -130,8 +130,9 @@ from telegram_bot import (
 )  # For sending progress messages and exceptions to Telegram
 from utils.descriptor_checkpoint import FileCheckpoint
 from utils.descriptor_groups import run_group
+from utils.descriptor_inputs import configured_paths, input_rules, iter_csv_files
 from utils.descriptor_neighbors import build_graph
-from utils.descriptor_retry import restore_file
+from utils.descriptor_retry import restore_file, restore_projection
 from utils.descriptor_sampling import _rank, sample_stream, target_label, variance_tolerance
 from utils.oom_restart import read_cgroup_paths
 from utils.descriptor_statistics import resolve_label, sampling_diagnostics, stream_statistics
@@ -770,61 +771,8 @@ def collect_matching_files(
         )  # Output the verbose message
 
         cfg = config or get_default_config()
-        resolved_ignore_files = (
-            ignore_files if ignore_files is not None else list(cfg.get("paths", {}).get("ignore_files", []) or [])
-        )
-        resolved_ignore_dirs = (
-            ignore_dirs
-            if ignore_dirs is not None
-            else list(
-                cfg.get("execution", {}).get(
-                    "ignore_dirs", ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"]
-                )
-                or ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"]
-            )
-        )
-
-        normalized_ignore_files: set[str] = {
-            os.path.normcase(f) for f in resolved_ignore_files or []
-        }  # Create normalized set of ignored filenames for fast membership verification
-        normalized_ignore_dirs: set[str] = {
-            os.path.normcase(d) for d in resolved_ignore_dirs or []
-        }  # Create normalized set of ignored directory names for fast membership verification
-
-        for key, default in (
-            ("dataset_description_subdir", "Dataset_Description"),
-            ("data_separability_subdir", "Data_Separability"),
-        ):
-            normalized_ignore_dirs.add(os.path.normcase(cfg.get("paths", {}).get(key, default)))
-        matching_files = []  # List to store matching file paths
-
-        for root, dirs, files in os.walk(input_dir):  # Walk through the directory
-            try:  # Try to filter out ignored directories
-                dirs[:] = [
-                    d for d in dirs if os.path.normcase(d) not in normalized_ignore_dirs
-                ]  # Modify dirs in-place to skip ignored directories using normalized set
-            except Exception:  # If an error occurs while filtering directories
-                pass  # Ignore the error and continue
-
-            for file in files:  # For each file
-                if not file.endswith(file_format):  # Skip files that do not match the specified format
-                    continue  # Continue to the next file
-
-                basename_norm = os.path.normcase(file)  # Normalize the basename for case-insensitive comparison
-                fullpath = os.path.join(root, file)  # Get the full file path
-                fullpath_norm = os.path.normcase(
-                    fullpath
-                )  # Normalize the full file path for case-insensitive comparison
-
-                if (
-                    basename_norm in normalized_ignore_files or fullpath_norm in normalized_ignore_files
-                ):  # If the file is in the ignore set
-                    verbose_output(f"Skipping ignored file: {fullpath}")  # Output verbose message for ignored file
-                    continue  # Continue to the next file
-
-                matching_files.append(fullpath)  # Add the full file path to the list
-
-        unique_files = list(set(matching_files))  # Remove duplicates while preserving no particular order
+        rules = input_rules(cfg, ignore_files, ignore_dirs)
+        unique_files = set(iter_csv_files(input_dir, rules, file_format))
 
         files_with_size = []  # Prepare list to hold (path, size) tuples for robust sorting
         for f in unique_files:  # Iterate files to resolve their sizes
@@ -2606,6 +2554,7 @@ def generate_tsne_plot(
     raise_on_failure=False,
     report_info=None,
     stream=None,
+    checkpoint=None,
 ):
     """
     Generate and save both 2D and 3D t-SNE visualizations of a CSV dataset.
@@ -2654,7 +2603,7 @@ def generate_tsne_plot(
         attempts=[],
     )
 
-    def publish(status):
+    def publish(status, *, reused=False):
         record["status"] = status
         if status == "skipped":
             if "deferred_limit" in record:
@@ -2667,8 +2616,9 @@ def generate_tsne_plot(
                 record["outcome"] = "unavailable"
         else:
             record["outcome"] = "generated" if status == "completed" else status
-        payload = json.dumps(record, indent=2, allow_nan=False) + "\n"
-        atomic_write(metadata, lambda path: Path(path).write_text(payload, encoding="utf-8"))
+        if not reused:
+            payload = json.dumps(record, indent=2, allow_nan=False) + "\n"
+            atomic_write(metadata, lambda path: Path(path).write_text(payload, encoding="utf-8"))
         if report_info is not None:
             report_info["t-SNE Status"] = status
             report_info["t-SNE Samples"] = record["selected"]
@@ -2677,8 +2627,11 @@ def generate_tsne_plot(
             if status == "skipped" and record.get("memory_limited"):
                 report_info["_oom_plot_incomplete"] = True
 
+    # Preserve completed provenance across interrupted sample verification.
+    verifying = checkpoint is not None and checkpoint.path.is_file()
     try:
-        publish("preparing")
+        if not verifying:
+            publish("preparing")
         with _descriptor_stage(base, "prepare-and-sample", interval):
             if stream is None and df is None and Path(filepath).is_file():
                 stream = _DescriptorCSV(filepath, config or {}, file_sha256(Path(filepath).resolve()))
@@ -2695,6 +2648,13 @@ def generate_tsne_plot(
                 )
 
         if numeric_df is None or len(numeric_df) <= max(3, int(perplexity) + 1):
+            if verifying and "deferred_limit" in record:
+                prior = checkpoint.projection()
+                if prior and prior.get("source_sha256") == record.get("source_sha256"):
+                    # Record this skip separately so pressure cannot invalidate a
+                    # completed pair or turn it into a success for the current run.
+                    metadata = directory / f".deferred-{checkpoint.path.name}"
+                    print(f"[DESCRIPTOR] Preserved completed projection {filepath} during memory deferral", flush=True)
             record.setdefault("reason", "Insufficient usable numeric rows or features for this perplexity")
             print(f"[t-SNE] SKIPPED file={base} reason={record['reason']}", flush=True)
             publish("skipped")
@@ -2703,6 +2663,15 @@ def generate_tsne_plot(
         record["neighbors"] = (
             "approximate-projection-trees" if _use_sparse_graph(len(numeric_df), perplexity) else "sklearn-exact"
         )
+        if checkpoint is not None:
+            verified = restore_projection(checkpoint, record)
+            if verified is not None:
+                publish("completed", reused=True)
+                if report_info is not None:
+                    report_info["_projection_reused"] = True
+                print(f"[DESCRIPTOR] Reusing verified projection {filepath}", flush=True)
+                return verified
+        verifying = False
         publish("fitting")
         with _descriptor_stage(base, "scale", interval):
             X = scale_features(numeric_df)
@@ -2745,7 +2714,8 @@ def generate_tsne_plot(
         if is_memory_exhaustion(error):
             raise
         record["reason"] = type(error).__name__
-        publish("failed")
+        if not verifying:
+            publish("failed")
         if raise_on_failure:
             raise
         print(f"[t-SNE] Failed for {filepath}: {error}", flush=True)
@@ -4147,9 +4117,11 @@ def collect_report_input_files(input_path, file_extension, config):
             input_path, file_extension, config=config
         )  # Collect all matching files from the directory tree
         base_dir = os.path.abspath(input_path)  # Use the directory itself as the base for relative paths
-    elif os.path.isfile(input_path) and input_path.endswith(file_extension):  # Single file provided
+    elif os.path.isfile(input_path) and os.fspath(input_path).endswith(file_extension):  # Single file provided
         print(f"{BackgroundColors.GREEN}Processing single file...{Style.RESET_ALL}")  # Announce single file processing
-        sorted_matching_files = [input_path]  # Wrap the single file in a list for uniform processing
+        sorted_matching_files = list(
+            iter_csv_files(input_path, input_rules(config or get_default_config()), file_extension)
+        )
         base_dir = os.path.dirname(os.path.abspath(input_path))  # Use the file's parent directory as base
     else:  # Input is neither a directory nor a valid matching file
         print(
@@ -4162,7 +4134,17 @@ def collect_report_input_files(input_path, file_extension, config):
 
 
 def enrich_file_info_with_metadata(
-    info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, df_current, stream=None
+    info,
+    filepath,
+    base_dir,
+    headers_map,
+    common_features,
+    headers_match_all,
+    cfg,
+    low_memory,
+    df_current,
+    stream=None,
+    checkpoint=None,
 ):
     """
     Populate a file info dictionary with relative path, header uniformity, common/extra feature lists, and t-SNE plot
@@ -4207,6 +4189,7 @@ def enrich_file_info_with_metadata(
         sample_size=2000,
         report_info=info,
         stream=stream,
+        checkpoint=checkpoint,
         output_dir=os.path.join(os.path.dirname(os.path.abspath(filepath)), tsne_out_subdir),
         config=cfg,
         raise_on_failure=os.environ.get(SUPERVISED_ENV) == "1",
@@ -4280,7 +4263,7 @@ def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, fil
 def _descriptor_code_digest():
     digest = hashlib.sha256()
     digest.update(bytes.fromhex(scientific_source_sha256(Path(__file__).resolve())))
-    for module in (FileCheckpoint, stream_statistics, sample_stream, run_group, build_graph, restore_file):
+    for module in (FileCheckpoint, stream_statistics, sample_stream, run_group, build_graph, restore_file, input_rules):
         digest.update(bytes.fromhex(file_sha256(Path(cast(str, sys.modules[module.__module__].__file__)).resolve())))
     return digest.hexdigest()
 
@@ -4535,7 +4518,9 @@ def _generate_dataset_report_unlocked(
                 low_memory,
                 None,
                 stream=stream,
+                checkpoint=checkpoint if artifacts is not None else None,
             )
+            reused = info.pop("_projection_reused", False)
             incomplete = info.pop("_oom_plot_incomplete", False)
             metrics = []
             append_preprocessing_metrics_safe(filepath, info, metrics, file_basename)
@@ -4549,7 +4534,7 @@ def _generate_dataset_report_unlocked(
                         if checkpoint.save(info, metrics):
                             print(f"[DESCRIPTOR] Checkpoint saved {file_basename}", flush=True)
             if decision is not None:
-                decision(source, metadata=checkpoint.metadata)
+                decision(source, metadata=plot_dir / info["t-SNE Metadata"], reused=reused)
             report_rows.append(info)
             preprocessing_metrics.extend(metrics)
 
@@ -4591,13 +4576,8 @@ def collect_group_files(paths, file_extension=".csv", config: dict | None = None
             f"{BackgroundColors.GREEN}Collecting {file_extension} files from specified paths...{Style.RESET_ALL}"
         )  # Output collection message
 
-        files = []  # Initialize collection list
-
-        for p in paths:  # Iterate over each path
-            if os.path.isdir(p):  # If path is a directory
-                files.extend(collect_matching_files(p, file_extension, config=config))  # Collect matching files
-            elif os.path.isfile(p) and p.endswith(file_extension):  # If path is a file with correct extension
-                files.append(p)  # Add file to list
+        rules = input_rules(config or get_default_config())
+        files = [filename for root in paths for filename in iter_csv_files(root, rules, file_extension)]
 
         unique_files = list(set(files))  # Remove duplicates while preserving no particular order
 
@@ -4960,6 +4940,7 @@ def main():
             )  # Sanitize dataset name for safe filesystem use and remove leading/trailing spaces
 
             effective = _dataset_config(config, dataset_name)
+            paths = configured_paths(paths, input_rules(effective))
             complete = True
             for dir_path in paths:  # Iterate over all configured paths for this dataset
                 dir_path = str(dir_path).strip()  # Normalize directory path by removing leading/trailing spaces

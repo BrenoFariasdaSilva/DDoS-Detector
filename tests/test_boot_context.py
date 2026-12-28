@@ -696,8 +696,61 @@ def test_descriptor_partial_installation_snapshot(checkout, fallback):
         boot_context.validate_context(context, checkout)
     missing.rmdir()
     (checkout / 'data/input.csv').unlink()
+    with pytest.raises(boot_context.ContextError, match='no immutable'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_descriptor_replay_ignores_mutable_artifacts_but_binds_source_csvs(checkout, monkeypatch):
+    data = checkout / 'data'
+    converted = data / 'Converted/source.csv'
+    converted.parent.mkdir()
+    converted.write_text('feature,label\n5,0\n')
+    cache = data / 'Stacking/Cache_Results/run.csv'
+    custom = data / 'experiments/exports/results.csv'
+    generated = [cache, custom, data / 'input_data_augmented.csv', data / 'input_synthetic.csv']
+    for path in generated:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('old')
+    config = {
+        'dataset_descriptor': {'datasets': {'set': ['data', str(cache), 'data/input_synthetic.csv']}},
+        'execution': {'ignore_dirs': []},
+        'stacking': {'results_dir': 'experiments/exports'},
+        'wgangp': {'results_suffix': '_synthetic'},
+    }
+    context = json.loads(json.dumps(capture(checkout, 'dataset_descriptor', config)))
+    assert set(context['input_manifest']) == {str(data / 'input.csv'), str(converted)}
+    assert [item['path'] for item in context['data_roots']] == [str(data)]
+    for path in generated:
+        path.write_text('new')
+    cache.unlink()
+    (cache.parent / 'new.csv').write_text('new')
+    monkeypatch.chdir(checkout.parent)
+    boot_context.validate_context(context, checkout)
+    added = data / 'added.csv'
+    added.write_text('feature,label\n1,1\n')
     with pytest.raises(boot_context.ContextError, match='changed'):
         boot_context.validate_context(context, checkout)
+    added.unlink()
+    converted.write_text('feature,label\n6,0\n')
+    with pytest.raises(boot_context.ContextError, match='changed'):
+        boot_context.validate_context(context, checkout)
+    converted.unlink()
+    with pytest.raises(boot_context.ContextError, match='changed'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_descriptor_replay_filters_restricted_to_descriptor_inputs(checkout):
+    config = {'dataset_descriptor': {'datasets': {'set': ['data/input.csv']}}}
+    context = capture(checkout, 'dataset_descriptor', config)
+    boot_context.validate_context(context, checkout)
+    malformed = deepcopy(context)
+    malformed['data_roots'][0]['dirs'] = [None]
+    with pytest.raises(boot_context.ContextError, match='discovery filter'):
+        boot_context.validate_context(malformed, checkout)
+    other = capture(checkout)
+    other['data_roots'] = context['data_roots']
+    with pytest.raises(boot_context.ContextError, match='discovery path'):
+        boot_context.validate_context(other, checkout)
 
 
 def test_descriptor_absence_is_not_a_general_input_bypass(checkout):

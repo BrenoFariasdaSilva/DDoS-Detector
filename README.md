@@ -917,6 +917,18 @@ Manual changes inside site-packages without a version change are outside the ins
 
 For `make dataset_descriptor`, boot recovery records the available scientific files and which configured dataset directories were absent at launch. The descriptor reports missing locations and continues with available datasets. Replay stops if a previously absent directory appears or enrolled inputs change. Start a fresh run to include newly installed datasets after resolving any overlapping output ownership. Recovery still requires at least one discoverable scientific input.
 
+Descriptor scans, pooled t-SNE and new recovery manifests exclude generated outputs such as
+`Stacking/Cache_Results`, descriptor reports, plots and `*_data_augmented.csv`. Converted datasets
+remain eligible. The optional augmented row count is report metadata only.
+
+After an interrupted run, keep `Dataset_Description/.descriptor-checkpoints`, the sampling JSON and
+both PNGs in `Data_Separability`. Run the same command in the same checkout with the same settings.
+When the input list changes, the descriptor recomputes statistics and header comparisons. For the
+reviewed pre-filter version it can still skip both fits if a fresh sample matches the original source
+digest, settings, library versions, selected rows and class checks, and both plot hashes verify.
+Look for `Reusing verified projection` or `Reusing verified file`. Missing or mismatched evidence
+requires recomputation. A changed pool requires its own analysis.
+
 Recovery granularity remains native; it cannot continue an arbitrary machine instruction:
 
 | Entry point / Make target | Reused progress after compatible replay | Unfinished work |
@@ -927,7 +939,7 @@ Recovery granularity remains native; it cannot continue an arbitrary machine ins
 | `genetic_algorithm.py` / `genetic_algorithm` | Saved generations/runs, fitness cache and Python/NumPy RNG state | Repeat work after the last durable generation |
 | `hyperparameters_optimization.py` / `hyperparameters_optimization` | Validated trials/folds and result upserts | Rerun an unfinished fold/trial |
 | `dataset_converter.py` / `dataset_converter` | Validated prepared input and completed atomic format outputs | Repeat an unfinished conversion; in-place conversion is blocked |
-| `dataset_descriptor.py` / `dataset_descriptor` | Validated complete report/image bundles | Repeat an unfinished report |
+| `dataset_descriptor.py` / `dataset_descriptor` | Verified bundles, file checkpoints and compatible projection pairs | Refresh cohort statistics and incomplete work |
 | `extratrees.py` / `extratrees` | Validated completed selection CSV | Repeat an unfinished selection |
 | `pca.py` / `pca` | Completed component checkpoints and fitted estimator objects | Repeat an unfinished component; enrolled ownership/tags remain stable across boots |
 | `rfe.py` / `rfe` | Completed fold records and verified fitted model bundle | Repeat an unfinished fold; enrolled ownership/tags remain stable across boots |

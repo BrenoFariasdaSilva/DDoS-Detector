@@ -203,3 +203,77 @@ def test_second_file_failure_keeps_first_projection_and_ignores_stale_metadata(t
         str(source / "a.csv"): "generated",
         str(source / "b.csv"): "failed",
     }
+
+
+def test_migrate_verified_pair_without_stale_cohort_rows(tmp_path, settings, monkeypatch, capsys):
+    from utils.descriptor_retry import _PRE_FILTER
+
+    source = tmp_path / "input.csv"
+    source.write_text("x,Label\n" + "1,normal\n" * 20 + "2,rare\n" * 20)
+    generated = tmp_path / "Stacking/Cache_Results/cache.csv"
+    generated.parent.mkdir(parents=True)
+    generated.write_text("result\n1\n")
+    fits = []
+
+    def fit(x, **kwargs):
+        fits.append(len(x))
+        return x
+
+    def render(embedding, labels, path, title):
+        Image.new("RGB", (3, 3)).save(path)
+
+    monkeypatch.setattr(d, "initialize_and_fit_tsne", fit)
+    monkeypatch.setattr(d, "save_tsne_plot", render)
+    monkeypatch.setattr(d, "save_tsne_3d_plot", render)
+    root = str(tmp_path)
+    original = d.file_sha256
+    with monkeypatch.context() as old:
+        old.setattr(d, "_descriptor_code_digest", lambda: _PRE_FILTER[1])
+        old.setattr(d, "file_sha256", lambda p: _PRE_FILTER[0] if p.name == "dataset_descriptor.py" else original(p))
+        old.setattr(d, "collect_report_input_files", lambda *a, **k: ([str(source), str(generated)], root))
+        stats = d._DescriptorCSV.statistics
+
+        def interrupt(self, *args):
+            if self.path == generated:
+                raise MemoryError("interrupt after first checkpoint")
+            return stats(self, *args)
+
+        old.setattr(d._DescriptorCSV, "statistics", interrupt)
+        with pytest.raises(MemoryError, match="interrupt after first checkpoint"):
+            d.generate_dataset_report(root, config=settings)
+
+    metadata = tmp_path / "Data_Separability/TSNE_sampling_input.json"
+    prior = metadata.read_bytes()
+    generated.write_text("new,result\n1,2\n")
+    assert len(fits) == 2
+
+    def defer(stream, initial, seed, record):
+        record.update(source_sha256=stream.sha, deferred_limit=40, memory_limited=True)
+        return None, None
+
+    with monkeypatch.context() as pressure:
+        pressure.setattr(d._DescriptorCSV, "sample", defer)
+        decisions = []
+        assert d.generate_dataset_report(root, config=settings, decision=lambda *a, **kw: decisions.append(kw))
+        deferred = decisions[-1]
+        assert not deferred["reused"]
+        assert json.loads(deferred["metadata"].read_bytes())["outcome"] == "insufficient_memory"
+    assert metadata.read_bytes() == prior
+    assert d.generate_dataset_report(root, config=settings)
+    assert "Reusing verified projection" in capsys.readouterr().out
+    assert len(fits) == 2 and prior == metadata.read_bytes()
+    report = tmp_path / "Dataset_Description/_description.csv"
+    assert pd.read_csv(report)["Headers Match All Files"].tolist() == ["Yes"]
+    report.unlink()
+    assert d.generate_dataset_report(root, config=settings)
+    assert "Reusing verified file input.csv" in capsys.readouterr().out
+    assert len(fits) == 2
+    (metadata.parent / "TSNE_3D_input.png").write_bytes(b"corrupt")
+    assert d.generate_dataset_report(root, config=settings)
+    assert len(fits) == 4
+    settings["dataset_descriptor"]["tsne_variability_percent"] = 98
+    assert d.generate_dataset_report(root, config=settings)
+    assert len(fits) == 6
+    source.write_text(source.read_text().replace("2,rare", "3,rare"))
+    assert d.generate_dataset_report(root, config=settings)
+    assert len(fits) == 8

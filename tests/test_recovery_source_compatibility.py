@@ -88,7 +88,7 @@ SOURCE_BASELINES = {
     # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': 'da4e759b634c299c78241348a283f8913c10d7a6a1e3f8c9b66d886de4440596',
+        'ast': '63c5618d80b2728449d51538fe739a720292ecae7ba7882f1b05a4fa104bfb19',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -370,7 +370,7 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
             != "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == "2031207b4d488d4e46d6db0b030228b6c0b9ab8258dadc4860057fa1a7d449fd"
+        assert oom_artifact.file_sha256(source) == "60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc"
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -461,6 +461,7 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
                         "run_group",
                         "build_graph",
                         "restore_file",
+                        "input_rules",
                     )
                 }
             )
@@ -516,8 +517,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         # Check fit grants after recovery and deliver results after verified cache publication.
         expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     if name == 'dataset_descriptor.py':
-        # Pin configurable variance agreement and the target labels on both views.
-        expected = 'd7d1f9333aaf47100aac4992fd2d96c47849772040f9d063532d195219c30b9a'
+        # Pin filtered discovery and verified projection reuse separately from whole reports.
+        expected = 'd8fbf380e09e8cc92b337ec0fb48fed52084048beafec9af627b9e1c9653eea4'
     assert _digest(restored) == expected
 
 

@@ -21,6 +21,8 @@ import subprocess
 import sys
 from typing import Any
 
+from utils.descriptor_inputs import configured_paths, input_rules, iter_csv_files
+
 SCHEMA_VERSION = 1
 TELEGRAM_PROVIDER_ENV = 'DDOS_TELEGRAM_ENV_FILE'
 SCRIPT_NAMES = {
@@ -411,6 +413,10 @@ def _layout(
     if not sources:
         raise ContextError('input discovery requires explicit dataset paths in configuration or CLI')
     roots = [_path(value, cwd) for value in sources]
+    if name == 'dataset_descriptor':
+        roots = [Path(value) for value in configured_paths(roots, input_rules(config))]
+        if not roots:
+            raise ContextError('no immutable descriptor input roots remain after excluding generated artifacts')
     parents = {
         path if path.is_dir() or (name == 'dataset_descriptor' and not path.exists()) else path.parent for path in roots
     }
@@ -585,7 +591,9 @@ def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, 
             raise ContextError(f'previously absent descriptor input appeared: {root}')
         if not root.exists():
             raise ContextNotReady(f'enrolled input is unavailable: {root}')
-        if specification['kind'] == 'file':
+        if specification['kind'] == 'descriptor-input':
+            candidates = [Path(name) for name in iter_csv_files(root, specification)]
+        elif specification['kind'] == 'file':
             candidates = [root]
         else:
             candidates = []
@@ -767,13 +775,18 @@ def capture_context(
         ignore_files.append(section.get('results_suffix', '_data_augmented'))
     for index, root in enumerate(roots + extras):
         kind = 'directory' if root.is_dir() else 'file'
-        if script_name == 'dataset_descriptor' and index < len(roots) and kind == 'file':
+        if script_name == 'dataset_descriptor' and index < len(roots):
             # Match descriptor discovery only at admission. Never downgrade a missing
             # enrolled input during replay or make explicit checkpoints optional.
             try:
                 root.lstat()
             except FileNotFoundError:
                 kind = 'descriptor-absent'
+            else:
+                # Persist only the descriptor filters. Replay runs the same CSV
+                # traversal even if its process starts in another directory.
+                specifications.append({'path': str(root), 'kind': 'descriptor-input', **input_rules(config)})
+                continue
         specifications.append(
             {
                 'path': str(root),
@@ -922,26 +935,25 @@ def validate_context(context: dict, repo: Path) -> None:
         if not isinstance(value, str) or not Path(value).is_absolute() or str(Path(value).resolve()) != value:
             raise ContextError('output claim is not an unchanged canonical absolute path')
     for specification in context['data_roots']:
-        if not isinstance(specification, dict) or set(specification) != {
-            'path',
-            'kind',
-            'suffixes',
-            'ignore_dirs',
-            'ignore_files',
-        }:
+        if not isinstance(specification, dict) or not isinstance(specification.get('kind'), str):
+            raise ContextError('malformed data discovery specification')
+        kinds = {'file', 'directory', 'selector-search'}
+        if context['script_name'] == 'dataset_descriptor':
+            kinds.update({'descriptor-absent', 'descriptor-input'})
+        filters = (
+            {'dirs', 'outputs', 'files', 'substrings', 'suffixes'}
+            if specification['kind'] == 'descriptor-input'
+            else {'suffixes', 'ignore_dirs', 'ignore_files'}
+        )
+        if set(specification) != {'path', 'kind', *filters}:
             raise ContextError('malformed data discovery specification')
         if (
-            not isinstance(specification['path'], str)
+            specification['kind'] not in kinds
+            or not isinstance(specification['path'], str)
             or not Path(specification['path']).is_absolute()
-            or (
-                specification['kind'] not in {'file', 'directory', 'selector-search'}
-                and not (
-                    context['script_name'] == 'dataset_descriptor' and specification['kind'] == 'descriptor-absent'
-                )
-            )
         ):
             raise ContextError('malformed data discovery path')
-        for field in ('suffixes', 'ignore_dirs', 'ignore_files'):
+        for field in filters:
             if not isinstance(specification[field], list) or any(
                 not isinstance(item, str) for item in specification[field]
             ):
