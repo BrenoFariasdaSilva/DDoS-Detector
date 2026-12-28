@@ -32,6 +32,7 @@ from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
+from utils.hpo_reporting import Execution, TrialReporter, Unit, current_study, label
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
 from utils.lstm_sequences import indexed_sequences
 from utils.oom_supervisor import is_memory_exhaustion
@@ -288,7 +289,10 @@ def evaluate_trial(
         if result.get('f1_score') is None:
             raise ValueError('CV fold did not return finite F1')
         metrics.append(result)
-        progress(f'fold {number}/{len(folds)} F1={result["f1_score"]:.6f}')
+        if isinstance(progress, TrialReporter):
+            progress.measured(number, len(folds), result["f1_score"])
+        else:
+            progress(f'fold {number}/{len(folds)} F1={result["f1_score"]:.6f}')
     merged = {}
     for key in sorted(set().union(*(m.keys() for m in metrics))):
         values = [m[key] for m in metrics if m.get(key) is not None]
@@ -301,6 +305,39 @@ def available_jobs(requested):
     if requested == 0:
         raise ValueError('n_jobs cannot be zero')
     return max(1, min(cpu, requested if requested > 0 else cpu + 1 + requested))
+
+
+def valid_trials(cache, experiment, combinations, fold_count):
+    """Stream the same validated trial records for previews and locked recovery."""
+    for i, params in enumerate(combinations):
+        path = cache / f'{i:06d}.json'
+        if path.exists():
+            record = json.loads(path.read_text())
+            if (
+                record.get('experiment') != experiment
+                or record.get('index') != i
+                or record.get('params') != jsonable(params)
+                or record.get('fold_count') != fold_count
+                or not isinstance(record.get('metrics', {}).get('f1_score'), (float, int))
+                or not math.isfinite(record['metrics']['f1_score'])
+                or not 0 <= record['metrics']['f1_score'] <= 1
+            ):
+                raise ValueError(f'Invalid recovered trial: {path}')
+            yield i, record
+
+
+def preview(dataset, representation, name, model, combinations, cache_root, linear, svm_max_iter):
+    """Read at most one record at a time without creating files or taking a writer lock."""
+    identity = experiment_identity(dataset, representation, name, model, combinations, linear, svm_max_iter)
+    experiment = digest(identity)
+    cache = cache_root / experiment
+    try:
+        saved = json.loads((cache / "identity.json").read_text())
+    except FileNotFoundError:
+        return None if cache.exists() else 0
+    if saved != identity:
+        return None
+    return sum(1 for _ in valid_trials(cache, experiment, combinations, len(dataset.folds)))
 
 
 def run_search(
@@ -326,6 +363,7 @@ def run_search(
     metric_uses_config=False,
     progress_callback: ProgressCallback | None = None,
 ):
+    started = time.monotonic()
     if hardware is None:
         hardware = current_hardware()
     sequence_mode = model_name == 'LSTM'
@@ -342,42 +380,50 @@ def run_search(
     cache = Path(cache_root) / experiment
     bundle = Path(export_root) / experiment / 'pipeline.joblib'
     manifest = bundle.with_name('manifest.json')
+    context = current_study.get()
+    legacy = context is None and progress is not print
+    if context is None:
+        execution = (
+            Execution(started, "standalone", write=progress, legacy_sink=True)
+            if legacy
+            else Execution(started, "standalone")
+        )
+        unit = Unit.from_dataset(dataset_name, dataset.path, dataset.identity)
+        execution.plan([unit], [representation.strategy], {model_name: len(combinations)})
+        position = 0
+    else:
+        execution, position = context
+    study = execution.studies[position]
+    study.width = len(representation.outputs)
     with locked(cache / '.lock'):
-        identity_path = cache / 'identity.json'
-        if identity_path.exists():
-            if json.loads(identity_path.read_text()) != identity:
-                raise ValueError(f'Experiment identity mismatch: {identity_path}')
-        else:
-            write_json(identity_path, identity)
-        trials = {}
-        for i, params in enumerate(combinations):
-            path = cache / f'{i:06d}.json'
-            if path.exists():
-                record = json.loads(path.read_text())
-                if (
-                    record.get('experiment') != experiment
-                    or record.get('index') != i
-                    or record.get('params') != jsonable(params)
-                    or record.get('fold_count') != len(dataset.folds)
-                    or not isinstance(record.get('metrics', {}).get('f1_score'), (float, int))
-                    or not math.isfinite(record['metrics']['f1_score'])
-                    or not 0 <= record['metrics']['f1_score'] <= 1
-                ):
-                    raise ValueError(f'Invalid recovered trial: {path}')
-                trials[i] = record
+        try:
+            identity_path = cache / 'identity.json'
+            if identity_path.exists():
+                if json.loads(identity_path.read_text()) != identity:
+                    raise ValueError(f'Experiment identity mismatch: {identity_path}')
+            else:
+                write_json(identity_path, identity)
+            trials = dict(valid_trials(cache, experiment, combinations, len(dataset.folds)))
+        except Exception:
+            execution.reconcile(study, None)
+            raise
+        execution.begin(position, experiment, trials)
         recovered_count = len(trials)
         pending = [i for i in range(len(combinations)) if i not in trials]
-        prefix = f'{dataset.path.name} | {representation.strategy} | {model_name} | {experiment[:12]}'
+        prefix = (
+            f'{label(dataset.path.name)} | {label(representation.strategy)} | {label(model_name)} | {experiment[:12]}'
+        )
         start = time.monotonic()
         jobs = available_jobs(n_jobs)
-        initial_progress = format_count_progress(
-            recovered_count, len(combinations), elapsed=0.0, recovered=recovered_count, unit='trials'
-        )
-        recovery_eta = 'ETA unknown' if pending else 'trial ETA 0s'
-        progress(
-            f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
-            f'pending {len(pending)}, {recovery_eta} | {initial_progress}'
-        )
+        if legacy:
+            initial_progress = format_count_progress(
+                recovered_count, len(combinations), elapsed=0.0, recovered=recovered_count, unit='trials'
+            )
+            recovery_eta = 'ETA unknown' if pending else 'trial ETA 0s'
+            progress(
+                f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
+                f'pending {len(pending)}, {recovery_eta} | {initial_progress}'
+            )
         emit_progress(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
         if pending:
             X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
@@ -403,6 +449,7 @@ def run_search(
                         f'previous trial-worker cap={workers}'
                     )
                     workers = 1
+            execution.workers = workers
             inner_jobs = 1 if workers > 1 else jobs
             execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
             progress(
@@ -424,7 +471,9 @@ def run_search(
                     linear_substitution,
                     svm_max_iter,
                     inner_jobs,
-                    lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'),
+                    TrialReporter(
+                        execution, i, lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}')
+                    ),
                     performance_config=execution_config,
                     metric_uses_config=metric_uses_config,
                     sequence_metadata=sequence_metadata,
@@ -435,14 +484,16 @@ def run_search(
                 record.update(experiment=experiment, index=i, params=jsonable(combinations[i]), Hardware=hardware)
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
+                execution.persisted(i, record["elapsed"])
                 elapsed = time.monotonic() - start
-                snapshot = format_count_progress(
-                    len(trials), len(combinations), elapsed=elapsed, recovered=recovered_count, unit='trials'
-                )
-                progress(
-                    f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
-                    f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}'
-                )
+                if legacy:
+                    snapshot = format_count_progress(
+                        len(trials), len(combinations), elapsed=elapsed, recovered=recovered_count, unit='trials'
+                    )
+                    progress(
+                        f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
+                        f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}'
+                    )
                 emit_progress(
                     progress_callback,
                     SearchProgress('durable', len(trials), len(combinations), time.monotonic() - start),
@@ -457,6 +508,7 @@ def run_search(
                         try:
                             persist(i, evaluate(i))
                         except Exception as exc:
+                            execution.failure(i)
                             if is_memory_exhaustion(exc):
                                 raise
                             failures.append((i, repr(exc)))
@@ -468,6 +520,7 @@ def run_search(
                             try:
                                 persist(i, future.result())
                             except Exception as exc:
+                                execution.failure(i)
                                 if is_memory_exhaustion(exc):
                                     memory_failures.append(exc)
                                     continue
@@ -584,7 +637,7 @@ def run_search(
         ]:
             row[output] = metrics.get(key)
         upsert_results(results_path, row)
-        progress(f'{prefix}: complete, winner={winner+1}, F1={metrics["f1_score"]:.6f}')
+        execution.event("END", f'Winner: {winner+1} | F1: {metrics["f1_score"]:.6f}')
         return row
 
 

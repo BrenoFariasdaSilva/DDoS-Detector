@@ -3890,6 +3890,7 @@ def main():
 
     :return: None.
     """
+    started = time.monotonic()
     args = parse_cli_args()  # Parse CLI arguments once using the unified parser
 
     config_path = (
@@ -4019,7 +4020,11 @@ def main():
     print(
         f"{BackgroundColors.GREEN}Results CSV will be saved to: {BackgroundColors.CYAN}{results_path}{Style.RESET_ALL}"
     )  # Log resolved results CSV path
-    run_optimization()  # Start the optimization run
+    token = hpo_orchestration.invocation_start.set(started)
+    try:
+        run_optimization()
+    finally:
+        hpo_orchestration.invocation_start.reset(token)
 
 
 def run_cli():
