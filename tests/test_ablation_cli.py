@@ -65,9 +65,10 @@ def test_default_and_explicit_roots(tmp_path: Path, monkeypatch, capsys) -> None
         )
     assert ablation.main(["--dry-run"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 2
-    assert ablation.main(["--dataset-path", "Datasets/second site"]) == 0
+    assert ablation.main(["--dataset-path", "Datasets/second site", "--output-dir", "exports"]) == 0
     assert json.loads(capsys.readouterr().out)["observations"] == 1
-    assert not list(tmp_path.rglob("ablation"))
+    assert not list((tmp_path / "Datasets").rglob("ablation"))
+    assert len(list((tmp_path / "exports").rglob("manifest.json"))) == 1
     source = Path(ablation.__file__).parent
     script = f"""import sys
 sys.path.insert(0,{str(source)!r})

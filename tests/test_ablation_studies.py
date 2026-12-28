@@ -146,3 +146,28 @@ def test_classifier_reference(monkeypatch, tmp_path) -> None:
     rows.append(sample(0.625, model="Other"))
     with pytest.raises(ValueError, match="Ambiguous"):
         runner.process("d", [], options)
+
+
+def test_cross_dataset_only_exports(tmp_path, monkeypatch) -> None:
+    """Retain contributing pairs and support counts without publishing unselected studies."""
+    import json
+    import ablation
+    from utils.ablation import runner
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "sources", lambda options: [(name, []) for name in ("d", "other")])
+    rows = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
+    monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(rows), []))
+    assert ablation.main(["--studies", "cross-dataset", "--no-plots"]) == 0
+    joint = next((tmp_path / "Datasets/ablation/snapshots").iterdir())
+    (shared,) = json.loads((joint / "cross_dataset.json").read_text())
+    assert shared["sample_counts"] == {"d": 1, "other": 1}
+    assert shared["means"] == {"d": 0.25, "other": 0.25}
+    effects = json.loads((joint / "Effects.json").read_text())
+    assert len(effects) == 2
+    for row in effects:
+        (pair,) = shared["pairs"][row["dataset"]]
+        assert pair["delta"] == row["Mean"] == 0.25
+        assert row["pairs"] == [{k: v for k, v in pair.items() if k != "delta"}]
+        assert row["Sample Count"] == 1
+    assert not list(tmp_path.rglob("pipeline_components.json"))

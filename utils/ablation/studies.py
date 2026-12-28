@@ -226,7 +226,7 @@ def analyze(
 
 def cross_dataset(edges: Iterable[Record], observations: Mapping[str, Result]) -> list[Record]:
     """Report dataset means for shared designs without pooling observations or assuming independence."""
-    groups: dict[tuple, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    groups: dict[tuple, dict[str, list[Record]]] = defaultdict(lambda: defaultdict(list))
     for edge in edges:
         row = observations[edge["reference"]].row
         if not row.get("task"):
@@ -276,9 +276,21 @@ def cross_dataset(edges: Iterable[Record], observations: Mapping[str, Result]) -
                 edge["grade"],
                 metric,
             )
-            groups[key][edge["dataset"]].append(delta)
+            groups[key][edge["dataset"]].append(
+                dict(reference=edge["reference"], candidate=edge["candidate"], run=edge["run"], delta=delta)
+            )
     return [
-        dict(design=key, metric=key[-1], means={k: mean(v) for k, v in by_source.items()})
+        dict(
+            design=key,
+            metric=key[-1],
+            grade=key[-2],
+            factor=key[-5],
+            before=key[-4],
+            after=key[-3],
+            means={k: mean(pair["delta"] for pair in v) for k, v in by_source.items()},
+            sample_counts={k: len(v) for k, v in by_source.items()},
+            pairs=dict(by_source),
+        )
         for key, by_source in groups.items()
         if len(by_source) > 1
     ]

@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "9c12ee6533f157431ccb82cd7d4491d3a5cf9c04"
+      "revision": "4709cd939d2aeb0cc24c6d855f4cb753a6498909"
     }
   },
   "layout": {
@@ -576,7 +576,7 @@
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 78
+          "end_line": 79
         },
         {
           "path": "utils/ablation/runner.py",
@@ -587,6 +587,25 @@
           "path": "Makefile",
           "line": 439,
           "end_line": 455
+        }
+      ]
+    },
+    {
+      "id": "ablationreports",
+      "type": "database",
+      "label": "Ablation snapshots",
+      "sublabel": "Tables and source manifests",
+      "detail": "Each ablation directory has a current.json pointer. It selects a complete snapshot with source hashes, paired estimates and configurable publication exports. Combined reports retain dataset boundaries.",
+      "sources": [
+        {
+          "path": "utils/ablation/reporting.py",
+          "line": 118,
+          "end_line": 149
+        },
+        {
+          "path": "utils/ablation/publication.py",
+          "line": 103,
+          "end_line": 129
         }
       ]
     }
@@ -1270,7 +1289,7 @@
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 23
+          "end_line": 22
         },
         {
           "path": "utils/ablation/configuration.py",
@@ -1279,6 +1298,24 @@
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
+    },
+    {
+      "from": "ablation",
+      "to": "ablationreports",
+      "label": "Publish analysis only",
+      "citations": [
+        {
+          "path": "ablation.py",
+          "line": 13,
+          "end_line": 22
+        },
+        {
+          "path": "utils/ablation/reporting.py",
+          "line": 152,
+          "end_line": 186
+        }
+      ],
+      "detail": "Publish only in analysis mode with discovered artifacts. Lists, dry runs and coverage or gap previews do not write reports. A custom destination separates datasets by identity."
     }
   ],
   "cards": [
