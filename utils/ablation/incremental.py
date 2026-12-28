@@ -175,9 +175,13 @@ def _refresh(options: Namespace) -> list[Record]:
             for r in reports
         ]
 
+        generation = uuid4().hex
         publish(
-            reports, shared, options, refresh=dict(**key, generation=uuid4().hex), summaries=summaries, verify=verify
+            reports, shared, options, refresh=dict(**key, generation=generation), summaries=summaries, verify=verify
         )
+        from .snapshots.cleanup import after_publish
+
+        after_publish(roots, options, generation)
         return summaries
 
 
