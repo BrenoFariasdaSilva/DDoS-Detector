@@ -123,3 +123,20 @@ Use `make ablation-coverage` for run coverage, `make ablation-missing` for
 missing experiments and `make ablation-force` to request a fresh analysis.
 `make ablation-test` runs the results-only tests with warnings treated as errors.
 None of these targets installs packages or starts a training service.
+
+### Locate a complete report
+
+Follow **Results-only ablation** to [**Ablation snapshots**](snapshots-mobile.png). For a directory
+input, read `ablation/current.json` at the dataset root and use its
+`snapshot` value to open `ablation/snapshots/<snapshot>/manifest.json`.
+The pointer changes only after all files in that snapshot have been written.
+A combined report under the configured datasets root links the source
+snapshots through its dataset inventory. ZIP inputs and custom output roots
+use `ablation/datasets/<dataset-hash>/` to avoid name collisions.
+
+Use `Summary.md` for the evidence overview or include `Summary.tex` in a
+document with the `longtable` package. The machine-readable Effects table
+retains the reference and candidate identities for every estimate. Resolve
+those identities through Observations and Source_Files to check the source
+records and digests. Local reports can contain paths and experimental labels.
+Review them before distributing any export.
