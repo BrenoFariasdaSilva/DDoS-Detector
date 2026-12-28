@@ -106,3 +106,25 @@ def test_optional_diagnostics_are_independent(tmp_path: Path) -> None:
         snapshot.table("Source_Files")
     with pytest.raises(FileNotFoundError):
         snapshot.table("Run_Coverage")
+
+
+def test_large_effects_preflight_keeps_other_tables_readable(tmp_path: Path) -> None:
+    """Check both budgets without parsing an oversized file or trusting its contents."""
+    from Dashboards.readers import MAX_BYTES, MAX_ROWS
+
+    data = _report(tmp_path)
+    report = load_report(tmp_path, "Trial/Converted/ablation")
+    assert not report.exceeds_budget("Effects")
+    with (data / "Effects.json").open("r+b") as stream:
+        stream.truncate(MAX_BYTES + 1)
+    assert report.exceeds_budget("Effects")
+    assert not report.exceeds_budget("Run_Coverage")
+    assert report.table("Run_Coverage") == [{"status": "partial"}]
+    with pytest.raises(ValueError):
+        report.table("Effects")
+    (data / "Effects.json").unlink()
+    assert not report.exceeds_budget("Effects")
+    with pytest.raises(FileNotFoundError):
+        report.table("Effects")
+    report.manifest["tables"]["Effects"]["rows"] = MAX_ROWS + 1
+    assert report.exceeds_budget("Effects")

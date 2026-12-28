@@ -36,6 +36,13 @@ not authenticate the publisher.
 | [Partial report](../dashboards/ablation-partial.webp) | The selected table is verified. Check the warning for unavailable auxiliary evidence. |
 | [Unavailable report](../dashboards/ablation-error.webp) | Check the pointer, manifest and file digests. For large tables, select a narrower export. |
 
+When Effects exceeds the row or file limit, the page opens Study Availability
+if exported. Choose a smaller study table or publish a narrower selection
+such as `--studies augmentation --metrics accuracy` to a separate output parent.
+See [desktop](../dashboards/ablation-large-after.webp) and
+[mobile](../dashboards/ablation-large-mobile.webp) views. The
+[previous view](../dashboards/ablation-large-before.webp) showed a generic error.
+
 The dashboard uses the existing limits of 32 MiB per data file and 50,000
 rows per table. The manifest has a separate 4 MiB limit. Open the
 [report guide](../architecture/README.md#locate-a-complete-report) for

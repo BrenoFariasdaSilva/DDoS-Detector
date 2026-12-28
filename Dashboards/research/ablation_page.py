@@ -166,9 +166,25 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         st.info("No machine-readable tables were exported. Enable JSON or CSV when publishing.")
         _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
         return
+    default = 0
+    if "Effects" in available and snapshot.exceeds_budget("Effects"):
+        if "Study_Availability" in available:
+            default = available.index("Study_Availability")
+        st.info(
+            "Effects exceeds the dashboard limits. Choose a smaller study table or publish a narrower selection "
+            "with --studies and --metrics."
+        )
     table = selector.selectbox(
-        "Study table", available, format_func=lambda k: k.replace("_", " ").title(), key=snapshot.version + "-study"
+        "Study table",
+        available,
+        index=default,
+        format_func=lambda k: k.replace("_", " ").title(),
+        key=snapshot.version + "-study",
     )
+    if snapshot.exceeds_budget(table):
+        if table != "Effects":
+            st.info("This table exceeds the dashboard limits. Choose a smaller table or narrow the report.")
+        return
     key = f"ablation-{snapshot.version}-{table}"
     frame = _filters(evidence_frame(snapshot.table(table)), key)
     if frame.empty:
