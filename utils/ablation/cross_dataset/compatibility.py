@@ -12,7 +12,7 @@ import yaml
 
 from utils.stacking.statistics_identity import persisted_value, token
 
-from ..observations import OUTCOME_FIELDS
+from ..observations import LABELS, OUTCOME_FIELDS, verified_terms
 
 Record = dict[str, Any]
 DOMAINS = ("tasks", "classes", "features", "components")
@@ -44,7 +44,6 @@ PROTOCOL = (
     "augmentation_method",
     "augmentation_allocation",
 )
-LABELS = ("classes", "label_mapping", "class_label_mapping", "attack_types_combined")
 
 
 def validate_keys(text: str) -> None:
@@ -204,10 +203,7 @@ def level(policy: Record, edge: Record, left: Record, right: Record, a: Endpoint
     if policy["mode"] == "descriptive":
         return "descriptive", "descriptive policy"
     if edge["grade"] != "A" or any(
-        not row.get("evaluation_population")
-        or not row.get("cv_method")
-        or not row.get("features_list")
-        or not any(row.get(k) for k in LABELS)
+        not row.get("evaluation_population") or not row.get("cv_method") or not verified_terms(row)
         for row in (left, right)
     ):
         if policy["include_descriptive"]:

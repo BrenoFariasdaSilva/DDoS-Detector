@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from utils.stacking.statistics_identity import token
 
-from .combined import combined_tables
+from .combined import annotate, combined_tables
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
 from .effects import Record
@@ -228,6 +228,7 @@ def publish(
     by_dataset = {s["dataset"]: s for s in summaries or []}
     with measure_stage("statistics"):
         summary = build(reports, shared, options)
+        annotate(reports, summary)
     with ExitStack() as stack:
         individual = reports if options.individual_reports else []
         for index, report in enumerate(individual):

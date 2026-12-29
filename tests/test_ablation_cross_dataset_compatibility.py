@@ -192,3 +192,30 @@ def test_metric_definition(sites):
     assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")
     _save(_mapping(_table()))
     assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")
+
+
+@pytest.mark.parametrize("old,new", [('[""x"",""y""]', '[]'), ('[""a"",""b""]', '[""a"",""a""]')])
+def test_invalid_semantic_evidence(sites, old, new):
+    """Reject empty features and duplicate labels for matching and independent tests."""
+    for site in sites:
+        assert old in site.read_text()
+        site.write_text(site.read_text().replace(old, new))
+    assert ablation.main(ARGS) == 0
+    assert all(r["compatibility"] == "descriptive" and r["grade"] == "B" for r in _table())
+    _save(_mapping(_table()))
+    assert ablation.main(ARGS) == 0
+    (shared,) = _table("Cross_Dataset_Effects")
+    assert shared["compatibility"] == "descriptive" and shared["population_terms"] and shared["justification"]
+    assert ablation.main([*ARGS, "--no-include-descriptive"]) == 0
+    assert not _table("Cross_Dataset_Effects") and not _table("Cross_Dataset_Inference")
+
+
+def test_metric_decisions(sites):
+    """Distinguish undeclared sources, insufficient counts and disabled testing."""
+    assert ablation.main(ARGS) == 0
+    assert all(r["metric_inference"] == {"accuracy": ["undeclared source"]} for r in _table())
+    Path("config.yaml").write_text("ablation: {source_units: {Datasets/A: first, Datasets/B: second}}")
+    assert ablation.main(ARGS) == 0
+    assert all(r["metric_inference"] == {"accuracy": ["insufficient independent sources"]} for r in _table())
+    assert ablation.main([*ARGS, "--no-cross-dataset-inference"]) == 0
+    assert all(r["metric_inference"] == {"accuracy": ["cross-dataset inference disabled"]} for r in _table())

@@ -85,6 +85,7 @@ def test_independent_units_through_publication(tmp_path: Path, monkeypatch) -> N
     assert len(discover_reports(root, "All datasets")) == 8
     joint = load_report(root, "ablation")
     effects = joint.table("Effects")
+    assert sum(r.get("metric_inference") == {"accuracy": ["tested"]} for r in joint.table("CD18_Compatibility")) == 6
     assert len(effects) == 7
     for effect in effects:
         assert effect["grade"] == "A" and effect["Sample Count"] == 2

@@ -70,7 +70,7 @@ def compare(
                     reason=reason,
                     missing_datasets=sorted(set(sites) - by_site.keys()),
                     inference=(
-                        "requires declared independent sources"
+                        "see metric_inference"
                         if eligible and status == "exact" and population == "real_validation"
                         else "not eligible for exact validation inference"
                     ),
@@ -87,14 +87,14 @@ def compare(
                     factor=factor,
                     before=before,
                     after=after,
-                    estimand=policy["estimand"] if status == "harmonized" else None,
-                    justification=policy["justification"] if status == "harmonized" else None,
+                    estimand=policy["estimand"] if policy["mode"] == "harmonized" else None,
+                    justification=policy["justification"] if policy["mode"] == "harmonized" else None,
                     population_terms=(
                         {
                             site: dict(reference=metadata[design, site][0], candidate=metadata[design, site][1])
                             for site in by_site
                         }
-                        if status == "harmonized"
+                        if policy["mode"] == "harmonized"
                         else None
                     ),
                     means={k: mean(pair["delta"] for pair in v) for k, v in by_site.items()},
