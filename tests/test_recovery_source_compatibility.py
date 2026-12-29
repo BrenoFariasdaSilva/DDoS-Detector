@@ -87,7 +87,7 @@ ALLOCATION_GUARDS = {
 SOURCE_BASELINES = {
     'main.py': {
         'raw': 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
-        'ast': '9ee51eb10c1a490d67ad502d3ce12912d9c09e12fd5c864c1dac5dac69c3d8d4',
+        'ast': 'd67666f80814d7af315bc15987d82a524bb46a2168cb9eef4841716b45a96099',
     },
     'dataset_converter.py': {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
@@ -572,6 +572,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         if name == 'genetic_algorithm.py'
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
+    if name == 'main.py':
+        expected = 'b779b8b39a2e46a38a58f983182a1ccd72707d227802fea2add6d890e5a8feb6'
     if name == 'pca.py':
         expected = '6fb39503227849e577e4ca4b612ba54a861385a76aa2d9b6fb64cb3f13f700e5'
     if name == 'rfe.py':

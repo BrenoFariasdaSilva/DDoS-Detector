@@ -77,7 +77,9 @@ if __name__ == "__main__":
     maybe_supervise(__file__, "main")
 
 
-from utils import notification_context
+from utils import notification_context, provenance_options, selection_training
+from utils.label_detection import DEFAULT_LABEL_CANDIDATES
+from utils.stacking.target_resolution import resolve_target, validate_header
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils.atomic_file import atomic_write
@@ -126,9 +128,9 @@ from pathlib import Path  # For handling file paths
 from typing import Any, cast  # For static typing helpers
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier  # For Gradient Boosting model
 from sklearn.linear_model import LogisticRegression  # For logistic regression model
-from sklearn.metrics import classification_report, confusion_matrix  # For evaluating model performance
+from sklearn.base import clone
+from sklearn.metrics import classification_report, confusion_matrix, get_scorer  # For evaluating model performance
 from sklearn.model_selection import (  # For splitting the dataset into training and testing sets
-    cross_val_score,
     StratifiedKFold,
     train_test_split,
 )
@@ -174,16 +176,13 @@ DATASETS = {  # Dictionary containing dataset paths and feature files
 # Telegram Bot Setup:
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
-# Logger Setup:
-logger = Logger(
-    f"./Logs/{Path(__file__).stem}.log",
-    clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
-    timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
-)  # Create a Logger instance
+# Importing classification helpers must never open or truncate a run log.
+logger: Logger | None = None
 MAIN_INPUT_FILES: tuple[str, ...] = ()
 MAIN_INPUT_IDENTITY: str | None = None
 MAIN_LABEL_COLUMN: str | None = None
-runtime_logging.redirect_streams(logger, sys)
+MAIN_CONFIG: dict = {}
+MAIN_POLICY = "compatibility"
 
 # Constants
 SOUND_COMMANDS = {
@@ -349,6 +348,33 @@ def verify_filepath_exists(filepath):
         raise  # Re-raise to preserve original failure semantics
 
 
+def configure_baseline(argv):
+    """Resolve CLI overrides and YAML settings before opening any datasets."""
+    global MAIN_CONFIG, MAIN_POLICY
+    parser = argparse.ArgumentParser(description="Modular DDoS detection evaluation framework", allow_abbrev=False)
+    parser.add_argument("--process-name", help="Process title displayed by htop and similar tools")
+    parser.add_argument("--config", help="YAML configuration for classification, provenance, OOM and Telegram")
+    parser.add_argument("--target-column", help="Override dataset.target_column")
+    add_oom_recovery_arguments(parser)
+    args = parser.parse_args(argv)
+    if args.config is not None and not Path(args.config).is_file():
+        raise FileNotFoundError(f"Configuration file not found: {args.config}")
+    settings, config = provenance_options.load_settings(__file__, "main", argv)
+    selection_training.configure(config, args.target_column)
+    MAIN_CONFIG, MAIN_POLICY = config, settings.policy
+    return args
+
+
+def _baseline_output(directory):
+    """Keep explicit-target results separate from historical baseline reports."""
+    name = MAIN_CONFIG.get("dataset", {}).get("target_column")
+    if name is None:
+        return directory
+    return os.path.join(
+        OUTPUT_DIR if directory == "." else directory, "Target-v1-" + hashlib.sha256(name.encode()).hexdigest()[:24]
+    )
+
+
 def get_features_from_file(file_path, start_line_keyword="Best Feature Subset using"):
     """
     Extracts feature names from a feature analysis results file (Genetic Algorithm or RFE).
@@ -369,7 +395,9 @@ def get_features_from_file(file_path, start_line_keyword="Best Feature Subset us
         features = []  # List to store feature names
         start_collecting = False  # Flag to indicate when to start collecting features
 
-        with open(file_path, "r") as f:  # Open the feature results file in read mode
+        if MAIN_POLICY == "strict":
+            raise ValueError("Strict policy rejects legacy feature lists with unknown training population")
+        with open(file_path, encoding="utf-8-sig") as f:  # Open the feature results file in read mode
             for line in f:  # Iterate through each line in the file
                 line = line.strip()  # Remove leading/trailing whitespace
                 if start_line_keyword in line:  # Start collecting after this line
@@ -386,8 +414,12 @@ def get_features_from_file(file_path, start_line_keyword="Best Feature Subset us
 
                     if match:  # If the line matches the expected format
                         feature_name = match.group(1).strip()  # Extract the feature name
-                        features.append(feature_name)  # Add the feature name to the list
-
+                        if not feature_name or feature_name in features:
+                            raise ValueError(f"Empty or duplicate selected feature {feature_name!r} in {file_path}")
+                        features.append(feature_name)
+        if not features:
+            raise ValueError(f"No ranked predictors found in {file_path}")
+        print(f"Warning: legacy feature list {file_path} has unknown training population (compatibility mode)")
         return features  # Return the list of feature names
     except Exception as e:
         print(str(e))
@@ -396,38 +428,15 @@ def get_features_from_file(file_path, start_line_keyword="Best Feature Subset us
 
 
 def detect_label_column(columns, common_names=None):
-    """
-    Detects the label column from a list of common label names.
-    Handles columns with leading/trailing whitespace.
-
-    :param columns: List of DataFrame column names
-    :param common_names: List of common label column names (optional)
-    :return: The detected label column name or None if not found
-    """
-
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Detecting label column from the provided columns:"
-            f" {BackgroundColors.CYAN}{columns}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        if common_names is None:  # If common_names is not provided, use a default list
-            common_names = ["class", "label", "target", "outcome", "result", "attack_detected"]
-
-        columns_lower = [
-            (col.strip().lower(), col) for col in columns
-        ]  # Convert all column names to lowercase and strip whitespace
-
-        for name in common_names:  # Iterate through each common name
-            for col_lower, col_original in columns_lower:  # Verify each column
-                if name.lower() == col_lower:  # If the common name matches the stripped column name
-                    return col_original  # Return the original column name (with spaces if present)
-
-        return None  # If no common name is found, return None
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Use the shared resolver while retaining the baseline's historical target aliases."""
+    dataset = MAIN_CONFIG.get("dataset", {}).copy()
+    if common_names is not None:
+        dataset["label_candidates"] = list(common_names)
+    else:
+        candidates = dataset.get("label_candidates", DEFAULT_LABEL_CANDIDATES)
+        if isinstance(candidates, (list, tuple)):
+            dataset["label_candidates"] = [*candidates, "outcome", "result", "attack_detected"]
+    return resolve_target(pd.DataFrame(columns=columns), {"dataset": dataset}).column
 
 
 def load_arff_file_safely(path):
@@ -500,6 +509,7 @@ def load_file(file_path):
                 f"{BackgroundColors.GREEN}Loading data from CSV/TXT file:"
                 f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
             )
+            validate_header(file_path, ',')
             df = pd.read_csv(
                 file_path, low_memory=False
             )  # Load CSV or TXT file into DataFrame with low_memory=False to avoid dtype warning
@@ -581,13 +591,10 @@ def resolve_and_validate_label_column(df, label_col):
     """
 
     try:
-        if label_col is None:  # If label_col is not provided, attempt to detect it automatically
-            label_col = detect_label_column(df.columns)  # Detect label column from available column names
-            if label_col is None:  # If auto-detection also returned None
-                raise ValueError(
-                    f"{BackgroundColors.RED}No label column detected in the DataFrame.{Style.RESET_ALL}"
-                )  # Raise with descriptive message
-
+        if label_col is None:
+            return detect_label_column(df.columns)
+        if not df.columns.is_unique or label_col not in df.columns:
+            raise ValueError(f"Expected unique columns including target {label_col!r}")
         return label_col  # Return validated label column name
     except Exception as e:
         print(str(e))
@@ -638,6 +645,8 @@ def apply_selected_features_filter(X, selected_features):
         if selected_features is None:  # If no selected features specified, return unmodified
             return X  # Return X unchanged when no feature subset is requested
 
+        if len(set(selected_features)) != len(selected_features):
+            raise ValueError("Duplicate selected predictors")
         missing_features = [
             f for f in selected_features if f not in X.columns
         ]  # Identify features in selection but absent from X
@@ -816,7 +825,7 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
         raise
 
 
-def split_data(train_df, test_df, split_required, label_col=None, selected_features=None):
+def split_data(train_df, test_df, split_required, label_col=None, selected_features=None, use_cv=False):
     """
     Splits the data into training and testing sets.
 
@@ -825,73 +834,46 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
     :param split_required: Boolean indicating if a split is required
     :param label_col: Name of the label column
     :param selected_features: List of selected features to keep (optional)
+    :param use_cv: Return raw outer-training rows and no test arrays for fold-local preprocessing.
     :return: Tuple (X_train, X_test, y_train, y_test, feature_names)
     """
 
     try:
+        label_col = resolve_and_validate_label_column(train_df, label_col)
         if split_required:  # If a split is required
             verbose_output(
                 f"{BackgroundColors.GREEN}Splitting data into train/test sets (75/25)...{Style.RESET_ALL}"
             )  # Log the start of the split operation
-            if label_col is None:  # Auto-detect label column when not explicitly provided
-                label_col = detect_label_column(train_df.columns)  # Attempt automatic label column detection
-                if label_col is None:  # Raise when auto-detection also fails
-                    raise ValueError(
-                        f"{BackgroundColors.RED}No label column detected for stratified split.{Style.RESET_ALL}"
-                    )  # Abort if label column cannot be found
-
             df_clean = train_df.dropna(subset=[label_col])  # Remove rows with missing label values before splitting
 
             train_df_part, test_df_part = train_test_split(
                 df_clean, test_size=0.25, random_state=42, stratify=df_clean[label_col]
             )  # Perform stratified 75/25 split on cleaned data
 
-            X_train_scaled, y_train, feature_names, _, scaler, label_encoder = preprocess_features(
-                train_df_part, label_col, selected_features=selected_features
-            )  # Preprocess training partition to get scaled features and fitted transformers
+        else:
+            train_df_part, test_df_part = train_df, test_df
 
-            X_test_scaled, y_test, feature_names_test, _, _, _ = preprocess_features(
-                test_df_part,
-                label_col,
-                ref_columns=feature_names,
-                scaler=scaler,
-                label_encoder=label_encoder,
-                selected_features=selected_features,
-            )  # Preprocess testing partition using fitted transformers from training
+        if use_cv:
+            # The outer holdout is excluded. Even the dummy vocabulary must be fold-local.
+            complete = train_df_part.dropna(subset=[label_col])
+            raw = drop_non_feature_columns(complete.drop(columns=label_col))
+            raw = apply_selected_features_filter(raw, selected_features)
+            X_train, y_train = clean_invalid_feature_values(raw, complete[label_col])
+            return X_train, None, y_train, None, X_train.columns
 
-            if list(feature_names) != list(feature_names_test):  # Ensure feature column alignment between partitions
-                raise ValueError(
-                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing partitions after"
-                    f" preprocessing.{Style.RESET_ALL}"
-                )  # Abort when training and testing feature sets diverge
-
-            X_train, X_test = X_train_scaled, X_test_scaled  # Assign scaled training and testing feature arrays
-            verbose_output(
-                f"{BackgroundColors.GREEN}Split and preprocessing complete. Train: {X_train.shape}, Test:"
-                f" {X_test.shape}{Style.RESET_ALL}"
-            )  # Log completion of the split and the resulting data shapes
-        else:  # If no split is required
-            X_train_scaled, y_train, feature_names_train, _, scaler, label_encoder = preprocess_features(
-                train_df, label_col, selected_features=selected_features
-            )  # Preprocess training features
-            X_test_scaled, y_test, feature_names_test, _, _, _ = preprocess_features(
-                test_df,
-                label_col,
-                ref_columns=feature_names_train,
-                scaler=scaler,
-                label_encoder=label_encoder,
-                selected_features=selected_features,
-            )  # Preprocess testing features with reference columns and existing scaler/encoder
-
-            if list(feature_names_train) != list(feature_names_test):  # Verify that feature columns match
-                raise ValueError(
-                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing"
-                    f" datasets.{Style.RESET_ALL}"
-                )
-
-            X_train, X_test = X_train_scaled, X_test_scaled  # Assign training and testing features
-            feature_names = feature_names_train  # Use training feature names
-
+        X_train, y_train, feature_names, _, scaler, label_encoder = preprocess_features(
+            train_df_part, label_col, selected_features=selected_features
+        )
+        X_test, y_test, feature_names_test, _, _, _ = preprocess_features(
+            test_df_part,
+            label_col,
+            ref_columns=feature_names,
+            scaler=scaler,
+            label_encoder=label_encoder,
+            selected_features=selected_features,
+        )
+        if list(feature_names) != list(feature_names_test):
+            raise ValueError("Mismatch in feature columns between training and testing partitions")
         return X_train, X_test, y_train, y_test, feature_names  # Return split data and feature names
     except Exception as e:
         print(str(e))
@@ -1511,9 +1493,24 @@ def cross_validate_model(model, X, y, cv=10, scoring="f1_weighted"):
         )
 
         skf = StratifiedKFold(n_splits=cv, shuffle=True, random_state=42)  # Stratified K-Fold cross-validator
-        scores = cross_val_score(model, X, y, cv=skf, scoring=scoring)  # Perform cross-validation and get scores
-
-        return scores.mean(), scores.std()  # Return mean and std of scores
+        frame, labels = pd.DataFrame(X), np.asarray(y)
+        scorer = get_scorer(scoring) if isinstance(scoring, str) else scoring
+        scores = []
+        for train, validation in skf.split(frame, labels):
+            fit_frame, validation_frame = frame.iloc[train], frame.iloc[validation]
+            categorical = fit_frame.select_dtypes(include="category").columns
+            if len(categorical):
+                fit_frame = fit_frame.astype(dict.fromkeys(categorical, object))
+                validation_frame = validation_frame.astype(dict.fromkeys(categorical, object))
+            encoded = pd.get_dummies(fit_frame)
+            aligned = pd.get_dummies(validation_frame).reindex(columns=encoded.columns, fill_value=0)
+            X_fit, scaler = fit_or_transform_scaler(encoded, None)
+            X_validation, _ = fit_or_transform_scaler(aligned, scaler)
+            y_fit, encoder = fit_or_transform_label_encoder(labels[train], None)
+            y_validation, _ = fit_or_transform_label_encoder(labels[validation], encoder)
+            fitted = clone(model).fit(X_fit, y_fit)
+            scores.append(scorer(fitted, X_validation, y_validation))
+        return np.mean(scores), np.std(scores)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1653,7 +1650,7 @@ def _main_model_recovery(results_dir, index, name, suffix, model, selected_featu
         return None, None, []
     clean_name = name.replace(" ", "_").replace("(", "").replace(")", "")
     stem = Path(results_dir) / f"{index:02d}-{clean_name}{suffix}"
-    mode = "cv" if use_cv else "baseline" if metrics_only else "evaluation"
+    mode = "cv-training-v1" if use_cv else "baseline" if metrics_only else "evaluation"
     record = Path(f"{stem}-{mode}-oom-metrics.json")
     payload = {
         "source": MAIN_INPUT_IDENTITY,
@@ -1718,7 +1715,7 @@ def train_and_evaluate_models(
 
         models = get_models()  # Get the dictionary of models to train
         model_metrics_list = []  # List to store metrics for each model
-        results_dir = os.path.join(dataset_dir, "Results")  # Directory to save results
+        results_dir = _baseline_output(os.path.join(dataset_dir, "Results"))  # Directory to save results
 
         feat_extraction_method = determine_feature_extraction_method_suffix(
             selected_features, features_file
@@ -2072,6 +2069,8 @@ def load_and_merge_feature_files(feature_files, extract_features):
                 feats = get_features_from_file(feature_file)  # Load feature names from the file
                 merged_features.extend(feats)  # Append loaded features to the merged list
                 features_file_used = feature_file  # Update reference to the last successfully loaded file
+            elif MAIN_POLICY == "strict":
+                raise FileNotFoundError(f"Missing requested feature list: {feature_file}")
             else:  # Feature file was not found at the expected path
                 print(
                     f"{BackgroundColors.RED}Feature file not found: {feature_file}{Style.RESET_ALL}"
@@ -2094,50 +2093,14 @@ def load_and_merge_feature_files(feature_files, extract_features):
         raise
 
 
-def resolve_dataset_label_col_interactively(train_df, dataset_name):
-    """
-    Detect the label column from the training DataFrame, prompting interactively when auto-detection fails.
-
-    :param train_df: Training DataFrame whose columns are inspected for the label column.
-    :param dataset_name: Dataset display name used in prompt and error messages.
-    :return: Detected or user-supplied label column name, or None when the user provides an empty input.
-    """
-
-    try:
-        label_col = detect_label_column(train_df.columns)  # Attempt automatic detection from column names
-
-        if label_col is None:  # If auto-detection returned no result
-            print(
-                f"{BackgroundColors.RED}No label column detected in {dataset_name}.{Style.RESET_ALL}"
-            )  # Warn about failed detection
-            print(
-                f"{BackgroundColors.RED}Available columns:"
-                f" {BackgroundColors.CYAN}{list(train_df.columns)}{BackgroundColors.RED}...{Style.RESET_ALL}"
-            )  # Show column listing to assist the user
-            print(
-                f"{BackgroundColors.RED}Total columns: {BackgroundColors.CYAN}{len(train_df.columns)}{Style.RESET_ALL}"
-            )  # Show total column count for context
-
-            label_col = input(
-                f"{BackgroundColors.GREEN}Please enter the label column name for {dataset_name}: {Style.RESET_ALL}"
-            ).strip()  # Prompt user to supply the label column name
-
-            if label_col == "":  # Verify if user opted to skip by providing empty input
-                return None  # Return None to signal the caller to skip this dataset
-
-            while label_col not in train_df.columns:  # Repeat prompt until a valid column name is entered
-                print(
-                    f"{BackgroundColors.RED}Invalid label column name. Please try again.{Style.RESET_ALL}"
-                )  # Warn about invalid column
-                label_col = input(
-                    f"{BackgroundColors.GREEN}Please enter the label column name for {dataset_name}: {Style.RESET_ALL}"
-                ).strip()  # Ask user to re-enter the column name
-
-        return label_col  # Return the resolved label column name
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+def _validate_selection(frame, label_col, selected_features):
+    """Validate all requested columns before starting even the comparison models."""
+    resolve_and_validate_label_column(frame, label_col)
+    if selected_features is not None:
+        if label_col in selected_features:
+            raise ValueError(f"Selected predictors must exclude the target {label_col!r}")
+        predictors = drop_non_feature_columns(frame.iloc[:0].drop(columns=label_col))
+        apply_selected_features_filter(predictors, selected_features)
 
 
 def run_feature_selection_comparison_if_needed(
@@ -2164,7 +2127,7 @@ def run_feature_selection_comparison_if_needed(
         generate_feature_selection_comparison(
             baseline_metrics,
             feature_selected_metrics,
-            output_path=comparison_output_path,
+            output_path=_baseline_output(comparison_output_path),
             feat_extraction_method=feat_extraction_method,
         )  # Produce and persist the feature selection vs baseline comparison report
     except Exception as e:
@@ -2220,7 +2183,7 @@ def run_baseline_evaluation_for_dataset(
         f"{BackgroundColors.GREEN}Running baseline (without feature selection)...{Style.RESET_ALL}"
     )  # Announce baseline evaluation start
     X_train_base, X_test_base, y_train_base, y_test_base, feature_names_base = split_data(
-        train_df, test_df, split_required, label_col=label_col, selected_features=None
+        train_df, test_df, split_required, label_col=label_col, selected_features=None, use_cv=use_cv
     )  # Split dataset without feature selection to obtain full-feature training partitions
     verbose_output(
         f"{BackgroundColors.GREEN}Training baseline models...{Style.RESET_ALL}"
@@ -2326,12 +2289,10 @@ def process_single_dataset_entry(
         training_file_path, testing_file_path
     )  # Load and preprocess dataset
 
-    label_col = resolve_dataset_label_col_interactively(
-        train_df, dataset_name
-    )  # Detect or prompt for the label column name
-
-    if label_col is None:  # If user provided empty input for the label column
-        return None  # Signal caller to skip this dataset entry
+    label_col = resolve_and_validate_label_column(train_df, None)
+    _validate_selection(train_df, label_col, features_to_use)
+    if test_df is not None:
+        _validate_selection(test_df, label_col, features_to_use)
     if os.environ.get(SUPERVISED_ENV) == "1":
         global MAIN_LABEL_COLUMN
         MAIN_LABEL_COLUMN = str(label_col)
@@ -2348,7 +2309,7 @@ def process_single_dataset_entry(
         f"{BackgroundColors.GREEN}Preparing data with feature selection...{Style.RESET_ALL}"
     )  # Announce feature-selected data preparation start
     X_train, X_test, y_train, y_test, feature_names = split_data(
-        train_df, test_df, split_required, label_col=label_col, selected_features=features_to_use
+        train_df, test_df, split_required, label_col=label_col, selected_features=features_to_use, use_cv=use_cv
     )  # Split with Feature Selection
 
     verbose_output(
@@ -2385,6 +2346,15 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
         True if extract_features is True)
     :return: None
     """
+    global logger
+    if logger is None:
+        logger = Logger(
+            f"./Logs/{Path(__file__).stem}.log",
+            clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+            timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
+        )
+        runtime_logging.redirect_streams(logger, sys)
+
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
 
@@ -2451,7 +2421,9 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
         )  # Map the features file to a method tag string for summary output and file naming
 
         (
-            generate_overall_performance_summary(all_model_scores, feat_extraction_method=feat_extraction_method)
+            generate_overall_performance_summary(
+                all_model_scores, output_path=_baseline_output("."), feat_extraction_method=feat_extraction_method
+            )
             if all_model_scores
             else None
         )  # Generate overall summary
@@ -2495,17 +2467,7 @@ if __name__ == "__main__":
     """
 
     try:  # Protect main execution to ensure errors are reported and notified
-        parser = argparse.ArgumentParser(
-            description="Modular DDoS detection evaluation framework"
-        )  # Build the minimal main-script CLI.
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument(
-            "--config", default=None, help="YAML path for shared OOM recovery and Telegram notification policy"
-        )
-        add_oom_recovery_arguments(parser)
-        runtime_args = parser.parse_args()  # Parse the main script runtime options.
+        runtime_args = configure_baseline(sys.argv[1:])
         set_runtime_process_name(
             runtime_args.process_name, script_path=__file__
         )  # Apply the generated htop identity before pipeline initialization.
