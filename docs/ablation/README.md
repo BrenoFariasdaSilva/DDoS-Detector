@@ -20,13 +20,13 @@ the detected roots and the available study names.
 ```bash
 make ablation-help
 make ablation-dry-run
-python ablation.py --list-datasets
-python ablation.py --list-studies
-python ablation.py --list-classifiers
-python ablation.py --list-metrics
+make ablation ARGS="--list-datasets"
+make ablation ARGS="--list-studies"
+make ablation ARGS="--list-classifiers"
+make ablation ARGS="--list-metrics"
 ```
 
-With the default configuration, `make ablation` and `python ablation.py`
+With the default configuration, `make ablation` runs `ablation.py` to
 analyze all detected datasets under `paths.datasets_dir` (fallback
 `Datasets`). All previews above leave reports unchanged. ZIP previews can
 read members to identify the datasets. To keep writes separate, choose an
@@ -34,10 +34,9 @@ output parent outside the input tree. These examples use placeholder paths.
 Replace them with your saved results and use a fresh destination.
 
 ```bash
-python ablation.py --dataset-root "Saved results" --output-dir Reports
-python ablation.py --dataset-path "Saved results/Site A" --output-dir Reports
-python ablation.py --archive "Saved results/site.zip" --output-dir Reports
 make ablation ARGS='--dataset-root "Saved results" --output-dir Reports'
+make ablation ARGS='--dataset-path "Saved results/Site A" --output-dir Reports'
+make ablation ARGS='--archive "Saved results/site.zip" --output-dir Reports'
 ```
 
 ### Inspect CICDDoS2019 and LATAM DDoS IoT
@@ -48,12 +47,16 @@ runs and classifiers in each directory. A candidate file count does not
 measure experimental coverage.
 
 ```bash
-python ablation.py --dry-run \
-  --dataset-path "Datasets/CICDDoS2019/01-12" \
-  --dataset-path "Datasets/LATAM DDoS IoT/Converted"
+make ablation-dry-run ARGS='--dataset-path "Datasets/CICDDoS2019/01-12" --dataset-path "Datasets/LATAM DDoS IoT/Converted"'
 ```
 
-For a separate report, replace `--dry-run` with `--output-dir Reports`.
+To publish, use `make ablation` with the same `ARGS`. To isolate the output,
+add `--output-dir Reports` inside those quotes. Use a fresh parent for
+validation. Use `make ablation-verify` for the default tree or
+`make ablation-verify ARGS="--output-dir Reports"` for that custom parent.
+Passing only individual dataset paths can omit the combined report.
+For an explicit inventory, include every referenced `--report-root`.
+
 The [dated results](../../RESULTS.md) describe an earlier inventory.
 Ongoing runs can change both the observed counts and the eligible pairs.
 
@@ -73,6 +76,31 @@ independently of the experimental pipeline. For optional automation, invoke
 `make ablation ARGS="--after-workflow"` separately after a successful workflow.
 It requires both `ablation.enabled` and `ablation.after_workflow` in the
 effective configuration. The latter defaults to false.
+
+### Verify a publication
+
+After a successful default run, check the active snapshot references and
+measurements from the repository root.
+
+```bash
+make ablation-verify
+make ablation-resources
+make ablation-cleanup-dry-run
+```
+
+1. Resolve `current.json` under each dataset's `ablation/` folder. Open
+   `snapshots/<snapshot>/Summary.md` and check coverage before effects.
+2. In the compact combined publication, follow `Datasets.json` to the
+   exact local generations. Inspect `CD18_Compatibility` and
+   `Scientific_Eligibility` when shared estimates are absent. The combined
+   report has its own publication switch and does not require copying all
+   local observation rows.
+3. Look for `resources/current.json` at the combined destination. It
+   identifies an execution, which may reuse an earlier scientific snapshot.
+   If combined reporting is off, check the local resource histories.
+4. Inspect retention decisions before changing policy. Legacy generations
+   remain protected. A separate [recovery guide](#recover) covers damaged
+   or interrupted publications.
 
 ### Benchmark saved evidence
 
@@ -132,8 +160,8 @@ ablation:
 ```
 
 ```bash
-python ablation.py --config study.yaml --studies feature-selection,augmentation --verbose
-python ablation.py --config study.yaml --no-strict-matching --no-cross-dataset
+make ablation ARGS="--config study.yaml --studies feature-selection,augmentation --verbose"
+make ablation ARGS="--config study.yaml --no-strict-matching --no-cross-dataset"
 ```
 
 - **Discovery and sources** — Use `discovery.stage_names` for custom result

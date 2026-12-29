@@ -1395,12 +1395,33 @@ See [RESULTS.md](RESULTS.md) for the source cache identities, full ranked tables
 
 ### Results-only ablation
 
-Use `make ablation-dry-run` to discover saved results, then `make ablation`
-to analyze all available datasets. No models are trained. To inspect one
-dataset, run `python ablation.py --dataset-path "Datasets/My Study"`.
-Read the current report under `ablation/` or open **Ablation Studies** in
-the Research Dashboard. Start with [the analysis guide](docs/ablation/README.md)
-for ZIP inputs, YAML settings, evidence grades and reproducible comparisons.
+Run the following commands from the repository root to discover saved
+results, analyze all available datasets and verify the publications.
+
+```bash
+make ablation-dry-run
+make ablation
+make ablation-verify
+```
+
+To select two datasets, pass both paths in the same invocation.
+
+```bash
+make ablation ARGS='--dataset-path "Datasets/CICDDoS2019/01-12" --dataset-path "Datasets/LATAM DDoS IoT/Converted"'
+```
+
+The analysis reads saved results without loading models or retraining.
+Follow each dataset's `ablation/current.json` to its report. The compact
+`Datasets/ablation/` report links the individual generations and records
+cross-dataset evidence or the reasons a comparison is unavailable.
+Use `--no-combined-report` to suppress that publication. Add
+`--no-cross-dataset` for independent analyses.
+
+Open [Ablation Studies](DASHBOARDS.md#ablation-studies) or follow the
+[analysis guide](docs/ablation/README.md) for ZIP inputs, CLI and YAML
+settings, resource measurements and snapshot retention. See the
+[benchmark guide](docs/ablation/benchmarks.md) for measured trade-offs
+between memory and streaming.
 
 ### Data augmentation comparison dashboard
 

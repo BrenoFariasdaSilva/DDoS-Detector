@@ -10,6 +10,20 @@ For a fresh inventory, [inspect CICDDoS2019 and LATAM DDoS IoT](docs/ablation/RE
 without retraining. The command reads your current result directories.
 The measurements below remain tied to the dated snapshot.
 
+For current evidence, run `make ablation` and `make ablation-verify`.
+Follow each dataset's `ablation/current.json` to its immutable generation.
+Read `Run_Coverage` and `Missing_Experiments` before interpreting
+`Effects`. A missing comparison supplies no estimate. A positive signed
+difference favors the candidate only for higher-is-better metrics. Verify
+the matching grade and evaluation population for each pair.
+
+The combined report records compatibility and eligibility separately.
+Check `CD18_Compatibility` and `Scientific_Eligibility` before comparing
+datasets. Repeated runs within one source do not increase the count of
+independent sources. The [performance measurements](docs/ablation/benchmarks.md)
+describe analysis costs on a later inventory and leave the historical
+classifier rankings below unchanged.
+
 ## Table of Contents
 
 - [CICDDoS2019 Dataset Results](#cicddos2019-results)
