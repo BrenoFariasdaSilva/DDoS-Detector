@@ -124,6 +124,14 @@ def test_normalization_and_indexed_groups():
         assert store.db.execute("SELECT count(*) FROM observations").fetchone()[0] == 3
 
 
+def _exhaust_scratch(patch, folder: Path) -> None:
+    """Simulate a full scratch volume independently of the host disk size."""
+    import shutil
+
+    usage = shutil.disk_usage(folder)
+    patch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=0))
+
+
 def test_interrupted_storage(tmp_path, monkeypatch):
     """Roll back a failed refresh and preserve its last valid pointer and unrelated files."""
     monkeypatch.chdir(tmp_path)
@@ -136,7 +144,9 @@ def test_interrupted_storage(tmp_path, monkeypatch):
     assert ablation.main(args) == 0
     pointer = Path("Datasets/A/ablation/current.json")
     before = pointer.read_bytes()
-    assert ablation.main([*args, "--minimum-free-disk-mb", "1000000", "--force"]) == 2
+    with monkeypatch.context() as patch:
+        _exhaust_scratch(patch, temp)
+        assert ablation.main([*args, "--force"]) == 2
     assert pointer.read_bytes() == before and not list(temp.iterdir())
     with pytest.raises(KeyboardInterrupt), workspace(resolve(args)) as store:
         assert store and store.root.stat().st_mode & 0o077 == 0
@@ -262,5 +272,6 @@ def test_automatic_workspace_reuse(tmp_path, monkeypatch):
         assert ablation.execute(automatic) == 0
         assert automatic.resource_report["disk"]["storage_strategy"] == "streaming"
         assert not list(scratch.iterdir()) and pointer.read_bytes() == before
-        assert ablation.main([*flags, "--force", "--minimum-free-disk-mb", "1000000"]) == 2
+        _exhaust_scratch(context, scratch)
+        assert ablation.main([*flags, "--force"]) == 2
         assert not list(scratch.iterdir()) and pointer.read_bytes() == before

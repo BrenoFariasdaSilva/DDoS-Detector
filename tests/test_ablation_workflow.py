@@ -596,11 +596,10 @@ def _evidence(root: Path) -> dict[str, object]:
             path = folder / name
             with path.open("rb") as stream:
                 assert file_digest(stream, "sha256").hexdigest() == digest
-            if path.stem == "Datasets":
-                if path.suffix == ".json":
-                    stable[name] = [
-                        {k: v for k, v in row.items() if k != "publication"} for row in json.loads(path.read_bytes())
-                    ]
+            if name in {"Datasets.csv", "Datasets.json"}:
+                with path.open(encoding="utf-8", newline="") as stream:
+                    rows = json.load(stream) if path.suffix == ".json" else list(csv.DictReader(stream))
+                stable[name] = [{k: v for k, v in row.items() if k != "publication"} for row in rows]
             elif path.suffix in {".json", ".csv"}:
                 stable[name] = digest
         result[parent.relative_to(root).as_posix()] = (manifest["refresh"]["sources"], manifest["tables"], stable)

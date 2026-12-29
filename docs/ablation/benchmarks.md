@@ -82,8 +82,10 @@ capacity controls are in the [execution guide](README.md).
   inference. No experiment or model was needed.
 - Compare checksummed CSV and JSON tables and table schemas. Compare the
   combined dataset index after excluding regenerated publication references.
-  Memory, streaming and disk agreed across 986 deterministic table files
-  per compact run. The 928 individual files were also compared for other
+  Memory, streaming and disk matched 984 files byte for byte and one
+  normalized JSON dataset index per compact trial. The trial counter
+  included that JSON comparison twice. The separate equivalence tests
+  check CSV and JSON indexes independently. The 928 individual files were also compared for other
   report modes. Intentional combined layout changes are excluded from this
   equality check. B11 kept all nine pointer identities.
 - B12 changed one of two isolated result files. The median was 1.19 s.
