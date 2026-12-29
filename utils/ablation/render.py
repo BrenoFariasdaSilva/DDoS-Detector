@@ -9,6 +9,7 @@ from matplotlib.ticker import MaxNLocator
 
 from utils.stacking.statistics_identity import token
 
+from .cross_dataset import plots
 from .effects import Record
 from .figures import MAX_LABELS, label_text, measure, previews
 
@@ -163,4 +164,5 @@ def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) ->
                 )
             finally:
                 figure.clear()
+        catalog.extend(plots.render(folder, tables, formats))
     return catalog

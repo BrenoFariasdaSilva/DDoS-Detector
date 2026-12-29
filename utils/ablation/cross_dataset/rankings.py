@@ -169,6 +169,7 @@ def tables(sites: dict[str, list[Result]], options: Namespace, units: Record) ->
             samples
         )
         result["distinct_fingerprints"] = distinct
+        result["has_ties"] = any(len(set(line)) < len(line) for line in scores)
         eligible = (
             distinct
             and options.inference_enabled

@@ -346,3 +346,29 @@ def test_ambiguous_units(entries, tmp_path, monkeypatch):
     Path("config.yaml").write_text("ablation: {source_units: {" + entries + "}}")
     with pytest.raises(ValueError, match="Duplicate|Invalid"):
         resolve([])
+
+
+def test_descriptor_inputs_and_exclusions(sites):
+    """Resolve only recorded descriptor rows by exact experiment filename."""
+    for index, path in enumerate(sites):
+        table = path.parents[1] / "Dataset_Description" / "_description.csv"
+        table.parent.mkdir()
+        table.write_text(f"Dataset Name,Number of Samples,Number of Features\n{path.parents[1].name},{20+index},3\n")
+    assert ablation.main(ARGS) == 0
+    record = _table("CD16_Dataset_Associations")[0]
+    assert len(record["points"]) == 2 and record["status"] == "constant characteristic or effect"
+    assert all(r["status"].startswith("missing") for r in _table("CD11_Computational_Efficiency"))
+    assert (
+        ablation.main(
+            [
+                *ARGS,
+                "--no-cross-dataset-associations",
+                "--no-cross-computational-efficiency",
+                "--no-cross-pareto-efficiency",
+            ]
+        )
+        == 0
+    )
+    for name in ("CD11_Computational_Efficiency", "CD12_Pareto_Frontier", "CD16_Dataset_Associations"):
+        with pytest.raises(FileNotFoundError):
+            _table(name)

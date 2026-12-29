@@ -18,6 +18,7 @@ from .readers import Artifact
 
 ALIASES = {name: alias for name, _, _, alias in AGGREGATED_METRICS if alias}
 SCORES = (*METRICS, "balanced_accuracy", "macro_precision", "macro_recall")
+TIMING_CONTEXT = ("Hardware", "operating_system", "thread_count", "accelerator", "timing_scope")
 LABELS = ("classes", "label_mapping", "class_label_mapping", "attack_types_combined")
 OUTCOME_FIELDS = (
     "evaluation_protocol",
@@ -285,6 +286,16 @@ def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tu
             if any(not name.endswith("_s") for name in differences):
                 continue
         row = dict(items[0].row)
+        # Retain local measurements while recording which timings lack a common provenance.
+        context = (*TIMING_CONTEXT, "concurrent_workload", "n_samples_train", "n_samples_test")
+        row["_incompatible_timings"] = tuple(
+            name
+            for name in SCORES
+            if name.endswith("_s")
+            and any(
+                item.row[name] is not None and any(item.row.get(k) != row.get(k) for k in context) for item in items[1:]
+            )
+        )
         if families:
             row["cache_family"] = next(iter(families))
         if len(items) > 1:

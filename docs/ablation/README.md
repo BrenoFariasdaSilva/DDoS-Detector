@@ -345,6 +345,80 @@ separately. Use `sensitivity.leave_one_dataset_out` and
 the descriptive mean with stricter validation support and, where all
 units are declared, equal source weights.
 
+### Dataset characteristics and historical efficiency
+
+Run `make ablation-cross-dataset` for enabled studies. Use the switches below
+to omit a study independently or set its key under `ablation.cross_dataset.studies`
+to false.
+
+| Study | YAML key | CLI override |
+| --- | --- | --- |
+| CD11 | `computational_efficiency` | `--no-cross-computational-efficiency` |
+| CD12 | `pareto_efficiency` | `--no-cross-pareto-efficiency` |
+| CD16 | `dataset_associations` | `--no-cross-dataset-associations` |
+
+CD11 requires matching `Hardware`, `operating_system`, `thread_count`,
+`accelerator` and `timing_scope` on both endpoints and across sites.
+Document the processor and any GPU in the hardware field. Recorded
+`concurrent_workload` must also agree. Use positive measured
+`training_time_s` with `n_samples_train` or `inference_time_s` with
+`n_samples_test`. Include both the predictive score and the timing
+metric if applying a metric filter. Timing values reconciled from
+duplicate records with inconsistent contexts are excluded from shared
+cost comparisons. Mean seconds per sample use the
+actual count at each endpoint. Total overhead and speedup compare
+equal-dataset averages of raw seconds. Gain per additional second
+requires a positive time increase. Current ablation telemetry never
+supplies experiment timings.
+
+CD12 compares one matched reference and its alternatives on common
+support. A point is dominated when another has equal or better predictive
+performance and equal or lower normalized cost with at least one strict
+improvement. The observed frontier depends on the available methods.
+
+CD16 reads existing Dataset Descriptor results via experiment metadata.
+A unique `Dataset Name` must match the experiment's recorded `dataset`
+exactly. Missing, ambiguous and cross-file summaries cannot fill a
+per-file measurement. Recorded counts, file size and minority fraction
+can be compared with direction-adjusted changes. No raw data is opened.
+Spearman and Kendall tau-b describe rank association. Exploratory
+Spearman tests use 9,999 two-sided permutations with a fixed local seed,
+a plus-one correction and Holm adjustment across tested comparisons.
+Check the leave-one-out correlation range. Association cannot establish
+a causal effect.
+
+Use `--associations-minimum-independent-sources 12` to increase the
+threshold or `--no-associations-enabled` to disable the analysis.
+The corresponding `associations` keys are `minimum_independent_sources`
+and `enabled`. The minimum is ten independent declared sources with
+different fingerprints, verified exact matching and real validation.
+This floor cannot guarantee adequate power.
+
+### Scientific plot examples
+
+Read `Scientific_Eligibility` with the detailed study tables. Its counts
+refer to exported rows and explicit exclusions. Empty tables carry a
+missing-evidence reason. Plot previews select bounded groups, with
+one-based source rows in the manifest. Correlation matrices show at most
+eight sites and reference only the displayed pairs. Use PNG or SVG exports and
+dataset and classifier filters to change the selection.
+These renders use controlled test fixtures and illustrate separate
+designs. They are examples only.
+
+![Component and interaction examples](shared-effects.webp)
+
+The critical-difference panel requires a Holm-adjusted Friedman
+probability below 0.05 and untied ranks for at most 12 methods. The
+exploratory Nemenyi distance applies within the displayed cohort, as in
+[Demšar's multiple-dataset comparison](https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf).
+Use the separate adjusted paired tests for sign comparisons.
+Forest panels show approximate normal source intervals and the adjusted
+pooled interval only for supported fits.
+
+![Ranking and heterogeneity examples](shared-models.webp)
+
+![Association, cost, influence and eligibility examples](shared-costs.webp)
+
 ### Combined report contents
 
 Choose a mode with `make ablation ARGS="--combined-report --combined-report-mode compact"`
@@ -371,7 +445,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-variance and source checks in `cross_dataset/sensitivity.py` on
+shared-study selection in `reporting.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Measure resource use
