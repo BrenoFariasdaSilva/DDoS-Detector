@@ -23,16 +23,16 @@ DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification
 ALLOCATION_GUARDS = {
     'stacking.py': ('1b3be76120311ddbe0410c84723193ce46424d9d22b4b017a58e2a11c66337c7', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
-    'utils/stacking/automl_pipeline.py': ('b2547a664ea6cde7b54206c235292470504508d5a4e0529f79feb3c05c529ccb', 6),
+    'utils/stacking/automl_pipeline.py': ('6412bb6142aff3d24a5ae1d2d0e5b8db1ff9af7f2ca0abb7e0b208a631d832d9', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
-    'utils/stacking/cache_storage.py': ('2b7a38ef00b59fd8c1423751b64e502b9db374067fa4e4e9a9ec2f5bf4367d35', 3),
+    'utils/stacking/cache_storage.py': ('f3c95b8627d214f175692259e58b7533d0fe6837fca2e90132e41169dd6e8723', 3),
     # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('7ddf10d48c422b8fce1bc49fe8a03444df80424ac93fb8b80b595a590e0275bc', 7),
+    'utils/stacking/classifier_execution.py': ('6237277df51500a85d7506c79dae4070595237fc8ee189ca1530a63217cd70d5', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
@@ -57,15 +57,15 @@ ALLOCATION_GUARDS = {
         '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
         5,
     ),
-    'utils/stacking/input_formats.py': ('b9267b4b059cefa604a18f2fcdbde331b70b1324d8e5d7cf3d01f2c7c84f06d0', 3),
+    'utils/stacking/input_formats.py': ('a3a225b7af053c3e3434b23388136a6126cf72cb226685d18f3b4a0ede9d3039', 3),
     'utils/stacking/model_artifact_identity.py': (
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('392f3585633ba8f55be4d90b7f5c589cadac18b363d587e1e0598bbcb8318afd', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('65c2e6bbec1c800b630e01be5c898426534a4a398e1536857342c8dd6b18aa5c', 2),
-    'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('d5246cf806b3fcdaf0e095440e5c203a80116ec260ceb0c73b5eb2c4ca8e2984', 2),
+    'utils/stacking/reporting_pipeline.py': ('2c2ed4f1a8cbdb0c767bb732508dde209b13e6a20aec95f2a79c581c3eacf9f5', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),
     'utils/stacking/run_storage.py': ('d49283085585325e0c6f00859342da3e721d18722c1a876497d4de64693bb616', 1),
@@ -74,7 +74,7 @@ ALLOCATION_GUARDS = {
         4,
     ),
     'utils/stacking/statistics_cache.py': ('21498406bfe4a2f32eabc5b3fc7280304c29fc07e4a3126601678b094d75cb98', 0),
-    'utils/stacking/worker_lifecycle.py': ('4c52b1922a01be796976d644b25f33cf7327fa681e6504596b433c971b407746', 3),
+    'utils/stacking/worker_lifecycle.py': ('edf3f320db6ca36af109f088eb79d0c5a8c6a632486207970506f73d4cb2de37', 3),
 }
 
 SOURCE_BASELINES = {
@@ -90,7 +90,7 @@ SOURCE_BASELINES = {
     # Keep the previous raw identity to verify scientific changes invalidate it.
     'dataset_descriptor.py': {
         'raw': '95c2c40daac5ad16dff4e484505c4d193c01062b4117f1622af0dac53886afbd',
-        'ast': '63c5618d80b2728449d51538fe739a720292ecae7ba7882f1b05a4fa104bfb19',
+        'ast': '527382239351c02d09ab3ab51a39d63b4a5c6dfa8bb9de21db62575a01bdba24',
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
@@ -102,7 +102,7 @@ SOURCE_BASELINES = {
     },
     'extratrees.py': {
         'raw': 'ac181bb8ebcaeb2e4988660584bb515fc280b2b687d9e0a3f345ede10f2408e8',
-        'ast': '2d0fa77fab242ed05b655053d1972405857f42cf36efcb338f57d794c8d12261',
+        'ast': '436090afa24a151111053f1f097d768c00329d410cd544f21f490b0bcd3c4f2a',
     },
     'genetic_algorithm.py': {
         'raw': 'ff1dbc5cc47ba8b047ef667e6c1456ada43f5d322368a27e34c6b49eb6d234a2',
@@ -114,7 +114,7 @@ SOURCE_BASELINES = {
     },
     'utils/oom_artifact.py': {
         'raw': '7034d72323a7211b48feee246cfc52ffa7cc71b0888ae309811c7668cd0807e6',
-        'ast': '41d8b93fb49c844feb6c904ce4080ff70adff27cf2d27622187f2af40c958af8',
+        'ast': 'cb90fd85aeff466db8fb969238bd122ca6eac63938389cbc0ed9baeb2621cb4b',
     },
     'utils/hpo_progress.py': {
         'raw': 'ecea7e52ae79bf5f43695160bc5cac4e5f0f7ccffae442400967f71f4b63df2c',
@@ -366,13 +366,16 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
     if name == "dataset_descriptor.py":
         # Constrained allocation changes the selected rows. Do not alias
         # this source to either predecessor, even for a notification-only retry.
-        assert oom_artifact.scientific_source_sha256(source) == oom_artifact.file_sha256(source)
+        assert (
+            oom_artifact.scientific_source_sha256(source)
+            == "60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc"
+        )
         assert (
             oom_artifact.scientific_source_sha256(source)
             != "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == "60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc"
+        assert oom_artifact.file_sha256(source) == "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -513,14 +516,14 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
     if name == 'extratrees.py':
-        # The capped selection and eligibility checks are independent of notification delivery.
-        expected = 'c8f2405fd4063173c2fbfec526291ecd4a94d51e11cdd6b87bca6b4b78854838'
+        # Pin target-key lookup separately from notification delivery.
+        expected = 'ceb3e4c29026b0c98fa0f84af843d2be5f11f247795db8b49732c90ba715f2ab'
     if name == 'utils/stacking/classifier_execution.py':
         # Check fit grants after recovery and deliver results after verified cache publication.
-        expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
+        expected = '0329a1ba5663c5b5d345079c405c9a4a6dbf58577f6a5204bb4da1a257305a90'
     if name == 'dataset_descriptor.py':
         # Pin filtered discovery and verified projection reuse separately from whole reports.
-        expected = 'd8fbf380e09e8cc92b337ec0fb48fed52084048beafec9af627b9e1c9653eea4'
+        expected = '81a25d7fd8a27b3f31fea91c4c5373ff365418ba76fff3ced032836a9641d6be'
     assert _digest(restored) == expected
 
 

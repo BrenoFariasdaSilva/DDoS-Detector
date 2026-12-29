@@ -34,6 +34,11 @@ def stable_source_observation(before, paths):
 def publish_quality(output, quality):
     """Record accepted quality evidence beside the successfully written CSV."""
     try:
+        from utils import provenance
+
+        if provenance.enabled():
+            # The generator has published both the CSV and its mandatory digest companion.
+            provenance.record_output(Path(output).with_suffix(".provenance.json"))
         if not isinstance(quality, dict) or quality.get("accepted") is not True:
             return False
         snapshot = single_source_snapshot([output])

@@ -353,6 +353,18 @@ def run_scope(
                     recovered = None
                 execution.reconcile(execution.studies[state.index], recovered)
             raise
+    # Process-local observers never run inside the isolated study workers.
+    # Only the coordinator's locked, validated fast path proves a cache-only invocation.
+    from utils import provenance
+
+    if provenance.enabled():
+        provenance.record_study(reused=False)
+        for name in requests:
+            row = states[name].row
+            if row is not None:
+                provenance.record_hpo(dataset.identity, row["experiment_id"])
+            provenance.record_features(representation.outputs)
+        provenance.record_output(paths[2])
     return [state.row for state in states.values()]
 
 
@@ -433,6 +445,11 @@ def _coordinate(runtime, execution, states, requests, descriptor, controls, budg
                     state.grant(0)
             elif kind == "begin":
                 execution.begin(state.index, *args, next_name=execution.next_name)
+                if args[1]:
+                    from utils import provenance
+
+                    if provenance.enabled():
+                        provenance.record_cache_hit(count=len(args[1]))
                 reason = f"{name} recovery"
                 state.seen = execution.seen
             elif kind == "reconcile":

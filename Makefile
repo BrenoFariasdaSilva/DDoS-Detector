@@ -1,7 +1,7 @@
 # Freeze literal arguments before GNU Make exports them to the first shell probe.
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
 ABLATION_TARGETS := ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
-ifneq ($(filter $(ABLATION_TARGETS) ablation-test,$(MAKECMDGOALS)),)
+ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
 endif
@@ -336,6 +336,7 @@ dashboards-test: dashboard-dependencies
 
 # User-owned Linux recovery management; these targets never install dependencies.
 help:
+	@echo 'make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training'
 	@echo 'make ablation ARGS="--config config.yaml"  Analyze saved results across datasets'
 	@echo 'make ablation-cleanup-dry-run / ablation-cleanup / ablation-pin / ablation-unpin  Manage generations'
 	@echo 'make ablation-cross-dataset  Analyze shared designs independently of combined publication'
@@ -444,6 +445,10 @@ zenodo-bundle-dataset zenodo-bundle-all:
 zenodo-publish: ARGS :=
 zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
+
+.PHONY: provenance-verify
+provenance-verify:
+	@"$(PYTHON)" -c "from Scripts.provenance_verify import make_main; raise SystemExit(make_main())"
 
 ablation-benchmark: ABLATION_FLAG := --benchmark
 ablation: ABLATION_FLAG :=

@@ -368,8 +368,12 @@ def generate_augmentation_tsne_visualization(
 
 def _publish_separate(frame, path, config, runtime, **options):
     """Keep sibling datasets in the shared run CSV while rendering file-specific features separately."""
+    from utils import provenance
+
     if not selected_run_ids(config):
         runtime.generate_csv_and_image(frame, path, is_visualizable=True, index=False, **options)
+        if provenance.enabled():
+            provenance.record_output(path)
         return
     from tempfile import TemporaryDirectory
 
@@ -388,6 +392,8 @@ def _publish_separate(frame, path, config, runtime, **options):
             staged = runtime.Path(directory) / target.name
             runtime.generate_csv_and_image(frame, staged, is_visualizable=True, index=False, **options)
             staged.replace(target)
+            if provenance.enabled():
+                provenance.record_output(target)
             image = staged.with_suffix(".png")
             if image.exists():
                 image.replace(target.with_suffix(".png"))

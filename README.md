@@ -379,6 +379,8 @@ Datasets/
 
 ## Usage
 
+[Experiment provenance](docs/provenance.md) is enabled by default. Run `make provenance-verify` to inspect local records without training. Existing results remain usable without manifests.
+
 For a bounded example, [run and verify one classification experiment](docs/reproduce.md). The following [Make targets](Makefile) are independent examples. Several use configured dataset directories and can launch substantial workloads. Inspect `make -n stacking` and `venv/bin/python stacking.py --help` first. The `stacking-full` preset requests combined files, training augmentation comparisons, feature selection and hyperparameters while disabling ensemble stacking and AutoML.
 
 ```bash

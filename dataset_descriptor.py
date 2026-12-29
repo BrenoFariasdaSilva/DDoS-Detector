@@ -70,6 +70,8 @@ from utils import runtime_logging
 from utils import configuration
 from utils.atomic_file import atomic_write
 from utils.oom_artifact import (
+    compatible_source_digest,
+    recovery_configs,
     bundle_completed_matches,
     file_sha256,
     record_validated_recovery,
@@ -2541,6 +2543,17 @@ class _DescriptorCSV:
         return result
 
 
+def _restore_verified_projection(checkpoint, record):
+    """Try the exact projection first, keeping the actual source hash in new records."""
+    verified = restore_projection(checkpoint, record)
+    if verified is None:
+        raw = record["descriptor_sha256"]
+        previous = compatible_source_digest(Path(__file__).resolve(), raw)
+        if previous != raw:
+            verified = restore_projection(checkpoint, dict(record, descriptor_sha256=previous))
+    return verified
+
+
 def generate_tsne_plot(
     filepath,
     df=None,
@@ -2664,8 +2677,11 @@ def generate_tsne_plot(
             "approximate-projection-trees" if _use_sparse_graph(len(numeric_df), perplexity) else "sklearn-exact"
         )
         if checkpoint is not None:
-            verified = restore_projection(checkpoint, record)
+            verified = _restore_verified_projection(checkpoint, record)
             if verified is not None:
+                from utils.provenance import record_cache_hit
+
+                record_cache_hit()
                 publish("completed", reused=True)
                 if report_info is not None:
                     report_info["_projection_reused"] = True
@@ -4288,10 +4304,11 @@ def _input_stamp(source):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def _descriptor_report_identity(config, input_files, output, low_memory, manifest=None):
+def _descriptor_report_identity(config, input_files, output, low_memory, manifest=None, *, lookup=None):
     """Bind one report to its inputs, effective settings, output and source code."""
-    digest = hashlib.sha256()
-    digest.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
+    from utils.oom_artifact import RecoveryDigest
+
+    digest = RecoveryDigest(config, lookup)
     digest.update(str(output.resolve()).encode("utf-8"))
     digest.update(str(low_memory).encode("utf-8"))
     digest.update(bytes.fromhex(_descriptor_code_digest()))
@@ -4303,6 +4320,9 @@ def _descriptor_report_identity(config, input_files, output, low_memory, manifes
         augmented = get_augmented_sample_count(filename, config)
         digest.update(json.dumps([str(Path(filename).absolute()), str(source), sha, augmented]).encode())
         if manifest is not None:
+            from utils.provenance import record_digest
+
+            record_digest("input", sha, size=stamp[2])
             manifest[Path(filename)] = (stamp, sha, augmented)
     return digest.hexdigest()
 
@@ -4333,9 +4353,17 @@ def generate_dataset_report(
         interval = _tsne_options(cfg)["tsne_heartbeat_seconds"]
         with _descriptor_stage(input_path, "verify-inputs", interval):
             manifest: dict[Path, tuple[tuple[int, ...], str, int]] = {}
-            identity = _descriptor_report_identity(cfg, files, report, low_memory, manifest)
+            lookup: list[str] = []
+            identity = _descriptor_report_identity(cfg, files, report, low_memory, manifest, lookup=lookup)
         retry = cfg.get("dataset_descriptor", {}).get("retry_skipped", False)
-        if not retry and bundle_completed_matches(report, identity) and _skipped_plots_clean(files, cfg):
+        if (
+            not retry
+            and any(bundle_completed_matches(report, key) for key in lookup)
+            and _skipped_plots_clean(files, cfg)
+        ):
+            from utils.provenance import record_cache_hit
+
+            record_cache_hit()
             if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
                 record_validated_recovery(str(report), "Validated complete dataset report bundle")
                 print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
@@ -4423,19 +4451,18 @@ def _generate_dataset_report_unlocked(
             / output_filename
         )
         code_digest = _descriptor_code_digest()
-        context = json.dumps(
-            [
-                cfg,
-                low_memory,
-                list(headers_map.items()),
-                code_digest,
-                np.__version__,
-                pd.__version__,
-                sklearn.__version__,
-            ],
-            default=str,
-            sort_keys=True,
-        )
+        shared = [
+            low_memory,
+            list(headers_map.items()),
+            code_digest,
+            np.__version__,
+            pd.__version__,
+            sklearn.__version__,
+        ]
+        contexts = [
+            (candidate, json.dumps([candidate, *shared], default=str, sort_keys=True))
+            for candidate in recovery_configs(cfg)
+        ]
         progress = tqdm(
             sorted_matching_files,  # Iterate over sorted matching files list
             # Description text remains green and reset styles
@@ -4475,12 +4502,17 @@ def _generate_dataset_report_unlocked(
                     stamp, sha, augmented = manifest[source]
                     if stamp != _input_stamp(source):
                         raise RuntimeError(f"Input changed before descriptor scan: {source}")
-                key = hashlib.sha256(f"{context}|{sha}|{augmented}".encode()).hexdigest()
-                checkpoint = FileCheckpoint(source, report, key, plot_dir)
-                restored = (
-                    restore_file(
-                        checkpoint,
-                        cfg,
+                restored = None
+                for candidate, context in contexts:
+                    key = hashlib.sha256(f"{context}|{sha}|{augmented}".encode()).hexdigest()
+                    current = FileCheckpoint(source, report, key, plot_dir)
+                    if candidate is cfg:
+                        checkpoint = current  # Never publish new work under a compatibility identity.
+                    if artifacts is None:
+                        break
+                    restored = restore_file(
+                        current,
+                        candidate,
                         low_memory,
                         headers_map,
                         code_digest,
@@ -4488,10 +4520,13 @@ def _generate_dataset_report_unlocked(
                         augmented,
                         header=headers_map[filepath],
                     )
-                    if artifacts is not None
-                    else None
-                )
+                    if restored is not None:
+                        checkpoint = current
+                        break
             if restored is not None:
+                from utils.provenance import record_cache_hit
+
+                record_cache_hit()
                 if decision is not None:
                     decision(source, metadata=checkpoint.metadata, reused=True)
                 info, metrics = restored

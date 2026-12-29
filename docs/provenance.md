@@ -1,0 +1,96 @@
+# Experiment provenance
+
+Scientific producers record local observations by default. The Make targets
+`main`, `dataset_converter`, `dataset_descriptor`, `stacking`, `stacking-full`,
+`extratrees`, `pca`, `rfe`, `genetic_algorithm`, `wgangp` and
+`hyperparameters_optimization` forward the same controls through `ARGS`.
+Help and inspection modes do not start a run. The supervisor records the
+worker's attempt once, even when it restarts the worker after a failure.
+
+| CLI | YAML | Default and scope |
+| --- | --- | --- |
+| `--enable-provenance` or `--disable-provenance` | `provenance.enabled` | Boolean, true even for old profiles. Mutually exclusive. |
+| `--provenance-dir PATH` | `provenance.directory` | A dedicated local directory. A null value selects `~/.local/state/ddos-detector/provenance`. Relative paths use the launch directory. |
+| `--provenance-policy compatibility` or `--provenance-policy strict` | `provenance.policy` | Compatibility by default. Applies to verification of existing records. |
+
+Explicit CLI flags override the selected YAML profile, including explicit false.
+Omitted options leave YAML in control. A profile can contain the following block.
+
+```yaml
+provenance:
+  enabled: true
+  directory: null
+  policy: compatibility
+```
+
+## Inspect a store
+
+These commands read existing evidence without starting an experiment, loading
+models or contacting a service. Use the same profile or directory as the producer.
+
+```bash
+make provenance-verify
+make provenance-verify ARGS='--config config.yaml --provenance-dir "review records" --provenance-policy strict'
+```
+
+The JSON summary counts attempts, records and outcomes. Compatibility reports
+unknown when evidence is absent, partial, interrupted or unfinished. Strict
+requires at least one attempt and every attempt must be completed or cached,
+bound to its start, with an entry script digest, digested input and output,
+consistent cache counts and no missing or truncated observations. An interrupted
+attempt remains visible after a successful restart. Both policies reject corruption,
+conflicts and unsupported schema versions. The verifier returns nonzero on
+rejection. Make also reports a failing target for invalid configuration.
+
+Verification checks **record integrity and coverage**. It cannot authenticate the
+author, detect a complete malicious replacement, rehash external files by path,
+or prove train/test independence. Those checks require independent evidence.
+Keep manifests private until reviewed. The default directory is outside the
+checkout. Use a POSIX filesystem supporting hard links, directory descriptors
+and durable synchronization. Parent traversal and symlinks are rejected. On
+unsupported non-POSIX systems the producer reports unavailability and continues
+without capture. Verification there returns a failure.
+
+## What the records mean
+
+Schema 1 places `started.json` and `final.json` under
+`<logical_id>/<attempt_id>/`. The logical ID hashes the producer and the
+inherited boot or OOM execution identity, or a fresh identifier for an
+independent invocation. Each attempt has a fresh random ID. Scientific cache
+keys are separate. The start records UTC time, the entry script digest,
+available Git execution revision and dirty state, Python, platform, CPU count,
+selected dependency versions and a limited projection of scientific YAML and
+CLI values. The effective projection resolves recognized producer overrides.
+Unobserved defaults, dynamic hardware adjustments and unavailable package or
+original training revisions must be treated as unknown.
+
+Each file wraps a canonical JSON record and its SHA-256. Publication writes a
+private temporary file, synchronizes it and links the finished inode once.
+The final record binds the start digest. A normal entry-module return on
+Python 3.12 signals completion. A local return event avoids editing scripts
+whose source bytes determine recovery. If no monitoring slot is available,
+the outcome stays unknown. An exceptional exit can leave an interrupted
+record. A hard exit can leave only the start. Completion describes the
+invocation and does not certify that every planned configuration ran.
+
+| Observation | Interpretation |
+| --- | --- |
+| Input and output | SHA-256 of the file observed at the stated boundary. A declared input is the requested file, not proof of consumption. For some producers the observed output is a published digest receipt or metadata companion. |
+| Stacking | File snapshots, ordered predictor digest, train/test index counts and ordered digests, observed seed, accepted cache hits and available result snapshots. Indices refer to the local frame. |
+| HPO | Existing source, row, fold and experiment digests plus ordered representation and result evidence. A validated replay of all studies can be cached. Partial replay records recovered trials and retains a completed outcome on success. |
+| Generation and selection | Selected numeric settings and available source or publication receipts. Mandatory WGAN-GP quality and source checks remain independent. |
+
+Membership hashes use length-prefixed values in order. Rows, raw feature names,
+arbitrary arguments, environment variables and paths are excluded. File hashing
+uses at most 1 MiB per read. At most 4,096 observations are retained per
+attempt, with omissions counted. There is no background crawl. Snapshot hashes
+do not prove that an external file remained unchanged outside the observation.
+
+## Historical results
+
+Disabling capture needs no writable store. It skips optional hashes and manifest
+publication. The verifier can still inspect previously saved evidence. A missing
+manifest never forces ordinary training, partitions a cache or changes a result
+schema. Existing checkpoint checks and generator receipts remain in force.
+A current lookup cannot establish the revision that originally trained a model.
+Use strict verification only for analyses that require matching evidence.

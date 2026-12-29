@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import importlib
 import json
 import os
@@ -14,6 +15,53 @@ from typing import Any
 
 from utils.artifact_integrity import sha256_stream
 from utils.atomic_file import atomic_write
+
+
+def recovery_configs(config: dict) -> tuple[dict, ...]:
+    """Accept only the historical spelling of the unused null stacking target."""
+    dataset = config.get("dataset")
+    if not isinstance(dataset, dict) or dataset.get("target_column") is not None:
+        return (config,)
+    alternate = dataset.copy()
+    if "target_column" in dataset:
+        del alternate["target_column"]
+    else:
+        alternate["target_column"] = None
+    return config, {**config, "dataset": alternate}
+
+
+class RecoveryDigest:
+    """Hash a common stream once for each compatible configuration prefix."""
+
+    def __init__(self, config: dict, lookup: list[str] | None):
+        self.lookup = lookup
+        self.hashes = [
+            hashlib.sha256(json.dumps(candidate, sort_keys=True, default=str).encode("utf-8"))
+            for candidate in (recovery_configs(config) if lookup is not None else (config,))
+        ]
+
+    def update(self, data: bytes) -> None:
+        """Reuse already computed source digests for both lookup candidates."""
+        for digest in self.hashes:
+            digest.update(data)
+
+    def hexdigest(self) -> str:
+        """Return only the exact identity for publication, retaining alternatives for lookup."""
+        if self.lookup is not None:
+            self.lookup.extend(digest.hexdigest() for digest in self.hashes)
+        return self.hashes[0].hexdigest()
+
+
+def observe_digest(path: Path, role: str, digest: str) -> None:
+    """Report an existing digest without reopening the file or requiring metadata availability."""
+    from utils.provenance import enabled, record_digest
+
+    if enabled():
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = None
+        record_digest(role, digest, size=size)
 
 
 def file_sha256(path: Path) -> str:
@@ -29,6 +77,11 @@ def file_sha256(path: Path) -> str:
 
 # Only exact reviewed operational source revisions retain their previous identity.
 _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
+    # Null-target lookup compatibility preserves the constrained sampling and report policy.
+    (
+        'dataset_descriptor.py',
+        '5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203',
+    ): '60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc',
     # Formatting and type annotations preserve the descriptor's current sampling policy.
     (
         'dataset_descriptor.py',
@@ -79,7 +132,11 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
 
 def scientific_source_sha256(path: Path) -> str:
     """Preserve native cache identities only for exact reviewed operational edits."""
-    digest = file_sha256(path)
+    return compatible_source_digest(path, file_sha256(path))
+
+
+def compatible_source_digest(path: Path, digest: str) -> str:
+    """Resolve a previously hashed script using the same exact byte allowlist."""
     return _SCIENTIFIC_SOURCE_COMPATIBILITY.get((path.name, digest), digest)
 
 
@@ -123,12 +180,14 @@ def completed_matches(output: Path, identity: str) -> bool:
 
 def publish_completion(output: Path, identity: str) -> None:
     """Publish completion only after the final output has been fully written."""
-    record = {'schema_version': 1, 'identity': identity, 'sha256': file_sha256(output)}
+    digest = file_sha256(output)
+    record = {'schema_version': 1, 'identity': identity, 'sha256': digest}
 
     def write_record(staged: str) -> None:
         Path(staged).write_text(json.dumps(record, sort_keys=True), encoding='utf-8')
 
     atomic_write(completion_path(output), write_record)
+    observe_digest(output, "output", digest)
 
 
 def bundle_completed_matches(output: Path, identity: str) -> bool:
@@ -160,6 +219,8 @@ def publish_bundle_completion(output: Path, identity: str, artifacts: list[Path]
         Path(staged).write_text(json.dumps(record, sort_keys=True), encoding='utf-8')
 
     atomic_write(completion_path(output), write_record)
+    for path, digest in paths.items():
+        observe_digest(Path(path), "output", digest)
 
 
 @contextmanager

@@ -459,6 +459,13 @@ def run_search(
                 raise NeedsWorker
         execution.begin(position, experiment, trials)
         recovered_count = len(trials)
+        from utils import provenance
+
+        if provenance.enabled():
+            provenance.record_hpo(dataset.identity, experiment)
+            provenance.record_features(list(representation.outputs))
+            if recovered_count:
+                provenance.record_cache_hit(count=recovered_count)
         pending = [i for i in range(len(combinations)) if i not in trials]
         prefix = (
             f'{label(dataset.path.name)} | {label(representation.strategy)} | {label(model_name)} | {experiment[:12]}'
@@ -694,6 +701,8 @@ def run_search(
         ]:
             row[output] = metrics.get(key)
         upsert_results(results_path, row)
+        if provenance.enabled():
+            provenance.record_study(reused=valid_export and not pending)
         execution.event("END", f'Winner: {winner+1} | F1: {metrics["f1_score"]:.6f}')
         return row
 
@@ -727,6 +736,10 @@ def upsert_results(path, row):
         ids = merged.experiment_id.fillna('')
         merged = pd.concat([merged[ids == ''], merged[ids != ''].sort_values('experiment_id', kind='stable')])
         atomic_write(path, lambda temp: merged.to_csv(temp, index=False))
+        from utils import provenance
+
+        if provenance.enabled():
+            provenance.record_output(path)
 
 
 def predict_raw(bundle, frame, *, labels=None):
