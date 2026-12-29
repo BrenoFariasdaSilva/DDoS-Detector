@@ -196,3 +196,18 @@ could not establish which columns reached AutoML.
 Follow **AutoML search** to **Experiment outputs** for the versioned export
 directory. The classifier grid has its own resume path. An explicit target
 isolates that path because a legacy row cannot establish target identity.
+
+## Follow an experiment attempt
+
+Open **Stacking runner** and follow **Record worker attempt** to **Run manifests**.
+The worker records ordered split evidence independently of the result cache.
+Select **Evidence verifier** to see how a separate Make invocation reads the
+store. [Provenance settings and interpretation](../provenance.md) explain
+the difference between an incomplete attempt and a verified replay.
+
+| Inspector | Desktop | Mobile |
+| --- | --- | --- |
+| Earlier runner without a manifest edge | [Light](provenance-before-desktop.png) | [Dark](provenance-before-mobile.png) |
+| Runner with optional capture | [Light](provenance-runner-desktop.png) | [Dark](provenance-runner-mobile.png) |
+| Evidence recorded by workers | [Light](provenance-after-desktop.png) | [Dark](provenance-after-mobile.png) |
+| Independent verifier | [Light](verify-desktop.png) | [Dark](verify-mobile.png) |

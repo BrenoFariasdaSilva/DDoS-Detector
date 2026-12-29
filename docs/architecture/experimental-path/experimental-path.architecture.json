@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "9c0e43d68558b371cabb8a4d99c5f2d85600bda0"
+      "revision": "008037ea9702d1a9f8ee5775486e592da1ce0ac1"
     }
   },
   "layout": {
@@ -213,8 +213,8 @@
         },
         {
           "path": "utils/stacking/preprocessing_pipeline.py",
-          "line": 229,
-          "end_line": 245
+          "line": 239,
+          "end_line": 255
         },
         {
           "path": "utils/stacking/split_storage.py",
@@ -386,7 +386,7 @@
         },
         {
           "path": "utils/stacking/reporting_pipeline.py",
-          "line": 484
+          "line": 490
         },
         {
           "path": "utils/stacking/explainability_pipeline.py",
@@ -571,8 +571,8 @@
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2244,
-          "end_line": 2284
+          "line": 2246,
+          "end_line": 2286
         },
         {
           "path": "utils/descriptor_summary.py",
@@ -595,8 +595,8 @@
         },
         {
           "path": "Makefile",
-          "line": 448,
-          "end_line": 469
+          "line": 453,
+          "end_line": 474
         },
         {
           "path": "utils/ablation/storage.py",
@@ -667,13 +667,13 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 384,
-          "end_line": 409
+          "line": 396,
+          "end_line": 421
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 462,
-          "end_line": 491
+          "line": 479,
+          "end_line": 508
         }
       ]
     },
@@ -711,17 +711,17 @@
         {
           "path": "utils/hpo_search.py",
           "line": 433,
-          "end_line": 463
+          "end_line": 470
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 639,
-          "end_line": 651
+          "line": 646,
+          "end_line": 658
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 701,
-          "end_line": 728
+          "line": 710,
+          "end_line": 737
         }
       ]
     },
@@ -734,18 +734,66 @@
       "sources": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1586,
-          "end_line": 1636
+          "line": 1590,
+          "end_line": 1640
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 878,
-          "end_line": 892
+          "line": 883,
+          "end_line": 897
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 915,
-          "end_line": 925
+          "line": 920,
+          "end_line": 930
+        }
+      ]
+    },
+    {
+      "id": "manifests",
+      "type": "database",
+      "label": "Run manifests",
+      "sublabel": "Immutable local attempts",
+      "detail": "Each worker records a start and a linked outcome. Restarts share a logical ID. An unfinished attempt remains visible after a crash. Older results stay eligible for reuse without a manifest.",
+      "sources": [
+        {
+          "path": "utils/provenance.py",
+          "line": 161,
+          "end_line": 189
+        },
+        {
+          "path": "utils/provenance.py",
+          "line": 216,
+          "end_line": 228
+        },
+        {
+          "path": "utils/provenance_store.py",
+          "line": 129,
+          "end_line": 156
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "type": "backend",
+      "label": "Evidence verifier",
+      "sublabel": "Independent Make target",
+      "detail": "Read the local store without loading data or models. Compatibility reports partial evidence as unknown. Strict verification rejects it. Both reject conflicting records.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 449,
+          "end_line": 451
+        },
+        {
+          "path": "Scripts/provenance_verify.py",
+          "line": 14,
+          "end_line": 47
+        },
+        {
+          "path": "utils/provenance_store.py",
+          "line": 298,
+          "end_line": 325
         }
       ]
     }
@@ -829,8 +877,8 @@
         },
         {
           "path": "utils/stacking/worker_lifecycle.py",
-          "line": 570,
-          "end_line": 577
+          "line": 574,
+          "end_line": 581
         },
         {
           "path": "utils/stacking/runtime_recovery.py",
@@ -920,18 +968,18 @@
       "citations": [
         {
           "path": "extratrees.py",
-          "line": 788,
-          "end_line": 807
+          "line": 791,
+          "end_line": 810
         },
         {
           "path": "extratrees.py",
-          "line": 1203,
-          "end_line": 1212
+          "line": 1206,
+          "end_line": 1215
         },
         {
           "path": "extratrees.py",
-          "line": 1614,
-          "end_line": 1616
+          "line": 1621,
+          "end_line": 1623
         }
       ],
       "detail": "Extra Trees ranks eligible numeric predictors on training data and caps the selection at the available width. An empty predictor set stops generation."
@@ -1106,8 +1154,8 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 667,
-          "end_line": 692
+          "line": 672,
+          "end_line": 697
         }
       ],
       "detail": "Recovery resolves rankings in the same evaluation mode and checks ordered predictors and width. Combined diagnostics use discovery evidence without replaying preprocessing. After worker exit, reconcile pending identities in order and reject lost commit evidence."
@@ -1189,13 +1237,13 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 608,
-          "end_line": 637
+          "line": 613,
+          "end_line": 642
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 775,
-          "end_line": 792
+          "line": 780,
+          "end_line": 797
         }
       ],
       "detail": "For elapsed-time scheduling with reusable combined splits, check the head and up to eight later slots. Only independent CPU fits qualify. Stop at PCA, LSTM or an ensemble group. Each phase still requires admission."
@@ -1407,8 +1455,8 @@
         },
         {
           "path": "dataset_descriptor.py",
-          "line": 2646,
-          "end_line": 2676
+          "line": 2659,
+          "end_line": 2692
         }
       ],
       "detail": "A changed input list requires fresh report statistics. Verified plot pairs can survive when the source, settings and reconstructed sample match. A deferred check preserves the completed pair."
@@ -1559,8 +1607,8 @@
       "citations": [
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 386,
-          "end_line": 404
+          "line": 398,
+          "end_line": 416
         },
         {
           "path": "utils/hpo_worker.py",
@@ -1581,8 +1629,8 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 434,
-          "end_line": 453
+          "line": 446,
+          "end_line": 470
         }
       ]
     },
@@ -1598,13 +1646,13 @@
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 536,
-          "end_line": 547
+          "line": 543,
+          "end_line": 554
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 695,
-          "end_line": 706
+          "line": 702,
+          "end_line": 715
         }
       ]
     },
@@ -1660,13 +1708,13 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 883,
-          "end_line": 892
+          "line": 888,
+          "end_line": 897
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1695,
-          "end_line": 1736
+          "line": 1699,
+          "end_line": 1740
         }
       ]
     },
@@ -1678,18 +1726,128 @@
       "citations": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1299,
-          "end_line": 1308
+          "line": 1303,
+          "end_line": 1312
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1695,
-          "end_line": 1701
+          "line": 1699,
+          "end_line": 1705
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1740,
-          "end_line": 1778
+          "line": 1744,
+          "end_line": 1782
+        }
+      ]
+    },
+    {
+      "from": "config",
+      "to": "manifests",
+      "variant": "dashed",
+      "label": "Capture by default",
+      "detail": "Explicit CLI settings override the selected YAML profile. Disabled capture skips the optional store.",
+      "citations": [
+        {
+          "path": "utils/provenance_options.py",
+          "line": 48,
+          "end_line": 66
+        },
+        {
+          "path": "utils/provenance.py",
+          "line": 346,
+          "end_line": 372
+        }
+      ]
+    },
+    {
+      "from": "runner",
+      "to": "manifests",
+      "variant": "dashed",
+      "label": "Record worker attempt",
+      "detail": "The worker starts capture after supervision. Help and recovery-only inspection bypass it. The entry module signals normal return.",
+      "citations": [
+        {
+          "path": "utils/boot_recovery.py",
+          "line": 590,
+          "end_line": 601
+        },
+        {
+          "path": "utils/oom_supervisor.py",
+          "line": 225,
+          "end_line": 241
+        },
+        {
+          "path": "utils/provenance.py",
+          "line": 322,
+          "end_line": 343
+        }
+      ]
+    },
+    {
+      "from": "preprocess",
+      "to": "manifests",
+      "variant": "dashed",
+      "label": "Hash ordered split",
+      "detail": "Record the predictor order and local positions of training and held-out rows, without copying raw observations into the manifest.",
+      "citations": [
+        {
+          "path": "utils/stacking/preprocessing_pipeline.py",
+          "line": 198,
+          "end_line": 206
+        },
+        {
+          "path": "utils/provenance.py",
+          "line": 255,
+          "end_line": 272
+        }
+      ]
+    },
+    {
+      "from": "hpo",
+      "to": "manifests",
+      "variant": "dashed",
+      "label": "Report study reuse",
+      "detail": "Only fully verified replay can count as a cached invocation. The coordinator aggregates child study evidence and distinguishes mixed work.",
+      "citations": [
+        {
+          "path": "utils/hpo_search.py",
+          "line": 449,
+          "end_line": 469
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 355,
+          "end_line": 368
+        },
+        {
+          "path": "utils/provenance.py",
+          "line": 305,
+          "end_line": 310
+        }
+      ]
+    },
+    {
+      "from": "manifests",
+      "to": "verify",
+      "variant": "dashed",
+      "label": "Inspect on request",
+      "detail": "Validate checksums, bound starts and observed input and output digests. Verification does not authenticate an author or reconstruct missing training history.",
+      "citations": [
+        {
+          "path": "utils/provenance_store.py",
+          "line": 159,
+          "end_line": 182
+        },
+        {
+          "path": "utils/provenance_store.py",
+          "line": 246,
+          "end_line": 276
+        },
+        {
+          "path": "utils/provenance_store.py",
+          "line": 298,
+          "end_line": 325
         }
       ]
     }
