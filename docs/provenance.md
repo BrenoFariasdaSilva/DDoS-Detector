@@ -94,3 +94,13 @@ manifest never forces ordinary training, partitions a cache or changes a result
 schema. Existing checkpoint checks and generator receipts remain in force.
 A current lookup cannot establish the revision that originally trained a model.
 Use strict verification only for analyses that require matching evidence.
+
+### Unset targets in historical recovery
+
+The dataset configuration once represented an unset stacking target as an
+explicit null and elsewhere omitted the field. Those spellings do not affect
+the GA split, Extra Trees ranking or descriptor. During lookup these producers
+try the exact current configuration first, then its equivalent unset spelling.
+The alternate lookup never applies to a named target. Hybrid GA snapshots
+still require the expected source, software, manifest checksums and array
+identities. New writes use the requested spelling and leave older files intact.

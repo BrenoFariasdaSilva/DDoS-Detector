@@ -90,6 +90,11 @@ RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS = (
 # Exact reviewed typing, OOM supervision and notification edits preserve scientific/cache identity.
 # Any further executable AST change falls outside this finite compatibility map.
 TYPING_SOURCE_SEMANTIC_DIGESTS = {
+    # Only split lookup accepts both historical spellings of the unused null stacking target.
+    (
+        'genetic_algorithm.py',
+        'd8fdba8d6056b84a6bf59343519ad9e39e09948a98888d4b19b7aa91bbedc253',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
     # Winner reporting, labeled summary exports and completion sound leave fitness and checkpoints unchanged.
     (
         'genetic_algorithm.py',

@@ -1950,27 +1950,54 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
         source_digest = source_digest or file_digest(csv_path)
         if file_digest(csv_path) != source_digest:
             raise RuntimeError("Source CSV changed during preprocessing")
-        split_id = identity(source_digest, CONFIG["dataset"], test_size, ga_software_identity())
-        cache_file = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_{split_id}.pkl"
+        from utils.oom_artifact import observe_digest, recovery_configs
+        from utils.provenance import record_cache_hit
 
-        if os.path.isfile(cache_file):  # Only use the content-addressed cache
-            verbose_output(
-                f"{BackgroundColors.GREEN}Loading cached preprocessed data from {cache_file}.{Style.RESET_ALL}"
-            )  # Output loading message
-            with open(cache_file, "rb") as f:  # Open cache file
-                return pickle.load(f)  # Load and return cached data
+        observe_digest(Path(csv_path), "input", source_digest)
+
+        # Only the unused, unset stacking target has two historical spellings.
+        # Keep the exact requested configuration first and publish only to that path.
+        def split_paths(software):
+            prefix = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_"
+            return [
+                prefix + identity(source_digest, candidate["dataset"], test_size, software) + ".pkl"
+                for candidate in recovery_configs(CONFIG)
+            ]
+
+        candidates = split_paths(ga_software_identity())
+        cache_file = candidates[0]
+        for candidate in candidates:
+            if os.path.isfile(candidate):
+                verbose_output(
+                    f"{BackgroundColors.GREEN}Loading cached preprocessed data from {candidate}.{Style.RESET_ALL}"
+                )
+                with open(candidate, "rb") as f:
+                    result = pickle.load(f)
+                record_cache_hit()
+                return result
 
         migration, old_software, migration_kind = ga_recovery_source()
         if migration:
-            old_split_id = identity(source_digest, CONFIG["dataset"], test_size, old_software)
-            old_cache = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_{old_split_id}.pkl"
+            old_paths = split_paths(old_software)
             if migration_kind == "hybrid":
                 manifest = read_hybrid_manifest(migration)
                 if manifest["source_sha256"] != source_digest or manifest["software"] != old_software:
                     raise RuntimeError("Hybrid preprocessing identity differs")
-                old_cache = str(verify_snapshot_file(migration, "preprocessed/" + Path(old_cache).name, manifest))
-            elif not os.path.isfile(old_cache):
-                old_cache = str(Path(migration) / "preprocessed" / Path(old_cache).name)
+                names = ["preprocessed/" + Path(path).name for path in old_paths]
+                relative = next((name for name in names if name in manifest["files"]), None)
+                if relative is None:
+                    raise RuntimeError("Hybrid snapshot lacks the requested preprocessing identity")
+                old_cache = str(verify_snapshot_file(migration, relative, manifest))
+            else:
+                old_cache = next(
+                    (
+                        str(path)
+                        for candidate in old_paths
+                        for path in (Path(candidate), Path(migration) / "preprocessed" / Path(candidate).name)
+                        if path.is_file()
+                    ),
+                    "",
+                )
             if os.path.isfile(old_cache):
                 with open(old_cache, "rb") as stream:
                     result = pickle.load(stream)
@@ -1979,6 +2006,7 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
                     if (old_fit, old_run_base) != (manifest["fitness_id"], manifest["run_base"]):
                         raise RuntimeError("Hybrid prepared arrays do not match snapshot identities")
                 cache_preprocessed_data(result, cache_file, csv_path)
+                record_cache_hit()
                 print(f"[GA] Reused exact {migration_kind} preprocessing snapshot: {old_cache}", flush=True)
                 return result
 

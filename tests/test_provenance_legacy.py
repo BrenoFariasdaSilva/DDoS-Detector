@@ -117,3 +117,106 @@ def test_projection_lookup_preserves_raw_source_and_other_evidence():
     with patch.object(descriptor, "restore_projection", return_value=None) as verify:
         assert descriptor._restore_verified_projection(None, dict(record, descriptor_sha256="f" * 64)) is None
         verify.assert_called_once()
+
+
+# Pre-change split names for the tiny CSV below and fixed software identities.
+_GA_SPLITS = {
+    "current": (
+        "a295dfb916fe2afba7d35c4ea4921b3796c19ddaf03347b4dbe848680e202fcc",
+        "ebeea107a1629f935c445b88fb1f049cde690de05f143a53626f8b1f37788f48",
+    ),
+    "historical": (
+        "61e39abf99d9691e9253259824925803eb83118e085f0aeba5642fbaf5e1712a",
+        "f3da0f3c51d65536a5b092a849c64beb0bf4b5fef0816043e94a707e3d99210a",
+    ),
+}
+
+
+@pytest.fixture
+def ga_split(tmp_path, monkeypatch):
+    import numpy as np
+
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["dataset"] = {"min_test_fraction": 0.05, "max_test_fraction": 0.5}
+    config["telegram"]["enabled"] = False
+    monkeypatch.setattr(ga, "CONFIG", config)
+    monkeypatch.setattr(ga, "send_exception_via_telegram", lambda *args: None)
+    monkeypatch.setattr(ga, "ga_software_identity", lambda: "current")
+    source = tmp_path / "data.csv"
+    source.write_bytes(b"a,Label\n1,0\n2,1\n")
+    result = (np.array([[1]]), np.array([[2]]), np.array([0]), np.array([1]), pd.Index(["a"]), 0.125)
+    return ga, source, result
+
+
+@pytest.mark.parametrize("explicit_null", [False, True])
+@pytest.mark.parametrize("kind", [None, "v2", "raw-v3", "hybrid"])
+def test_ga_legacy_split_lookup(ga_split, tmp_path, explicit_null, kind):
+    import pickle
+    import random
+
+    import numpy as np
+
+    ga, source, result = ga_split
+    if explicit_null:
+        ga.CONFIG["dataset"]["target_column"] = None
+    software = "historical" if kind else "current"
+    folder = tmp_path / "preprocessed" if kind else tmp_path
+    folder.mkdir(exist_ok=True)
+    split = folder / f"data_cache_test0.2_{_GA_SPLITS[software][not explicit_null]}.pkl"
+    split.write_bytes(pickle.dumps(result))
+    prepared = ga.ga_sweep_identity(result[:5], source, software)
+    manifest = {
+        "schema": "ga-hybrid-snapshot-v1",
+        "source_sha256": ga.file_digest(source),
+        "software": software,
+        "fitness_id": prepared[0],
+        "run_base": prepared[1],
+        "files": {f"preprocessed/{split.name}": ga.file_digest(split)},
+    }
+    receipt = tmp_path / "recovery.json"
+    receipt.write_text(json.dumps(manifest))
+    destination = tmp_path / f"data_cache_test0.2_{_GA_SPLITS['current'][explicit_null]}.pkl"
+    rng = random.getstate(), pickle.dumps(np.random.get_state())
+    with (
+        patch.object(ga, "ga_recovery_source", return_value=(tmp_path, software, kind)) as migration,
+        patch.object(ga, "cache_preprocessed_data") as publish,
+        patch.object(provenance, "enabled", return_value=True),
+        patch.object(provenance, "record_digest") as observe,
+        patch.object(provenance, "record_cache_hit") as hit,
+        patch.object(ga, "train_test_split", side_effect=AssertionError("recomputed")),
+    ):
+        restored = ga.split_dataset(None, str(source))
+        hit.assert_called_once()
+        observe.assert_called_once_with("input", ga.file_digest(source), size=source.stat().st_size)
+        assert ga.ga_sweep_identity(restored[:5], source, software) == prepared
+        assert rng == (random.getstate(), pickle.dumps(np.random.get_state()))
+        assert ga.file_digest(split) == manifest["files"][f"preprocessed/{split.name}"]
+        if kind:
+            publish.assert_called_once()
+            assert publish.call_args.args[1] == str(destination)
+        else:
+            migration.assert_not_called()
+            publish.assert_not_called()
+            destination.write_bytes(pickle.dumps((*result[:5], 123.0)))
+            assert ga.split_dataset(None, str(source))[-1] == 123.0
+        if kind == "hybrid":
+            publish.reset_mock()
+            hit.reset_mock()
+            receipt.write_text(json.dumps(dict(manifest, fitness_id="wrong")))
+            with pytest.raises(RuntimeError, match="prepared arrays"):
+                ga.split_dataset(None, str(source))
+            receipt.write_text(json.dumps(manifest))
+            ga.CONFIG["dataset"]["target_column"] = "real_target"
+            with pytest.raises(RuntimeError, match="lacks the requested"):
+                ga.split_dataset(None, str(source))
+            if explicit_null:
+                ga.CONFIG["dataset"]["target_column"] = None
+            else:
+                del ga.CONFIG["dataset"]["target_column"]
+            split.write_bytes(b"corrupted")
+            with pytest.raises(RuntimeError, match="checksum"):
+                ga.split_dataset(None, str(source))
+            publish.assert_not_called()
+            hit.assert_not_called()
