@@ -102,3 +102,32 @@ def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
             with capsys.disabled():
                 print("Clean Linux demo", json.dumps(report, sort_keys=True))
     assert not list(parent.iterdir())
+
+    # Exercise the public Make interface from a retained clean environment, then
+    # remove this test's private installation and both generations of evidence.
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(dir=parent) as scratch:
+        bootstrap = subprocess.run(
+            ["make", "demo-bootstrap", f"PYTHON_CMD={sys.executable}", f'ARGS=--demo-parent "{scratch}"'],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        interpreter = Path(json.loads(bootstrap.stdout.splitlines()[-1])["environment"]) / "bin/python"
+        for fits in (1, 0):
+            run = subprocess.run(
+                ["make", "demo", f"PYTHON_CMD={interpreter}"],
+                cwd=root,
+                env={**os.environ, "HOME": scratch, "PYTHONPATH": "", "ARGS": ""},
+                text=True,
+                capture_output=True,
+            )
+            assert run.returncode == 0, run.stderr[-1800:]
+            result = json.loads(run.stdout.splitlines()[-1])
+            assert result["fits"] == fits and result["pending"] == 0
+            assert result["weighted_f1"] == 0.75 and Path(result["manifest"]).is_file()
+            with capsys.disabled():
+                print("Linux CPU control", fits, "fits, zero pending, weighted F1", result["weighted_f1"])
+    assert not list(parent.iterdir())
