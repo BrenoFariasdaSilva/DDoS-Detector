@@ -22,6 +22,7 @@ from .readers import Artifact
 from .reporting import SCHEMA, destinations, publish
 from .resources.monitor import disk, measure, published, stage, start_attempt
 from .runner import combine, inputs, process
+from .storage import CURRENT, workspace
 
 
 class Changed(OSError):
@@ -129,11 +130,16 @@ def _refresh(options: Namespace) -> list[Record]:
             if _stamp(options) != before:
                 raise Changed("Source inventory changed during refresh")
 
+    store = CURRENT.get()
+    if store is not None:
+        store.scan_only = True
     dependencies = {}
     for dataset, artifacts in runner.sources(options):
         dependencies[dataset] = _signature(artifacts)
         del artifacts
     verify()
+    if store is not None:
+        store.scan_only = False
     if not dependencies:
         return []
     roots = destinations(list(dependencies), options)
@@ -259,7 +265,9 @@ def refresh(options: Namespace) -> list[Record]:
 
 def _retry(options: Namespace) -> list[Record]:
     try:
-        return _refresh(options)
+        with workspace(options):
+            return _refresh(options)
     except (Changed, FileNotFoundError, BadZipFile):
         _note(options, "Retrying source inventory once")
-        return _refresh(options)
+        with workspace(options):
+            return _refresh(options)
