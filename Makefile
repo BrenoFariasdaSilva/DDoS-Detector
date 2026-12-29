@@ -1,3 +1,11 @@
+# Freeze literal arguments before GNU Make exports them to the first shell probe.
+# Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
+ABLATION_TARGETS := ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+ifneq ($(filter $(ABLATION_TARGETS) ablation-test,$(MAKECMDGOALS)),)
+override ARGS := $(value ARGS)
+export ARGS
+endif
+
 # Variables
 VENV := venv
 ifeq ($(OS),Windows_NT)
@@ -442,12 +450,6 @@ zenodo-publish: ARGS :=
 zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
-# Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
-ifneq ($(filter $(ABLATION_TARGETS) ablation-test,$(MAKECMDGOALS)),)
-override ARGS := $(value ARGS)
-export ARGS
-endif
 ablation-benchmark: ABLATION_FLAG := --benchmark
 ablation: ABLATION_FLAG :=
 ablation-cleanup: ABLATION_FLAG := --cleanup
