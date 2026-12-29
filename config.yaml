@@ -22,6 +22,12 @@
 # ================================================================================
 
 
+# Isolated recovery exercise. Each invocation uses a new private directory.
+demo_recovery:
+  output: ~/.local/state/ddos-detector/recovery-demo # --recovery-output outside the checkout
+  first_profile: tiny # --first-profile tiny or small
+  worker_seconds: 60 # --worker-seconds cooperative deadline from 5 to 120 seconds
+
 # Results-only replay. Paths are relative to the working directory.
 demo_analysis:
   manifest: null # --results-manifest defaults to the bundled synthetic control

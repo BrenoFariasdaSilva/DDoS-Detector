@@ -320,6 +320,8 @@ With that environment active, run [`make demo`](docs/demo-install.md#run-the-cpu
 twice to verify a synthetic CPU classification and replay with zero additional fits.
 Use [`make demo-analysis`](docs/demo-install.md#replay-verified-results) to verify
 a saved synthetic comparison without training.
+Run [`make demo-recovery`](docs/demo-install.md#demonstrate-checkpoint-recovery)
+to compare a managed restart with uninterrupted work and deliberate cancellation.
 
 1. Install the project dependencies with the following command:
 

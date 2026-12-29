@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "9ccd8334b3443df8429e9b26b20d44ffd8f94d6c"
+      "revision": "faeb996f44426f98d92c2c9ec0ebd1944ea63426"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 467,
-          "end_line": 469
+          "line": 471,
+          "end_line": 473
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 471,
-          "end_line": 490
+          "line": 475,
+          "end_line": 494
         },
         {
           "path": "ablation.py",
@@ -861,8 +861,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 306,
-          "end_line": 310
+          "line": 309,
+          "end_line": 313
         },
         {
           "path": "Scripts/demo_setup.py",
@@ -885,8 +885,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 303,
-          "end_line": 304
+          "line": 306,
+          "end_line": 307
         },
         {
           "path": "utils/demo_control.py",
@@ -909,8 +909,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 299,
-          "end_line": 301
+          "line": 303,
+          "end_line": 304
         },
         {
           "path": "utils/demo_results.py",
@@ -921,6 +921,30 @@
           "path": "demo_analysis.py",
           "line": 193,
           "end_line": 243
+        }
+      ]
+    },
+    {
+      "id": "exercise",
+      "type": "backend",
+      "label": "Controlled recovery",
+      "sublabel": "Compare restart and cancellation",
+      "detail": "Run make demo-recovery in disposable directories. Compare an uninterrupted pair of CPU profiles with a managed restart and a deliberate cancellation. Check stable IDs, cache hashes, fit counts and optional manifests before reporting completed and pending work.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 300,
+          "end_line": 301
+        },
+        {
+          "path": "demo_recovery.py",
+          "line": 164,
+          "end_line": 270
+        },
+        {
+          "path": "utils/demo_recovery.py",
+          "line": 57,
+          "end_line": 97
         }
       ]
     }
@@ -2109,7 +2133,7 @@
         {
           "path": "utils/configuration.py",
           "line": 21,
-          "end_line": 33
+          "end_line": 30
         },
         {
           "path": "Scripts/demo_lock.py",
@@ -2163,6 +2187,30 @@
           "path": "utils/ablation/runner.py",
           "line": 86,
           "end_line": 123
+        }
+      ]
+    },
+    {
+      "from": "exercise",
+      "to": "cpucontrol",
+      "label": "Resume verified profiles",
+      "variant": "dashed",
+      "detail": "After the first durable checkpoint, simulate a memory failure in an owned worker. The supervisor checks the saved receipt before retrying. Cancellation after worker exit prevents a second launch.",
+      "citations": [
+        {
+          "path": "demo_recovery.py",
+          "line": 73,
+          "end_line": 161
+        },
+        {
+          "path": "utils/demo_recovery.py",
+          "line": 98,
+          "end_line": 161
+        },
+        {
+          "path": "utils/oom_supervisor.py",
+          "line": 645,
+          "end_line": 701
         }
       ]
     }
