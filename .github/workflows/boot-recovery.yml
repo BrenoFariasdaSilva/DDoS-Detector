@@ -13,6 +13,8 @@ on:
       - 'utils/descriptor_*.py'
       - 'tests/test_descriptor_*.py'
       - 'utils/boot_*.py'
+      - 'utils/detached.py'
+      - 'tests/test_detached_launch.py'
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
       - 'tests/test_quality_targets.py'
@@ -51,6 +53,8 @@ on:
       - 'utils/descriptor_*.py'
       - 'tests/test_descriptor_*.py'
       - 'utils/boot_*.py'
+      - 'utils/detached.py'
+      - 'tests/test_detached_launch.py'
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
       - 'tests/test_quality_targets.py'
@@ -101,9 +105,12 @@ jobs:
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py
+          utils/detached.py tests/test_detached_launch.py
           utils/service_setup.py tests/test_service_setup.py tests/test_quality_targets.py
           utils/telegram_*.py tests/test_telegram_*.py
           tests/test_boot_*.py tests/test_oom_*.py tests/test_recovery_*.py
+      - name: Verify detached sessions and terminal disconnection
+        run: python -m pytest -ra -s -W error tests/test_detached_launch.py tests/test_boot_detach.py
       - name: Exercise Linux lifecycle without provisioning account services
         run: >-
           python -m pytest -ra -W error tests/test_boot_policy.py tests/test_boot_recovery.py

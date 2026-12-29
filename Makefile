@@ -37,7 +37,7 @@ LOG_DIR := ./Logs
 LOG_FILE :=
 
 # Ensure logs directory exists (cross-platform)
-ENSURE_LOG_DIR := @mkdir -p $(LOG_DIR) 2>/dev/null || $(PYTHON_CMD) -c "import os; os.makedirs('$(LOG_DIR)', exist_ok=True)"
+ENSURE_LOG_DIR := @mkdir -p "$(LOG_DIR)" 2>/dev/null || $(PYTHON_CMD) -c "import os; os.makedirs('$(LOG_DIR)', exist_ok=True)"
 
 # Run-and-log function
 # On Windows: simply runs the Python script normally
@@ -68,12 +68,7 @@ else \
 	else \
 		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$1" .py).log"; \
 	fi; \
-	PYTHONUNBUFFERED=1 nohup "$(PYTHON)" -m utils.service_setup run-experiment "$$@" </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1 & \
-	ACTIVE_PID=$$!; \
-	sleep 2; \
-	if ! kill -0 "$$ACTIVE_PID" 2>/dev/null; then \
-		wait "$$ACTIVE_PID" || exit $$?; \
-	fi; \
+	PYTHONUNBUFFERED=1 "$(PYTHON)" -m utils.detached launch "$$ACTIVE_LOG_FILE" "$$@" || exit $$?; \
 	echo "Detached process launched | Log: $$ACTIVE_LOG_FILE"; \
 fi
 endif
