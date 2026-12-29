@@ -45,6 +45,7 @@ def compare(
             groups[key][site].append(dict(reference=ref, candidate=alt, run=edge["run"], delta=delta))
             metadata[key, site] = (a.original, b.original, reason, left.get("evaluation_population"))
     shared = []
+    coverage: dict[tuple, Record] = {}
     for design, by_site in groups.items():
         _, _, status, factor, before, after, grade, metric = design
         eligible = len(by_site) > 1 and status != "excluded"
@@ -52,13 +53,13 @@ def compare(
             original, variant, reason, population = metadata[design, site]
             if len(by_site) == 1 and status != "excluded":
                 reason = "no other dataset with compatible endpoints, metric and grade"
-            diagnostics[site].append(
-                dict(
+            support = (site, design[:-1], len(pairs), tuple(sorted(by_site)), reason)
+            if support not in coverage:
+                coverage[support] = dict(
                     dataset=site,
-                    design=token(design),
+                    metric_designs={},
                     compatibility=status,
                     grade=grade,
-                    metric=metric,
                     factor=factor,
                     before=before,
                     after=after,
@@ -74,7 +75,8 @@ def compare(
                         else "not eligible for exact validation inference"
                     ),
                 )
-            )
+                diagnostics[site].append(coverage[support])
+            coverage[support]["metric_designs"][metric] = token(design)
         if eligible:
             shared.append(
                 dict(

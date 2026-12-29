@@ -159,6 +159,7 @@ def test_descriptive_isolation_and_subsets(sites):
     assert all(r["compatibility"] == "exact" and r["shared"] for r in _table())
     assert ablation.main([*ARGS, "--cross-dataset-compatibility", "descriptive"]) == 0
     (row,) = _table("Cross_Dataset_Summary")
+    assert all(r["metric_designs"] == {"accuracy": row["design"]} for r in _table())
     assert row["compatibility"] == "descriptive" and row["grade"] == "A"
     assert not _table("Cross_Dataset_Inference")
     assert ablation.main([*ARGS, "--no-combined-report"]) == 0

@@ -181,6 +181,8 @@ harmonized results never enter the exact independent-source test family.
 Read `CD18_Compatibility` in the combined report or individual subsets.
 Each row identifies the matched control and intervention terms, observed
 pair count, other datasets lacking that design, eligibility and reason.
+Metrics with the same support counts and participating sites share a row.
+Use `metric_designs` to resolve each metric to its own comparison ID.
 A site with no usable component pairs receives an explicit diagnostic.
 Absence from this table does not prove an experiment was planned.
 Disable this coverage study with `--no-coverage-compatibility` or
