@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "b11dafbbedc53e4109e0d22e674bf5fb2a746457"
+      "revision": "79a23e3878c5fad8a91c454a378e2bca15e2d2fa"
     }
   },
   "layout": {
@@ -122,37 +122,49 @@
       "id": "wgan",
       "type": "backend",
       "label": "WGAN-GP CLI",
-      "sublabel": "Independent · optional producer",
+      "sublabel": "Optional · training input only",
       "sources": [
         {
           "path": "wgangp.py",
-          "line": 12808,
-          "end_line": 12834
+          "line": 6410,
+          "end_line": 6437
         },
         {
           "path": "wgangp.py",
-          "line": 13984,
-          "end_line": 14010
+          "line": 5005,
+          "end_line": 5033
+        },
+        {
+          "path": "wgangp.py",
+          "line": 14023,
+          "end_line": 14049
         }
-      ]
+      ],
+      "detail": "Supply a training partition. The generator records the population it fits. On resume, both checkpoints must still match the inspected pair. Unknown history stays unknown."
     },
     {
       "id": "synthetic",
       "type": "database",
       "label": "Synthetic samples",
-      "sublabel": "Data_Augmentation/Samples",
+      "sublabel": "Samples · quality and lineage",
       "sources": [
         {
           "path": "wgangp.py",
-          "line": 12845,
-          "end_line": 12865
+          "line": 11776,
+          "end_line": 11808
         },
         {
-          "path": "stacking.py",
-          "line": 2861,
-          "end_line": 2871
+          "path": "utils/wgangp_publication.py",
+          "line": 99,
+          "end_line": 131
+        },
+        {
+          "path": "utils/synthetic_integrity.py",
+          "line": 120,
+          "end_line": 147
         }
-      ]
+      ],
+      "detail": "Publish the sample CSV last. Bind its digest, class counts and generator identity to the quality report. Recover interrupted replacements before reuse."
     },
     {
       "id": "runner",
@@ -253,18 +265,23 @@
       "id": "augment",
       "type": "backend",
       "label": "Training augmentation",
-      "sublabel": "Conditional ratio experiments",
-      "detail": "Only when test_data_augmentation is enabled and synthetic input exists. Synthetic rows join training after the original split and preprocessing fit; original held-out test data remains the evaluation target.",
+      "sublabel": "Check sources before training",
+      "detail": "Compare generator inputs with the original split. Check selected samples against held-out predictors. Distinguish natural duplicates from new overlap. Strict mode rejects unverifiable history.",
       "sources": [
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1230,
-          "end_line": 1243
+          "path": "utils/stacking/synthetic_lineage.py",
+          "line": 276,
+          "end_line": 310
+        },
+        {
+          "path": "utils/stacking/synthetic_lineage.py",
+          "line": 68,
+          "end_line": 86
         },
         {
           "path": "utils/stacking/dataset_training_data.py",
-          "line": 95,
-          "end_line": 106
+          "line": 207,
+          "end_line": 214
         }
       ]
     },
@@ -277,7 +294,7 @@
         {
           "path": "utils/stacking/grid_planning.py",
           "line": 98,
-          "end_line": 107
+          "end_line": 110
         },
         {
           "path": "utils/stacking/fold_preprocessing.py",
@@ -343,13 +360,13 @@
       "sources": [
         {
           "path": "utils/stacking/cache_storage.py",
-          "line": 626,
-          "end_line": 655
+          "line": 628,
+          "end_line": 657
         },
         {
           "path": "utils/stacking/cache_storage.py",
-          "line": 796,
-          "end_line": 819
+          "line": 801,
+          "end_line": 824
         },
         {
           "path": "utils/stacking/model_artifacts.py",
@@ -372,13 +389,13 @@
         },
         {
           "path": "utils/stacking/run_scheduler.py",
-          "line": 900,
-          "end_line": 958
+          "line": 914,
+          "end_line": 972
         },
         {
           "path": "utils/stacking/run_scheduler.py",
-          "line": 984,
-          "end_line": 999
+          "line": 998,
+          "end_line": 1013
         }
       ]
     },
@@ -772,18 +789,18 @@
       "sources": [
         {
           "path": "utils/provenance.py",
-          "line": 170,
-          "end_line": 198
+          "line": 172,
+          "end_line": 200
         },
         {
           "path": "utils/provenance.py",
-          "line": 225,
-          "end_line": 237
+          "line": 227,
+          "end_line": 239
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 129,
-          "end_line": 156
+          "line": 130,
+          "end_line": 157
         }
       ]
     },
@@ -806,8 +823,8 @@
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 311,
-          "end_line": 338
+          "line": 366,
+          "end_line": 393
         }
       ]
     }
@@ -891,8 +908,8 @@
         },
         {
           "path": "utils/stacking/worker_lifecycle.py",
-          "line": 574,
-          "end_line": 581
+          "line": 588,
+          "end_line": 595
         },
         {
           "path": "utils/stacking/runtime_recovery.py",
@@ -1043,15 +1060,16 @@
       "citations": [
         {
           "path": "wgangp.py",
-          "line": 12831,
-          "end_line": 12834
+          "line": 11709,
+          "end_line": 11727
         },
         {
           "path": "wgangp.py",
-          "line": 12845,
-          "end_line": 12865
+          "line": 11794,
+          "end_line": 11808
         }
-      ]
+      ],
+      "detail": "Recheck training and adaptive validation inputs before publishing. Mandatory checks run even when optional capture is off."
     },
     {
       "from": "synthetic",
@@ -1060,11 +1078,22 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "stacking.py",
-          "line": 2861,
-          "end_line": 2871
+          "path": "utils/synthetic_integrity.py",
+          "line": 82,
+          "end_line": 112
+        },
+        {
+          "path": "utils/synthetic_integrity.py",
+          "line": 148,
+          "end_line": 177
+        },
+        {
+          "path": "utils/stacking/synthetic_cache.py",
+          "line": 122,
+          "end_line": 149
         }
-      ]
+      ],
+      "detail": "Validate class allocation, schema and values. Verify the evidence again before admitting cached results."
     },
     {
       "from": "plan",
@@ -1073,16 +1102,22 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1230,
-          "end_line": 1243
+          "path": "utils/stacking/separate_orchestration.py",
+          "line": 780,
+          "end_line": 804
         },
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1287,
-          "end_line": 1300
+          "path": "utils/stacking/combined_grid_execution.py",
+          "line": 121,
+          "end_line": 141
+        },
+        {
+          "path": "utils/stacking/worker_lifecycle.py",
+          "line": 1195,
+          "end_line": 1213
         }
-      ]
+      ],
+      "detail": "Check separate and combined inputs and pass validated identities to workers only when augmentation needs them."
     },
     {
       "from": "preprocess",
@@ -1092,9 +1127,15 @@
         {
           "path": "utils/stacking/dataset_training_data.py",
           "line": 69,
-          "end_line": 106
+          "end_line": 102
+        },
+        {
+          "path": "utils/stacking/synthetic_lineage.py",
+          "line": 138,
+          "end_line": 170
         }
-      ]
+      ],
+      "detail": "Fit preprocessing on original training data. Audit projected generator rows against the destination split before adding samples."
     },
     {
       "from": "augment",
@@ -1104,10 +1145,21 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_training_data.py",
-          "line": 97,
-          "end_line": 106
+          "line": 200,
+          "end_line": 216
+        },
+        {
+          "path": "utils/stacking/grid_planning.py",
+          "line": 98,
+          "end_line": 108
+        },
+        {
+          "path": "utils/stacking/synthetic_lineage.py",
+          "line": 21,
+          "end_line": 36
         }
-      ]
+      ],
+      "detail": "Only training receives samples. A fixed generator cannot establish independence across inner ensemble folds. Strict mode rejects that combination."
     },
     {
       "from": "train",
@@ -1146,8 +1198,8 @@
       "citations": [
         {
           "path": "utils/stacking/cache_storage.py",
-          "line": 626,
-          "end_line": 655
+          "line": 628,
+          "end_line": 657
         }
       ]
     },
@@ -1158,18 +1210,18 @@
       "citations": [
         {
           "path": "utils/stacking/cache_recovery.py",
-          "line": 503,
-          "end_line": 521
+          "line": 506,
+          "end_line": 524
         },
         {
           "path": "utils/stacking/cache_identity.py",
-          "line": 265,
-          "end_line": 290
+          "line": 267,
+          "end_line": 296
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 672,
-          "end_line": 697
+          "line": 677,
+          "end_line": 702
         }
       ],
       "detail": "Forecasts check saved predictor order and width. New selection receipts that require the live split remain unresolved in a results-only forecast. Historical rows stay available."
@@ -1251,13 +1303,13 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 613,
-          "end_line": 642
+          "line": 618,
+          "end_line": 647
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 780,
-          "end_line": 797
+          "line": 785,
+          "end_line": 802
         }
       ],
       "detail": "For elapsed-time scheduling with reusable combined splits, check the head and up to eight later slots. Only independent CPU fits qualify. Stop at PCA, LSTM or an ensemble group. Each phase still requires admission."
@@ -1452,13 +1504,13 @@
         },
         {
           "path": "utils/boot_context.py",
-          "line": 879,
-          "end_line": 899
+          "line": 888,
+          "end_line": 908
         },
         {
           "path": "utils/boot_context.py",
-          "line": 654,
-          "end_line": 729
+          "line": 663,
+          "end_line": 738
         }
       ],
       "detail": "Recovery records missing roots and fingerprints available CSVs using the same exclusions as discovery. Changes to source files or the appearance of an absent root block replay."
@@ -1740,8 +1792,8 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 888,
-          "end_line": 897
+          "line": 893,
+          "end_line": 902
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
@@ -1788,8 +1840,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 370,
-          "end_line": 396
+          "line": 461,
+          "end_line": 487
         }
       ]
     },
@@ -1812,8 +1864,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 346,
-          "end_line": 367
+          "line": 437,
+          "end_line": 458
         }
       ]
     },
@@ -1831,8 +1883,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 264,
-          "end_line": 281
+          "line": 266,
+          "end_line": 283
         }
       ]
     },
@@ -1855,8 +1907,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 314,
-          "end_line": 334
+          "line": 316,
+          "end_line": 425
         }
       ]
     },
@@ -1869,18 +1921,18 @@
       "citations": [
         {
           "path": "utils/provenance_store.py",
-          "line": 159,
-          "end_line": 182
+          "line": 160,
+          "end_line": 183
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 259,
-          "end_line": 289
+          "line": 314,
+          "end_line": 344
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 311,
-          "end_line": 338
+          "line": 366,
+          "end_line": 393
         }
       ]
     },
