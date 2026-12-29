@@ -178,6 +178,8 @@ def test_make_yaml_and_cli(tmp_path, monkeypatch, capsys):
     assert options.publication_inventory == a and options.local_inventory == b
     assert "inventory" not in options.config
     args = '--config settings.yaml --local-inventory "one file.json" --publication-inventory "two ; files.json"'
+    # The isolated working directory contains only the supplied manifests and configuration.
+    monkeypatch.setenv("PYTHONPATH", str(root))
     proc = subprocess.run(
         [
             "make",
