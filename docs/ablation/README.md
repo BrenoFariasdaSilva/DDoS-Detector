@@ -445,7 +445,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-ordered effect partitions in `partitions.py` on
+refresh dependencies in `dependencies.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Select intermediate storage
@@ -512,6 +512,44 @@ observed space. If diagnostics require retention, explicitly use
 sensitive experimental measurements. Protect it and remove it after
 investigation. A forced process termination can leave private scratch
 files. A retry always creates a new directory.
+
+## Reuse verified results
+
+Run `make ablation ARGS="--verbose"` to see refresh decisions. Use
+`make ablation ARGS="--force"` for a fresh calculation from saved results.
+Each new manifest records seven hashes under `refresh.fingerprints`.
+
+| Domain | Consequence of a change |
+| --- | --- |
+| Source | Rebuild affected local studies and dependent shared analyses |
+| Scientific | Rebuild changed matches or recalculate statistics on eligible matches |
+| Cross-dataset | Recalculate shared designs and dependent summaries |
+| Reporting | Republish the requested tables, formats and figures |
+| Execution | Keep verified scientific reports across worker, strategy and budget changes |
+| Maintenance | Keep verified reports when retention settings change |
+| Telemetry | Keep verified reports and record the new monitored execution when enabled |
+
+The manifest describes the execution that created the snapshot. A verified
+hit leaves that immutable record intact. The selected source signatures,
+implementation and library versions, settings, generation and output checksums
+must agree. Code changes invalidate prior calculations conservatively.
+
+When only formats or plots change, complete verified JSON tables can feed
+the new exports directly. The writer replaces combined references with
+the new individual snapshot identifiers. For a changed selection, the reader
+normalizes saved inputs again for context and checks identities before
+reusing unchanged local comparisons. It recalculates dependent shared
+estimates and the complete hypothesis family. The `refresh.local_evidence`
+and `refresh.reuse` maps use hashed dataset identifiers. Older snapshots,
+missing intermediate tables, CSV-only publications or capacity constraints
+can require recomputation. Inspect verbose output for the reason.
+
+Disk-backed readers adjust future batch sizes using available process
+headroom when RSS is measurable. The reader checks serialized group sizes
+separately. Replay falls back to recalculation when the required JSON
+exceeds a quarter of the configured soft target in disk-backed modes.
+Automatic strategy selection remains on the compatibility baseline pending
+the repeated equivalence and performance checks.
 
 ## Measure resource use
 
