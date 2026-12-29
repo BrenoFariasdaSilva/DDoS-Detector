@@ -10,6 +10,7 @@ from filelock import FileLock, Timeout
 import ablation
 from utils.ablation.snapshots.commands import leases
 from utils.ablation.snapshots.inventory import inventory
+from utils.ablation.snapshots.layout import resolve
 
 
 @pytest.fixture
@@ -38,7 +39,7 @@ def test_storage_and_leases(reports: list[Path]) -> None:
             FileLock(str(reports[0] / ".refresh.lock")).acquire(timeout=0)
     assert ablation.main(["--storage"]) == 0
     for row in rows:
-        files = list((row.root / "snapshots" / row.version).iterdir())
+        files = list(row.folder.iterdir())
         assert row.size_bytes == sum(file.stat().st_size for file in files)
         assert row.file_count == len(files)
         folder = row.root / "maintenance"
@@ -54,7 +55,7 @@ def test_invalid_dependency(reports: list[Path]) -> None:
     clone = single.parent / "copy"
     shutil.copytree(single, clone)
     assert all(row.errors for row in inventory([single, clone]))
-    export = next((other / "snapshots").glob("*/Observations.json"))
+    export = inventory([other])[0].folder / "Observations.json"
     export.write_bytes(b"[]")
     rows = inventory(reports)
     assert rows[1].errors and rows[2].errors
@@ -66,7 +67,7 @@ def test_invalid_dependency(reports: list[Path]) -> None:
 def test_unsafe_references(reports: list[Path]) -> None:
     """Reject pointer traversal and symlinked exports without following either."""
     root = reports[0]
-    export = next((root / "snapshots").glob("*/Observations.json"))
+    export = inventory([root])[0].folder / "Observations.json"
     export.unlink()
     export.symlink_to((root / "current.json").absolute())
     assert ablation.main(["--verify"]) == 2
@@ -99,7 +100,7 @@ def test_self_reference(reports: list[Path]) -> None:
     root = reports[-1]
     pointer = root / "current.json"
     record = json.loads(pointer.read_bytes())
-    path = root / "snapshots" / record["snapshot"] / "manifest.json"
+    path = resolve(root, record) / "manifest.json"
     manifest = json.loads(path.read_bytes())
     manifest["datasets"][0]["publication"] = record
     path.write_text(json.dumps(manifest))
@@ -135,10 +136,66 @@ def test_manifest_only_and_malformed_table(reports: list[Path]) -> None:
     root = reports[0]
     pointer = root / "current.json"
     record = json.loads(pointer.read_bytes())
-    path = root / "snapshots" / record["snapshot"] / "manifest.json"
+    path = resolve(root, record) / "manifest.json"
     manifest = json.loads(path.read_bytes())
     assert manifest["files"] == {}
     manifest["tables"]["Datasets"] = None
     path.write_text(json.dumps(manifest))
     pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
     assert ablation.main(["--verify"]) == 2
+
+
+def test_repeated_identity(reports: list[Path]) -> None:
+    """Resolve exact references while refusing ambiguous hash-only maintenance."""
+    from datetime import UTC, datetime
+
+    from utils.ablation.snapshots.layout import publication
+
+    first = reports[0]
+    original = inventory([first])[0]
+    copy, instant = publication(first, original.version, datetime(2000, 2, 29, tzinfo=UTC))
+    shutil.copytree(original.folder, copy)
+    path = copy / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    path.write_text(json.dumps(dict(manifest, published_at=instant)))
+    rows = inventory(reports)
+    assert all(not row.errors for row in rows)
+    assert [row.folder for row in rows if row.current and row.root == first] == [original.folder]
+    assert [row.folder for row in rows if row.referenced and row.root == first] == [original.folder]
+    assert ablation.main(["--pin", "--snapshot-id", original.version]) == 2
+    assert ablation.main(["--cleanup"]) == 2
+    assert original.folder.is_dir() and copy.is_dir()
+
+
+def test_misdirected_dependency(reports: list[Path]) -> None:
+    """Never resolve a wrong locator through an otherwise valid identity and digest."""
+    from utils.stacking.statistics_identity import token
+
+    joint = reports[-1]
+    pointer = joint / "current.json"
+    record = json.loads(pointer.read_bytes())
+    path = resolve(joint, record) / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    ref = manifest["datasets"][0]["publication"]
+    ref["locator"]["directory"] = "2000-02-29-00h-00m-00s-" + ref["snapshot"]
+    path.write_text(json.dumps(manifest))
+    pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
+    assert inventory(reports)[-1].errors
+    assert ablation.main(["--cleanup"]) == 2
+
+
+def test_missing_current_is_not_skipped(reports: list[Path]) -> None:
+    """Independent valid publications cannot hide an orphaned generation."""
+    from Dashboards.research.ablation_source import discover_reports, load_report
+
+    root = Path("Datasets").resolve()
+    first, _, joint = reports
+    (joint / "current.json").unlink()
+    unrelated = root / "unused/ablation" / ("b" * 32)
+    unrelated.mkdir(parents=True)
+    assert ablation.main(["--verify"]) == 2
+    found = discover_reports(root, "All datasets")
+    assert set(found) == {r.resolve().relative_to(root).as_posix() for r in reports}
+    with pytest.raises((OSError, ValueError)):
+        load_report(root, "ablation")
+    assert load_report(root, first.resolve().relative_to(root).as_posix()).version

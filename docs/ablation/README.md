@@ -89,7 +89,7 @@ make ablation-cleanup-dry-run
 ```
 
 1. Resolve `current.json` under each dataset's `ablation/` folder. Open
-   `snapshots/<snapshot>/Summary.md` and check coverage before effects.
+   `<locator.directory>/Summary.md` for a new report and check coverage before effects.
 2. In the compact combined publication, follow `Datasets.json` to the
    exact local generations. Inspect `CD18_Compatibility` and
    `Scientific_Eligibility` when shared estimates are absent. The combined
@@ -714,8 +714,38 @@ Its values describe that fixture only.
 
 ## Inspect evidence
 
-Open `ablation/current.json` inside a selected dataset. Its snapshot ID
-selects `ablation/snapshots/<id>/manifest.json`. A custom output parent
+Read `ablation/current.json` inside the selected dataset. New publications use
+`ablation/YYYY-MM-DD-HHh-MMm-SSs-{hash}/`. For example, a publication
+at 10:20:08 UTC on 29 December 2026 could contain
+
+```text
+ablation/
+  current.json
+  2026-12-29-10h-20m-08s-0d8f2e6c54ee4f57a6ca1f423ff9eab2/
+    manifest.json
+    Summary.md
+```
+
+Use the relative leaf in `locator.directory` (locator version 1). The suffix
+is the original `snapshot` identifier, 32 lowercase hexadecimal digits from
+UUID4. The manifest records the same UTC second in `published_at`, for
+example `2026-12-29T10:20:08+00:00`. The pointer's SHA-256 `digest` covers
+the manifest including this timestamp. The timestamp does not enter the
+scientific cache key. The pointer determines the current generation even
+when the clock moves backwards. Concurrent writers hold the refresh locks
+through promotion. Distinct IDs may share a second. A collision leaves the
+current pointer unchanged.
+
+For a pointer without a locator, look for a single verified
+`snapshots/<snapshot>/` or `<snapshot>/` under the same root. An unchanged
+incremental run keeps that location. No migration is required. Run
+`make ablation-verify` before using historical reports. A missing, ambiguous
+or redirected location cannot supply verified evidence. Maintenance stops
+when repeated IDs would make a pin or cleanup decision ambiguous. Use each
+combined reference's own locator and digest to open the original individual
+report, even if its current pointer has advanced.
+
+A custom output parent
 uses `Reports/ablation/datasets/<dataset-hash>/` for individual pointers.
 ZIP reports use the same structure under the configured root by default.
 When enabled, the joint pointer lives directly under the output parent's

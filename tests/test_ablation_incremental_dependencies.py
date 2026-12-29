@@ -37,7 +37,7 @@ def sites(tmp_path, monkeypatch):
 def _current(site=""):
     root = Path("Datasets") / site / "ablation"
     pointer = json.loads((root / "current.json").read_bytes())
-    return root / "snapshots" / pointer["snapshot"]
+    return root / pointer["locator"]["directory"]
 
 
 def _tables():
@@ -136,7 +136,7 @@ def test_format_replay(sites, monkeypatch):
         assert ablation.main(args) == 0
     assert prior != _current() and not (_current() / "Summary.tex").exists()
     for row in json.loads((_current() / "Datasets.json").read_bytes()):
-        assert row["publication"]["snapshot"] == _current(Path(row["dataset"]).name).name
+        assert row["publication"]["locator"]["directory"] == _current(Path(row["dataset"]).name).name
     expected = _tables()
     assert ablation.main([*args, "--force"]) == 0 and _tables() == expected
 

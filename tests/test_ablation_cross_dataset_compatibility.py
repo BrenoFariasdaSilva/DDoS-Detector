@@ -78,8 +78,8 @@ def sites(tmp_path, monkeypatch):
 
 
 def _table(name=COVERAGE, root=Path("Datasets/ablation")):
-    version = json.loads((root / "current.json").read_bytes())["snapshot"]
-    return json.loads((root / "snapshots" / version / (name + ".json")).read_bytes())
+    directory = json.loads((root / "current.json").read_bytes())["locator"]["directory"]
+    return json.loads((root / directory / (name + ".json")).read_bytes())
 
 
 def _mapping(rows):

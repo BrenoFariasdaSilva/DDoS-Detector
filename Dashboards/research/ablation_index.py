@@ -131,12 +131,12 @@ class ReportIndex:
 
     def __init__(self, snapshot: Snapshot, table: str):
         self.snapshot = snapshot
-        self.key = (str(snapshot.root), snapshot.folder, snapshot.version, table)
+        self.key = (str(snapshot.root), snapshot.directory, table)
         spec = snapshot.manifest["tables"][table]
         files = snapshot.manifest["files"]
         suffix = ".json" if table + ".json" in files else ".csv"
         name = table + suffix
-        self.relative = f"{snapshot.folder}/snapshots/{snapshot.version}/{name}"
+        self.relative = f"{snapshot.directory}/{name}"
         path = safe_path(snapshot.root, self.relative)
         self.identity = _identity(path.stat())
         self.db = sqlite3.connect("", check_same_thread=False)

@@ -302,7 +302,7 @@ def test_rebuild_preserves_paired_evidence(tmp_path: Path, monkeypatch) -> None:
     root = site / "ablation"
     pointer = root / "current.json"
     first = pointer.read_bytes()
-    snapshot = root / "snapshots" / json.loads(first)["snapshot"]
+    snapshot = root / json.loads(first)["locator"]["directory"]
     tables = {
         file.name: file.read_bytes()
         for file in snapshot.iterdir()
@@ -328,7 +328,7 @@ def test_rebuild_preserves_paired_evidence(tmp_path: Path, monkeypatch) -> None:
     assert ablation.main(args) == 0
     assert pointer.read_bytes() == first
     assert ablation.main([*args, "--force"]) == 0
-    rebuilt = root / "snapshots" / json.loads(pointer.read_bytes())["snapshot"]
+    rebuilt = root / json.loads(pointer.read_bytes())["locator"]["directory"]
     assert rebuilt != snapshot
     for name, expected in tables.items():
         assert (rebuilt / name).read_bytes() == expected, name
@@ -451,7 +451,7 @@ def test_standalone_transition(tmp_path: Path, monkeypatch, capsys) -> None:
     assert ablation.main(["--no-plots", "--no-individual-reports", "--combined-report"]) == 0
     assert not capsys.readouterr().err
     assert before != (joint / "current.json").read_bytes()
-    assert len(list((joint / "snapshots").iterdir())) == 2
+    assert len(list(joint.glob("*s-*/manifest.json"))) == 2
     assert ablation.main(["--verify", "--report-root", str(joint)]) == 2
     assert ablation.main(["--verify"]) == 0
 
@@ -464,14 +464,14 @@ def test_malformed_standalone(tmp_path: Path, monkeypatch, capsys, broken) -> No
     args = ["--no-plots", "--no-individual-reports", "--combined-report"]
     assert ablation.main(args) == 0
     root = Path("Datasets/ablation")
-    path = next((root / "snapshots").glob("*/manifest.json"))
+    path = next(root.glob("*s-*/manifest.json"))
     manifest = json.loads(path.read_bytes())
     manifest["refresh"] = broken
     path.write_text(json.dumps(manifest))
     assert ablation.main(["--verify"]) == 2
     assert ablation.main([*args, "--force"]) == 0
     assert "maintenance failed" in capsys.readouterr().err
-    assert json.loads((root / "current.json").read_bytes())["snapshot"] != path.parent.name
+    assert json.loads((root / "current.json").read_bytes())["snapshot"] != manifest["snapshot"]
 
 
 @pytest.mark.parametrize("mode", ["standard", "compact", "index", "full"])
@@ -589,7 +589,7 @@ def _evidence(root: Path) -> dict[str, object]:
         if pointer.parent.name == "resources":
             continue
         parent = pointer.parent
-        folder = parent / "snapshots" / json.loads(pointer.read_bytes())["snapshot"]
+        folder = parent / json.loads(pointer.read_bytes())["locator"]["directory"]
         manifest = json.loads((folder / "manifest.json").read_bytes())
         stable = {}
         for name, digest in manifest["files"].items():
@@ -650,7 +650,7 @@ def test_frozen_evidence(tmp_path: Path, monkeypatch, archive: bool) -> None:
         evidence = _evidence(root)
         assert len(evidence) == 3
         combined = root / "ablation"
-        folder = combined / "snapshots" / json.loads((combined / "current.json").read_bytes())["snapshot"]
+        folder = combined / json.loads((combined / "current.json").read_bytes())["locator"]["directory"]
         assert len(json.loads((folder / "Observations.json").read_bytes())) == 4
         assert json.loads((folder / "Effects.json").read_bytes())
         if baseline is None:

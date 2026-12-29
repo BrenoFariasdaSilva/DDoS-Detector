@@ -3,6 +3,7 @@
 from argparse import Namespace
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from hashlib import file_digest
 from itertools import chain
 import json
@@ -22,6 +23,7 @@ from .effects import Record
 from .observations import SCORES
 from .publication import LIMITATIONS, encode, publication, write_table
 from .resources.monitor import stage as measure_stage, staged as count_staged
+from .snapshots import layout
 from .runner import DatasetReport
 from .statistics import summary_rows
 from .partitions import Estimates
@@ -182,6 +184,7 @@ def _safe_root(folder: Path) -> None:
         old = json.loads(pointer.read_text(encoding="utf-8"))
         if not isinstance(old, dict) or old.get("schema") != SCHEMA:
             raise ValueError("Unrecognized publication pointer")
+        layout.locator(old)
 
 
 def _stage(
@@ -193,10 +196,9 @@ def _stage(
     refresh: Record,
 ) -> Record:
     """Prepare immutable exports without replacing a readable version."""
-    snapshots = folder / "snapshots"
-    snapshots.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     version = uuid4().hex
-    stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=snapshots)))
+    stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=folder, prefix=".stage-")))
     files: dict[str, str] = {}
     index = {
         name: write_table(stage, name, rows, options.config["reporting"], digests=files)
@@ -218,8 +220,10 @@ def _stage(
             raise ValueError("Export digest changed during staging")
     if set(files) != {path.name for path in stage.iterdir()}:
         raise ValueError("Missing staged export")
+    target, instant = layout.publication(folder, version, datetime.now(UTC))
     manifest = dict(
         schema=SCHEMA,
+        published_at=instant,
         snapshot=version,
         tables=index,
         files=files,
@@ -231,8 +235,16 @@ def _stage(
     )
     (stage / "manifest.json").write_text(encode(manifest) + "\n", encoding="utf-8")
     count_staged(stage, refresh.get("summary", {}).get("dataset") if refresh.get("summary") else None)
-    staged[stage] = snapshots / version
-    return dict(schema=SCHEMA, snapshot=version, digest=token(manifest))
+    staged[stage] = target
+    return dict(schema=SCHEMA, snapshot=version, digest=token(manifest), locator=dict(version=1, directory=target.name))
+
+
+def _install(staged: dict[Path, Path]) -> None:
+    """Check each destination again under the publication locks before renaming."""
+    for stage, final in staged.items():
+        if final.exists() or final.is_symlink():
+            raise FileExistsError("Publication target already exists")
+        stage.rename(final)
 
 
 def promote(folder: Path, pointer: Record) -> None:
@@ -326,8 +338,7 @@ def publish(
                 pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, joint_refresh)
         if verify:
             verify()
-        for stage, final in staged.items():
-            stage.rename(final)
+        _install(staged)
     for root, pointer in pending.items():
         promote(root, pointer)
 
@@ -355,7 +366,6 @@ def transform(
             pending[root] = pointer
             del tables
         verify()
-        for stage, final in staged.items():
-            stage.rename(final)
+        _install(staged)
     for root, pointer in pending.items():
         promote(root, pointer)

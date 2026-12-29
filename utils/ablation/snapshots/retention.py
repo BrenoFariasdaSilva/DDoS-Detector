@@ -98,6 +98,11 @@ class Registration:
     roots: tuple[str, ...]
     owner: str
     pinned: bool = False
+    directory: str | None = None
+
+    def path(self, root: Path, version: str) -> Path:
+        """Recover the registered source without inferring placement from current.json."""
+        return root / self.directory if self.directory is not None else root / "snapshots" / version
 
 
 @dataclass

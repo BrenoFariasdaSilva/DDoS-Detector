@@ -23,6 +23,8 @@ from .readers import Artifact
 from .reporting import SCHEMA, destination, destinations, publish, transform
 from .resources.monitor import disk, measure, published, stage, start_attempt
 from .runner import combine, inputs, process
+from .snapshots import layout
+from .snapshots.compatibility import equivalent_digest
 from .storage import CURRENT, workspace
 
 
@@ -74,7 +76,8 @@ def _analysis() -> str:
             libraries[name] = version(name)
         except PackageNotFoundError:
             libraries[name] = None
-    return token([sys.version, libraries, [(p.relative_to(repo).as_posix(), _digest(p)) for p in sorted(files)]])
+    revisions = [(p.relative_to(repo).as_posix(), equivalent_digest(p.name, _digest(p))) for p in sorted(files)]
+    return token([sys.version, libraries, revisions])
 
 
 def _snapshot(root: Path, pool: ThreadPoolExecutor) -> Snapshot:
@@ -82,11 +85,12 @@ def _snapshot(root: Path, pool: ThreadPoolExecutor) -> Snapshot:
     snapshot = pointer["snapshot"]
     if not re.fullmatch("[0-9a-f]{32}", snapshot):
         raise ValueError("Invalid snapshot")
-    folder = root / "snapshots" / snapshot
+    folder = layout.resolve(root, pointer)
     path = folder / "manifest.json"
     if folder.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024**2:
         raise ValueError("Invalid manifest")
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    layout.validate(folder, manifest)
     if manifest["schema"] != SCHEMA or manifest["snapshot"] != snapshot or token(manifest) != pointer["digest"]:
         raise ValueError("Manifest integrity check failed")
     from .snapshots.inventory import _exports
@@ -187,6 +191,19 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                                 _note(options, f"Skipping prior evidence ({type(error).__name__})")
                 if len(prior) != len(roots):
                     raise ValueError("missing snapshot or export")
+                if options.individual_reports and len(roots) > len(dependencies):
+                    sites = prior[roots[-1]].manifest["datasets"]
+                    if len(sites) != len(dependencies):
+                        raise ValueError("Incomplete combined references")
+                    for site, dataset, root in zip(sites, dependencies, roots[:-1], strict=True):
+                        reference = site["publication"]
+                        if (
+                            site["dataset"] != dataset
+                            or reference != json.loads((root / "current.json").read_bytes())
+                            or layout.resolve(root, reference) != prior[root].folder
+                            or reference["digest"] != token(prior[root].manifest)
+                        ):
+                            raise ValueError("Inconsistent combined reference")
                 entries = [prior[root].refresh for root in roots]
                 if len({entry["generation"] for entry in entries}) != 1:
                     raise ValueError("Interrupted publication")

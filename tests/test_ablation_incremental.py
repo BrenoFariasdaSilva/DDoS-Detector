@@ -29,7 +29,7 @@ def source(tmp_path: Path, monkeypatch) -> Path:
 
 def _current(root: Path = Path("Datasets/site/ablation")) -> Path:
     pointer = json.loads((root / "current.json").read_text())
-    return root / "snapshots" / pointer["snapshot"]
+    return root / pointer["locator"]["directory"]
 
 
 def test_reuse_and_rebuild(source, monkeypatch, capsys):
@@ -100,7 +100,7 @@ def test_concurrent_append(source, monkeypatch):
         patch.setattr(reporting, "_stage", append)
         assert ablation.main([*ARGS, "--force"]) == 2
     assert len(calls) == 2 and _current() == initial
-    assert list(initial.parent.iterdir()) == [initial]
+    assert list(initial.parent.glob("*s-*/manifest.json")) == [initial / "manifest.json"]
     assert ablation.main(ARGS) == 0
     assert len(json.loads((_current() / "Observations.json").read_text())) == 3
 
@@ -153,7 +153,7 @@ def test_joint_recovery(source, monkeypatch):
     assert _current(joint) == old
     assert ablation.main(ARGS) == 0 and _current(joint) != old
     for row in json.loads((_current(joint) / "Datasets.json").read_text()):
-        assert _current(Path(row["dataset"]) / "ablation").name == row["publication"]["snapshot"]
+        assert _current(Path(row["dataset"]) / "ablation").name == row["publication"]["locator"]["directory"]
 
 
 def test_archive_and_lock_safety(source):
