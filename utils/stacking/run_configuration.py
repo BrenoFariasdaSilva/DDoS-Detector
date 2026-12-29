@@ -16,6 +16,7 @@ from utils.stacking import pending_sort, run_selection
 from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
 from utils.stacking.gradient_training import validate_gradient_training_workers
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings
+from utils.stacking.target_resolution import configure_target
 import argparse
 import copy
 import math
@@ -301,6 +302,7 @@ def merge_configs(
                 config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
             )  # Parse allowlist rules once before datasets load.
             resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
+            configure_target(config, None)
             return config  # Return merged config
 
         cli_config.apply_execution_overrides(config, cli_args)
@@ -354,6 +356,7 @@ def merge_configs(
             config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
         )  # Parse allowlist rules once before datasets load.
         resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
+        configure_target(config, cli_args)
         return config  # Return final merged configuration
     except run_selection.RunSelectionError:
         raise

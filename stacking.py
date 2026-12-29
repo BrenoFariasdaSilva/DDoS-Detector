@@ -11481,12 +11481,18 @@ def run_stacking_pipeline(config_path=None, **config_overrides):
 
     config = initialize_config(config_path=config_path, cli_args=None)  # Load base config
 
+    from utils.stacking.target_resolution import configure_target
+
+    if config.get("dataset", {}).get("target_column") is not None:
+        # Reapply target isolation after both dataset and output-directory overrides.
+        config["stacking"]["results_dir"] = str(Path(config["stacking"]["results_dir"]).parent)
     for key, value in config_overrides.items():  # Iterate over provided overrides
         if isinstance(value, dict) and key in config:  # If override is dict and key exists
             config[key] = deep_merge_dicts(config[key], value)  # Deep merge override
         else:  # Direct override
             config[key] = value  # Set value directly
 
+    configure_target(config, None)
     evaluation = config_overrides.get("evaluation", {})
     if "experiment_run_workers" in evaluation:
         config["evaluation"]["experiment_run_workers"] = evaluation["experiment_run_workers"]

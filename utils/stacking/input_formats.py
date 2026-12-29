@@ -223,6 +223,11 @@ def dispatch_format_loader(
 
         low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
 
+        if file_format in ("csv", "txt"):
+            from utils.stacking.target_resolution import validate_header
+
+            validate_header(file_path, "," if file_format == "csv" else "\t")
+
         if file_format == "arff":  # If the file format is ARFF
             return load_arff_file(file_path, config=config)  # Load and return ARFF file
         elif file_format == "csv":  # If the file format is CSV

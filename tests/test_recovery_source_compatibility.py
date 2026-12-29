@@ -18,10 +18,12 @@ from utils.oom_supervisor import SUPERVISED_ENV
 ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
+# Target resolution, header validation and AutoML exports change the scientific AST.
+# Retain the exact allocation escape counts and every fallback check.
 ALLOCATION_GUARDS = {
-    'stacking.py': ('06b6d6b0a4a117a9a4f1da75a1650339a2f4c5c57ab12fedc019bf77d1b50653', 5),
+    'stacking.py': ('1b3be76120311ddbe0410c84723193ce46424d9d22b4b017a58e2a11c66337c7', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
-    'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
+    'utils/stacking/automl_pipeline.py': ('b2547a664ea6cde7b54206c235292470504508d5a4e0529f79feb3c05c529ccb', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
     'utils/stacking/cache_storage.py': ('2b7a38ef00b59fd8c1423751b64e502b9db374067fa4e4e9a9ec2f5bf4367d35', 3),
@@ -55,14 +57,14 @@ ALLOCATION_GUARDS = {
         '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
         5,
     ),
-    'utils/stacking/input_formats.py': ('9a852f093801f4df34f5c543754bab227bc1dac824eb5b18090f92b4b706ea26', 3),
+    'utils/stacking/input_formats.py': ('b9267b4b059cefa604a18f2fcdbde331b70b1324d8e5d7cf3d01f2c7c84f06d0', 3),
     'utils/stacking/model_artifact_identity.py': (
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('392f3585633ba8f55be4d90b7f5c589cadac18b363d587e1e0598bbcb8318afd', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('71322aa6c6eed81045f88e699aa1dc1499a0bc52e5e6ee73bb0adeb4a85d5996', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('65c2e6bbec1c800b630e01be5c898426534a4a398e1536857342c8dd6b18aa5c', 2),
     'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),

@@ -91,9 +91,13 @@ def process_single_file(
             )  # Publish empty source-file result
             return None  # Return None
 
-        target_col = detect_label_column(df_clean.columns.tolist())  # Detect label column using naming conventions
-        if target_col is None:  # If label column was not detected
-            target_col = df_clean.columns[-1]  # Fall back to last column as target
+        target_col = df_clean.columns[-1]  # Preprocessing has resolved and normalized the source target.
+        legacy_target = detect_label_column(df_clean.columns.tolist())
+        if not config.get("dataset", {}).get("target_column") and legacy_target not in (None, target_col):
+            raise ValueError(
+                f"Historical combined detection selected {legacy_target!r} instead of {target_col!r}. "
+                "Set --target-column or dataset.target_column to isolate the corrected combined results."
+            )
         feat_cols = [
             c for c in df_clean.columns if c != target_col and pd.api.types.is_numeric_dtype(df_clean[c])
         ]  # Get numeric feature columns excluding label column
@@ -471,6 +475,8 @@ def concat_files_into_combined_files_df(
     for idx, (f, df_clean, this_target, feat_cols, attack_label) in enumerate(
         processed_files_with_labels
     ):  # Iterate over processed files with index
+        if "attack_type" in common_features_list:
+            raise ValueError("Rename predictor 'attack_type' before combining files. It is reserved for the target.")
         df_subset = df_clean[common_features_list].copy(
             deep=False
             # Own the column container without duplicating numeric buffers; only metadata/target columns are
@@ -523,7 +529,10 @@ def concat_files_into_combined_files_df(
     combined_df = pd.concat(combined_parts, ignore_index=True)  # Concatenate all parts into single dataframe
 
     # Record successful inputs before discarding their frames. Discovery may include skipped files.
+    from utils.stacking.target_resolution import Target
+
     combined_df.attrs["combined_inputs"] = tuple(item[0] for item in processed_files_with_labels)
+    combined_df.attrs["classification_source"] = Target(config.get("dataset", {}).get("target_column"), "source")
     del combined_parts  # Release list of dataframe parts to free memory after concatenation
     gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
 

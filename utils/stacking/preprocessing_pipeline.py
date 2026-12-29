@@ -61,7 +61,11 @@ def preprocess_dataframe(
             )  # Publish preprocessing none-input outcome
             return df  # Return None
 
+        from utils.stacking.target_resolution import target_last
+
         _runtime.dataset_preprocessing.sanitize_columns(df, _runtime.sanitize_feature_names)
+        if len(df.columns) or config.get("dataset", {}).get("target_column") is not None:
+            df = target_last(df, config)
 
         _runtime.dataset_preprocessing.replace_infinities(
             df, infinity=_runtime.np.inf, nan=_runtime.np.nan, inplace=True
@@ -70,7 +74,11 @@ def preprocess_dataframe(
         del df  # Release original dataframe reference to free memory after cleaning
         _runtime.gc.collect()  # Force garbage collection to reclaim memory from deleted original dataframe
 
-        df_clean = _runtime.dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
+        if remove_zero_variance and not df_clean.empty:
+            predictors = df_clean.iloc[:, :-1].select_dtypes(include="number")
+            constant = predictors.var(axis=0, ddof=0) == 0
+            if constant.any():
+                df_clean = df_clean.drop(columns=constant.index[constant])
 
         _runtime.write_memory_phase_event(
             "after_preprocessing",
@@ -297,6 +305,9 @@ def prepare_evaluation_data_splits(
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
+        from utils.stacking.target_resolution import target_last
+
+        df = target_last(df, config)
         row_metadata = (
             _runtime.extract_lstm_row_metadata(df, lstm_source_file) if include_lstm_metadata else None
         )  # Capture row provenance before feature-only views are built.

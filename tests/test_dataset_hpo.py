@@ -154,6 +154,18 @@ def test_exact_combined_identity_preferred_and_not_fabricated(fixture):
     )
     assert select(fixture, [row, combined]).max_depth == 6
     assert config['stacking']['hpo_sources_by_feature']['Full Features']['Decision Tree']['selection'] == 'exact'
+    config['dataset'] = {'target_column': 'state'}
+    for declared, expected_depth in [('state', 6), ('other', 3)]:
+        declared_data = dict(data, target=declared)
+        declared_identity = dict(identity, dataset=declared_data)
+        candidate = dict(
+            combined,
+            experiment_id=digest(declared_identity),
+            experiment_identity=json.dumps(declared_identity),
+            feature_set_identity=digest({'dataset': declared_data, 'representation': rep}),
+        )
+        assert select(fixture, [row, candidate]).max_depth == expected_depth
+    del config['dataset']
     contradictory = copy.deepcopy(identity)
     contradictory['dataset']['scientific_context']['seed'] = 99
     combined.update(
