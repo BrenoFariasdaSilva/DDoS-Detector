@@ -103,3 +103,46 @@ def test_combined_mode_migration(tmp_path: Path, monkeypatch) -> None:
     Path("config.yaml").write_text("ablation: {reporting: {combined_report_mode: unspecified}}")
     with pytest.raises(ValueError, match="report mode"):
         resolve([])
+
+
+def test_command_configuration_contract(tmp_path, monkeypatch):
+    """Select one configuration, preserve historical modes and reject invalid repetitions."""
+    import yaml
+
+    root = Path(ablation.__file__).parent
+    active, example = [
+        yaml.safe_load((root / name).read_text())["ablation"] for name in ("config.yaml", "config.yaml.example")
+    ]
+    assert active == example
+    monkeypatch.chdir(tmp_path)
+    Path("config.yaml").write_text("ablation: {reporting: {export_csv: false}, execution: {benchmark_repetitions: 9}}")
+    selected = Path("explicit settings.yaml")
+    selected.write_text("ablation: {execution: {benchmark_repetitions: 2, mode: disk}}")
+    assert resolve([]).benchmark_repetitions == 9
+    settings = resolve(["--config", str(selected)])
+    assert settings.export_csv and settings.benchmark_repetitions == 2 and settings.execution_strategy == "disk"
+    over = resolve(
+        [
+            "--config",
+            str(selected),
+            "--benchmark-repetitions",
+            "1",
+            "--benchmark",
+            "--execution-mode",
+            "combined_files",
+            "--execution-strategy",
+            "streaming",
+            "--no-json",
+            "--csv",
+            "--no-markdown",
+            "--plot-format",
+            "svg",
+            "--no-progress",
+        ]
+    )
+    assert over.mode == "benchmark" and over.execution_modes == ["combined_files"]
+    assert over.benchmark_repetitions == 1 and over.execution_strategy == "streaming"
+    assert over.export_csv and not over.export_json and not over.export_markdown
+    assert over.plot_formats == ["svg"] and not over.progress
+    with pytest.raises(ValueError, match="repetitions"):
+        resolve(["--benchmark-repetitions", "101"])

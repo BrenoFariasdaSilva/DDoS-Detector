@@ -1223,6 +1223,7 @@ ablation:
     strict: false
     comparison_limit: 500000
   execution:
+    benchmark_repetitions: 3
     incremental: true
     workers: 1
     progress: true

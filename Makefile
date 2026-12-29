@@ -342,6 +342,7 @@ help:
 	@echo 'make ablation-help  Show selectors and output options'
 	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
 	@echo 'make ablation-force  Rebuild reports from existing results'
+	@echo 'make ablation-benchmark  Time verified results-only runs in isolated temporary reports'
 	@echo 'make ablation-test  Run the results-only regression suite'
 	@echo 'make telegram-registry  Prepare once and serve the private Telegram registry'
 	@echo 'make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH'
@@ -442,11 +443,12 @@ zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
-ifneq ($(filter $(ABLATION_TARGETS),$(MAKECMDGOALS)),)
+ABLATION_TARGETS := ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+ifneq ($(filter $(ABLATION_TARGETS) ablation-test,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
 endif
+ablation-benchmark: ABLATION_FLAG := --benchmark
 ablation: ABLATION_FLAG :=
 ablation-cleanup: ABLATION_FLAG := --cleanup
 ablation-cleanup-dry-run: ABLATION_FLAG := --cleanup-dry-run
@@ -467,6 +469,6 @@ $(ABLATION_TARGETS):
 	@"$(PYTHON)" -c "from ablation import make_main; raise SystemExit(make_main())" $(ABLATION_FLAG)
 
 ablation-test:
-	@"$(PYTHON)" -m pytest -ra -W error $(or $(wildcard tests/test_ablation_*.py),tests/test_ablation_cli.py)
+	@"$(PYTHON)" -c "from ablation import make_pytest; raise SystemExit(make_pytest())"
 
 .PHONY: $(ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish

@@ -49,6 +49,7 @@ def test_make_targets(tmp_path: Path) -> None:
         "-coverage",
         "-missing",
         "-force",
+        "-benchmark",
         "-snapshots",
         "-resources",
         "-resource-history",
@@ -66,6 +67,13 @@ def test_make_targets(tmp_path: Path) -> None:
         if suffix == "-test":
             assert "pytest" in preview.stdout
             continue
+        if suffix == "-benchmark":
+            before = {p: p.read_bytes() for p in tmp_path.rglob("current.json")}
+            result = run(target, args + " --benchmark-repetitions 2")
+            assert result.returncode == 0 and not result.stderr, result.stderr
+            assert len(json.loads(result.stdout)["runs"]) == 2
+            assert before == {p: p.read_bytes() for p in tmp_path.rglob("current.json")}
+            continue
         result = run(target, args)
         assert result.returncode == 0 and not result.stderr, result.stderr
         assert result.stdout.strip()
@@ -76,3 +84,35 @@ def test_make_targets(tmp_path: Path) -> None:
         assert run(target, args).returncode != 0
     assert run("ablation", '--config "missing file"').returncode != 0
     assert run("ablation", '--config "unfinished').returncode != 0
+
+    help_text = run("help")
+    assert help_text.returncode == 0
+    for suffix in (
+        "",
+        "-test",
+        "-help",
+        "-dry-run",
+        "-coverage",
+        "-missing",
+        "-force",
+        "-snapshots",
+        "-storage",
+        "-cleanup",
+        "-cleanup-dry-run",
+        "-pin",
+        "-unpin",
+        "-verify",
+        "-resources",
+        "-resource-history",
+        "-cross-dataset",
+        "-benchmark",
+    ):
+        assert "ablation" + suffix in help_text.stdout
+    assert run("ablation-test", "--help").returncode == 0
+    assert run("ablation-test", "-p unexpected").returncode != 0
+    assert run("ablation-benchmark", args + " --benchmark-repetitions 0").returncode != 0
+    assert run("ablation-benchmark", args + " --cleanup").returncode != 0
+    marker = tmp_path / "unexpected"
+    literal = '--classifier "$(shell touch unexpected) ; touch unexpected ; `touch unexpected`"'
+    assert run("ablation-dry-run", args + " " + literal).returncode == 0
+    assert not marker.exists()
