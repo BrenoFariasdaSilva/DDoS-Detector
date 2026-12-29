@@ -318,6 +318,8 @@ For an isolated CPU analysis and dashboard check, see
 for a disposable environment or `make demo-bootstrap PYTHON_CMD=python3.12` to keep it.
 With that environment active, run [`make demo`](docs/demo-install.md#run-the-cpu-experiment)
 twice to verify a synthetic CPU classification and replay with zero additional fits.
+Use [`make demo-analysis`](docs/demo-install.md#replay-verified-results) to verify
+a saved synthetic comparison without training.
 
 1. Install the project dependencies with the following command:
 

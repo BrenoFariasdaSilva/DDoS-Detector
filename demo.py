@@ -14,17 +14,8 @@ import yaml
 
 from utils import provenance_options, provenance_store as store
 from utils.demo_control import Control, FEATURES, PROFILES, SEED, verify_cache
+from utils.demo_profile import ProfileLoader
 from utils.provenance import Attempt, _ordered
-
-
-class ProfileLoader(yaml.SafeLoader):
-    """Reject ambiguous duplicate YAML keys before applying any defaults."""
-
-    def construct_mapping(self, node, deep=False):
-        mapping = super().construct_mapping(node, deep=deep)
-        if len(mapping) != len(node.value):
-            raise ValueError("Duplicate YAML key in demo configuration")
-        return mapping
 
 
 def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settings]:
