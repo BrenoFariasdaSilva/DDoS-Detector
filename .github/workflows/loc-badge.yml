@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
@@ -22,14 +22,45 @@ jobs:
           submodules: recursive
 
       - name: Make Code Badge
-        uses: shadowmoose/GHA-LoC-Badge@1.0.0
-        id: badge
-        with:
-          debug: true
-          directory: ./
-          badge: ./output/badge.svg
-          patterns: "**/*.py|**/*.sh|**/*.md|**/*.yml|**/*.yaml|Makefile"
-          ignore: ".venv|venv|env|node_modules|.git"
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+
+          # Match the previous badge's visible files and count one line plus every LF per file.
+          files = subprocess.check_output(["git", "ls-files", "-z", "--recurse-submodules"])
+          total = 0
+          for name in os.fsdecode(files).split("\0"):
+              path = Path(name)
+              if any(part.startswith(".") or part in {"venv", "env", "node_modules"} for part in path.parts):
+                  continue
+              if name == "Makefile" or path.suffix in {".py", ".sh", ".md", ".yml", ".yaml"}:
+                  if not path.is_symlink():
+                      total += 1 + path.read_bytes().count(b"\n")
+
+          count = f"{total:,}"
+          width = 96 + 7 * len(count)
+          svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" role="img">
+            <title>Lines of Code: {count}</title>
+            <linearGradient id="shade" x2="0" y2="100%">
+              <stop stop-color="white" stop-opacity=".1"/>
+              <stop offset="1" stop-opacity=".1"/>
+            </linearGradient>
+            <clipPath id="badge"><rect width="{width}" height="20" rx="3"/></clipPath>
+            <g clip-path="url(#badge)">
+              <rect width="85" height="20" fill="#555"/>
+              <rect x="85" width="{width - 85}" height="20" fill="#08c"/>
+              <rect width="{width}" height="20" fill="url(#shade)"/>
+            </g>
+            <g fill="white" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+              <text x="42.5" y="14">Lines of Code</text>
+              <text x="{(85 + width) / 2}" y="14">{count}</text>
+            </g>
+          </svg>"""
+          output = Path("output/badge.svg")
+          output.parent.mkdir(exist_ok=True)
+          output.write_text(svg, encoding="utf-8")
 
       - name: Push badge to image-data branch
         env:
