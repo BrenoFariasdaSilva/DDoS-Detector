@@ -240,3 +240,26 @@ def test_study_publication_controls(sites):
     (summary,) = _table("CD02_Direction_Consistency")
     assert summary["improved"] == 2 and summary["threshold"] == 0.1
     assert not _table("CD09_Ensemble_Contributions")
+
+
+def test_rank_subsets(sites):
+    """Keep site A free of unrelated B–C comparisons in a three-site publication."""
+    for name in "ABC":
+        source = Path("Datasets") / name / "Stacking" / sites[0].name
+        source.parent.mkdir(parents=True, exist_ok=True)
+        with sites[0].open(newline="") as stream:
+            row = next(csv.DictReader(stream))
+        with source.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(row))
+            writer.writeheader()
+            for model, score in (("M", 0.5), ("N", 0.75)):
+                writer.writerow(dict(row, dataset=name, model_name=model, accuracy=score))
+    assert ablation.main(ARGS) == 0
+    root = Path("Datasets/A/ablation")
+    site = str(root.parent.resolve())
+    ranks = _table("Classifier_Rankings", root)
+    pairs = _table("Classifier_Rank_Correlations", root)
+    assert len(ranks) == 2 and all(r["dataset"] == site for r in ranks)
+    assert len(pairs) == 2 and all(site in (r["first"], r["second"]) for r in pairs)
+    assert len(_table("Classifier_Rankings")) == 6
+    assert len(_table("Classifier_Rank_Correlations")) == 3

@@ -1,6 +1,7 @@
 """Describe compatible component changes with one vote per dataset."""
 
 from collections import defaultdict
+from math import ulp
 from statistics import mean, median, stdev
 
 import numpy as np
@@ -47,8 +48,10 @@ def contribution(row: Record, units: Record, band: Record) -> Record:
     margin = band["thresholds"].get(metric, 0) if band["enabled"] else 0
     values = list(row["means"].values())
     oriented = [sign * v for v in values]
-    wins = sum(v > margin for v in oriented)
-    losses = sum(v < -margin for v in oriented)
+    # Subtraction of unit-scale scores can round across a declared decimal boundary.
+    boundary = margin + ulp(1.0) if margin else 0
+    wins = sum(v > boundary for v in oriented)
+    losses = sum(v < -boundary for v in oriented)
     return dict(
         design=token(row["design"]),
         datasets=sorted(row["means"]),

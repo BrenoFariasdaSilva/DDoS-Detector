@@ -255,7 +255,7 @@ def publish(
             tables["Datasets"] = [entry]
             if options.publish_individual_subsets:
                 for name, rows in studies.items():
-                    tables[name] = [row for row in rows if report.dataset in row["datasets"]]
+                    tables[name] = [row for row in rows if rankings.includes(name, row, report.dataset)]
             if options.publish_individual_subsets or not options.config["studies"]["cross_dataset"]:
                 tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
             else:

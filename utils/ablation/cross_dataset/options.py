@@ -34,6 +34,7 @@ def configure(config: Record, args: Record) -> None:
         if "cross_" + name in args:
             config["studies"][name] = args.pop("cross_" + name)
     band = config["practical_equivalence"]
+    band["thresholds"] = dict(band["thresholds"])
     if "practical_equivalence" in args:
         band["enabled"] = args.pop("practical_equivalence")
     seen = set()

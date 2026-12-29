@@ -131,3 +131,37 @@ def test_rank_inference():
     reused = rankings.tables(sites, options, units)
     assert not reused[rankings.NAMES[-1]]
     assert not reused[rankings.NAMES[1]][0]["distinct_fingerprints"]
+
+
+def test_isolated_thresholds(tmp_path, monkeypatch):
+    """No CLI override, including rejected input, may alter defaults or previous calls."""
+    monkeypatch.chdir(tmp_path)
+    first = resolve([])
+    second = resolve(["--neutral-threshold", "accuracy=0.1"])
+    with pytest.raises(ValueError):
+        resolve(["--neutral-threshold", "accuracy=-1"])
+    with pytest.raises(ValueError):
+        resolve(["--practical-equivalence"])
+    assert not first.config["cross_dataset"]["practical_equivalence"]["thresholds"]
+    assert second.config["cross_dataset"]["practical_equivalence"]["thresholds"] == {"accuracy": 0.1}
+    assert not resolve([]).config["cross_dataset"]["practical_equivalence"]["thresholds"]
+
+
+def test_decimal_boundaries():
+    """Allow unit-scale subtraction error only with positive margins."""
+    values = [0.8 - 0.7, 0.7 - 0.8, 0.100000000001, -0.100000000001, 1e-17]
+    means = {str(i): v for i, v in enumerate(values)}
+    row = dict(
+        design="D",
+        means=means,
+        pairs={s: [dict(delta=v)] for s, v in means.items()},
+        factor="hp",
+        metric="accuracy",
+        before="default",
+        after="optimized",
+        grade="A",
+        compatibility="exact",
+    )
+    for enabled, expected in ((True, (1, 1, 3)), (False, (3, 2, 0))):
+        item = contributions.contribution(row, {}, dict(enabled=enabled, thresholds={"accuracy": 0.1}))
+        assert (item["improved"], item["worsened"], item["neutral"]) == expected

@@ -215,3 +215,12 @@ def tables(sites: dict[str, list[Result]], options: Namespace, units: Record) ->
     if not coverage:
         coverage.append(dict(datasets=sorted(sites), status="no eligible task, endpoint and score evidence"))
     return dict(zip(NAMES, output, strict=True))
+
+
+def includes(name: str, row: Record, site: str) -> bool:
+    """Keep local rankings and incident correlations alongside shared summaries."""
+    if name == "Classifier_Rankings":
+        return row["dataset"] == site
+    if name == "Classifier_Rank_Correlations":
+        return site in (row["first"], row["second"])
+    return site in row["datasets"]
