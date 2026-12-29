@@ -143,7 +143,12 @@ def decode_stream(
                     if prefix == codecs.BOM_UTF8 and offset:
                         offset -= len(prefix)
                     try:
-                        decoder.decode(chunk, final=not chunk)
+                        if not chunk and length < 3:
+                            # The incremental codec silently buffers a truncated BOM at EOF.
+                            offset = 0
+                            prefix.decode("utf-8-sig")
+                        else:
+                            decoder.decode(chunk, final=not chunk)
                     except UnicodeDecodeError as exc:
                         # Keep the exact absolute byte positions used by the bounded memory reader.
                         invalid = str(exc)

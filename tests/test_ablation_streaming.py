@@ -34,6 +34,8 @@ class SmallReads(io.BytesIO):
     "name,data",
     [
         (PATH, CSV),
+        (PATH, b"\xef"),
+        (PATH, b"\xef\xbb"),
         (PATH, b"\xef\xbb\xbf" + CSV + b"\xff"),
         (Path("Stacking/events.jsonl"), b'{"event_kind":"a"}\n{"plan_kind":"p","records":[]}\n{'),
         (PATH, CSV + b'bad,record\n"partial'),
