@@ -182,3 +182,17 @@ dataset snapshots recorded in the combined report. An interruption between
 pointer replacements can leave different generations current. Rerun to repair
 them. Retention protects current, pinned and required recovery generations. Use `--force` for a
 one-time rebuild or `--no-incremental` to disable reuse for this invocation.
+
+## Trace the classification target
+
+Select **Preprocess and split** in the [viewer](experimental-path/index.html).
+The [desktop inspector](target-focus-desktop.png) shows the separate AutoML
+route. On [mobile](target-focus-mobile.png), follow the first source link
+to see how the resolver handles an explicit name, a conflicting candidate
+or the final-column fallback. The earlier [desktop](target-before-desktop.png)
+and [mobile](target-before-mobile.png) views show why the previous diagram
+could not establish which columns reached AutoML.
+
+Follow **AutoML search** to **Experiment outputs** for the versioned export
+directory. The classifier grid has its own resume path. An explicit target
+isolates that path because a legacy row cannot establish target identity.
