@@ -11,6 +11,8 @@ import sys
 import tempfile
 from typing import Any
 
+from .resources import sampling
+
 MIB = 1024**2
 SCHEMA = """
 CREATE TABLE sources(id INTEGER PRIMARY KEY, dataset TEXT, path TEXT, digest TEXT, kind TEXT, errors TEXT);
@@ -43,6 +45,7 @@ class Store:
         self.memory = config["memory_budget_mb"] * MIB
         self.fetch = min(config["fetch_size"], max(1, self.memory // 65536))
         self.chunk = min(config["chunk_size"], max(1, self.memory // 65536))
+        self.process = sampling.read(lambda: sampling.psutil.Process())
         self.serial = 0
         self.peak = 0
         self.scan_only = False
@@ -55,6 +58,12 @@ class Store:
 
     def batch(self) -> int:
         """Return an execution-local grouping namespace."""
+        rss = sampling.read(lambda: self.process.memory_info().rss)
+        if rss is not None:
+            # A soft target controls future reads, never the size of a scientific sample.
+            records = max(1, (self.memory - rss) // 65536)
+            self.fetch = min(self.config["fetch_size"], records)
+            self.chunk = min(self.config["chunk_size"], max(16, records), max(1, self.memory // 65536))
         self.serial += 1
         return self.serial
 

@@ -17,9 +17,10 @@ from filelock import FileLock
 from utils.stacking.statistics_identity import token
 
 from . import runner
+from .dependencies import Snapshot, fingerprints
 from .effects import Record
 from .readers import Artifact
-from .reporting import SCHEMA, destinations, publish
+from .reporting import SCHEMA, destination, destinations, publish, transform
 from .resources.monitor import disk, measure, published, stage, start_attempt
 from .runner import combine, inputs, process
 from .storage import CURRENT, workspace
@@ -76,7 +77,7 @@ def _analysis() -> str:
     return token([sys.version, libraries, [(p.relative_to(repo).as_posix(), _digest(p)) for p in sorted(files)]])
 
 
-def _cached(root: Path, key: Record, pool: ThreadPoolExecutor) -> Record:
+def _snapshot(root: Path, pool: ThreadPoolExecutor) -> Snapshot:
     pointer = json.loads((root / "current.json").read_text(encoding="utf-8"))
     snapshot = pointer["snapshot"]
     if not re.fullmatch("[0-9a-f]{32}", snapshot):
@@ -88,10 +89,13 @@ def _cached(root: Path, key: Record, pool: ThreadPoolExecutor) -> Record:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest["schema"] != SCHEMA or manifest["snapshot"] != snapshot or token(manifest) != pointer["digest"]:
         raise ValueError("Manifest integrity check failed")
-    refresh = manifest["refresh"]
-    for field, value in key.items():
-        if refresh[field] != value:
-            raise ValueError(f"Changed {field}")
+    from .snapshots.inventory import _exports
+
+    if not isinstance(manifest.get("tables"), dict) or "Datasets" not in manifest["tables"]:
+        raise ValueError("Invalid cached table inventory")
+    _exports(manifest)
+    if not isinstance(manifest.get("refresh"), dict):
+        raise ValueError("Missing refresh evidence")
     files = manifest["files"]
     if not isinstance(files, dict) or any(not re.fullmatch(r"[\w.-]+", name) for name in files):
         raise ValueError("Invalid file inventory")
@@ -104,7 +108,15 @@ def _cached(root: Path, key: Record, pool: ThreadPoolExecutor) -> Record:
             storage["reuse_incomplete"] = True
         else:
             storage["verified_bytes"] = storage.get("verified_bytes", 0) + size
-    return refresh
+    return Snapshot(folder, manifest)
+
+
+def _complete(roots: list[Path], options: Namespace, generation: str) -> None:
+    from .snapshots.cleanup import after_publish
+
+    published()
+    with stage("cleanup"):
+        after_publish(roots, options, generation)
 
 
 def _note(options: Namespace, message: str) -> None:
@@ -143,11 +155,10 @@ def _refresh(options: Namespace) -> list[Record]:
     if not dependencies:
         return []
     roots = destinations(list(dependencies), options)
-    key = dict(
-        sources=token(list(dependencies.items())),
-        analysis=_analysis(),
-        settings=token([options.config, options.stage_names, str(Path.cwd())]),
-    )
+    key = fingerprints(options, dependencies, _analysis())
+    generation = uuid4().hex
+    prior: dict[Path, Snapshot] = {}
+    decisions: dict[str, str] = {}
     with ExitStack() as stack:
         for root in sorted(roots, key=lambda p: p.resolve()):
             root.mkdir(parents=True, exist_ok=True)
@@ -162,7 +173,14 @@ def _refresh(options: Namespace) -> list[Record]:
             try:
                 with stage("incremental_verification"):
                     with ThreadPoolExecutor(max_workers=min(8, options.workers)) as pool:
-                        entries = [_cached(root, key, pool) for root in roots]
+                        for root in roots:
+                            try:
+                                prior[root] = _snapshot(root, pool)
+                            except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+                                _note(options, f"Skipping prior evidence ({type(error).__name__})")
+                if len(prior) != len(roots):
+                    raise ValueError("missing snapshot or export")
+                entries = [prior[root].refresh for root in roots]
                 if len({entry["generation"] for entry in entries}) != 1:
                     raise ValueError("Interrupted publication")
                 summaries = (
@@ -179,12 +197,36 @@ def _refresh(options: Namespace) -> list[Record]:
                     raise ValueError("Incomplete cached summaries")
                 if [row["dataset"] for row in summaries] != list(dependencies):
                     raise ValueError("Inconsistent dataset inventory")
+                hit = all(all(entry.get(k) == key[k] for k in ("sources", "analysis", "settings")) for entry in entries)
+                if not hit and not all(s.transformable(options, key) for s in prior.values()):
+                    raise ValueError("changed dependencies or unavailable intermediate tables")
+                if not hit:
+                    for previous in prior.values():
+                        files = previous.manifest["files"]
+                        required = [
+                            previous.folder / (name + ".json")
+                            for name in previous.manifest["tables"]
+                            if re.fullmatch(r"[A-Za-z0-9_]+", name)
+                        ]
+                        if len(required) != len(previous.manifest["tables"]) or not all(
+                            p.name in files for p in required
+                        ):
+                            raise ValueError("missing JSON evidence")
+                        if store and sum(p.stat().st_size for p in required) > store.memory // 4:
+                            raise ValueError("format replay exceeds the memory target")
             except FileNotFoundError:
                 _note(options, "Rebuilding reports (missing snapshot or export)")
             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                 _note(options, f"Rebuilding reports ({error})")
             else:
                 verify()
+                if not hit:
+                    _note(options, "Reusing verified scientific tables for new export formats")
+                    transform(
+                        roots, list(prior.values()), options, dict(key, generation=generation, reuse="formats"), verify
+                    )
+                    _complete(roots, options, generation)
+                    return summaries
                 _note(options, "Reusing verified reports")
                 if (storage := disk()) is not None:
                     storage["snapshots_reused"] = len(roots)
@@ -197,8 +239,24 @@ def _refresh(options: Namespace) -> list[Record]:
         for dataset, artifacts in runner.sources(options):
             if dependencies.get(dataset) != _signature(artifacts):
                 raise Changed("Source content changed between reads")
-            _note(options, f"Analyzing {dataset}")
+            snapshot = prior.get(destination(dataset, options))
             with stage("dataset", dataset):
+                reason = (
+                    "no verified local snapshot" if options.incremental and not options.force else "requested rebuild"
+                )
+                if snapshot:
+                    try:
+                        if not snapshot.supports(dataset, key):
+                            raise ValueError("source, scientific controls or JSON availability changed")
+                        reports.append(runner.restore(dataset, artifacts, options, snapshot))
+                    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+                        reason = f"unavailable intermediate evidence ({error})"
+                    else:
+                        decisions[token(dataset)] = "verified local studies"
+                        _note(options, f"Reusing verified local studies for {dataset}")
+                        continue
+                _note(options, f"Analyzing {dataset} ({reason})")
+                decisions[token(dataset)] = "recomputed"
                 reports.append(process(dataset, artifacts, options))
         verify()
         if [r.dataset for r in reports] != list(dependencies):
@@ -215,15 +273,11 @@ def _refresh(options: Namespace) -> list[Record]:
             for r in reports
         ]
 
-        generation = uuid4().hex
+        key["reuse"] = decisions
         publish(
             reports, shared, options, refresh=dict(**key, generation=generation), summaries=summaries, verify=verify
         )
-        published()
-        from .snapshots.cleanup import after_publish
-
-        with stage("cleanup"):
-            after_publish(roots, options, generation)
+        _complete(roots, options, generation)
         return summaries
 
 
