@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "053b98f24e4f4280d3eeeeb532d0d9bb5b1d71ae"
+      "revision": "91e1e801084126e7cb4972f67cb320da7455fd97"
     }
   },
   "layout": {
@@ -585,8 +585,8 @@
         },
         {
           "path": "utils/ablation/resources/history.py",
-          "line": 191,
-          "end_line": 235
+          "line": 243,
+          "end_line": 309
         }
       ]
     },
@@ -1421,12 +1421,12 @@
           "end_line": 252
         },
         {
-          "path": "utils/ablation/snapshots/cleanup.py",
-          "line": 205,
-          "end_line": 281
+          "path": "utils/ablation/resources/history.py",
+          "line": 134,
+          "end_line": 240
         }
       ],
-      "detail": "Compact and index require individual snapshots. Full and standard can publish alone. Resource history uses the combined root when active and the selected individual roots otherwise. Scientific snapshots retain their own cleanup policy."
+      "detail": "Compact and index require individual snapshots. Full and standard can publish alone. Resource history uses the combined root when active and the selected individual roots otherwise. A separate journal protects resource rotation."
     },
     {
       "from": "ablationreports",
