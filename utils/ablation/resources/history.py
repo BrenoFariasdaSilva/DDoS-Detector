@@ -6,7 +6,6 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 import time
 from typing import Iterator
@@ -22,17 +21,9 @@ from ..snapshots.commands import roots
 from ..snapshots.inventory import directory, regular
 from .exports import CSV, Record, export, summary
 
-SCHEMA = "ablation-resources-v1"
+from .index import SCHEMA, SUPPORTED, validated as _validated
+
 HISTORY = "Execution_History"
-SUPPORTED = {
-    "Resource_Summary.json",
-    "Resource_Summary.csv",
-    "Resource_By_Stage.csv",
-    "Resource_By_Dataset.csv",
-    "Storage_Summary.csv",
-    "Resource_Samples.csv",
-    "plots/Resource_Usage.png",
-}
 LIMIT = 16 * 1024**2
 
 
@@ -65,33 +56,6 @@ def _records(folder: Path) -> list[Record]:
         return _validated(folder, json.loads(pointer.read_bytes()))
     except (KeyError, TypeError, IndexError, AttributeError, RecursionError) as exc:
         raise ValueError("Invalid resource index") from exc
-
-
-def _validated(folder: Path, data: Record) -> list[Record]:
-    entries = data["entries"]
-    if not isinstance(entries, list) or not entries:
-        raise ValueError("Missing resource entries")
-    if (
-        data["schema"] != SCHEMA
-        or data["owner"] != token(str(folder.resolve()))
-        or data["digest"] != token(entries)
-        or data["execution_id"] != entries[0]["id"]
-    ):
-        raise ValueError("Invalid resource index")
-    seen = set()
-    for entry in entries:
-        key = entry["id"]
-        if not re.fullmatch("[0-9a-f]{32}", key) or key in seen or not set(entry["files"]) <= SUPPORTED:
-            raise ValueError("Invalid execution reference")
-        if (
-            entry["summary"]["execution_id"] != key
-            or type(entry["history"]) is not bool
-            or not isinstance(entry["time"], (int, float))
-            or not isinstance(entry["files"], dict)
-        ):
-            raise ValueError("Invalid execution metadata")
-        seen.add(key)
-    return entries
 
 
 def _files(folder: Path) -> dict[str, str]:

@@ -52,7 +52,18 @@ def check_parallel():
     return figure
 
 
+def check_scientific_panels() -> None:
+    """Keep direction, missing cells and eligibility gates visible."""
+    from Dashboards.research.ablation_charts import panel
+
+    effects = dict(metric="accuracy", grade="A", site_effects={"a": {"improvement": 0.1}, "b": {"improvement": -0.2}})
+    chart = panel("CD01_Component_Contributions", [effects, dict(effects, grade="B"), dict(effects, site_effects={})])
+    assert chart and list(chart[1].to_plotly_json()["data"][0]["z"]) == [[0.1, -0.2], [None, None]]
+    assert panel("CD14_Meta_Analysis", [dict(status="ineligible")]) is None
+
+
 def main():
+    check_scientific_panels()
     check_critical_difference()
     check_parallel()
     print("Critical-difference and parallel-coordinate figure regressions passed.")

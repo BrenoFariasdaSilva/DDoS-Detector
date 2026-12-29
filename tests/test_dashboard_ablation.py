@@ -128,3 +128,75 @@ def test_large_effects_preflight_keeps_other_tables_readable(tmp_path: Path) -> 
         report.table("Effects")
     report.manifest["tables"]["Effects"]["rows"] = MAX_ROWS + 1
     assert report.exceeds_budget("Effects")
+
+
+def test_indexed_pages_and_integrity(tmp_path: Path) -> None:
+    """Verify whole-file integrity before paging and reject stale sessions."""
+    from Dashboards.research.ablation_index import ReportIndex
+    from Dashboards.research.ablation_source import evidence_frame
+
+    folder = _report(tmp_path)
+    snap = load_report(tmp_path, "Trial/Converted/ablation")
+    file = folder / "Effects.json"
+    row = dict(metric="accuracy", Mean=0.5, pairs=[dict(run=7)], datasets=["First", "Second"])
+    payload = json.dumps([row] * 50001).encode()
+    file.write_bytes(payload)
+    snap.manifest["tables"]["Effects"].update(rows=50001, columns=list(row))
+    assert snap.exceeds_budget("Effects")
+    with pytest.raises(ValueError, match="budget"):
+        snap.table("Effects")
+    with pytest.raises(ValueError, match="checksum"):
+        ReportIndex(snap, "Effects")
+    snap.manifest["files"][file.name] = hashlib.sha256(payload).hexdigest()
+    index = ReportIndex(snap, "Effects")
+    try:
+        assert index.choices()["paired_run"] == ["7"]
+        total, page = index.query({"datasets": "Second", "paired_run": "7"}, "ACCURACY", 501)
+        assert total == 50001 and page == [(50001, row)]
+        assert evidence_frame([row], [page[0][0]])["Source row"].tolist() == [50001]
+        assert index.query({"metric": "' OR 1=1"}, "", 1) == (0, [])
+        with pytest.raises(ValueError):
+            index.query({}, "", 0)
+        file.write_bytes(b"[]")
+        with pytest.raises(ValueError, match="changed"):
+            index.choices()
+    finally:
+        index.close()
+
+
+@pytest.mark.parametrize("payload", [b"[{},]", b"[", b"[{}] null", b"[]", b"[1]", b'[{"extra":1}]'])
+def test_invalid_index(tmp_path: Path, payload: bytes) -> None:
+    """Reject malformed, incomplete and unexpected records even with a matching checksum."""
+    from Dashboards.research.ablation_index import ReportIndex
+
+    data = _report(tmp_path)
+    snap = load_report(tmp_path, "Trial/Converted/ablation")
+    (data / "Effects.json").write_bytes(payload)
+    snap.manifest["files"]["Effects.json"] = hashlib.sha256(payload).hexdigest()
+    with pytest.raises(ValueError):
+        ReportIndex(snap, "Effects")
+
+
+def test_csv_index_and_link_rejection(tmp_path: Path) -> None:
+    """Verify CSV quoting, physical path checks and bounded expansion."""
+    from Dashboards.research.ablation_index import ReportIndex
+    from Dashboards.research.ablation_source import evidence_frame
+
+    data = _report(tmp_path)
+    snap = load_report(tmp_path, "Trial/Converted/ablation")
+    del snap.manifest["files"]["Effects.json"]
+    file = data / "Effects.csv"
+    payload = b'metric,Mean\n"line\nbreak",0.1\n'
+    file.write_bytes(payload)
+    snap.manifest["files"][file.name] = hashlib.sha256(payload).hexdigest()
+    index = ReportIndex(snap, "Effects")
+    try:
+        assert index.query({}, "", 1)[1][0][1]["metric"] == "line\nbreak"
+    finally:
+        index.close()
+    file.rename(tmp_path / "other")
+    file.symlink_to(tmp_path / "other")
+    with pytest.raises((OSError, ValueError)):
+        ReportIndex(snap, "Effects")
+    with pytest.raises(ValueError):
+        evidence_frame([dict(deltas={str(i): 1 for i in range(50001)})])

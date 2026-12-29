@@ -1,5 +1,6 @@
 """Interactive exploration of verified, results-only snapshots."""
 
+from collections.abc import Callable
 import html
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,18 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from Dashboards.research.ablation_source import REPORT_ERRORS, Snapshot, evidence_frame, discover_reports, load_report
+from Dashboards.readers import MAX_BYTES, safe_path
+from Dashboards.research.ablation_index import PAGE_ROWS, ReportIndex, tags
+from Dashboards.research.ablation_charts import panel
+from Dashboards.research.ablation_history import resources, lifecycle
+from Dashboards.research.ablation_source import (
+    Row,
+    REPORT_ERRORS,
+    Snapshot,
+    evidence_frame,
+    discover_reports,
+    load_report,
+)
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.exports import publication_bundle
 from Dashboards.table_view import interactive_table
@@ -16,6 +28,9 @@ from Dashboards.theme import plotly_chart
 from utils.stacking.statistics_analysis import DIRECTIONS
 
 FIELDS = {
+    "source_unit": "Source unit",
+    "candidate_model": "Candidate classifier",
+    "compatibility": "Compatibility",
     "metric": "Metric",
     "factor": "Component",
     "grade": "Evidence grade",
@@ -31,6 +46,102 @@ FIELDS = {
     "after": "Candidate",
     "dataset": "Dataset",
 }
+
+
+SECTIONS = {
+    "Overview": (),
+    "Dataset Analysis": ("Effects", "Observations", "Datasets", "Run_", "Source_", "Experimental_"),
+    "Component Contributions": ("CD01", "Effects", "interactions", "CD05", "CD06", "CD07", "CD08", "CD09"),
+    "Cross-Dataset Analysis": ("CD", "Classifier_", "Cross_Dataset_", "cross_dataset", "Effects", "Scientific_"),
+    "Statistical Evidence": ("CD13", "CD14", "CD15", "CD16", "CD17", "Classifier_", "Effects", "Statistical"),
+    "Experimental Coverage": ("Study_", "Missing_", "Experimental_", "Run_", "Classifier_Ranking_Coverage", "CD18"),
+    "Computational Efficiency": ("CD11", "CD12"),
+    "Resource Consumption": (),
+    "Snapshot History": (),
+    "Storage and Retention": (),
+    "Scientific Eligibility": ("Scientific_", "CD18", "Study_", "Missing_"),
+    "Publication Exports": (),
+}
+MEMBERS = {
+    "datasets": "Included dataset",
+    "sources": "Included source",
+    "eligibility": "Inference status",
+    "paired_run": "Paired run",
+}
+
+
+def option_label(field: str, values: list[Any]) -> Callable[[Any], str]:
+    """Keep full values server-side and distinguish datasets with the same basename."""
+    if field not in {"dataset", "datasets"}:
+        return str
+    labels = {value: f"{i} · {Path(str(value).replace(chr(92), '/')).name}" for i, value in enumerate(values, 1)}
+    return labels.__getitem__
+
+
+def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
+    index = st.session_state.get("_ablation_index")
+    if index is None or index.key != (str(snapshot.root), snapshot.folder, snapshot.version, table):
+        if index is not None:
+            index.close()
+            del st.session_state["_ablation_index"]
+        with st.spinner("Verifying the complete file and indexing on temporary disk…"):
+            index = ReportIndex(snapshot, table)
+            st.session_state["_ablation_index"] = index
+    filters = {}
+    choices = index.choices()
+    with st.expander("Filter the full table"):
+        columns = st.columns(3)
+        for i, (field, options) in enumerate(choices.items()):
+            selected = columns[i % 3].selectbox(
+                {**FIELDS, **MEMBERS}[field],
+                options[:100],
+                index=None,
+                key=key + "-index-" + field,
+                placeholder="All",
+                format_func=option_label(field, options[:100]),
+            )
+            if selected is not None:
+                filters[field] = selected
+        st.caption(
+            "First 100 values per field. Search all values below. Run and dataset filters retain complete estimates."
+        )
+    left, right = st.columns([3, 1])
+    search = left.text_input("Search the full table", max_chars=256, key=key + "-search")
+    page = right.number_input(
+        "Page",
+        min_value=1,
+        max_value=max(1, (snapshot.manifest["tables"][table]["rows"] + PAGE_ROWS - 1) // PAGE_ROWS),
+        key=key + "-page-" + str((filters, search)),
+    )
+    total, items = index.query(filters, search, int(page))
+    st.caption(
+        f"{total:,} matching rows · Page {page} of {max(1, (total + PAGE_ROWS - 1) // PAGE_ROWS):,} · "
+        "Charts and filtered downloads use this page only. Return to page 1 if the selection is empty."
+    )
+    return items
+
+
+def _members(frame: pd.DataFrame, rows: dict[int, Row], key: str) -> pd.DataFrame:
+    options: dict[str, dict[str, set[int]]] = {}
+    for number, row in rows.items():
+        for field, value in tags(row):
+            if field in MEMBERS:
+                options.setdefault(field, {}).setdefault(value, set()).add(number)
+    if options:
+        columns = st.columns(len(options))
+        for column, (field, values) in zip(columns, options.items()):
+            choice = column.selectbox(
+                MEMBERS[field],
+                sorted(values),
+                index=None,
+                key=key + field,
+                placeholder="All",
+                format_func=option_label(field, sorted(values)),
+            )
+            if choice is not None:
+                frame = frame[frame["Source row"].isin(values[choice])]
+        st.caption("Membership filters retain complete published estimates.")
+    return frame
 
 
 def _filters(frame: pd.DataFrame, key: str) -> pd.DataFrame:
@@ -53,7 +164,7 @@ def _filters(frame: pd.DataFrame, key: str) -> pd.DataFrame:
                     values,
                     key=f"{key}-{field}",
                     placeholder="All",
-                    format_func=(lambda v: Path(str(v)).name) if field == "dataset" else str,
+                    format_func=option_label(field, values),
                 )
                 if selected:
                     frame = frame[frame[field].isin(selected)]
@@ -62,7 +173,7 @@ def _filters(frame: pd.DataFrame, key: str) -> pd.DataFrame:
 
 def _chart(frame: pd.DataFrame, key: str) -> None:
     field = next((name for name in ("Mean", "Delta", "coverage", "standard_deviation") if name in frame), None)
-    if not field:
+    if not field or ("metric" in frame and frame["metric"].nunique() > 1):
         return
     values = pd.to_numeric(frame[field], errors="coerce")
     subset = frame.loc[values.notna()].copy()
@@ -132,7 +243,14 @@ def _downloads(snapshot: Snapshot, frame: pd.DataFrame, table: str, key: str) ->
             name = st.selectbox(
                 "Original snapshot file", files, index=files.index("Summary.md") if "Summary.md" in files else 0
             )
-            if st.button("Prepare original file", key=key + "-file"):
+            relative = f"{snapshot.folder}/snapshots/{snapshot.version}/{name}"
+            if safe_path(snapshot.root, relative).stat().st_size > MAX_BYTES:
+                st.info(
+                    "For this large file, run make ablation-verify with the original scope and copy the verified file"
+                    " locally."
+                )
+                st.code(relative + "\nSHA-256 " + snapshot.manifest["files"][name], language=None)
+            elif st.button("Prepare original file", key=key + "-file"):
                 st.download_button("Download original", snapshot.content(name), name, on_click="ignore")
 
 
@@ -158,6 +276,17 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         inventory = pd.DataFrame(meta["datasets"])[["dataset", "observations", "source_digest"]]
         inventory["dataset"] = inventory["dataset"].map(lambda v: Path(str(v)).name)
         interactive_table(inventory, key=snapshot.version + "-inventory", scope="Dataset provenance")
+    section = selector.selectbox("Explore", list(SECTIONS))
+    if section == "Resource Consumption":
+        resources(snapshot)
+        return
+    if section in ("Snapshot History", "Storage and Retention"):
+        lifecycle(snapshot, section == "Storage and Retention")
+        return
+    if section == "Publication Exports":
+        st.caption("Select original snapshot files below. For filtered exports, open a study table.")
+        _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
+        return
     available = sorted(
         (name for name in specs if any(name + suffix in meta["files"] for suffix in (".csv", ".json"))),
         key=lambda name: (name != "Effects", name),
@@ -166,31 +295,51 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         st.info("No machine-readable tables were exported. Enable JSON or CSV when publishing.")
         _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
         return
+    prefixes = SECTIONS[section]
+    if prefixes:
+        available = sorted(
+            [name for name in available if name.startswith(prefixes)],
+            key=lambda name: next(i for i, prefix in enumerate(prefixes) if name.startswith(prefix)),
+        )
+    if not available:
+        st.info("No matching table was published for this report. Check Study Availability in Overview.")
+        return
     default = 0
-    if "Effects" in available and snapshot.exceeds_budget("Effects"):
+    if section == "Overview" and "Effects" in available and snapshot.exceeds_budget("Effects"):
+        st.info("Select Effects to verify and browse the oversized table in pages of 100 rows.")
         if "Study_Availability" in available:
             default = available.index("Study_Availability")
-        st.info(
-            "Effects exceeds the dashboard limits. Choose a smaller study table or publish a narrower selection "
-            "with --studies and --metrics."
-        )
-    table = selector.selectbox(
+    table = st.selectbox(
         "Study table",
         available,
         index=default,
         format_func=lambda k: k.replace("_", " ").title(),
-        key=snapshot.version + "-study",
+        key=snapshot.version + section + "-study",
     )
+    key = f"ablation-{snapshot.version}-{section}-{table}"
     if snapshot.exceeds_budget(table):
-        if table != "Effects":
-            st.info("This table exceeds the dashboard limits. Choose a smaller table or narrow the report.")
-        return
-    key = f"ablation-{snapshot.version}-{table}"
-    frame = _filters(evidence_frame(snapshot.table(table)), key)
+        rows = dict(_indexed(snapshot, table, key))
+        frame = evidence_frame(list(rows.values()), list(rows))
+        if "metric" in frame and frame["metric"].nunique() > 1:
+            st.caption("Select a single metric in the full-table filters to compare paired differences.")
+    else:
+        rows = dict(enumerate(snapshot.table(table), 1))
+        frame = _members(evidence_frame(list(rows.values())), rows, key)
+        frame = _filters(frame, key)
     if frame.empty:
         st.info("No eligible evidence for this selection. Check Study Availability and Missing Experiments.")
     else:
-        _chart(frame, key)
+        records = [rows[n] for n in frame["Source row"].head(24)]
+        if table == "interactions":
+            records = [{str(k): v for k, v in r.items()} for r in frame.head(24).to_dict("records")]
+        chart = panel(table, records) if table + ".json" in meta["files"] else None
+        if chart:
+            title, figure, caption = chart
+            st.subheader(title)
+            st.caption(caption + " Up to 24 rows from the first matching metric, grade and compatibility group.")
+            plotly_chart(figure, key=key + "-chart", width="stretch")
+        else:
+            _chart(frame, key)
         st.subheader("Evidence table")
         display = frame.copy()
         if "dataset" in display:

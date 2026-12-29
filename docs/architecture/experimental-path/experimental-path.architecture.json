@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0570695f8837e5812db37f7bcaeba4f62295a0dd"
+      "revision": "0fdbe1ee9a73f37d42a83f6839a1cdf5389f49bf"
     }
   },
   "layout": {
@@ -398,8 +398,13 @@
         },
         {
           "path": "Dashboards/app.py",
-          "line": 52,
-          "end_line": 71
+          "line": 125,
+          "end_line": 139
+        },
+        {
+          "path": "Dashboards/research/ablation_source.py",
+          "line": 178,
+          "end_line": 216
         }
       ]
     },
@@ -1437,23 +1442,23 @@
       "from": "ablationreports",
       "to": "dashboard",
       "label": "Open Ablation Studies",
-      "detail": "The optional dashboard verifies the pointer, manifest and requested files. If Effects exceeds the file or row budget, start with Study Availability when exported. Filtering and downloads never start analysis.",
+      "detail": "Verify the selected snapshot. Browse oversized tables through a temporary SQLite index with bounded pages. Inspect resource journals, generations and retention decisions without changing published reports.",
       "variant": "dashed",
       "citations": [
         {
-          "path": "Dashboards/app.py",
-          "line": 125,
-          "end_line": 139
-        },
-        {
-          "path": "Dashboards/research/ablation_source.py",
-          "line": 77,
-          "end_line": 110
-        },
-        {
           "path": "Dashboards/research/ablation_page.py",
+          "line": 279,
+          "end_line": 340
+        },
+        {
+          "path": "Dashboards/research/ablation_index.py",
+          "line": 132,
+          "end_line": 194
+        },
+        {
+          "path": "Dashboards/research/ablation_history.py",
           "line": 139,
-          "end_line": 243
+          "end_line": 198
         }
       ]
     },
