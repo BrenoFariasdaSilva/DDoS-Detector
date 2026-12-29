@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "f293a254ee779f714e69badb1fd94d2d3a5aa825"
+      "revision": "9ccd8334b3443df8429e9b26b20d44ffd8f94d6c"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 463,
-          "end_line": 465
+          "line": 467,
+          "end_line": 469
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 467,
-          "end_line": 486
+          "line": 471,
+          "end_line": 490
         },
         {
           "path": "ablation.py",
@@ -861,8 +861,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 299,
-          "end_line": 307
+          "line": 306,
+          "end_line": 310
         },
         {
           "path": "Scripts/demo_setup.py",
@@ -885,8 +885,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 299,
-          "end_line": 301
+          "line": 303,
+          "end_line": 304
         },
         {
           "path": "utils/demo_control.py",
@@ -895,8 +895,32 @@
         },
         {
           "path": "demo.py",
-          "line": 108,
-          "end_line": 162
+          "line": 99,
+          "end_line": 153
+        }
+      ]
+    },
+    {
+      "id": "replay",
+      "type": "backend",
+      "label": "Verified results replay",
+      "sublabel": "Check a declared CSV subset",
+      "detail": "Run make demo-analysis without training. Verify every declared path, hash and CSV schema before analysis. A ZIP must contain exactly the declared files. Retain a separate private report only after validating the snapshot.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 299,
+          "end_line": 301
+        },
+        {
+          "path": "utils/demo_results.py",
+          "line": 28,
+          "end_line": 132
+        },
+        {
+          "path": "demo_analysis.py",
+          "line": 193,
+          "end_line": 243
         }
       ]
     }
@@ -2085,7 +2109,7 @@
         {
           "path": "utils/configuration.py",
           "line": 21,
-          "end_line": 32
+          "end_line": 33
         },
         {
           "path": "Scripts/demo_lock.py",
@@ -2108,13 +2132,37 @@
         },
         {
           "path": "demo.py",
-          "line": 30,
-          "end_line": 72
+          "line": 21,
+          "end_line": 63
         },
         {
           "path": "demo.py",
-          "line": 165,
-          "end_line": 195
+          "line": 156,
+          "end_line": 186
+        }
+      ]
+    },
+    {
+      "from": "replay",
+      "to": "ablation",
+      "label": "Replay checked results",
+      "variant": "dashed",
+      "detail": "Analyze only staged result copies with plots off. Check snapshot hashes, deduplicated observations, missing scores and paired deltas. Without runtime plans, completion remains unknown.",
+      "citations": [
+        {
+          "path": "demo_analysis.py",
+          "line": 89,
+          "end_line": 190
+        },
+        {
+          "path": "utils/ablation/incremental.py",
+          "line": 87,
+          "end_line": 120
+        },
+        {
+          "path": "utils/ablation/runner.py",
+          "line": 86,
+          "end_line": 123
         }
       ]
     }
