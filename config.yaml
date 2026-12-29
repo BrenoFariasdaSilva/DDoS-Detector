@@ -1150,6 +1150,10 @@ ablation:
   after_workflow: false
   inventory:
     report_roots: []
+    # Optional inputs for make ablation-compare, separate from scientific report settings.
+    # local_inventory: local.json
+    # publication_inventory: publication.json
+    # inventory_output: comparison.json  # New file only. Omit for stdout.
   retention:
     enabled: true
     policy: count

@@ -1,6 +1,6 @@
 # Freeze literal arguments before GNU Make exports them to the first shell probe.
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+ABLATION_TARGETS := ablation-compare ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
 ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
@@ -346,6 +346,7 @@ help:
 	@echo 'make ablation-help  Show selectors and output options'
 	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
 	@echo 'make ablation-force  Rebuild reports from existing results'
+	@echo 'make ablation-compare  Compare two supplied results-only bundle manifests offline'
 	@echo 'make ablation-benchmark  Time verified results-only runs in isolated temporary reports'
 	@echo 'make ablation-test  Run the results-only regression suite'
 	@echo 'make telegram-registry  Prepare once and serve the private Telegram registry'
@@ -450,6 +451,7 @@ zenodo-publish:
 provenance-verify:
 	@"$(PYTHON)" -c "from Scripts.provenance_verify import make_main; raise SystemExit(make_main())"
 
+ablation-compare: ABLATION_FLAG := --compare-inventories
 ablation-benchmark: ABLATION_FLAG := --benchmark
 ablation: ABLATION_FLAG :=
 ablation-cleanup: ABLATION_FLAG := --cleanup

@@ -60,7 +60,7 @@ DEFAULTS: dict[str, Any] = {
         history_retention=dict(keep_last=100, max_age_days=90),
     ),
     "retention": vars(retention.Retention()),
-    "inventory": dict(report_roots=[]),
+    "inventory": dict(report_roots=[], local_inventory=None, publication_inventory=None, inventory_output=None),
     "discovery": dict(
         dataset_paths=[],
         exclude_datasets=[],
@@ -238,11 +238,20 @@ def parser() -> argparse.ArgumentParser:
     partial.add_argument("--include-partial-runs", dest="include_partial_runs", action="store_true")
     partial.add_argument("--exclude-partial-runs", dest="include_partial_runs", action="store_false")
     p.add_argument("--force", action="store_true")
+    for name in ("dashboard_events", "experiment_metadata", "confusion_matrices"):
+        flag = name.replace("_", "-")
+        pair = p.add_mutually_exclusive_group()
+        pair.add_argument("--" + flag, dest=name, action="store_true")
+        pair.add_argument("--no-" + flag, dest=name, action="store_false")
+    p.add_argument("--local-inventory", action="append", help="Approved local results-only manifest JSON")
+    p.add_argument("--publication-inventory", action="append", help="Supplied publication manifest JSON")
+    p.add_argument("--inventory-output", action="append", help="New comparison JSON file (default stdout)")
     p.add_argument("--report-root", dest="report_roots", action="append")
     retention.arguments(p)
     mode = p.add_mutually_exclusive_group()
     for option in (
         *retention.ACTIONS,
+        "compare-inventories",
         "benchmark",
         "resources",
         "resource-history",
@@ -381,7 +390,24 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     if not 0.01 <= resources["sampling_interval_seconds"] <= 86400:
         raise ValueError("Resource sampling interval must be between 0.01 and 86400 seconds")
     settings["retention"] = retention.configure(config.pop("retention"), args)
-    configured_roots = config.pop("inventory")["report_roots"]
+    for key in config["sources"].keys() & args.keys():
+        config["sources"][key] = args.pop(key)
+    inventory = config.pop("inventory")
+    configured_roots = inventory.pop("report_roots")
+    if args.get("mode") == "compare-inventories":
+        for name, configured in inventory.items():
+            values = args.pop(name, [])
+            if len(set(values)) > 1:
+                raise ValueError(f"Conflicting paths for {name}")
+            selected_path = values[0] if values else configured
+            if name == "inventory_output" and selected_path in (None, "-"):
+                settings[name] = None
+            elif not isinstance(selected_path, str) or not selected_path.strip() or "\x00" in selected_path:
+                raise ValueError(f"Expected a path for {name}")
+            else:
+                settings[name] = Path(selected_path)
+    elif inventory.keys() & args.keys():
+        raise ValueError("Use --compare-inventories with inventory paths")
     if "report_roots" in args and args.get("mode") not in (
         *retention.ACTIONS,
         "snapshots",

@@ -1,19 +1,29 @@
 """Enrich an exact observed result from its linked, ordered raw confusion counts."""
 
-import json
 from collections import defaultdict
 from collections.abc import Iterable
-from math import isclose
 from pathlib import Path
 from statistics import mean
 
-from .effects import Record, class_scores
+from utils.stacking.statistics_analysis import text
+
+from .effects import Record
+from .metric_recovery import check_contract, check_metrics, labels_for, metric_audit, verify_identity
 from .observations import Audit, Origin, Result, reconcile
 from .readers import Artifact
+
+__all__ = ["derive", "enrich", "metric_audit"]
 
 
 def derive(matrix: Artifact, labels: list[str], total: int) -> Record:
     """Use zero division equal to zero and require observed support for every label."""
+    if (
+        type(total) is not int
+        or total <= 0
+        or matrix.errors
+        or any(not isinstance(x, str) or not x.strip() for x in labels)
+    ):
+        raise ValueError("Invalid sample total, labels or damaged matrix")
     if matrix.kind != "matrix" or len(matrix.records) != len(labels) or len(set(labels)) != len(labels) or not labels:
         raise ValueError("Expected a square raw matrix with unique labels")
     data = []
@@ -44,94 +54,111 @@ def derive(matrix: Artifact, labels: list[str], total: int) -> Record:
         metrics["macro_" + key] = mean(score[key] for score in scores)
         metrics["weighted_" + key] = sum(s[key] * n for s, n in zip(scores, support, strict=True)) / total
     metrics["balanced_accuracy"] = metrics["macro_recall"]
+    # Stacking computes binary rates using the second encoded class as positive.
+    # For multiclass data it uses support-weighted one-vs-rest rates.
+    if len(labels) == 2:
+        metrics.update(fpr=data[0][1] / support[0], fnr=data[1][0] / support[1])
+    elif len(labels) > 2:
+        metrics["fpr"] = sum(n * ((predicted[i] - data[i][i]) / (total - n)) for i, n in enumerate(support)) / total
+        metrics["fnr"] = sum(n - data[i][i] for i, n in enumerate(support)) / total
     return metrics
 
 
-def _check_labels(row: Record, mapping: Record, labels: list[str]) -> None:
-    """Reject contradictory membership, order or encoded identities before enrichment."""
-    for key in ("attack_types_combined", "classes", "class_label_mapping", "label_mapping"):
-        value = row.get(key)
-        if value is None or value == "":
-            continue
-        if isinstance(value, str):
-            value = json.loads(value)
-        if isinstance(value, dict):
-            value = [value[str(i)] for i in range(len(value))]
-        if not isinstance(value, list) or sorted(map(str, value)) != sorted(labels):
-            raise ValueError(f"Conflicting class evidence in {key}")
-        if key != "attack_types_combined" and list(map(str, value)) != labels:
-            raise ValueError(f"Conflicting class order in {key}")
-    if "classification_report_order" in mapping and list(map(str, mapping["classification_report_order"])) != labels:
-        raise ValueError("Conflicting classification report order")
-    if "encoded_to_class" in mapping:
-        entries = mapping["encoded_to_class"]
-        if not isinstance(entries, list) or len(entries) != len(labels):
-            raise ValueError("Incomplete encoded mapping")
-        for index, entry in enumerate(entries):
-            if (
-                type(entry["encoded_label"]) is not int
-                or entry["encoded_label"] != index
-                or str(entry["class_label"]) != labels[index]
-            ):
-                raise ValueError("Conflicting encoded mapping")
+_METADATA = "experiment_metrics_metadata.json"
+_MAPPING = "class_label_mapping.json"
+_COUNTS = "confusion_matrix_raw.csv"
+_REQUIRED = {_METADATA, _MAPPING, _COUNTS}
+
+
+def _recover(observed: Result, metadata: Record, mapping: Record, matrix: Artifact) -> Record:
+    raw = metadata["artifact_identity"]["result"]
+    row = observed.row
+    if metadata.get("class_labels_file", _MAPPING) != _MAPPING:
+        raise ValueError("Unverified mapping reference")
+    experiment = metadata["experiment"]
+    verify_identity(row, raw, experiment)
+    if any(origin.experiment_id != raw["experiment_id"] for origin in observed.origins):
+        raise ValueError("Conflicting experiment origins")
+    published = metadata.get("metrics", {})
+    if not isinstance(published, dict):
+        raise ValueError("Invalid metric metadata")
+    labels = labels_for(row, mapping)
+    configuration = metadata.get("configuration", {})
+    if not isinstance(configuration, dict) or not isinstance(configuration.get("evaluation", {}), dict):
+        raise ValueError("Invalid metric configuration")
+    evaluation = configuration.get("evaluation", {})
+    averages: set[str] = set()
+    for document in (row, raw, mapping, metadata, experiment, published, configuration, evaluation):
+        check_contract(document, labels, averages)
+    if evaluation.get("random_state") is not None:
+        for field in ("seed", "random_state"):
+            if text(row.get(field)) and text(row[field]) != text(evaluation["random_state"]):
+                raise ValueError("Conflicting evaluation seed")
+    recovered = derive(matrix, labels, row["n_samples_test"])
+    for record in (raw, published, row):
+        check_metrics(record, recovered)
+    return recovered
 
 
 def enrich(results: list[Result], artifacts: Iterable[Artifact]) -> tuple[list[Result], list[Audit]]:
-    """Only enrich groups with colocated identity, mapping and raw counts. Preserve originals."""
-    groups: dict[tuple[str, Path], dict[str, Artifact]] = defaultdict(dict)
-    required = {"experiment_metrics_metadata.json", "class_label_mapping.json", "confusion_matrix_raw.csv"}
+    """Require a unique, coherent bundle. Keep evaluation and recovery origins separate."""
+    groups: dict[tuple[str, Path], dict[str, list[Artifact]]] = defaultdict(lambda: defaultdict(list))
     for artifact in artifacts:
         path = Path(artifact.source)
-        if path.name in required and not artifact.errors and artifact.records:
-            groups[artifact.dataset, path.parent][path.name] = artifact
-    index = {result.identity: result for result in results}
-    audit = []
-    for (dataset, _), group in sorted(groups.items()):
-        if group.keys() != required:
-            continue
-        metadata = group["experiment_metrics_metadata.json"]
-        mapping = group["class_label_mapping.json"]
-        matrix = group["confusion_matrix_raw.csv"]
+        if path.name in _REQUIRED:
+            groups[artifact.dataset, path.parent][path.name].append(artifact)
+    index = {item.identity: item for item in results}
+    audit: list[Audit] = []
+    pending: dict[str, tuple[Record, str, list[Origin]]] = {}
+    blocked = set()
+    for (dataset, directory), group in sorted(groups.items()):
         sources = tuple(
-            Origin(dataset, a.source, a.digest, number, a.kind, "", "", "")
-            for a in (metadata, mapping, matrix)
-            for number, _ in a.records
+            Origin(dataset, a.source, a.digest, a.records[0][0] if a.records else 0, a.kind, "", "", "")
+            for name in sorted(group)
+            for a in group[name]
         )
         identity = ""
         try:
-            if len(metadata.records) != 1 or len(mapping.records) != 1:
+            if group.keys() != _REQUIRED or any(len(items) != 1 for items in group.values()):
+                raise ValueError("Incomplete or duplicate confusion evidence")
+            meta, mapping, matrix = (group[name][0] for name in (_METADATA, _MAPPING, _COUNTS))
+            if any(a.errors or not a.digest for a in (meta, mapping, matrix)):
+                raise ValueError("Unverified matrix bundle")
+            if any(a.kind != "metadata" or len(a.records) != 1 for a in (meta, mapping)):
                 raise ValueError("Ambiguous matrix metadata")
-            raw = metadata.records[0][1]["artifact_identity"]["result"]
+            document = meta.records[0][1]
+            snapshot = document["artifact_identity"]
+            raw = snapshot["result"]
             if not isinstance(raw, dict):
                 raise ValueError("Missing observed identity")
-            linked, _issues = reconcile(
-                [Artifact(dataset, metadata.source, "consolidated", metadata.digest, ((1, raw),))]
-            )
+            linked, _issues = reconcile([Artifact(dataset, meta.source, "consolidated", meta.digest, ((1, raw),))])
             if len(linked) != 1:
                 raise ValueError("Invalid observed identity")
             identity = linked[0].identity
-            observed = index[identity]
-            if not raw.get("experiment_id") or raw["experiment_id"] != observed.row.get("experiment_id"):
-                raise ValueError("Experiment identity mismatch")
-            labels = mapping.records[0][1]["confusion_matrix_order"]
-            if not isinstance(labels, list):
-                raise ValueError("Missing ordered labels")
-            _check_labels(observed.row, mapping.records[0][1], list(map(str, labels)))
-            metrics = derive(matrix, list(map(str, labels)), observed.row["n_samples_test"])
-            row = dict(observed.row)
-            added = []
-            for key, value in metrics.items():
-                if row.get(key) is None:
-                    row[key] = value
-                    added.append(key)
-                elif key == "per_class_f1_scores":
-                    old, new = class_scores(row), class_scores(metrics)
-                    if old.keys() != new.keys() or any(not isclose(old[k], new[k], abs_tol=1e-10) for k in old):
-                        raise ValueError("Conflicting class measurements")
-                elif not isclose(row[key], value, abs_tol=1e-10):
-                    raise ValueError(f"Conflicting {key}")
-            row["derived_metrics"] = added
-            index[identity] = Result(identity, row, observed.origins + sources)
+            if identity not in index:
+                raise ValueError("No matching observed result")
+            if not directory.name or snapshot.get("directory_name") != directory.name:
+                raise ValueError("Matrix directory identity mismatch")
+            metrics = _recover(index[identity], document, mapping.records[0][1], matrix)
+            if identity in pending:
+                previous, digest, other = pending[identity]
+                if previous != metrics or digest != matrix.digest:
+                    sources = tuple(other) + sources
+                    pending.pop(identity)
+                    raise ValueError("Conflicting raw confusion evidence")
+                other.extend(sources)
+            else:
+                pending[identity] = metrics, matrix.digest, list(sources)
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
+            blocked.add(identity)
             audit.append(Audit(identity, "unverified_matrix", sources, str(error)))
+    for identity, (metrics, _, origins) in pending.items():
+        if identity in blocked:
+            continue
+        observed = index[identity]
+        added = {name: value for name, value in metrics.items() if observed.row.get(name) is None}
+        if added:
+            evidence = [dict(source=s.source, sha256=s.digest, role=s.role) for s in origins]
+            row = dict(observed.row, **added, derived_metrics=sorted(added), _metric_evidence=evidence)
+            index[identity] = Result(identity, row, observed.origins)
     return list(index.values()), audit

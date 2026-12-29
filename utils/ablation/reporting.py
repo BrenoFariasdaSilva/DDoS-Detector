@@ -62,6 +62,7 @@ def _data(report: DatasetReport, options: Namespace) -> Tables:
         lambda: (
             dict(
                 identity=item.identity,
+                derived_metrics=item.row.get("derived_metrics", []),
                 origins=[vars(origin) for origin in item.origins],
                 **{name: item.row.get(name) for name in fields},
             )
