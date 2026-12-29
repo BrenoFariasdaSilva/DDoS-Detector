@@ -6,6 +6,7 @@ from typing import Callable
 
 from utils.stacking.statistics_identity import token
 
+from .cross_dataset.groups import COVERAGE
 from .effects import Record
 from .runner import DatasetReport
 
@@ -30,6 +31,8 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
     tables = {name: summary[name] for name in ("Datasets", "Study_Availability")}
     if not options.config["studies"]["cross_dataset"]:
         return tables
+    if COVERAGE in summary:
+        tables[COVERAGE] = summary[COVERAGE]
     tables["Cross_Dataset_Coverage"] = _coverage(reports, shared)
     tables["Cross_Dataset_Effects"] = shared
     tables["Cross_Dataset_Summary"] = [
@@ -39,6 +42,7 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
             before=row["before"],
             after=row["after"],
             grade=row["grade"],
+            compatibility=row["compatibility"],
             metric=row["metric"],
             dataset_count=len(row["means"]),
             mean_delta=mean(row["means"].values()),
@@ -92,12 +96,14 @@ def combined_tables(
     ]
     if mode == "index":
         return {name: summary[name] for name in ("Datasets", "Study_Availability")}
+    if any(COVERAGE in r.coverage for r in reports):
+        summary[COVERAGE] = [row for r in reports for row in r.coverage.get(COVERAGE, [])]
     if mode == "compact":
         return _compact(summary, reports, options)
     if mode == "full":
         for report in reports:
             for name, rows in individual(report, options).items():
-                if name not in ("cross_dataset", "Study_Availability", "Datasets", "Effects"):
+                if name not in ("cross_dataset", "Study_Availability", "Datasets", "Effects", COVERAGE):
                     summary.setdefault(name, []).extend(dict(row, dataset=report.dataset) for row in rows)
         return summary
     for name in ("Source_Files", "Experimental_Dimensions", "Run_Coverage", "Missing_Experiments"):

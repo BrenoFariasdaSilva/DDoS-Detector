@@ -159,6 +159,57 @@ destination alone. A selection without an output or with no destination
 for requested shared results fails before writing. Disabling a destination
 leaves its existing publications untouched.
 
+### Scientific compatibility and coverage
+
+```bash
+make ablation-cross-dataset ARGS="--cross-dataset-compatibility exact --no-include-descriptive"
+make ablation ARGS="--cross-dataset-compatibility descriptive"
+make ablation ARGS="--config approved-study.yaml --cross-dataset-compatibility harmonized --allow-harmonized"
+```
+
+Compatibility across datasets and evidence grade within a dataset are
+separate. `exact` is the default. It checks both endpoints, including
+task, labels, features, estimator and parameters, recorded component
+settings, evaluation population and protocol, and metric semantics.
+Validation and test populations cannot be combined. Grade B evidence or
+incomplete evaluation context can appear as `descriptive` in otherwise
+matching designs when `include_descriptive` is true. Use
+`--no-include-descriptive` to exclude these rows. Explicit descriptive
+mode restricts all shared comparisons to descriptions. Descriptive and
+harmonized results never enter the exact independent-source test family.
+
+Read `CD18_Compatibility` in the combined report or individual subsets.
+Each row identifies the matched control and intervention terms, observed
+pair count, other datasets lacking that design, eligibility and reason.
+A site with no usable component pairs receives an explicit diagnostic.
+Absence from this table does not prove an experiment was planned.
+Disable this coverage study with `--no-coverage-compatibility` or
+`ablation.cross_dataset.studies.coverage_compatibility: false`.
+
+To document a cross-population comparison, begin with exact coverage.
+Copy the source names from the `dataset` field and the identifiers from
+`reference_terms` and `candidate_terms`. Review the corresponding source
+artifacts before declaring that the terms are equivalent. In a dedicated
+study configuration under `ablation.cross_dataset`, set the following.
+
+1. Set `compatibility.mode` to `harmonized`, `allow_harmonized` to true,
+   and write a nonempty `estimand` and `justification` in the same
+   compatibility section. State what change is measured, which populations
+   differ, and why each mapping is scientifically justified.
+2. Fill `mappings.tasks`, `mappings.classes`, `mappings.features` and
+   `mappings.components`. Each maps a dataset path to a dictionary of
+   observed identifiers and their common names. Tasks use the literal
+   task string. The other three use the complete 64-character identifiers
+   from coverage. Declare both endpoints. Use one alias per distinct term
+   within a dataset. Reuse that alias across datasets only for equivalent
+   meanings. Duplicate or ambiguous declarations fail validation.
+3. Keep the four `require_*` safeguards enabled. Unmapped terms are
+   excluded. A mapping cannot override incompatible scoring, evaluation
+   protocols, classifiers or augmentation doses. Inspect the exported
+   `population_terms` and the within-population effects before interpreting
+   shared means. A declared mapping records an assumption and cannot
+   establish causality or independence.
+
 ### Combined report contents
 
 Choose a mode with `make ablation ARGS="--combined-report --combined-report-mode compact"`

@@ -96,8 +96,8 @@ def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
             (
                 f"{row['factor']} / {row['metric']} / {row['design'][:12]}",
                 (
-                    f"Grade {row['grade']}, {row['dataset_count']} datasets, {row['paired_count']} pairs. "
-                    f"Equal-dataset mean change {row['mean_delta']:.6g}."
+                    f"{row['compatibility']} · Grade {row['grade']}, {row['dataset_count']} datasets,"
+                    f" {row['paired_count']} pairs. Equal-dataset mean change {row['mean_delta']:.6g}."
                 ),
             )
             for row in tables["Cross_Dataset_Summary"]

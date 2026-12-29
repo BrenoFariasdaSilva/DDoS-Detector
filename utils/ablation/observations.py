@@ -18,6 +18,15 @@ from .readers import Artifact
 
 ALIASES = {name: alias for name, _, _, alias in AGGREGATED_METRICS if alias}
 SCORES = (*METRICS, "balanced_accuracy", "macro_precision", "macro_recall")
+OUTCOME_FIELDS = (
+    "evaluation_protocol",
+    "evaluation_method",
+    "scoring",
+    "metric_definitions",
+    "metric_average",
+    "positive_label",
+    "threshold",
+)
 CONTEXT = (
     "dataset",
     "experiment_run",
@@ -170,6 +179,7 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
     scores = raw.get("per_class_f1_scores")
     row["per_class_f1_scores"] = _parse(scores) if text(scores) else None
     context = {name: row.get(name) for name in CONTEXT}
+    context.update({k: row[k] for k in OUTCOME_FIELDS if k in row})
     context.update({k: v for k, v in row.items() if k.endswith(("_sha256", "_hash"))})
     if stage:
         context.update(tool=row.get("tool"), timestamp=row.get("timestamp"), source=filename)

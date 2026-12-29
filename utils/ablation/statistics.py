@@ -13,6 +13,7 @@ from utils.stacking.statistics_analysis import DIRECTIONS
 from utils.stacking.statistics_identity import persisted_value, token
 from utils.stacking.statistics_summary import calculate_metric_statistics
 
+from .cross_dataset.compatibility import protocol
 from .effects import Record, class_scores
 from .observations import Result
 
@@ -120,6 +121,7 @@ def _design(row: Record, timing: bool) -> str:
     )
     return token(
         [
+            protocol(row),
             *(row.get(k) for k in keys),
             persisted_value(row, "hyperparameters"),
             persisted_value(row, "features_list"),
@@ -193,6 +195,8 @@ def summarize(
             if (
                 inference_enabled
                 and source
+                and left.get("task")
+                and left.get("cv_method")
                 and edge["grade"] == "A"
                 and left.get("evaluation_population") == "real_validation"
             ):

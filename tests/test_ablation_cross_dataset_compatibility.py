@@ -1,0 +1,193 @@
+"""Validate CD18 evidence boundaries and explicit, source-specific harmonization."""
+
+import csv
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+import ablation
+from utils.ablation.configuration import resolve
+from utils.ablation.cross_dataset.compatibility import DOMAINS
+from utils.ablation.cross_dataset.groups import COVERAGE
+from utils.stacking.statistics_analysis import ORIGINAL, AUGMENTED
+
+ARGS = [
+    "--no-plots",
+    "--quiet",
+    "--studies",
+    "cross-dataset",
+    "--metrics",
+    "accuracy",
+    "--combined-report-mode",
+    "compact",
+]
+
+
+@pytest.fixture
+def sites(tmp_path, monkeypatch):
+    """Two verified binary populations with different source digests."""
+    monkeypatch.chdir(tmp_path)
+    paths = []
+    for site in ("A", "B"):
+        source = Path("Datasets") / site / "Stacking" / "custom_Results.csv"
+        source.parent.mkdir(parents=True)
+        row = dict(
+            dataset=site,
+            model_name="M",
+            model="UnregisteredEstimator",
+            classifier_type="Individual",
+            execution_mode="separate_files",
+            experiment_mode=ORIGINAL,
+            augmentation_ratio=0,
+            data_source="Original",
+            hyperparameter_mode="default",
+            feature_set="Subset",
+            features_list='["x","y"]',
+            hyperparameters='{"n":1}',
+            n_samples_test=20,
+            n_samples_train=30,
+            seed=7,
+            experiment_run=3,
+            cv_method="split",
+            classes='["a","b"]',
+            accuracy=0.5,
+            task="binary",
+            evaluation_population="real_validation",
+        )
+        for key in ("dataset_sha256", "train_indices_sha256", "test_indices_sha256"):
+            row[key] = sha256(f"{site}-{key}".encode()).hexdigest()
+        with source.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(row))
+            writer.writeheader()
+            writer.writerow(row)
+            writer.writerow(
+                dict(
+                    row,
+                    experiment_mode=AUGMENTED,
+                    augmentation_ratio=0.4,
+                    data_source="TrainingAugmented@40%",
+                    n_samples_train=42,
+                    accuracy=0.75,
+                )
+            )
+        paths.append(source)
+    return paths
+
+
+def _table(name=COVERAGE, root=Path("Datasets/ablation")):
+    version = json.loads((root / "current.json").read_bytes())["snapshot"]
+    return json.loads((root / "snapshots" / version / (name + ".json")).read_bytes())
+
+
+def _mapping(rows):
+    mappings: dict[str, dict[str, dict[str, str]]] = {k: {} for k in DOMAINS}
+    for row in rows:
+        for field, role in (("reference_terms", "control"), ("candidate_terms", "treated")):
+            for domain in DOMAINS:
+                alias = role if domain == "components" else "common"
+                mappings[domain].setdefault(row["dataset"], {})[row[field][domain]] = alias
+    return dict(
+        compatibility=dict(
+            mode="harmonized",
+            allow_harmonized=True,
+            estimand="Accuracy change after adding training samples",
+            justification="Equivalent binary tasks and measured features",
+        ),
+        mappings=mappings,
+    )
+
+
+def _save(settings):
+    Path("config.yaml").write_text(yaml.safe_dump({"ablation": {"cross_dataset": settings}}))
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("real_validation", "real_test"),
+        ("binary", "multiclass"),
+        ("split", "other"),
+        ('""x""', '""z""'),
+        ('""a""', '""alien""'),
+        ("UnregisteredEstimator", "Other"),
+    ],
+)
+def test_incompatible_designs(sites, old, new):
+    """Prevent unsupported comparisons and disclose which population is missing."""
+    source = sites[1]
+    text = source.read_text()
+    assert old in text
+    source.write_text(text.replace(old, new))
+    assert ablation.main(ARGS) == 0
+    rows = _table()
+    assert len(rows) == 2 and not _table("Cross_Dataset_Effects")
+    assert all(not r["shared"] and r["reason"] and len(r["missing_datasets"]) == 1 for r in rows)
+    if old in ("real_validation", "split", "UnregisteredEstimator"):
+        _save(_mapping(rows))
+        assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")
+
+
+def test_cross_population_mapping(sites):
+    """Require explicit semantic aliases and never pool harmonized comparisons as exact."""
+    source = sites[1]
+    source.write_text(source.read_text().replace('""x""', '""z""').replace('""a""', '""alien""'))
+    assert ablation.main(ARGS) == 0
+    rows = _table()
+    assert not _table("Cross_Dataset_Effects")
+    settings = _mapping(rows)
+    _save(settings)
+    assert ablation.main(ARGS) == 0
+    (row,) = _table("Cross_Dataset_Effects")
+    assert row["compatibility"] == "harmonized" and row["grade"] == "A"
+    assert row["estimand"] == settings["compatibility"]["estimand"]
+    assert len(row["population_terms"]) == 2
+    assert not _table("Cross_Dataset_Inference")
+    assert ablation.main([*ARGS, "--cross-dataset-compatibility", "exact"]) == 0
+    assert not _table("Cross_Dataset_Effects")
+    settings["mappings"]["features"][rows[0]["dataset"]] = {"a" * 64: "other"}
+    _save(settings)
+    assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")
+    assert any("missing mapping" in r["reason"] for r in _table())
+
+
+def test_descriptive_isolation_and_subsets(sites):
+    """Keep matching grade distinct from compatibility and honor output controls."""
+    assert ablation.main(ARGS) == 0
+    assert all(r["compatibility"] == "exact" and r["shared"] for r in _table())
+    assert ablation.main([*ARGS, "--cross-dataset-compatibility", "descriptive"]) == 0
+    (row,) = _table("Cross_Dataset_Summary")
+    assert row["compatibility"] == "descriptive" and row["grade"] == "A"
+    assert not _table("Cross_Dataset_Inference")
+    assert ablation.main([*ARGS, "--no-combined-report"]) == 0
+    assert len(_table(root=Path("Datasets/A/ablation"))) == 1
+    assert ablation.main([*ARGS, "--no-coverage-compatibility"]) == 0
+    with pytest.raises(FileNotFoundError):
+        _table()
+
+
+def test_invalid_declarations(sites):
+    """Reject undeclared, duplicate and ambiguous mapping semantics."""
+    assert ablation.main([*ARGS, "--cross-dataset-compatibility", "harmonized"]) == 2
+    assert not Path("Datasets/ablation").exists()
+    _save({"compatibility": {"require_metric_compatibility": False}})
+    with pytest.raises(ValueError, match="safeguard"):
+        resolve([])
+    _save({"mappings": {"tasks": {"A": {"binary": "common", "multiclass": "common"}}}})
+    with pytest.raises(ValueError, match="Ambiguous"):
+        resolve([])
+    Path("config.yaml").write_text("ablation: {cross_dataset: {mappings: {tasks: {A: {a: one, a: two}}}}}")
+    with pytest.raises(ValueError, match="Duplicate"):
+        resolve([])
+
+
+def test_metric_definition(sites):
+    """Equal metric names must not hide different evaluation protocols."""
+    source = sites[1]
+    lines = source.read_text().splitlines()
+    source.write_text(lines[0] + ",metric_average\n" + "".join(line + ",macro\n" for line in lines[1:]))
+    assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")
+    _save(_mapping(_table()))
+    assert ablation.main(ARGS) == 0 and not _table("Cross_Dataset_Effects")

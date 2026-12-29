@@ -12,7 +12,7 @@ from utils.stacking import statistics_analysis as stats
 from utils.stacking.statistics_summary import finite_number
 from utils.stacking.statistics_identity import persisted_value, token
 
-from .observations import CONTEXT, SCORES, Result
+from .observations import CONTEXT, OUTCOME_FIELDS, SCORES, Result
 
 FACTORS = (
     "feature",
@@ -76,7 +76,11 @@ def controls(row: dict[str, Any], varying: frozenset[str]) -> str:
     omit = set(varying)
     for factor in varying:
         omit.update(DEPENDENT.get(factor, set()))
-    fields = set(CONTEXT) | {key for key in row if key.endswith(("_sha256", "_hash"))}
+    fields = (
+        set(CONTEXT)
+        | set(OUTCOME_FIELDS).intersection(row)
+        | {key for key in row if key.endswith(("_sha256", "_hash"))}
+    )
     fields.update(("cache_family", "n_samples_train", "data_source", "experiment_mode"))
     if "augmentation" in varying:
         omit.update(("n_samples_train", "data_source", "experiment_mode"))

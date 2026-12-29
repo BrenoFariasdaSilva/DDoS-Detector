@@ -1295,6 +1295,23 @@ ablation:
   cross_dataset:
     inference_enabled: true
     publish_individual_subsets: true
+    compatibility:
+      mode: exact
+      allow_harmonized: false
+      include_descriptive: true
+      estimand: ""
+      justification: ""
+      require_explicit_task_mapping: true
+      require_metric_compatibility: true
+      require_component_compatibility: true
+      require_evaluation_compatibility: true
+    studies:
+      coverage_compatibility: true
+    mappings:
+      tasks: {}
+      classes: {}
+      features: {}
+      components: {}
   reporting:
     individual_reports: true
     combined_report: auto

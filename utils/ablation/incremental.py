@@ -55,6 +55,7 @@ def _analysis() -> str:
     dashboard = repo / "Dashboards"
     files = [
         *here.glob("*.py"),
+        *(here / "cross_dataset").glob("*.py"),
         *stacking.glob("statistics*.py"),
         stacking / "cache_schema.py",
         stacking / "cache_identity.py",
@@ -197,7 +198,7 @@ def _refresh(options: Namespace) -> list[Record]:
         if [r.dataset for r in reports] != list(dependencies):
             raise Changed("Dataset selection changed between reads")
         with stage("cross_dataset"):
-            shared = combine(reports) if options.config["studies"]["cross_dataset"] else []
+            shared = combine(reports, options) if options.config["studies"]["cross_dataset"] else []
         summaries = [
             dict(
                 dataset=r.dataset,
