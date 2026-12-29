@@ -18,6 +18,9 @@ STUDIES = (
     "hyperparameter_optimization",
     "ensemble_contributions",
     "per_class",
+    "computational_efficiency",
+    "pareto_efficiency",
+    "dataset_associations",
     "heterogeneity",
     "meta_analysis",
     "sensitivity_analysis",
@@ -29,6 +32,8 @@ def arguments(parser: ArgumentParser) -> None:
     """Keep cross-dataset switches separate from within-dataset selection."""
     for name in STUDIES:
         parser.add_argument("--cross-" + name.replace("_", "-"), action=BooleanOptionalAction)
+    parser.add_argument("--associations-enabled", action=BooleanOptionalAction)
+    parser.add_argument("--associations-minimum-independent-sources", type=int)
     parser.add_argument("--meta-estimator", choices=("reml", "paule_mandel"))
     parser.add_argument("--meta-minimum-independent-sources", type=int)
     parser.add_argument("--meta-confidence-level", type=float)
@@ -76,11 +81,13 @@ def configure(config: Record, args: Record) -> None:
 
 def _inference(config: Record, args: Record) -> None:
     """Validate each variance declaration and mandatory scientific safeguards."""
-    for key, prefix in (("meta_analysis", "meta"), ("sensitivity", "sensitivity")):
+    for key, prefix in (("associations", "associations"), ("meta_analysis", "meta"), ("sensitivity", "sensitivity")):
         for field in config[key]:
             flag = prefix + "_" + field
             if flag in args:
                 config[key][field] = args.pop(flag)
+    if config["associations"]["minimum_independent_sources"] < 10:
+        raise ValueError("Association tests require at least ten independent sources")
     meta = config["meta_analysis"]
     if (
         meta["minimum_independent_sources"] < 5

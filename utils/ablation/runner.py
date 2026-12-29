@@ -3,12 +3,13 @@
 from argparse import Namespace
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .archives import read_archive
 from .configuration import FILTERS, SOURCES
 from .coverage import inventory
+from .cross_dataset.associations import descriptors
 from .discovery import Inventory, STAGES, discover
 from .effects import Record
 from .matching import level
@@ -28,6 +29,7 @@ class DatasetReport:
     analysis: Analysis
     coverage: dict[str, list[Record]]
     components: list[Record]
+    descriptors: dict[str, Record] = field(default_factory=dict)
 
 
 def inputs(options: Namespace) -> Inventory:
@@ -140,7 +142,7 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
             if key in analysis.tables:
                 analysis.tables[key] = [point for point in analysis.tables[key] if point["metric"] in options.metrics]
     coverage = inventory(dataset, results, artifacts, audit, analysis)
-    return DatasetReport(dataset, selected, analysis, coverage, components)
+    return DatasetReport(dataset, selected, analysis, coverage, components, descriptors(active))
 
 
 def combine(reports: list[DatasetReport], options: Namespace | None = None) -> list[Record]:

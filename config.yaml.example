@@ -1316,6 +1316,9 @@ ablation:
       hyperparameter_optimization: true
       ensemble_contributions: true
       per_class: true
+      computational_efficiency: true
+      pareto_efficiency: true
+      dataset_associations: true
       heterogeneity: true
       meta_analysis: true
       sensitivity_analysis: true
@@ -1330,6 +1333,9 @@ ablation:
       estimator: reml
       confidence_level: 0.95
       prediction_interval: true
+    associations:
+      enabled: true
+      minimum_independent_sources: 10
     sampling_variances: {}
     sensitivity:
       enabled: true

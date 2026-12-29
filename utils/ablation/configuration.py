@@ -102,6 +102,7 @@ DEFAULTS: dict[str, Any] = {
             prediction_interval=True,
         ),
         sensitivity=dict(enabled=True, leave_one_dataset_out=True, leave_one_source_out=True),
+        associations=dict(enabled=True, minimum_independent_sources=10),
         sampling_variances={},
         practical_equivalence=dict(enabled=False, thresholds={}),
         mappings={key: {} for key in compatibility.DOMAINS},

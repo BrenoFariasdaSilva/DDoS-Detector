@@ -14,7 +14,7 @@ from uuid import uuid4
 from utils.stacking.statistics_identity import token
 
 from .combined import annotate, combined_tables
-from .cross_dataset import contributions, rankings, sensitivity
+from .cross_dataset import associations, contributions, efficiency, rankings, sensitivity
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
 from .effects import Record
@@ -120,10 +120,42 @@ def _studies(reports: list[DatasetReport], shared: list[Record], options: Namesp
     units = options.config["source_units"]
     results = {r.identity: r for report in reports for r in report.results}
     tables = contributions.tables(shared, results, config, units)
+    sources = {r.dataset: r.descriptors for r in reports}
+    tables.update(efficiency.tables(shared, results, config["studies"], list(sources)))
+    if config["studies"]["dataset_associations"] and config["associations"]["enabled"]:
+        tables[associations.TABLE] = associations.associations(shared, results, sources, units, options)
     tables.update(sensitivity.tables(shared, results, units, options, [r.dataset for r in reports]))
     if config["studies"]["classifier_rankings"]:
         tables.update(rankings.tables({r.dataset: r.results for r in reports}, options, units))
     return tables
+
+
+def _eligibility(tables: dict[str, list[Record]], sites: list[str]) -> list[Record]:
+    """Summarize scientific availability for the current publication scope."""
+    output = []
+    for name, rows in tables.items():
+        if name == "Classifier_Ranking_Coverage":
+            study = "CD04 Classifier rankings"
+        elif name.startswith("CD") and name[2:4].isdigit():
+            study = name.replace("_", " ")
+        else:
+            continue
+        excluded = [
+            r.get("reason") or r.get("status") or "no shared design"
+            for r in rows
+            if r.get("shared") is False
+            or r.get("status") not in (None, "estimated", "available", "descriptive", "exploratory")
+        ]
+        output.append(
+            dict(
+                study=study,
+                datasets=sites,
+                supported=len(rows) - len(excluded),
+                excluded=len(excluded),
+                reasons=sorted(set(excluded)) if rows else ["no matched evidence"],
+            )
+        )
+    return sorted(output, key=lambda row: row["study"])
 
 
 def _safe_root(folder: Path) -> None:
@@ -251,6 +283,8 @@ def publish(
             if options.publish_individual_subsets:
                 for name, rows in studies.items():
                     tables[name] = [row for row in rows if rankings.includes(name, row, report.dataset)]
+                if studies:
+                    tables["Scientific_Eligibility"] = _eligibility(tables, [report.dataset])
             if options.publish_individual_subsets or not options.config["studies"]["cross_dataset"]:
                 tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
             else:
@@ -264,6 +298,8 @@ def publish(
                 summary = combined_tables(reports, summary, options, _data)
                 if options.combined_report_mode != "index":
                     summary.update(studies)
+                    if studies:
+                        summary["Scientific_Eligibility"] = _eligibility(summary, [r.dataset for r in reports])
                 joint_refresh = refresh or {}
                 if not individual:
                     joint_refresh = dict(joint_refresh, summaries=summaries or [])
