@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "79a23e3878c5fad8a91c454a378e2bca15e2d2fa"
+      "revision": "8b0ab0f494d94dc0d4f5c9f39c515a086585c53e"
     }
   },
   "layout": {
@@ -616,23 +616,23 @@
       "id": "ablation",
       "type": "backend",
       "label": "Results-only ablation",
-      "sublabel": "Independent analysis CLI",
-      "detail": "Run make ablation to analyze saved results. Auto selects storage from the input inventory and memory budget. Run make ablation-verify to check publications or make ablation-benchmark for isolated trials.",
+      "sublabel": "Grade matched comparisons",
+      "detail": "Match one measured change within a run. Require source, split, seed, task and settings for grade A. Keep incomplete matches descriptive or exclude them in strict matching.",
       "sources": [
         {
           "path": "ablation.py",
-          "line": 13,
-          "end_line": 94
+          "line": 24,
+          "end_line": 49
         },
         {
-          "path": "Makefile",
-          "line": 453,
-          "end_line": 474
+          "path": "utils/ablation/matching.py",
+          "line": 221,
+          "end_line": 254
         },
         {
-          "path": "utils/ablation/storage.py",
-          "line": 98,
-          "end_line": 155
+          "path": "utils/ablation/matching.py",
+          "line": 302,
+          "end_line": 342
         }
       ]
     },
@@ -1544,22 +1544,22 @@
       "label": "Read saved results only",
       "citations": [
         {
-          "path": "utils/ablation/streaming.py",
-          "line": 56,
-          "end_line": 196
+          "path": "utils/ablation/runner.py",
+          "line": 54,
+          "end_line": 79
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 80,
-          "end_line": 168
+          "line": 89,
+          "end_line": 107
         },
         {
-          "path": "utils/ablation/indexed.py",
-          "line": 25,
-          "end_line": 121
+          "path": "utils/ablation/observations.py",
+          "line": 278,
+          "end_line": 309
         }
       ],
-      "detail": "Verify source signatures. Normalize selected inputs and validate observation identities before reusing local study tables. Fall back to fresh matching when evidence is incomplete."
+      "detail": "Read saved measurements from directories or ZIP members. Reconcile duplicate rows and check their evidence before matching. No training or model loading."
     },
     {
       "from": "config",
@@ -1567,22 +1567,22 @@
       "label": "Gate post-processing",
       "citations": [
         {
-          "path": "Makefile",
-          "line": 1,
-          "end_line": 15
+          "path": "utils/ablation/configuration.py",
+          "line": 173,
+          "end_line": 182
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 147,
-          "end_line": 261
+          "line": 293,
+          "end_line": 313
         },
         {
-          "path": "utils/ablation/configuration.py",
-          "line": 285,
-          "end_line": 435
+          "path": "utils/ablation/runner.py",
+          "line": 200,
+          "end_line": 216
         }
       ],
-      "detail": "Use Make with literal ARGS. An explicit configuration replaces the default file. CLI settings take precedence. The optional post-workflow gate and standalone benchmark do not launch training."
+      "detail": "Explicit CLI choices override YAML. Provenance reading defaults on. Strict validation requires enabled reading. Strict matching separately excludes descriptive pairs."
     },
     {
       "from": "ablation",
@@ -1591,21 +1591,21 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 148,
-          "end_line": 305
+          "line": 35,
+          "end_line": 46
         },
         {
-          "path": "utils/ablation/reporting.py",
-          "line": 190,
-          "end_line": 371
+          "path": "utils/ablation/incremental.py",
+          "line": 135,
+          "end_line": 171
         },
         {
-          "path": "utils/ablation/storage.py",
-          "line": 98,
-          "end_line": 155
+          "path": "utils/ablation/incremental.py",
+          "line": 265,
+          "end_line": 295
         }
       ],
-      "detail": "Automatic storage can stream archives and large inventories through temporary SQLite. Under ordered locks, reuse verified reports or stage fresh UTC directories. Promote complete exports before replacing each pointer."
+      "detail": "Include matching records in analysis dependencies. Recheck inventory changes before publishing and reuse verified snapshots when the evidence is unchanged."
     },
     {
       "from": "ablationreports",
@@ -1954,6 +1954,30 @@
         }
       ],
       "from": "featurescripts"
+    },
+    {
+      "from": "manifests",
+      "to": "ablation",
+      "label": "Check output digests",
+      "variant": "dashed",
+      "detail": "Check bounded local records. A matching file alone cannot supply missing row membership. Reject contradictions and keep ambiguous attempts unverified.",
+      "citations": [
+        {
+          "path": "utils/ablation/manifest_index.py",
+          "line": 175,
+          "end_line": 204
+        },
+        {
+          "path": "utils/ablation/run_evidence.py",
+          "line": 15,
+          "end_line": 43
+        },
+        {
+          "path": "utils/ablation/run_evidence.py",
+          "line": 95,
+          "end_line": 124
+        }
+      ]
     }
   ],
   "cards": [
