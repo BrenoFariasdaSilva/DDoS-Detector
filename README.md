@@ -313,6 +313,10 @@ Available via Cygwin, MSYS2, or WSL.
 
 ### Dependencies/Requirements
 
+For an isolated CPU analysis and dashboard check, see
+[Clean demo installation](docs/demo-install.md). Run `make demo-smoke PYTHON_CMD=python3.12`
+for a disposable environment or `make demo-bootstrap PYTHON_CMD=python3.12` to keep it.
+
 1. Install the project dependencies with the following command:
 
    ```bash

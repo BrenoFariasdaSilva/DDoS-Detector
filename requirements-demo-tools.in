@@ -1,0 +1,4 @@
+# Only the Darwin arm64 and manylinux x86-64 resolver wheels.
+uv==0.9.26 \
+    --hash=sha256:1b012e6c4dfe767f818cbb6f47d02c207c9b0c82fee69a5de6d26ffb26a3ef3c \
+    --hash=sha256:b7e89798bd3df7dcc4b2b4ac4e2fc11d6b3ff4fe7d764aa3012d664c635e2922

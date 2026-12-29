@@ -1,7 +1,7 @@
 # Freeze literal arguments before GNU Make exports them to the first shell probe.
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
 ABLATION_TARGETS := ablation-compare ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
-ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify,$(MAKECMDGOALS)),)
+ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify demo-bootstrap demo-smoke,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
 endif
@@ -296,6 +296,14 @@ clean:
 	find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul
 
 
+# Clean CPU demo. Never reuse the training or dashboard environments.
+.PHONY: demo-bootstrap demo-smoke demo-lock demo-lock-check
+demo-bootstrap demo-smoke:
+	@"$(PYTHON_CMD)" -I -B Scripts/demo_setup.py $@
+
+demo-lock demo-lock-check:
+	@"$(PYTHON_CMD)" -I -B Scripts/demo_lock.py $@
+
 # Independent experiment results dashboard.
 DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
 DASHBOARD_RESULTS_ROOT ?= $(CURDIR)/Datasets
@@ -343,6 +351,8 @@ help:
 	@echo 'make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports'
 	@echo 'make ablation-resources  Display the latest resource summary'
 	@echo 'make ablation-resource-history  Display retained execution measurements'
+	@echo 'make demo-bootstrap / demo-smoke  Keep or discard a verified CPU demo environment'
+	@echo 'make demo-lock / demo-lock-check  Regenerate or check pinned demo dependencies'
 	@echo 'make ablation-help  Show selectors and output options'
 	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
 	@echo 'make ablation-force  Rebuild reports from existing results'

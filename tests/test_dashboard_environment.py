@@ -67,3 +67,38 @@ def test_missing_dependencies_are_installed(tmp_path):
 
 def test_environment_python_returns_path(tmp_path):
     assert isinstance(environment_python(tmp_path), Path)
+
+
+def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
+    """Verify the independent locked installation in the network-enabled dashboard CI job."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    import pytest
+
+    if (
+        os.environ.get("GITHUB_WORKFLOW") != "Dashboard validation"
+        or os.environ.get("RUNNER_OS") != "Linux"
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+    ):
+        pytest.skip("Online Linux dashboard job only. Run make demo-smoke for local installation checks.")
+    root = Path(__file__).resolve().parents[1]
+    parent = tmp_path / "clean demo"
+    parent.mkdir()
+    for target in ("demo-lock-check", "demo-smoke"):
+        args = ["make", target, f"PYTHON_CMD={sys.executable}"]
+        if target == "demo-smoke":
+            args.append(f'ARGS=--demo-parent "{parent}"')
+        proc = subprocess.run(args, cwd=root, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stdout[-1800:] + proc.stderr[-1800:]
+        if target == "demo-smoke":
+            report = json.loads(proc.stdout.splitlines()[-1])
+            assert report["environment"] is None and report["platform"] == "linux"
+            assert report["total_seconds"] > 0 and report["seconds"]["dashboard"] > 0
+            assert "All dashboard navigation smoke checks passed." in proc.stdout
+            assert "Verified 66 packages and Chromium 145.0.7632.6" in proc.stdout
+            with capsys.disabled():
+                print("Clean Linux demo", json.dumps(report, sort_keys=True))
+    assert not list(parent.iterdir())

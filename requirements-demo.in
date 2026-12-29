@@ -1,0 +1,8 @@
+# CPU results analysis, dashboard and Chromium automation. Constrained by requirements.txt.
+-r requirements-dashboard.txt
+filelock
+matplotlib
+numpy
+psutil
+playwright
+pip==25.3
