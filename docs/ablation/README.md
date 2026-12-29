@@ -85,7 +85,8 @@ The benchmark uses the usual dataset selection. Without selectors it uses
 configured discovery. Each repetition forces a fresh analysis in its own
 temporary directory. The command removes its own reports after validation.
 It never publishes to the normal output directory. Input hashes and
-machine-readable table digests must agree across repetitions. The dataset
+machine-readable table digests must agree across repetitions. Enable
+at least one of CSV and JSON for benchmarking. The dataset
 index is compared without newly generated snapshot references.
 
 Set `ablation.execution.benchmark_repetitions` or `--benchmark-repetitions`
