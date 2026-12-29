@@ -47,6 +47,8 @@ def _verify(options: Namespace, summaries: list[Record]) -> tuple[str, int]:
 
 def run(options: Namespace) -> int:
     """Force fresh reports under private temporary parents and return compact JSON."""
+    if not (options.export_json or options.export_csv):
+        raise ValueError("Enable CSV or JSON to compare benchmark evidence")
     base = Path(gettempdir()).resolve()
     roots = options.dataset_paths or ([] if options.archives else [options.dataset_root])
     if any(base.is_relative_to(Path(root).resolve()) for root in roots):
@@ -64,7 +66,7 @@ def run(options: Namespace) -> int:
             current.quiet = True
             current.verbose = False
             if options.directory != "ablation":
-                current.exclude_datasets = [*options.exclude_datasets, options.directory]
+                current.excluded_output = Path(options.directory)
             start, cpu = perf_counter(), process_time()
             summaries = refresh(current)
             elapsed, seconds = perf_counter() - start, process_time() - cpu

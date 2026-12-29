@@ -146,3 +146,38 @@ def test_command_configuration_contract(tmp_path, monkeypatch):
     assert over.plot_formats == ["svg"] and not over.progress
     with pytest.raises(ValueError, match="repetitions"):
         resolve(["--benchmark-repetitions", "101"])
+
+
+def test_benchmark_archive_selection(tmp_path, monkeypatch, capsys):
+    """A filesystem output name must never filter matching archive dataset names."""
+    from zipfile import ZipFile
+
+    monkeypatch.chdir(tmp_path)
+    with ZipFile("evidence.zip", "w") as handle:
+        for name in ("reports", "other"):
+            handle.writestr(
+                f"{name}/Stacking/custom_Results.csv",
+                "model_name,feature_set,execution_mode,accuracy\nexample,all,combined_files,0.5\n",
+            )
+    args = [
+        "--benchmark",
+        "--benchmark-repetitions",
+        "1",
+        "--no-plots",
+        "--archive",
+        "evidence.zip",
+        "--output-dir",
+        "reports",
+    ]
+    assert ablation.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["runs"][0]["datasets"] == 2
+    assert not Path("reports").exists()
+    assert ablation.main([*args, "--exclude-dataset", "reports"]) == 0
+    assert json.loads(capsys.readouterr().out)["runs"][0]["datasets"] == 1
+
+
+def test_benchmark_requires_machine_output(tmp_path, monkeypatch, capsys):
+    """Do not claim equivalence when both machine-readable formats are disabled."""
+    monkeypatch.chdir(tmp_path)
+    assert ablation.main(["--benchmark", "--no-json", "--no-csv"]) == 2
+    assert "CSV or JSON" in capsys.readouterr().err
