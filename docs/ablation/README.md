@@ -226,6 +226,9 @@ Repeat `--neutral-threshold METRIC=VALUE` for other metrics. In YAML, set
 `ablation.cross_dataset.practical_equivalence.enabled` and its `thresholds`
 mapping. Declare and justify margins before looking at results. Disabled or
 unspecified margins use zero. The neutral interval includes both endpoints.
+For positive margins an absolute tolerance of one binary64 spacing at 1
+(about 2.22 × 10⁻¹⁶) absorbs subtraction rounding on unit-scale scores.
+Zero margins use exact comparisons.
 A practical threshold changes directional counts only. It supplies no
 evidence of statistical significance.
 
@@ -263,7 +266,8 @@ analysis intersects available methods and excludes incomplete or ambiguous
 runs. It ranks the mean observed score per method per dataset, giving rank
 one to the best score and midranks to ties. Spearman correlation and
 Kendall tau-b are undefined for a constant ranking. Kendall W accounts for
-ties. These measures describe agreement.
+ties. These measures describe agreement. Individual subsets keep local ranks,
+correlations involving that dataset and the shared summaries.
 
 The asymptotic Friedman test requires at least seven methods and the larger
 of eleven datasets and the configured minimum source count. Each must be

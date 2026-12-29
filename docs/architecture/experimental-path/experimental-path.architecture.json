@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "7a09ef06e2997a9b5728057258f6a56330663efe"
+      "revision": "a145e580a230278a71c394f52e0b4b4956ef01e4"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Read saved results with make ablation. Compare compatible component changes with equal dataset weights. Rank common methods on complete blocks. Only distinct verified validation sources qualify for rank tests.",
+      "detail": "Read saved results with make ablation. Compare compatible component changes with equal dataset weights. Rank shared methods on complete blocks. Only distinct verified validation sources qualify for rank tests.",
       "sources": [
         {
           "path": "ablation.py",
@@ -586,7 +586,7 @@
         {
           "path": "utils/ablation/cross_dataset/rankings.py",
           "line": 111,
-          "end_line": 217
+          "end_line": 226
         }
       ]
     },
@@ -604,8 +604,8 @@
         },
         {
           "path": "utils/ablation/cross_dataset/contributions.py",
-          "line": 106,
-          "end_line": 180
+          "line": 107,
+          "end_line": 183
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
