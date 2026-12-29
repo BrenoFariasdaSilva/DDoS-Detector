@@ -1,0 +1,4 @@
+dataset,model_name,model,classifier_type,feature_set,execution_mode,accuracy,weighted_f1_score,experiment_run,experiment_mode,augmentation_ratio,data_source,hyperparameter_mode,n_features,n_samples_train,n_samples_test,attack_types_combined,features_list,hyperparameters,seed,cv_method,task,evaluation_population
+Synthetic,Probe,Tree,Individual,Custom subset,separate_files,0.5,0.5,1,original_only,0,Original,default,2,100,40,"[""normal"",""attack""]","[""x"",""y""]",{},5,split,binary,real_validation
+Synthetic,Probe,Tree,Individual,Custom subset,separate_files,0.625,,1,original_training_augmented_training,0.37,TrainingAugmented@37%,default,2,137,40,"[""normal"",""attack""]","[""x"",""y""]",{},5,split,binary,real_validation
+Synthetic,Probe,Tree,Individual,Custom subset,separate_files,0.5,0.5,1,original_only,0,Original,default,2,100,40,"[""normal"",""attack""]","[""x"",""y""]",{},5,split,binary,real_validation

@@ -229,3 +229,28 @@ def test_legacy_header_cannot_bypass_strict_policy(site):
     FILE.write_text(FILE.read_text().replace("model_name,", "classifier,"))
     with pytest.raises(ValueError, match="Strict provenance"):
         _pair("--provenance-policy", "strict")
+
+
+def test_explicit_replay_attempt(site, tmp_path):
+    """Require a real output binding in strict replay and tolerate unavailable historical proof."""
+    from demo_analysis import replay
+
+    spec = FILE.parents[2] / "manifest.json"
+    _results(dataset="Datasets/site/part.csv")
+    spec.write_text(
+        json.dumps(
+            dict(
+                schema="demo-results-v1",
+                dataset="Datasets/site/part.csv",
+                files={FILE.relative_to(spec.parent).as_posix(): store.file_digest(FILE)},
+                expected=dict(records=2, observations=2, duplicates=0, effects=1, missing_weighted_f1=2),
+            )
+        )
+    )
+    args = ["--results-manifest", str(spec), "--analysis-output", str(tmp_path / "out"), "--provenance-dir", str(STORE)]
+    assert replay(args)["observations"] == 2
+    strict = [*args, "--provenance-policy", "strict"]
+    with pytest.raises(ValueError):
+        replay(strict)
+    _publish()
+    assert replay(strict)["effects"] == 1

@@ -1,0 +1,14 @@
+{
+  "schema": "demo-results-v1",
+  "dataset": "Synthetic",
+  "files": {
+    "Stacking/Cache_Results/Cache-Probe_Results_Run_1.csv": "c3e27afc06bf0efa189290390f1bb2719bbb9d127096d8e8a438e3a12519330d"
+  },
+  "expected": {
+    "records": 3,
+    "observations": 2,
+    "duplicates": 1,
+    "effects": 1,
+    "missing_weighted_f1": 1
+  }
+}

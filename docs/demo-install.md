@@ -121,6 +121,78 @@ fail closed. Changing only provenance never changes cache reuse. A new
 manifest on replay describes the lookup and leaves historical authorship
 unknown. Disabled capture requires no manifest directory.
 
+## Replay verified results
+
+With the locked environment active, run `make demo-analysis`. You can also
+select the retained interpreter with `PYTHON_CMD="$DEMO/bin/python"`.
+This independent action runs offline without training, deserializing models,
+reading raw traffic or launching the CPU experiment. The
+[synthetic manifest](../examples/demo-analysis/manifest.json) identifies a
+redistributable, hand-authored CSV control. It contains no traffic or measured
+claims about an actual detector.
+
+Three records reconcile into two observations and one duplicate. The single
+grade B augmentation comparison has one pair. Accuracy rises from 0.500 to
+0.625 in the constructed example. One weighted F1 score is missing.
+No experiment plan or split proof is supplied. Completion is unknown and
+there is no basis for causal inference or an uncertainty estimate.
+
+The final JSON line identifies the verified report and snapshot. Every run
+uses a new private directory. Keep it private since the directory includes
+the selected CSV copies, inventory, local paths and report. A run is complete
+only with a successful exit and `verified.json`. Preserve older runs. An
+interrupted directory without this receipt is incomplete.
+
+### Replay options
+
+Use `ARGS` for explicit settings, which override the selected YAML.
+`--config` selects a profile instead of config.yaml. Relative paths start
+at the working directory.
+
+| CLI | YAML | Default and constraints |
+| --- | --- | --- |
+| `--results-manifest` | `demo_analysis.manifest` | Null selects the synthetic manifest. Otherwise give a trusted JSON path |
+| `--results-archive` | `demo_analysis.archive` | Null selects files next to the manifest. Otherwise give the ZIP path |
+| `--analysis-output` | `demo_analysis.output` | `~/.local/state/ddos-detector/analysis` or a private parent outside the checkout |
+| `--enable-provenance`, `--disable-provenance` | `provenance.enabled` | Boolean, true reads available local run evidence |
+| `--provenance-dir` | `provenance.directory` | Null selects `~/.local/state/ddos-detector/provenance`, separate from output |
+| `--provenance-policy` | `provenance.policy` | `compatibility` retains unknowns. `strict` requires enabled, verified evidence |
+
+Run evidence is optional in compatibility mode. A results-only replay cannot
+supply historical training provenance. The input inventory and snapshot
+checks always apply. Analysis uses the standard unfiltered study defaults
+with plots off, independent of local training or ablation filters.
+
+### Supply a private subset
+
+```sh
+make demo-analysis ARGS='--results-manifest "/private/subset manifest.json" --results-archive "/private/subset.zip"'
+```
+
+Use the example JSON schema and independently known counts and SHA-256
+digests for the original bytes. Trust the manifest separately. A matching
+digest establishes byte equality, not authenticity. Use one exact dataset
+identity per replay. Copy its CSV field literally, including any path or
+trailing slash. This identity is never used to open a file. Declare only
+`Stacking/<name>_Results.csv` or `Stacking/Cache_Results/<name>_Results_Run_N.csv`
+members, where N is a positive run number. Use letters, digits, spaces,
+underscores and hyphens in the name. Keep the original result schema,
+identity fields, source, run, augmentation ratio and accuracy. Versioned
+caches require the exact Stacking header and version. Historical CSVs need
+no retroactive provenance.
+
+The optional ZIP must contain exactly the declared files at those relative
+paths, stored or deflated. Omit directory entries, links, encrypted members,
+unrelated files and duplicate names. The reader limits the archive and total
+decoded input to 8 MiB each, individual CSVs to 4 MiB and 100,000 cells,
+the inventory to 32 members and the replay to 2,000 records. Replay fails
+on mismatched counts, conflicting observations, missing identities,
+unsupported schemas, unsafe names, invalid pair values or damaged exports.
+Use the full ablation workflow for larger or mixed datasets.
+
+The demonstration makes no claim to reproduce a historical subset without
+its original inventory, files and analysis settings.
+
 ## Settings
 
 | CLI via Make ARGS | YAML | Default and constraints |

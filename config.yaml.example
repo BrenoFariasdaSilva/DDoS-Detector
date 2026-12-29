@@ -22,6 +22,12 @@
 # ================================================================================
 
 
+# Results-only replay. Paths are relative to the working directory.
+demo_analysis:
+  manifest: null # --results-manifest defaults to the bundled synthetic control
+  archive: null # --results-archive selects an exact ZIP instead of adjacent CSVs
+  output: ~/.local/state/ddos-detector/analysis # --analysis-output private parent
+
 # Synthetic CPU experiment. Use --demo-profile, --demo-output and --fresh or --resume.
 demo:
   profile: tiny # tiny (64 rows) or small (128 rows)
