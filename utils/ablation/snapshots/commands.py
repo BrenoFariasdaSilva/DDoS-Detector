@@ -68,7 +68,6 @@ def leases(selected: list[Path]) -> Iterator[None]:
         for root in sorted(selected, key=lambda path: path.resolve()):
             directory(root)
             regular(root / "current.json")
-            directory(root / "snapshots")
             lock = root / ".refresh.lock"
             if lock.exists() or lock.is_symlink():
                 regular(lock)

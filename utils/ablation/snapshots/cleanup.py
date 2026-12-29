@@ -29,7 +29,11 @@ def _plan(roots: list[Path], rows: list[Generation], policy: Retention) -> dict[
     enrolled = registrations(roots)
     for row in rows:
         entry = enrolled.get(row.version)
-        if entry and (entry.digest != row.digest or str(row.root.resolve()) != entry.owner):
+        if entry and (
+            entry.digest != row.digest
+            or str(row.root.resolve()) != entry.owner
+            or row.folder != entry.path(row.root, row.version)
+        ):
             raise ValueError("Changed or relocated managed generation")
     return plan(rows, enrolled, set().union(*(pins(root) for root in roots)), policy, time())
 
@@ -114,9 +118,8 @@ def _recover(root: Path, roots: list[Path], checks: Checks) -> None:
     entry = registrations([root]).get(version)
     if not entry or entry.digest != state.get("digest") or not set(entry.roots) <= {str(p.resolve()) for p in roots}:
         raise ValueError("Quarantine requires the full original publication scope")
-    snapshots = root / "snapshots"
-    directory(snapshots)
-    source = snapshots / version
+    source = entry.path(root, version)
+    directory(source.parent)
     target = folder(root) / ("quarantine-" + version)
     if target.is_symlink() or source.is_symlink():
         raise ValueError("Unsafe quarantine path")
@@ -126,6 +129,7 @@ def _recover(root: Path, roots: list[Path], checks: Checks) -> None:
             if source.exists():
                 raise ValueError("Ambiguous quarantine")
             restored = Generation(root, version, False)
+            restored.folder = source
             restored.inspect(target)
             if restored.digest != entry.digest:
                 raise ValueError("Quarantine manifest changed")
@@ -136,7 +140,7 @@ def _recover(root: Path, roots: list[Path], checks: Checks) -> None:
     if state.get("status") != "committed" or source.exists() or entry.pinned or version in pins(root):
         raise ValueError("Inconsistent cleanup journal")
     rows = _verified(roots, checks)
-    if any(ref == version for row in rows for _, ref, _ in row.references):
+    if any(row.version == version or any(ref == version for _, ref, _ in row.references) for row in rows):
         raise ValueError("Reference changed during cleanup")
     receipt = _receipt(state)
     _history(root, receipt, preview=True)
@@ -176,6 +180,7 @@ def _remove(row: Generation, roots: list[Path], policy: Retention, checks: Check
     if (
         not choice
         or choice.retention_status != "eligible"
+        or not any(other.folder == row.folder and other.digest == row.digest for other in rows)
         or any(ref == row.version for other in rows for _, ref, _ in other.references)
     ):
         raise ValueError("Retention dependencies changed")
@@ -183,7 +188,7 @@ def _remove(row: Generation, roots: list[Path], policy: Retention, checks: Check
     target = folder(root) / ("quarantine-" + row.version)
     if target.is_symlink() or target.exists() or read(root, "quarantine.json"):
         raise ValueError("Quarantine already occupied")
-    source = root / "snapshots" / row.version
+    source = row.folder
     state = dict(
         version=row.version,
         digest=row.digest,

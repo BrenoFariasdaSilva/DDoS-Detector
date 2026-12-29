@@ -146,7 +146,11 @@ changing retention. Oversized tables use a separate temporary read index.
 
 Follow **Results-only ablation** to [**Ablation snapshots**](snapshots-mobile.png). For a directory
 input, read `ablation/current.json` at the dataset root and use its
-`snapshot` value to open `ablation/snapshots/<snapshot>/manifest.json`.
+versioned `locator.directory` to open the manifest directly under
+`ablation/YYYY-MM-DD-HHh-MMm-SSs-{hash}/`. The UTC publication time
+and unchanged snapshot ID are checked against the manifest. Older
+pointers select a unique verified `snapshots/<snapshot>/` or `<snapshot>/`
+beneath the same root. See [Inspect evidence](../ablation/README.md#inspect-evidence).
 The pointer changes only after all files in that snapshot have been written.
 A combined report under the configured datasets root links the source
 snapshots through its dataset inventory. ZIP inputs and custom output roots

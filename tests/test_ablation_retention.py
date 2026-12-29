@@ -102,7 +102,7 @@ def test_interruption(monkeypatch, status: str) -> None:
 
     def fail_move(path, target):
         result = rename(path, target)
-        if path.name == ids[0]:
+        if path.name.endswith("-" + ids[0]):
             raise InterruptedError("interrupted")
         return result
 
@@ -186,8 +186,9 @@ def test_relocated_registration() -> None:
     (other / "probe_Results.csv").write_text("model_name,accuracy\nprobe,0.625\n")
     old = publish("--no-cross-dataset")
     publish("--no-cross-dataset", "--no-auto-cleanup")
-    moved = other.parent / "ablation" / "snapshots" / old
-    (ROOT / "snapshots" / old).rename(moved)
+    source = next(row.folder for row in inventory([ROOT]) if row.version == old)
+    moved = other.parent / "ablation" / source.name
+    source.rename(moved)
     assert ablation.main(["--cleanup"]) == 2
     assert moved.is_dir()
 
@@ -245,3 +246,76 @@ def test_size_order(monkeypatch) -> None:
     budget = sum(sizes.values()) - sizes[ids[0]] - 1
     assert ablation.main(["--cleanup", "--retention-policy", "size", "--max-size-mb", str(budget / 1024**2)]) == 0
     assert versions() == set(ids[2:])
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_mixed_unmanaged_history(nested: bool) -> None:
+    """Preserve genuine legacy generations and unrelated folders during actual cleanup."""
+    from utils.stacking.statistics_identity import token
+
+    old = publish()
+    (row,) = inventory([ROOT])
+    legacy = (ROOT / "snapshots" if nested else ROOT) / old
+    legacy.parent.mkdir(exist_ok=True)
+    row.folder.rename(legacy)
+    path = legacy / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    del manifest["published_at"]
+    path.write_text(json.dumps(manifest))
+    pointer = ROOT / "current.json"
+    record = json.loads(pointer.read_bytes())
+    del record["locator"]
+    pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
+    (ROOT / "maintenance" / "retention.json").unlink()
+    assert versions() == {old}
+    assert ablation.main(["--verify"]) == 0
+    extras = [ROOT / ("f" * 32), ROOT / ("2025-02-29-00h-00m-00s-" + old), ROOT / "other"]
+    for folder in extras:
+        folder.mkdir()
+        (folder / "keep").write_bytes(b"unrelated")
+    ids = [publish("--no-auto-cleanup") for _ in range(4)]
+    assert ablation.main(["--cleanup-dry-run"]) == 0
+    assert versions() == {old, *ids}
+    assert ablation.main(["--cleanup"]) == 0
+    assert versions() == {old, *ids[-3:]}
+    assert all((folder / "keep").read_bytes() == b"unrelated" for folder in extras)
+    assert legacy.is_dir()
+
+
+@pytest.mark.parametrize("redirect", ["quarantine", "source"])
+def test_recovery_refuses_redirects(redirect: str, tmp_path: Path) -> None:
+    """Never restore through substituted journal paths or change a redirected directory."""
+    from utils.ablation.snapshots.registry import read, write
+
+    publish("--no-auto-cleanup")
+    (old,) = inventory([ROOT])
+    publish("--no-auto-cleanup")
+    target = ROOT / "maintenance" / ("quarantine-" + old.version)
+    state = dict(version=old.version, digest=old.digest, status="moving")
+    write(ROOT, "quarantine.json", state)
+    untouched = tmp_path / "untouched"
+    untouched.mkdir()
+    file = untouched / "keep"
+    file.write_bytes(b"unrelated")
+    if redirect == "source":
+        old.folder.rename(target)
+        old.folder.symlink_to(untouched, target_is_directory=True)
+    else:
+        target.symlink_to(untouched, target_is_directory=True)
+    assert ablation.main(["--cleanup"]) == 2
+    assert read(ROOT, "quarantine.json") == state
+    assert file.read_bytes() == b"unrelated"
+    assert (target if redirect == "source" else old.folder).joinpath("manifest.json").is_file()
+
+
+def test_malformed_enrollment_blocks_cleanup() -> None:
+    """Even checksummed maintenance state cannot introduce a relative or absolute escape."""
+    from utils.ablation.snapshots.registry import read, write
+
+    ids = [publish("--no-auto-cleanup") for _ in range(4)]
+    state = read(ROOT, "retention.json")
+    state[ids[0]]["directory"] = "../" + state[ids[0]]["directory"]
+    write(ROOT, "retention.json", state)
+    assert ablation.main(["--cleanup-dry-run"]) == 2
+    assert ablation.main(["--cleanup"]) == 2
+    assert versions() == set(ids)

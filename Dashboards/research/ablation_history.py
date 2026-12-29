@@ -141,22 +141,13 @@ def generations(snapshot: Snapshot) -> tuple[list[Row], Counter[str]]:
     """Check all in-scope dependencies before estimating deletions without acquiring write leases."""
     from utils.ablation.configuration import resolve
     from utils.ablation.snapshots.inventory import inventory
+    from utils.ablation.snapshots.layout import candidates
     from utils.ablation.snapshots.registry import registrations, pins
     from utils.ablation.snapshots.retention import plan
 
     folders = discover_reports(snapshot.root, "All datasets")
     roots = [safe_path(snapshot.root, f) for f in folders]
-    if (
-        len(roots) > 256
-        or sum(
-            1
-            for r in roots
-            for _ in islice(
-                safe_path(snapshot.root, (r / "snapshots").relative_to(snapshot.root).as_posix()).iterdir(), 513
-            )
-        )
-        > 512
-    ):
+    if len(roots) > 256 or sum(1 for r in roots for _ in islice(candidates(r), 513)) > 512:
         raise ValueError("History exceeds dashboard scope")
     records = inventory(roots)
     if any(r.errors for r in records):
@@ -166,7 +157,7 @@ def generations(snapshot: Snapshot) -> tuple[list[Row], Counter[str]]:
     rows = []
     types: Counter[str] = Counter()
     for record in records:
-        folder = record.root / "snapshots" / record.version
+        folder = record.folder
         meta = json.loads(
             read_bytes(snapshot.root, (folder / "manifest.json").relative_to(snapshot.root).as_posix(), 4 * 1024**2)
         )

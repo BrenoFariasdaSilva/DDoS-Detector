@@ -15,6 +15,7 @@ from utils.ablation.publication import cell, encode
 from utils.stacking.statistics_identity import token
 
 from .inventory import Generation, directory, regular
+from .layout import locator
 from .retention import Registration
 
 Record = dict[str, Any]
@@ -103,8 +104,11 @@ def registrations(roots: list[Path]) -> dict[str, Registration]:
                 or str(root.resolve()) not in item["roots"]
             ):
                 raise ValueError("Invalid publication registration")
+            leaf = None
+            if "directory" in item:
+                leaf = locator(dict(snapshot=version, locator=dict(version=1, directory=item["directory"])))
             output[version] = Registration(
-                item["digest"], item["created"], tuple(item["roots"]), item["owner"], item["pinned"]
+                item["digest"], item["created"], tuple(item["roots"]), item["owner"], item["pinned"], leaf
             )
     return output
 
@@ -115,7 +119,11 @@ def register(rows: list[Generation], generation: str) -> None:
     scope = tuple(sorted(str(row.root.resolve()) for row in current))
     created = time()
     for row in current:
-        path = row.root / "snapshots" / row.version / "manifest.json"
+        if row.location is None or sum(other.version == row.version for other in rows) != 1:
+            raise ValueError("Cannot register legacy or ambiguous generation")
+        if row.version in read(row.root, "retention.json"):
+            raise ValueError("Snapshot identifier already registered")
+        path = row.folder / "manifest.json"
         regular(path)
         manifest = json.loads(path.read_bytes())
         refresh = manifest.get("refresh") if isinstance(manifest, dict) else None
@@ -128,7 +136,9 @@ def register(rows: list[Generation], generation: str) -> None:
             raise ValueError("Publication verification failed")
     for row in current:
         state = read(row.root, "retention.json")
-        state[row.version] = asdict(Registration(row.digest, created, scope, str(row.root.resolve())))
+        state[row.version] = asdict(
+            Registration(row.digest, created, scope, str(row.root.resolve()), directory=row.location)
+        )
         write(row.root, "retention.json", state)
 
 

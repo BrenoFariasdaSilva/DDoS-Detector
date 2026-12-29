@@ -21,7 +21,7 @@ def _source(root: Path) -> Path:
 
 def _snapshot(folder: Path) -> Path:
     pointer = json.loads((folder / "current.json").read_text())
-    snapshot = folder / "snapshots" / pointer["snapshot"]
+    snapshot = folder / pointer["locator"]["directory"]
     manifest = json.loads((snapshot / "manifest.json").read_text())
     assert pointer["schema"] == manifest["schema"] == SCHEMA
     assert token(manifest) == pointer["digest"]

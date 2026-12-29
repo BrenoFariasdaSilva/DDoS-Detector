@@ -121,7 +121,7 @@ def test_attribution_and_reuse(tmp_path, monkeypatch):
     } <= {r["stage"] for r in rows}
     assert {r["dataset"] for r in rows if r["dataset"]} == {str(site.resolve())}
     storage = report["disk"]
-    files = list((site / "ablation/snapshots").glob("*/*"))
+    files = list((site / "ablation").glob("*s-*/*"))
     size = sum(f.stat().st_size for f in files)
     assert storage["input_files"] == 1 and storage["input_bytes"] == source.stat().st_size
     assert storage["output_files"] == len(files)
@@ -166,12 +166,12 @@ def test_retention_accounting_and_stage_privacy(tmp_path, monkeypatch):
     options = resolve(["--no-plots", "--force", "--no-resource-per-dataset"])
     for _ in range(3):
         assert ablation.execute(options) == 0
-    snapshots = site / "ablation/snapshots"
-    before = sum(f.stat().st_size for f in snapshots.glob("*/*"))
+    snapshots = site / "ablation"
+    before = sum(f.stat().st_size for f in snapshots.glob("*s-*/*"))
     assert ablation.execute(options) == 0
     report = options.resource_report
     assert str(site.resolve()) not in json.dumps(report)
-    remaining = sum(f.stat().st_size for f in snapshots.glob("*/*"))
+    remaining = sum(f.stat().st_size for f in snapshots.glob("*s-*/*"))
     storage = report["disk"]
     assert storage["retained_snapshot_bytes"] == remaining
     assert storage["reclaimed_bytes"] == before + storage["output_bytes"] - remaining > 0
@@ -208,7 +208,7 @@ def test_retry_after_staging(tmp_path, monkeypatch, capsys):
         verify = kwargs["verify"]
 
         def changed():
-            folders = (site / "ablation/snapshots").glob("*/*")
+            folders = (site / "ablation").glob(".stage-*/*")
             attempts.append(sum(f.stat().st_size for f in folders))
             if len(attempts) == 1:
                 raise incremental.Changed("retry")

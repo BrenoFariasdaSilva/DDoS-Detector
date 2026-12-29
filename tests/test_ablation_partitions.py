@@ -111,7 +111,7 @@ def test_interrupted_incremental_export(tmp_path, monkeypatch):
     assert ablation.main(ARGS) == 0
     pointer = root / "ablation/current.json"
     before = pointer.read_bytes()
-    snapshots = set((pointer.parent / "snapshots").iterdir())
+    snapshots = set(pointer.parent.glob("*s-*/manifest.json"))
     assert json.loads(before)["snapshot"]
 
     def interrupt(row):
@@ -121,7 +121,7 @@ def test_interrupted_incremental_export(tmp_path, monkeypatch):
 
     monkeypatch.setattr("utils.ablation.publication.encode", interrupt)
     assert ablation.main([*ARGS, "--force"]) == 2
-    assert pointer.read_bytes() == before and set((pointer.parent / "snapshots").iterdir()) == snapshots
+    assert pointer.read_bytes() == before and set(pointer.parent.glob("*s-*/manifest.json")) == snapshots
 
 
 def test_indexed_interactions():

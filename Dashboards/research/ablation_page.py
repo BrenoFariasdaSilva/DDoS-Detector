@@ -80,7 +80,7 @@ def option_label(field: str, values: list[Any]) -> Callable[[Any], str]:
 
 def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
     index = st.session_state.get("_ablation_index")
-    if index is None or index.key != (str(snapshot.root), snapshot.folder, snapshot.version, table):
+    if index is None or index.key != (str(snapshot.root), snapshot.directory, table):
         if index is not None:
             index.close()
             del st.session_state["_ablation_index"]
@@ -243,7 +243,7 @@ def _downloads(snapshot: Snapshot, frame: pd.DataFrame, table: str, key: str) ->
             name = st.selectbox(
                 "Original snapshot file", files, index=files.index("Summary.md") if "Summary.md" in files else 0
             )
-            relative = f"{snapshot.folder}/snapshots/{snapshot.version}/{name}"
+            relative = f"{snapshot.directory}/{name}"
             if safe_path(snapshot.root, relative).stat().st_size > MAX_BYTES:
                 st.info(
                     "For this large file, run make ablation-verify with the original scope and copy the verified file"

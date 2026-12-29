@@ -161,7 +161,7 @@ def test_cross_dataset_only_exports(tmp_path, monkeypatch) -> None:
     rows = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
     monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(rows), []))
     assert ablation.main(["--studies", "cross-dataset", "--no-plots"]) == 0
-    joint = next((tmp_path / "Datasets/ablation/snapshots").iterdir())
+    joint = next((tmp_path / "Datasets/ablation").glob("*s-*"))
     (shared,) = json.loads((joint / "cross_dataset.json").read_text())
     assert shared["sample_counts"] == {"d": 1, "other": 1}
     assert shared["means"] == {"d": 0.25, "other": 0.25}

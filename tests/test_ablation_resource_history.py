@@ -69,7 +69,7 @@ def test_local_only_expiry_and_disabled(sites, capsys, monkeypatch):
         assert ablation.main(args) == 0
     assert not Path("Datasets/ablation").exists()
     assert len(list((root / "resources/executions").iterdir())) == 2
-    assert len(list((root / "snapshots").iterdir())) == 1
+    assert len(list(root.glob("*s-*/manifest.json"))) == 1
     assert ablation.main(["--resource-history"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 2
     index = _current(root)

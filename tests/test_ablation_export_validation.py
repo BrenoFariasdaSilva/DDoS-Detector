@@ -62,7 +62,7 @@ def _snapshot(pointer: Path) -> tuple[Path, Row, Row]:
     record = json.loads(pointer.read_bytes())
     version = record["snapshot"]
     _check(bool(re.fullmatch("[0-9a-f]{32}", version)), "Invalid version")
-    folder = pointer.parent / "snapshots" / version
+    folder = pointer.parent / record["locator"]["directory"]
     manifest = json.loads((folder / "manifest.json").read_bytes())
     encoded = json.dumps(manifest, sort_keys=True, allow_nan=False).encode()
     _check(sha256(encoded).hexdigest() == record["digest"], "Manifest mismatch")

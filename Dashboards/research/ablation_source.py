@@ -15,6 +15,7 @@ import pandas as pd
 
 from Dashboards.catalog import MAX_FILES
 from Dashboards.readers import MAX_BYTES, MAX_ROWS, read_bytes, safe_path
+from utils.ablation.snapshots.layout import resolve, validate
 
 SCHEMA = "ablation-v1"
 REPORT_ERRORS = (
@@ -71,6 +72,14 @@ class Snapshot:
     root: Path
     folder: str
     manifest: Row
+    generation: str = ""
+
+    @property
+    def directory(self) -> str:
+        """Keep the verified generation fixed, including manually constructed legacy snapshots."""
+        if self.generation:
+            return self.generation
+        return _directory(self.root, self.folder, {"snapshot": self.version})
 
     @property
     def version(self) -> str:
@@ -81,7 +90,7 @@ class Snapshot:
         """Check the digest and path before presenting an artifact."""
         if not NAME.fullmatch(name) or name not in self.manifest["files"]:
             raise ValueError("Unavailable report file")
-        data = read_bytes(self.root, f"{self.folder}/snapshots/{self.version}/{name}")
+        data = read_bytes(self.root, f"{self.directory}/{name}")
         if sha256(data).hexdigest() != self.manifest["files"][name]:
             raise ValueError("Report checksum mismatch. Refresh after publication completes.")
         return data
@@ -92,7 +101,7 @@ class Snapshot:
             return True
         suffix = ".json" if name + ".json" in self.manifest["files"] else ".csv"
         try:
-            path = safe_path(self.root, f"{self.folder}/snapshots/{self.version}/{name}{suffix}")
+            path = safe_path(self.root, f"{self.directory}/{name}{suffix}")
             return path.stat().st_size > MAX_BYTES
         except (OSError, ValueError):
             # Unavailable files are diagnosed by the verified reader only when selected.
@@ -156,7 +165,7 @@ class Snapshot:
         data = self.table("Source_Files")
         if not data:
             return "No source provenance is available."
-        stamp = safe_path(self.root, f"{self.folder}/snapshots/{self.version}/manifest.json").stat().st_mtime_ns
+        stamp = safe_path(self.root, f"{self.directory}/manifest.json").stat().st_mtime_ns
         for item in data[:1000]:
             if item.get("errors") not in (None, [], "[]", ""):
                 return "Partial evidence. Some source files could not be read."
@@ -173,6 +182,12 @@ class Snapshot:
         return ""
 
 
+def _directory(root: Path, folder: str, pointer: Row) -> str:
+    publication = safe_path(root, folder)
+    generation = resolve(publication, pointer)
+    return (Path(folder) / generation.relative_to(publication)).as_posix()
+
+
 def load_report(root: Path, folder: str) -> Snapshot:
     """Validate the published pointer, manifest identity and declared data bounds."""
     pointer = _json(read_bytes(root, f"{folder}/current.json", 4096))
@@ -183,11 +198,13 @@ def load_report(root: Path, folder: str) -> Snapshot:
     ):
         raise ValueError("Invalid ablation pointer")
     version = pointer["snapshot"]
-    manifest = _json(read_bytes(root, f"{folder}/snapshots/{version}/manifest.json", 4 * 1024**2))
+    directory = _directory(root, folder, pointer)
+    manifest = _json(read_bytes(root, f"{directory}/manifest.json", 4 * 1024**2))
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA or manifest.get("snapshot") != version:
         raise ValueError("Invalid ablation manifest")
     if sha256(json.dumps(manifest, sort_keys=True, allow_nan=False).encode()).hexdigest() != pointer.get("digest"):
         raise ValueError("Manifest checksum mismatch")
+    validate(Path(directory), manifest)
     tables = manifest.get("tables")
     files = manifest.get("files")
     datasets = manifest.get("datasets")
@@ -214,7 +231,7 @@ def load_report(root: Path, folder: str) -> Snapshot:
             raise ValueError("Invalid table metadata")
     if not all(NAME.fullmatch(name) and re.fullmatch("[a-f0-9]{64}", str(value)) for name, value in files.items()):
         raise ValueError("Invalid report inventory")
-    return Snapshot(root, folder, manifest)
+    return Snapshot(root, folder, manifest, directory)
 
 
 def evidence_frame(rows: list[Row], numbers: list[int] | None = None) -> pd.DataFrame:

@@ -200,3 +200,58 @@ def test_csv_index_and_link_rejection(tmp_path: Path) -> None:
         ReportIndex(snap, "Effects")
     with pytest.raises(ValueError):
         evidence_frame([dict(deltas={str(i): 1 for i in range(50001)})])
+
+
+def test_direct_legacy_report(tmp_path: Path) -> None:
+    """Discover and verify direct hash folders without guessing among legacy duplicates."""
+    data = _report(tmp_path)
+    folder = data.parents[1]
+    direct = data.rename(folder / data.name)
+    relative = folder.relative_to(tmp_path).as_posix()
+    assert list(discover_reports(tmp_path, "All datasets")) == [relative]
+    report = load_report(tmp_path, relative)
+    assert tmp_path / report.directory == direct
+    assert report.table("Effects")[0]["Mean"] == 0.125
+    data.mkdir()
+    with pytest.raises(ValueError):
+        load_report(tmp_path, relative)
+
+
+def test_timestamped_report_binding(tmp_path: Path) -> None:
+    """Bind exports and indexes to the exact verified generation across pointer changes."""
+    from shutil import copytree
+
+    from Dashboards.research.ablation_index import ReportIndex
+
+    legacy = _report(tmp_path)
+    folder = legacy.parents[1]
+    relative = folder.relative_to(tmp_path).as_posix()
+    pointer = folder / "current.json"
+    original = pointer.read_bytes()
+    target = copytree(legacy, folder / f"2024-02-29-00h-00m-01s-{legacy.name}")
+    manifest = target / "manifest.json"
+    meta = json.loads(manifest.read_bytes())
+    meta["published_at"] = "2024-02-29T00:00:01+00:00"
+    encoded = json.dumps(meta, sort_keys=True).encode()
+    manifest.write_bytes(encoded)
+    current = json.loads(original)
+    current.update(locator=dict(version=1, directory=target.name), digest=hashlib.sha256(encoded).hexdigest())
+    pointer.write_text(json.dumps(current))
+    assert list(discover_reports(tmp_path, "All datasets")) == [relative]
+    report = load_report(tmp_path, relative)
+    assert tmp_path / report.directory == target
+    pointer.write_bytes(original)
+    previous = load_report(tmp_path, relative)
+    assert previous.version == report.version and previous.directory != report.directory
+    (legacy / "Effects.json").unlink()
+    assert not report.freshness() and not report.exceeds_budget("Effects")
+    assert report.table("Effects")[0]["Mean"] == 0.125
+    index = ReportIndex(report, "Effects")
+    try:
+        assert index.query({}, "", 1)[1][0][1]["Mean"] == 0.125
+    finally:
+        index.close()
+    current["locator"]["directory"] = "../" + target.name
+    pointer.write_text(json.dumps(current))
+    with pytest.raises(ValueError):
+        load_report(tmp_path, relative)

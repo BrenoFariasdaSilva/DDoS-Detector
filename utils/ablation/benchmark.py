@@ -15,6 +15,7 @@ from .effects import Record
 from .incremental import refresh
 from .publication import encode
 from .reporting import destinations
+from .snapshots.layout import resolve, validate
 
 
 def _verify(options: Namespace, summaries: list[Record]) -> tuple[str, int]:
@@ -25,8 +26,9 @@ def _verify(options: Namespace, summaries: list[Record]) -> tuple[str, int]:
     size = 0
     for root in destinations([row["dataset"] for row in summaries], options):
         pointer = json.loads((root / "current.json").read_bytes())
-        folder = root / "snapshots" / pointer["snapshot"]
+        folder = resolve(root, pointer)
         manifest = json.loads((folder / "manifest.json").read_bytes())
+        validate(folder, manifest)
         if token(manifest) != pointer["digest"]:
             raise ValueError("Benchmark manifest changed")
         stable = {}

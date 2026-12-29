@@ -13,6 +13,8 @@ from typing import Any
 from utils.ablation.reporting import SCHEMA
 from utils.stacking.statistics_identity import token
 
+from .layout import candidates, identity, locator, resolve, validate
+
 Record = dict[str, Any]
 Checks = dict[Path, tuple[int, int, int, int, int, str]]
 
@@ -120,6 +122,17 @@ class Generation:
     size_bytes: int = 0
     allocated_bytes: int | None = 0
     file_count: int = 0
+    folder: Path = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.folder = self.root / "snapshots" / self.version
+        # Preserve the three-field public reference format in storage reports.
+        self._locations: dict[str, str | None] = {}
+
+    @property
+    def location(self) -> str | None:
+        """Identify a timestamped generation or the unique legacy generation."""
+        return self.folder.name if self.folder.name != self.version else None
 
     def inspect(self, folder: Path, checks: Checks | None = None) -> None:
         """Verify flat v1 exports without opening any path supplied by a manifest."""
@@ -137,6 +150,7 @@ class Generation:
                 )
             self.file_count += 1
         manifest = _object(folder / "manifest.json", 32 * 1024**2)
+        validate(self.folder, manifest)
         self.digest = token(manifest)
         files, datasets = manifest.get("files"), manifest.get("datasets")
         if (
@@ -172,6 +186,7 @@ class Generation:
                 pointer = item.get("publication")
                 if not isinstance(pointer, dict):
                     raise ValueError("Missing publication reference")
+                self._locations[item["dataset"]] = locator(pointer)
                 self.references.append((item["dataset"], *_identity(pointer)))
         if standalone:
             refresh = manifest.get("refresh")
@@ -199,15 +214,19 @@ def inventory(roots: list[Path], *, checks: Checks | None = None) -> list[Genera
     rows: list[Generation] = []
     for root in roots:
         directory(root)
-        version, digest = _identity(_object(root / "current.json", 4096))
-        snapshots = root / "snapshots"
-        directory(snapshots)
+        pointer = _object(root / "current.json", 4096)
+        _, digest = _identity(pointer)
+        current = resolve(root, pointer)
         found = False
-        for folder in sorted(snapshots.iterdir()):
-            row = Generation(root, folder.name, folder.name == version)
+        for folder in sorted(candidates(root)):
+            row = Generation(root, folder.name, folder == current)
+            row.folder = folder
             rows.append(row)
             found |= row.current
             try:
+                row.version = identity(folder)
+                if row.location is not None and folder.parent != root:
+                    raise ValueError("Timestamped publication outside its root")
                 row.inspect(folder, checks)
                 if row.current and digest != row.digest:
                     raise ValueError("Current manifest digest mismatch")
@@ -215,14 +234,14 @@ def inventory(roots: list[Path], *, checks: Checks | None = None) -> list[Genera
                 row.errors.append(str(exc))
         if not found:
             raise ValueError(f"Missing current snapshot in {root}")
-    counts = Counter(row.version for row in rows)
-    by_version = {row.version: row for row in rows}
+    counts = Counter((row.version, row.location) for row in rows)
+    by_location = {(row.version, row.location): row for row in rows}
     for row in rows:
-        if counts[row.version] > 1:
+        if counts[row.version, row.location] > 1:
             row.errors.append("Ambiguous snapshot identifier")
     for row in rows:
         for dataset, version, digest in row.references:
-            target = by_version.get(version)
+            target = by_location.get((version, row._locations[dataset]))
             if not target or target.errors or target.dataset != dataset or target.digest != digest:
                 row.errors.append(f"Unresolved dependency {version}")
             else:
