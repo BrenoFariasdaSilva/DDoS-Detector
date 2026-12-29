@@ -290,7 +290,10 @@ to omit a study. Their YAML keys under `ablation.cross_dataset.studies` are
 
 1. Declare `ablation.source_units` using the actual dataset paths and
    independently justified source names. Repeated runs and multiple
-   exports of one dataset do not create new sources.
+   exports of one dataset do not create new sources. Avoid padded names
+   and duplicate paths, including aliases that resolve to the same root.
+   A fingerprint assigned to conflicting sources blocks inference in
+   that design. Different datasets may share a declared source.
 2. Inspect the support records in `CD13_Heterogeneity` or
    `CD14_Meta_Analysis`. Each `variance_key` binds the exact design, site,
    source unit, paired changes, fingerprints and source artifact digests.

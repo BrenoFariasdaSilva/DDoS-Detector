@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "4ea8780f7a828744c018a7b9a6a9f6c5be0a2de9"
+      "revision": "013f04efec8e392ae7d34e26390aa5e29378b311"
     }
   },
   "layout": {
@@ -599,8 +599,8 @@
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
-          "line": 118,
-          "end_line": 132
+          "line": 115,
+          "end_line": 129
         },
         {
           "path": "utils/ablation/cross_dataset/heterogeneity.py",
@@ -1381,8 +1381,8 @@
         },
         {
           "path": "utils/ablation/cross_dataset/compatibility.py",
-          "line": 155,
-          "end_line": 212
+          "line": 161,
+          "end_line": 236
         }
       ],
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
@@ -1405,10 +1405,10 @@
         {
           "path": "utils/ablation/configuration.py",
           "line": 245,
-          "end_line": 320
+          "end_line": 378
         }
       ],
-      "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
+      "detail": "Direct analysis never starts the baseline. Workflow calls require after_workflow. Resolve independent source units before analysis and reject ambiguous path aliases."
     },
     {
       "from": "ablation",
@@ -1422,8 +1422,8 @@
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 209,
-          "end_line": 282
+          "line": 203,
+          "end_line": 276
         },
         {
           "path": "utils/ablation/resources/history.py",
