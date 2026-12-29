@@ -1240,7 +1240,20 @@ ablation:
       require_component_compatibility: true
       require_evaluation_compatibility: true
     studies:
+      component_contributions: true
+      direction_consistency: true
+      magnitude_consistency: true
+      classifier_rankings: true
+      feature_selection: true
+      augmentation_effectiveness: true
+      augmentation_dose_response: true
+      hyperparameter_optimization: true
+      ensemble_contributions: true
+      per_class: true
       coverage_compatibility: true
+    practical_equivalence:
+      enabled: false
+      thresholds: {}
     mappings:
       tasks: {}
       classes: {}

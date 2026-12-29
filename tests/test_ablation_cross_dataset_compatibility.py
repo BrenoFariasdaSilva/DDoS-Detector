@@ -219,3 +219,47 @@ def test_metric_decisions(sites):
     assert all(r["metric_inference"] == {"accuracy": ["insufficient independent sources"]} for r in _table())
     assert ablation.main([*ARGS, "--no-cross-dataset-inference"]) == 0
     assert all(r["metric_inference"] == {"accuracy": ["cross-dataset inference disabled"]} for r in _table())
+
+
+def test_study_publication_controls(sites):
+    """Shared summaries survive individual-only publication and independent switches."""
+    _save(
+        {
+            "studies": {"direction_consistency": False},
+            "practical_equivalence": {"enabled": True, "thresholds": {"accuracy": 0.25}},
+        }
+    )
+    assert ablation.main([*ARGS, "--no-combined-report"]) == 0
+    root = Path("Datasets/A/ablation")
+    (row,) = _table("CD01_Component_Contributions", root)
+    assert row["neutral"] == row["dataset_count"] == 2
+    assert row["signed"]["mean"] == 0.25
+    with pytest.raises(FileNotFoundError):
+        _table("CD02_Direction_Consistency", root)
+    assert ablation.main([*ARGS, "--cross-direction-consistency", "--neutral-threshold", "accuracy=0.1"]) == 0
+    (summary,) = _table("CD02_Direction_Consistency")
+    assert summary["improved"] == 2 and summary["threshold"] == 0.1
+    assert not _table("CD09_Ensemble_Contributions")
+
+
+def test_rank_subsets(sites):
+    """Keep site A free of unrelated B–C comparisons in a three-site publication."""
+    for name in "ABC":
+        source = Path("Datasets") / name / "Stacking" / sites[0].name
+        source.parent.mkdir(parents=True, exist_ok=True)
+        with sites[0].open(newline="") as stream:
+            row = next(csv.DictReader(stream))
+        with source.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(row))
+            writer.writeheader()
+            for model, score in (("M", 0.5), ("N", 0.75)):
+                writer.writerow(dict(row, dataset=name, model_name=model, accuracy=score))
+    assert ablation.main(ARGS) == 0
+    root = Path("Datasets/A/ablation")
+    site = str(root.parent.resolve())
+    ranks = _table("Classifier_Rankings", root)
+    pairs = _table("Classifier_Rank_Correlations", root)
+    assert len(ranks) == 2 and all(r["dataset"] == site for r in ranks)
+    assert len(pairs) == 2 and all(site in (r["first"], r["second"]) for r in pairs)
+    assert len(_table("Classifier_Rankings")) == 6
+    assert len(_table("Classifier_Rank_Correlations")) == 3

@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from .cross_dataset import compatibility
+from .cross_dataset import compatibility, options as cross_options
 from .observations import SCORES
 from .readers import Limits
 from .snapshots import retention
@@ -90,7 +90,8 @@ DEFAULTS: dict[str, Any] = {
         inference_enabled=True,
         publish_individual_subsets=True,
         compatibility=compatibility.DEFAULTS,
-        studies=dict(coverage_compatibility=True),
+        studies=dict.fromkeys((*cross_options.STUDIES, "coverage_compatibility"), True),
+        practical_equivalence=dict(enabled=False, thresholds={}),
         mappings={key: {} for key in compatibility.DOMAINS},
     ),
     "reporting": dict(
@@ -161,6 +162,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--" + option, type=int)
     p.add_argument("--confidence-level", type=float)
     p.add_argument("--output-dir", dest="directory")
+    cross_options.arguments(p)
     p.add_argument("--cross-dataset-compatibility", choices=("exact", "harmonized", "descriptive"))
     for key in ("allow-harmonized", "include-descriptive", "coverage-compatibility"):
         p.add_argument("--" + key, action=argparse.BooleanOptionalAction)
@@ -260,6 +262,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         config["studies"] = {key: key in choices for key in STUDIES}
     if "cross_dataset" in args:
         config["studies"]["cross_dataset"] = args.pop("cross_dataset")
+    cross_options.configure(config["cross_dataset"], args)
     compatibility.configure(config["cross_dataset"], args)
     sections = [
         config[key]

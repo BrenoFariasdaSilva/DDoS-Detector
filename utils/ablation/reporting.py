@@ -14,6 +14,7 @@ from uuid import uuid4
 from utils.stacking.statistics_identity import token
 
 from .combined import annotate, combined_tables
+from .cross_dataset import contributions, rankings
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
 from .effects import Record
@@ -112,6 +113,22 @@ def build(
         for r in reports
     ]
     return {"Datasets": datasets, "Effects": effects, "cross_dataset": shared}
+
+
+def _studies(reports: list[DatasetReport], shared: list[Record], options: Namespace) -> dict[str, list[Record]]:
+    """Compute shared summaries independently of the destination and publication mode."""
+    if len(reports) < 2 or not options.config["studies"]["cross_dataset"]:
+        return {}
+    config = options.config["cross_dataset"]
+    units = {
+        str(Path(key).resolve()) if "!/" not in key else key: value
+        for key, value in options.config["source_units"].items()
+    }
+    results = {r.identity: r for report in reports for r in report.results}
+    tables = contributions.tables(shared, results, config, units)
+    if config["studies"]["classifier_rankings"]:
+        tables.update(rankings.tables({r.dataset: r.results for r in reports}, options, units))
+    return tables
 
 
 def _safe_root(folder: Path) -> None:
@@ -229,12 +246,16 @@ def publish(
     with measure_stage("statistics"):
         summary = build(reports, shared, options)
         annotate(reports, summary)
+        studies = _studies(reports, shared, options)
     with ExitStack() as stack:
         individual = reports if options.individual_reports else []
         for index, report in enumerate(individual):
             root, entry = roots[index], summary["Datasets"][index]
             tables = _data(report, options)
             tables["Datasets"] = [entry]
+            if options.publish_individual_subsets:
+                for name, rows in studies.items():
+                    tables[name] = [row for row in rows if rankings.includes(name, row, report.dataset)]
             if options.publish_individual_subsets or not options.config["studies"]["cross_dataset"]:
                 tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
             else:
@@ -246,6 +267,8 @@ def publish(
         if len(roots) > len(individual):
             with measure_stage("export"):
                 summary = combined_tables(reports, summary, options, _data)
+                if options.combined_report_mode != "index":
+                    summary.update(studies)
                 joint_refresh = refresh or {}
                 if not individual:
                     joint_refresh = dict(joint_refresh, summaries=summaries or [])
