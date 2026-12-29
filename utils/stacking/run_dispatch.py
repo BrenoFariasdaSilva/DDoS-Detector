@@ -128,6 +128,9 @@ def _execute_grid(work: Evaluation) -> None:
     config = work.config
     work.artifacts.verify()
     view = RunView(work.population, any(item[2] is not None for item in work.pending))
+    from utils.stacking.synthetic_cache import bind
+
+    config = bind(config, view.paths, work.population.synthetic_paths)
     progress = runtime.create_grid_progress(len(work.pending), f"Run {runtime.get_current_experiment_run(config)} grid")
     progress.update(evaluation_plan=work.pending, plan_printed=True, ensemble_members=work.members)
     previous = runtime.CONFIG
@@ -309,7 +312,9 @@ class Scope:
                 return rt.load_and_validate_augmented_data(
                     self.reference, self.owner.load_original(), config=first.config, include_lstm_metadata=metadata
                 )
-            return rt.combine_files_for_combined_evaluation(first.synthetic, config=first.config)[0]
+            return rt.combine_files_for_combined_evaluation(
+                first.synthetic, config={**first.config, '_synthetic_input': True}
+            )[0]
 
         memory = first.config["stacking"].get("memory_management", {})
         threshold = int(memory.get("spill_min_array_nbytes", 1073741824) or 0)

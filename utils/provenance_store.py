@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -222,6 +223,41 @@ def _membership(item: object) -> bool:
     return all((_digest(item.get("sha256")), _count(item, "count")))
 
 
+_GENERATION_DIGESTS = (
+    "source_sha256",
+    "train_rows_sha256",
+    "encoded_sha256",
+    "allocation_sha256",
+    "settings_sha256",
+    "sha256",
+    "generator_sha256",
+    "quality_report_sha256",
+)
+
+
+def validate_generation_event(event: dict) -> None:
+    """Permit only the generator's known compact fields, including partial historical observations."""
+    if (
+        not set(event).issubset(
+            {*_GENERATION_DIGESTS, "role", "complete_history", "validation_source_sha256", "rows", "seed"}
+        )
+        or type(event.get("complete_history")) is not bool
+    ):
+        raise ValueError("Invalid generation event fields")
+    _event_complete(event)
+
+
+def valid_augmentation(event: dict) -> bool:
+    """Reject unrelated fields or partial membership in a worker status message."""
+    selected = event.get("selected")
+    return (
+        isinstance(selected, dict)
+        and set(selected) == {"sha256", "count"}
+        and event.get("role") == "augmentation"
+        and _event_complete(event)
+    )
+
+
 def _event_complete(event: dict) -> bool:
     role = event.get("role")
     if "seed" in event and event["seed"] is not None and type(event["seed"]) is not int:
@@ -249,6 +285,25 @@ def _event_complete(event: dict) -> bool:
                 raise ValueError("Invalid HPO selection evidence")
         valid = [_digest(value) for key, value in event.items() if key.endswith("_sha256") or key == "experiment"]
         return all(valid) and _digest(event.get("source_sha256"))
+    if role == "augmentation":
+        ratio = event.get("ratio")
+        if ratio is None or type(ratio) not in (float, int) or not math.isfinite(ratio) or ratio < 0:
+            raise ValueError("Invalid augmentation ratio")
+        return all(
+            (
+                _membership(event.get("selected")),
+                type(event.get("seed")) is int,
+                _digest(event.get("allocation_sha256")),
+                _digest(event.get("selection_sha256")),
+            )
+        )
+    if role == "generation":
+        if "validation_source_sha256" in event:
+            _digest(event["validation_source_sha256"])
+        present = [_digest(event.get(key)) for key in _GENERATION_DIGESTS]
+        return all(
+            (*present, _count(event, "rows"), event.get("complete_history") is True, type(event.get("seed")) is int)
+        )
     if role == "cache":
         if event.get("state") != "cached" or not _count(event, "count"):
             raise ValueError("Invalid cache evidence")

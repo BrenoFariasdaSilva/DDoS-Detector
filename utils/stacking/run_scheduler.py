@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import psutil
 from threadpoolctl import threadpool_limits
 
+from utils import provenance
 from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
 from utils.stacking.memory_telemetry import creation_time, owned_snapshot
@@ -266,12 +267,13 @@ def _worker(
     context: RunContext,
     title: str | None,
     notifications: bool,
+    relay: bool = False,
 ) -> None:
     """Execute one admitted run and send compact events without a queue feeder."""
     # Heartbeat threads and the main fit thread share one ordered duplex pipe.
     lock = threading.Lock()
 
-    def send(state: str, detail: str) -> None:
+    def send(state: str, detail: Any) -> None:
         with lock:
             channel.send((state, detail))
 
@@ -297,7 +299,8 @@ def _worker(
         try:
             _watch_parent(parent, task.run_id)
             # Estimator and extraction jobs retain their own explicit settings.
-            with threadpool_limits(limits=1):
+            transport = (lambda message: send(message["status"], message["event"])) if relay else None
+            with threadpool_limits(limits=1), provenance.relay_augmentation(transport):
                 _evaluate(task, evaluate, send, grant, context, title, forward if notifications else None)
             send('returned', '')
         except _Deferred:
@@ -384,7 +387,9 @@ def _read(lane: _Lane, notify: Callable[..., None], grant: Callable[[_Lane, Requ
         except EOFError:
             lane.reader.close()
             return
-        if state == 'grant':
+        if state == 'augmentation_evidence':
+            provenance.accept_augmentation(detail)
+        elif state == 'grant':
             lane.reader.send(grant(lane, *detail))
         elif state == 'notification':
             if detail[0].run_id != lane.task.run_id:
@@ -450,7 +455,16 @@ def _spawn(task: RunTask, evaluate: Callable[[RunTask], None], label: RunContext
     process = context.Process(
         target=_worker,
         name=f'Stacking-Run-{task.run_id}',
-        args=(replace(task, phases={}), evaluate, sender, os.getpid(), label, base_title(), delivery is not None),
+        args=(
+            replace(task, phases={}),
+            evaluate,
+            sender,
+            os.getpid(),
+            label,
+            base_title(),
+            delivery is not None,
+            provenance.enabled(),
+        ),
     )
     try:
         process.start()

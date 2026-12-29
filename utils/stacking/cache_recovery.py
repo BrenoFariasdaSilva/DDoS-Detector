@@ -379,6 +379,9 @@ def _project_order(
 
 def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=None):
     """Apply the production plan and matcher to one logical run."""
+    from utils.stacking.synthetic_cache import admit, scope
+
+    cache.synthetic_scope = scope(config, *paths)
     rows = list(cache.values())
     run_index = runtime.get_current_experiment_run(config)
     names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime, config)
@@ -551,6 +554,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     ):
         identity = canonical_cache.base_identity(row)
         if identity not in matched and not (scoped_pca and row["feature_set"] == "PCA Components"):
+            admit(row, cache.synthetic_scope)
             matched.add(identity)
             summary["historical_variants"] += 1
             summary["recovered"] += 1

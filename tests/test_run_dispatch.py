@@ -900,7 +900,11 @@ def test_isolated_original_does_not_reserve_unopened_candidate_pool(inputs, monk
     cfg, source, synthetic = inputs
     cfg["evaluation"]["experiment_run_workers"] = {6: 1}
     cfg["stacking"].update(augmentation_ratios=[0.25], sort_pending_by_elapsed_time=False)
-    pd.concat([pd.read_csv(synthetic)] * 250, ignore_index=True).to_csv(synthetic, index=False)
+    # Exercise memory admission with a valid pool of distinct synthetic rows.
+    pool = pd.concat([pd.read_csv(synthetic)] * 250, ignore_index=True)
+    pool["a"] = np.random.default_rng(79).standard_normal(len(pool))
+    assert not pool.duplicated().any()
+    pool.to_csv(synthetic, index=False)
     if augmented_first:
         normal = run_dispatch.Scope._pending
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import atexit
 from collections.abc import Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import hashlib
 from importlib import metadata
@@ -315,6 +317,95 @@ def record_selection(row: dict, recovered: int, reused: bool) -> None:
             refit=not reused,
             held_out_test_used=False,
         )
+
+
+_relay: ContextVar = ContextVar("augmentation_relay", default=None)
+
+
+@contextmanager
+def relay_augmentation(channel):
+    """Send only bounded selection digests back to a supervising process."""
+    token = _relay.set(channel)
+    try:
+        yield
+    finally:
+        _relay.reset(token)
+
+
+def accept_augmentation(event: dict) -> None:
+    """Validate a worker observation before storing it in the coordinator's manifest."""
+    if not _active or not enabled():
+        return
+    if event.get("role") == "generation":
+        store.validate_generation_event(event)
+        _active.add(**event)
+        return
+    expected = {"role", "ratio", "seed", "selected", "allocation_sha256", "selection_sha256"}
+    if set(event) != expected or event["role"] != "augmentation" or not store.valid_augmentation(event):
+        raise ValueError("Invalid worker augmentation evidence")
+    _active.add(**event)
+
+
+def record_augmentation(indices: Iterable, ratio: float, seed: int, *, quotas=None, selection=None) -> None:
+    """Bind the actual ordered synthetic selection to its requested ratio and seed."""
+    channel = _relay.get()
+    if channel is not None or (_active and enabled()):
+        allocation = {str(i): int(n) for i, n in quotas.items()} if quotas is not None else None
+        event = dict(
+            role="augmentation",
+            ratio=float(ratio),
+            seed=int(seed),
+            selected=_ordered(indices, indices=True),
+            allocation_sha256=store.stable_digest(allocation) if allocation is not None else None,
+            selection_sha256=store.stable_digest(selection) if selection is not None else None,
+        )
+
+        if channel is not None:
+            channel({"status": "augmentation_evidence", "event": event})
+        elif _active:
+            _active.add(**event)
+
+
+def record_generation(manifest: dict) -> None:
+    """Record producer evidence without exposing labels, filenames or settings text."""
+    channel = _relay.get()
+    if channel is None and (not _active or not enabled()):
+        return
+    population = manifest.get("population")
+    if not isinstance(population, dict):
+        return
+    training = manifest.get("training_input_population") or {}
+    settings = manifest.get("identity", {}).get("settings", {})
+    safe = {}
+    for field in ("source_sha256", "train_rows_sha256", "encoded_sha256"):
+        value = training.get(field)
+        if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value):
+            safe[field] = value
+    counts = population.get("class_counts")
+    validation = manifest.get("validation_source_sha256")
+    if isinstance(validation, str) and re.fullmatch("[0-9a-f]{64}", validation):
+        safe["validation_source_sha256"] = validation
+    if counts:
+        safe["allocation_sha256"] = store.stable_digest(counts)
+    if settings:
+        safe["settings_sha256"] = store.stable_digest(settings)
+    if type(settings.get("seed")) is int:
+        safe["seed"] = settings["seed"]
+    if type(population.get("rows")) is int:
+        safe["rows"] = population["rows"]
+    for name in ("sha256", "generator_sha256", "quality_report_sha256"):
+        digest = population.get(name)
+        if isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest):
+            safe[name] = digest
+    event = dict(
+        role="generation",
+        complete_history=manifest.get("training_population_has_legacy_history") is False,
+        **safe,
+    )
+    if channel is not None:
+        channel({"status": "augmentation_evidence", "event": event})
+    elif _active:
+        _active.add(**event)
 
 
 def record_cache_hit(*, count: int = 1, complete: bool = False) -> None:

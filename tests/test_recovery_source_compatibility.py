@@ -33,7 +33,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/automl_pipeline.py': ('74f14dcb8c07950be245c20f8948b7c81b41a7b25860fa82ade18f7181b88df2', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
-    'utils/stacking/cache_storage.py': ('f3c95b8627d214f175692259e58b7533d0fe6837fca2e90132e41169dd6e8723', 3),
+    'utils/stacking/cache_storage.py': ('a7ae0880bc0a7fc348f949cfe3d6ea55c74d7922ed1e376e477e1583e1fcc065', 3),
     # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
@@ -64,7 +64,7 @@ ALLOCATION_GUARDS = {
         '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
         5,
     ),
-    'utils/stacking/input_formats.py': ('a3a225b7af053c3e3434b23388136a6126cf72cb226685d18f3b4a0ede9d3039', 3),
+    'utils/stacking/input_formats.py': ('8c4306dd6f495c9207af09ec246bf2fe856469e7420be0ae15bf464efc47ebc2', 3),
     'utils/stacking/model_artifact_identity.py': (
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
@@ -81,7 +81,7 @@ ALLOCATION_GUARDS = {
         4,
     ),
     'utils/stacking/statistics_cache.py': ('21498406bfe4a2f32eabc5b3fc7280304c29fc07e4a3126601678b094d75cb98', 0),
-    'utils/stacking/worker_lifecycle.py': ('edf3f320db6ca36af109f088eb79d0c5a8c6a632486207970506f73d4cb2de37', 3),
+    'utils/stacking/worker_lifecycle.py': ('6e0066dbaa79ebdc403bbe264e6dc32b495081d740c80ac6db2a7f81071c0b69', 3),
 }
 
 SOURCE_BASELINES = {
@@ -117,7 +117,7 @@ SOURCE_BASELINES = {
     },
     'wgangp.py': {
         'raw': '816ad1998c0a32e77de04b498c299cfb7a09ffcdfb1abeb41f063a3f71efc96d',
-        'ast': '411e186f710a1192f65a1ac4c69ea3eb03198e9378b6e3289448eb3f87f1415d',
+        'ast': '0639e9bee73c9d09d2f6b175963b2a429a491c6b596a7228edcb4b948eed93a0',
     },
     'utils/oom_artifact.py': {
         'raw': '7034d72323a7211b48feee246cfc52ffa7cc71b0888ae309811c7668cd0807e6',
@@ -129,7 +129,7 @@ SOURCE_BASELINES = {
     },
     'utils/wgangp_checkpoints.py': {
         'raw': 'fd987d9656314d49e324d745eb7f7fbf974d421c77c7b90ce7b431fabbc65485',
-        'ast': '763cbb8d9b0b81301e940f5cb395c130e8ae0ccc32b3f0daeca611a130a5da05',
+        'ast': 'a79409426c57178ae8fe1a6e562d1b25e5f8e0531ebf6cda480bfd72fc390e86',
     },
 }
 
@@ -587,6 +587,9 @@ def test_delivery_edits_match_reviewed_source_ast(name):
     if name == 'dataset_descriptor.py':
         # Pin filtered discovery and verified projection reuse separately from whole reports.
         expected = '81a25d7fd8a27b3f31fea91c4c5373ff365418ba76fff3ced032836a9641d6be'
+    if name == 'wgangp.py':
+        # Isolated generator inputs and publication checks preserve notification delivery.
+        expected = 'af39f34759e928eb0d2154c5290ede3ebc36b17c4f4318d33fe1b0d8d6e03854'
     assert _digest(restored) == expected
 
 

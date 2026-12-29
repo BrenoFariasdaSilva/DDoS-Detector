@@ -634,7 +634,7 @@ def test_private_provider_must_match_the_original_process(checkout, tmp_path, mo
         capture(checkout)
 
 
-@pytest.mark.parametrize('changed', ['selection', 'synthetic', 'provenance', 'selector'])
+@pytest.mark.parametrize('changed', ['selection', 'synthetic', 'provenance', 'quality', 'selector'])
 def test_selected_stacking_replay_authenticates_inputs_and_preserves_output_ownership(checkout, changed):
     config = {'evaluation': {'experiment_run_workers': {2: 1}}}
     config_file = checkout / 'config.yaml'
@@ -657,7 +657,13 @@ def test_selected_stacking_replay_authenticates_inputs_and_preserves_output_owne
         assert context['provider_manifest'][str(provenance)] is None
         assert context['provider_manifest'][str(selector)] is None
         boot_context.validate_context(context, checkout)
-    path = {'selection': config_file, 'synthetic': sample, 'provenance': provenance, 'selector': selector}[changed]
+    path = {
+        'selection': config_file,
+        'synthetic': sample,
+        'provenance': provenance,
+        'quality': sample.with_suffix('.quality.json'),
+        'selector': selector,
+    }[changed]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('changed\n')
     for context in (first, second):
@@ -906,3 +912,27 @@ def test_stacking_boot_tracks_hpo_winner_receipts_without_rereading_inputs(tmp_p
     receipt_path.symlink_to(source)
     with pytest.raises(boot_context.ContextError, match='unsafe HPO'):
         boot_context._input_manifest(specs, [], enrolled)
+
+
+def test_adaptive_generation_replay_checks_external_validation_bytes(checkout):
+    validation = checkout / 'validation.csv'
+    validation.write_text('x,y\n3,a\n')
+    config = {
+        'wgangp': {'csv_path': 'data/input.csv'},
+        'generation': {
+            'selection_validation': {
+                'policy': 'utility_v1',
+                'real_training': 'data/input.csv',
+                'real_validation': 'validation.csv',
+            }
+        },
+    }
+    context = capture(checkout, 'wgangp', config)
+    training = capture(checkout, 'wgangp', config, ['--mode', 'train'])
+    assert context['provider_manifest'][str(validation)]
+    assert str(validation) not in training['provider_manifest']
+    boot_context.validate_context(context, checkout)
+    validation.write_text('x,y\n3,b\n')
+    with pytest.raises(boot_context.ContextError, match='provider changed'):
+        boot_context.validate_context(context, checkout)
+    boot_context.validate_context(training, checkout)

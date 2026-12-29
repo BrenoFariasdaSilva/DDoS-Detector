@@ -38,7 +38,11 @@ def publish_quality(output, quality):
 
         if provenance.enabled():
             # The generator has published both the CSV and its mandatory digest companion.
-            provenance.record_output(Path(output).with_suffix(".provenance.json"))
+            import json
+
+            companion = Path(output).with_suffix(".provenance.json")
+            provenance.record_output(companion)
+            provenance.record_generation(json.loads(companion.read_text(encoding="utf-8")))
         if not isinstance(quality, dict) or quality.get("accepted") is not True:
             return False
         snapshot = single_source_snapshot([output])
