@@ -180,3 +180,15 @@ def test_existing_conversion_hashes(tmp_path, monkeypatch):
         dict(role=role, sha256=store.file_digest(path), size=path.stat().st_size)
         for role, path in (("input", source), ("output", output))
     ]
+
+
+def test_optimizer_and_search_precedence():
+    yaml: dict = {"training": {"beta1": 0.5, "beta2": 0.9, "lambda_gp": 10}}
+    cli = run._arguments(["--beta1", ".3", "--beta2=.8", "--lambda_gp", "0"])
+    assert run._effective("wgangp", yaml, cli)["training"] == {"beta1": 0.3, "beta2": 0.8, "lambda_gp": 0}
+    yaml = {"dataset": {"test_size": 0.2}, "genetic_algorithm": {"cross_validation": {"n_folds": 10}}}
+    cli = run._arguments(["--test-size=0.4", "--cv-folds", "3", "--n-generations", "15", "--mutpb=.1"])
+    assert run._effective("genetic_algorithm", yaml, cli) == {
+        "dataset": {"test_size": 0.4},
+        "genetic_algorithm": {"cross_validation": {"n_folds": 3}, "n_generations": 15, "mutpb": 0.1},
+    }

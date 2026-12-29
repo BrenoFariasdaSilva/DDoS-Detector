@@ -21,13 +21,14 @@ from utils.provenance_options import load_settings
 
 _NUMERIC = frozenset(
     "random_state seed test_size n_trials cv_folds n_folds epochs batch_size learning_rate latent_dim "
+    "runs n_generations min_pop max_pop cxpb mutpb early_stop_folds early_stop_gens folds "
     "critic_steps lr beta1 beta2 lambda_gp n_estimators population_size generations automl_trials num_runs n_splits"
     .split()
 )
 _SECTIONS = frozenset(
     "execution hyperparameters_optimization dataset genetic_algorithm extra_trees stacking evaluation automl pca rfe"
-    " wgangp training generator discriminator gradient_penalty generation dataloader input split model cross_validation"
-    .split()
+    " wgangp training generator discriminator gradient_penalty generation dataloader input split model early_stop"
+    " cross_validation".split()
 )
 _LIMIT = 4096
 _active: Attempt | None = None
@@ -59,7 +60,7 @@ def _arguments(argv: list[str]) -> dict:
         key = option.replace("-", "_")
         if not sep and index + 1 < len(argv):
             value = argv[index + 1]
-        if key in _NUMERIC and re.fullmatch(r"[+-]?\d{1,18}(?:\.\d{1,18})?(?:[Ee][+-]?\d{1,2})?", value):
+        if key in _NUMERIC and re.fullmatch(r"[+-]?(?:\d{1,18}(?:\.\d{0,18})?|\.\d{1,18})(?:[Ee][+-]?\d{1,2})?", value):
             result[key] = float(value) if "." in value or "e" in value.lower() else int(value)
         if key == "mode" and value in {"train", "gen", "both"}:
             result[key] = value
@@ -71,12 +72,20 @@ def _effective(producer: str, config: dict, cli: dict) -> dict:
     paths: dict[str, dict[str, tuple[str, ...]]] = {
         "wgangp": {
             "seed": ("wgangp.seed",),
-            "epochs": ("training.epochs",),
-            "batch_size": ("training.batch_size",),
+            **{
+                key: (f"training.{key}",)
+                for key in ("epochs", "batch_size", "lr", "critic_steps", "beta1", "beta2", "lambda_gp")
+            },
             "latent_dim": ("generator.latent_dim",),
-            "lr": ("training.lr",),
-            "critic_steps": ("training.critic_steps",),
             "mode": ("wgangp.mode",),
+        },
+        "genetic_algorithm": {
+            "runs": ("execution.runs",),
+            "test_size": ("dataset.test_size",),
+            "cv_folds": ("genetic_algorithm.cross_validation.n_folds",),
+            "early_stop_folds": ("genetic_algorithm.early_stop.folds",),
+            "early_stop_gens": ("genetic_algorithm.early_stop.generations",),
+            **{key: (f"genetic_algorithm.{key}",) for key in ("n_generations", "min_pop", "max_pop", "cxpb", "mutpb")},
         },
         "stacking": {"automl_trials": ("automl.n_trials",)},
         "extra_trees": {
