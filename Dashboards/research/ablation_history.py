@@ -13,6 +13,7 @@ from time import time
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from yaml import YAMLError
 
 from Dashboards.readers import MAX_ROWS, read_bytes, safe_path
 from Dashboards.table_view import interactive_table
@@ -198,12 +199,26 @@ def generations(snapshot: Snapshot) -> tuple[list[Row], Counter[str]]:
     return rows, types
 
 
+def differences(first: Row, second: Row) -> list[Row]:
+    """Compare both directions when earlier publications lack newer settings."""
+    missing = object()
+    return [
+        dict(field=field, first=str(first.get(field, "Unavailable")), second=str(second.get(field, "Unavailable")))
+        for field in sorted(first.keys() | second.keys())
+        if first.get(field, missing) != second.get(field, missing)
+    ]
+
+
 def lifecycle(snapshot: Snapshot, storage: bool) -> None:
     """Compare immutable metadata or preview retention with a conservative dependency check."""
     st.subheader("Storage and retention" if storage else "Snapshot history")
     st.caption("Read-only estimate across discovered reports using the current configuration. Refresh to recheck.")
     with st.spinner("Verifying generations and their dependencies…"):
-        rows, types = generations(snapshot)
+        try:
+            rows, types = generations(snapshot)
+        except YAMLError:
+            st.error("Cannot estimate retention. Check the YAML configuration and refresh.")
+            return
     if not storage:
         group = sorted(
             [r for r in rows if r["report"] == snapshot.folder],
@@ -216,11 +231,7 @@ def lifecycle(snapshot: Snapshot, storage: bool) -> None:
             a, b = st.columns(2)
             first = a.selectbox("Earlier snapshot", list(names), index=1)
             second = b.selectbox("Comparison snapshot", list(names))
-            changes = [
-                dict(field=k, first=str(v), second=str(names[second][k]))
-                for k, v in names[first].items()
-                if v != names[second][k]
-            ]
+            changes = differences(names[first], names[second])
             if changes:
                 interactive_table(pd.DataFrame(changes), key=snapshot.version + "-changes", scope="Changed fields")
             else:

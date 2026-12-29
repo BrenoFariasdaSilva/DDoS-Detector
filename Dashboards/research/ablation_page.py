@@ -1,5 +1,6 @@
 """Interactive exploration of verified, results-only snapshots."""
 
+from collections.abc import Callable
 import html
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,14 @@ MEMBERS = {
 }
 
 
+def option_label(field: str, values: list[Any]) -> Callable[[Any], str]:
+    """Keep full values server-side and distinguish datasets with the same basename."""
+    if field not in {"dataset", "datasets"}:
+        return str
+    labels = {value: f"{i} · {Path(str(value).replace(chr(92), '/')).name}" for i, value in enumerate(values, 1)}
+    return labels.__getitem__
+
+
 def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
     index = st.session_state.get("_ablation_index")
     if index is None or index.key != (str(snapshot.root), snapshot.folder, snapshot.version, table):
@@ -84,7 +93,12 @@ def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
         columns = st.columns(3)
         for i, (field, options) in enumerate(choices.items()):
             selected = columns[i % 3].selectbox(
-                {**FIELDS, **MEMBERS}[field], options[:100], index=None, key=key + "-index-" + field, placeholder="All"
+                {**FIELDS, **MEMBERS}[field],
+                options[:100],
+                index=None,
+                key=key + "-index-" + field,
+                placeholder="All",
+                format_func=option_label(field, options[:100]),
             )
             if selected is not None:
                 filters[field] = selected
@@ -116,7 +130,14 @@ def _members(frame: pd.DataFrame, rows: dict[int, Row], key: str) -> pd.DataFram
     if options:
         columns = st.columns(len(options))
         for column, (field, values) in zip(columns, options.items()):
-            choice = column.selectbox(MEMBERS[field], sorted(values), index=None, key=key + field, placeholder="All")
+            choice = column.selectbox(
+                MEMBERS[field],
+                sorted(values),
+                index=None,
+                key=key + field,
+                placeholder="All",
+                format_func=option_label(field, sorted(values)),
+            )
             if choice is not None:
                 frame = frame[frame["Source row"].isin(values[choice])]
         st.caption("Membership filters retain complete published estimates.")
@@ -143,7 +164,7 @@ def _filters(frame: pd.DataFrame, key: str) -> pd.DataFrame:
                     values,
                     key=f"{key}-{field}",
                     placeholder="All",
-                    format_func=(lambda v: Path(str(v)).name) if field == "dataset" else str,
+                    format_func=option_label(field, values),
                 )
                 if selected:
                     frame = frame[frame[field].isin(selected)]
@@ -255,14 +276,6 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         inventory = pd.DataFrame(meta["datasets"])[["dataset", "observations", "source_digest"]]
         inventory["dataset"] = inventory["dataset"].map(lambda v: Path(str(v)).name)
         interactive_table(inventory, key=snapshot.version + "-inventory", scope="Dataset provenance")
-    available = sorted(
-        (name for name in specs if any(name + suffix in meta["files"] for suffix in (".csv", ".json"))),
-        key=lambda name: (name != "Effects", name),
-    )
-    if not available:
-        st.info("No machine-readable tables were exported. Enable JSON or CSV when publishing.")
-        _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
-        return
     section = selector.selectbox("Explore", list(SECTIONS))
     if section == "Resource Consumption":
         resources(snapshot)
@@ -272,6 +285,14 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         return
     if section == "Publication Exports":
         st.caption("Select original snapshot files below. For filtered exports, open a study table.")
+        _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
+        return
+    available = sorted(
+        (name for name in specs if any(name + suffix in meta["files"] for suffix in (".csv", ".json"))),
+        key=lambda name: (name != "Effects", name),
+    )
+    if not available:
+        st.info("No machine-readable tables were exported. Enable JSON or CSV when publishing.")
         _downloads(snapshot, pd.DataFrame(), "", snapshot.version)
         return
     prefixes = SECTIONS[section]

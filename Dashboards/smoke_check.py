@@ -44,6 +44,53 @@ def app_test_context(script_path):
             add_script_run_ctx(thread, previous)
 
 
+def check_ablation_history(root: Path) -> None:
+    """Exercise independent history navigation and settings added in later versions."""
+    from unittest.mock import MagicMock
+    from yaml import YAMLError
+    from Dashboards.research import ablation_page, ablation_history
+    from Dashboards.research.ablation_source import Snapshot
+    from Dashboards.research.ablation_history import differences
+
+    old = {"settings.output": "unchanged"}
+    new = {**old, "settings.execution": "digest"}
+    assert differences(old, new) == [dict(field="settings.execution", first="Unavailable", second="digest")]
+    assert differences(new, old) == [dict(field="settings.execution", first="digest", second="Unavailable")]
+    snapshot = Snapshot(
+        root,
+        "ablation",
+        dict(
+            snapshot="f" * 32,
+            tables={},
+            files={"Summary.md": "a" * 64},
+            datasets=[dict(dataset="Example", source_digest="b" * 64, observations=1)],
+        ),
+    )
+    for field in ("dataset", "datasets"):
+        values = ["first/Trial", "second/Trial"]
+        label = ablation_page.option_label(field, values)
+        assert [label(value) for value in values] == ["1 · Trial", "2 · Trial"]
+    with (
+        patch.object(ablation_history, "st") as ui,
+        patch.object(ablation_history, "generations", side_effect=YAMLError("confidential")),
+    ):
+        ablation_history.lifecycle(snapshot, True)
+        ui.error.assert_called_once()
+        assert "confidential" not in str(ui.error.call_args)
+    selector = MagicMock()
+    with (
+        patch.object(ablation_page, "st"),
+        patch.object(ablation_page, "interactive_table"),
+        patch.object(ablation_page, "resources") as resources,
+        patch.object(ablation_page, "lifecycle") as lifecycle,
+    ):
+        for section in ("Resource Consumption", "Snapshot History", "Storage and Retention"):
+            selector.selectbox.return_value = section
+            ablation_page._show(snapshot, selector)
+        resources.assert_called_once_with(snapshot)
+        assert [call.args for call in lifecycle.call_args_list] == [(snapshot, False), (snapshot, True)]
+
+
 def main() -> None:
     """Verify startup and all registered producer pages."""
     import atexit
@@ -60,6 +107,7 @@ def main() -> None:
         root = Path(temporary)
 
         create_fixtures(root)
+        check_ablation_history(root)
 
         os.environ.pop("DDOS_DASHBOARD_CONFIG", None)
         os.environ["DDOS_RESULTS_ROOT"] = str(root)
