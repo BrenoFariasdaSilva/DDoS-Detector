@@ -234,6 +234,19 @@ def _event_complete(event: dict) -> bool:
         return all((_membership(event.get("train")), _membership(event.get("test")), role != "unknown"))
     if role == "tuning":
         _count(event, "fold_count")
+        if "budget" in event:
+            budget = _count(event, "budget")
+            recovered = _count(event, "recovered")
+            if (
+                not budget
+                or recovered is None
+                or recovered > budget
+                or type(event.get("refit")) is not bool
+                or event.get("held_out_test_used") is not False
+                or not _digest(event.get("parameters_sha256"))
+                or not _digest(event.get("experiment"))
+            ):
+                raise ValueError("Invalid HPO selection evidence")
         valid = [_digest(value) for key, value in event.items() if key.endswith("_sha256") or key == "experiment"]
         return all(valid) and _digest(event.get("source_sha256"))
     if role == "cache":

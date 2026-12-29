@@ -154,7 +154,8 @@ def test_file_to_fit_and_export(tmp_path, monkeypatch):
     assert model.n_features_in_ == 2
     assert old.read_text() == "historical"
     directory = automl_pipeline._artifact_directory(str(source), "target", names, config, stacking)
-    results = pd.read_csv(directory / "AutoML_Results.csv")
+    (attempt,) = directory.glob("attempt-*")
+    results = pd.read_csv(attempt / "AutoML_Results.csv")
     assert results["n_features"].tolist() == [2]
     assert results["top_features"].tolist() == ['["temperature", "vibration"]']
 

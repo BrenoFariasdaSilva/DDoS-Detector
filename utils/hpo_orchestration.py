@@ -106,6 +106,7 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_da
         _runtime.HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION,
         _runtime.LOW_MEMORY,
         include_sequence_metadata="LSTM" in _runtime.ENABLED_MODELS,
+        config=_runtime.HPO_RUNTIME_CONFIG,
     )
     representations = [
         _runtime.resolve_representation(dataset, strategy, _runtime.HPO_EXPLICIT_FEATURES, _runtime.HPO_ARTIFACT_PATHS)

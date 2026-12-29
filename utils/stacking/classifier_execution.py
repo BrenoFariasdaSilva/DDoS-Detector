@@ -87,6 +87,10 @@ def fit_classifier_with_progress(
     :return: The fitted estimator returned by its original fit method.
     """
 
+    if classifier_name == "StackingClassifier" and hyperparameters_enabled:
+        from utils.stacking.hpo_destination import check_tuned_ensemble
+
+        check_tuned_ensemble(hyperparameters_enabled, _runtime.CONFIG if config is None else config)
     options = dict(fit_kwargs or {})  # Copy only the small fit-options mapping without copying training data.
     model_type = type(model)  # Require the exact installed estimator class before enabling genuine progress.
 
@@ -1650,7 +1654,9 @@ def run_stacking_evaluation_for_feature_set(
     """
 
     from utils.stacking.selection_validation import check_ensemble_projection
+    from utils.stacking.hpo_destination import check_tuned_ensemble
 
+    check_tuned_ensemble(hyperparameters_enabled, _runtime.CONFIG if config is None else config)
     check_ensemble_projection(name, _runtime.CONFIG if config is None else config)
     reservation = None
     experiment = ExitStack()

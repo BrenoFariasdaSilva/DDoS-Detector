@@ -6,6 +6,7 @@ identities remain validated; contradictory metadata is never a fallback.
 """
 
 from utils.stacking.run_artifacts import read_artifact, read_constituent
+from utils.stacking import hpo_destination
 from typing import Any
 
 import ast
@@ -110,13 +111,14 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
     experiment = row.get('experiment_id') or None
     if bool(experiment) != bool(row.get('experiment_identity')):
         return None
+    destination = 'unknown'
     if experiment:
         identity = json.loads(row['experiment_identity'])
         if digest(identity) != experiment or identity.get('version') != 1 or identity.get('protocol') != PROTOCOL:
             raise ValueError(f'Invalid HPO experiment identity: {experiment}')
         data = identity['dataset']
         requested_target = config.get('dataset', {}).get('target_column')
-        if requested_target and data.get('target') not in (None, requested_target):
+        if requested_target and data.get('target') not in (None, sanitize(requested_target)):
             return None
         rep = identity['representation']
         logical = data.get('logical_source', '')
@@ -237,15 +239,15 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
 
             if source not in source_frames:
                 source_frames.clear()  # Retain at most one constituent matrix during validation.
-                frame = read_constituent(pd.read_csv, source)
+                from utils.stacking.target_resolution import target_last
+
+                frame = target_last(read_constituent(pd.read_csv, source), config)
                 columns = [sanitize(column) for column in frame.columns]
                 if len(columns) < 2 or len(set(columns)) != len(columns) or any(not column for column in columns):
                     return None
                 frame.columns = columns
                 source_frames[source] = dataset_preprocessing.drop_nonfinite_rows(frame, infinity=np.inf, nan=np.nan)
-            from utils.stacking.target_resolution import target_last
-
-            frame = target_last(source_frames[source], config)
+            frame = source_frames[source]
             source_config = {
                 **config,
                 'evaluation': {**config.get('evaluation', {}), 'random_state': 42, 'test_size': 0.2},
@@ -260,9 +262,11 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
                 source_config,
                 models,
                 allow_transfer=False,
+                results_path=path,
             )
             if name not in validated.get(MODE[strategy], {}):
                 return None
+            destination = hpo_destination.check_constituent(source, frame, data, config)
         else:
             # No combined HPO producer currently exists. Require explicit population
             # and scientific context evidence rather than interpreting a scope label as proof.
@@ -288,6 +292,17 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
                     return None
             if not expected.get('original') or data.get('scientific_context') != expected:
                 return None
+            if any(
+                str(item.get('held_out_test_used', '')).strip().lower() not in ('', 'false', '0')
+                for item in (data, identity, row)
+            ):
+                raise ValueError('Combined HPO may have used the final holdout')
+            if data.get('test_rows_sha256') and data['test_rows_sha256'] in (
+                data.get('train_rows_sha256'),
+                data.get('sample_rows_sha256'),
+            ):
+                raise ValueError('Combined HPO holdout overlaps tuning')
+            destination = hpo_destination.unknown(config, 'no verifiable combined HPO producer')
         if identity.get('linear_svc_substitution') and params.get('kernel') == 'linear':
             return None
         effective = restore_parameters(identity['estimator_params'])
@@ -298,6 +313,15 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
         return None  # A label alone cannot prove combined-dataset optimization.
     elif config.get('stacking', {}).get('hpo_artifact_policy') == 'exact':
         return None  # An incomplete historical row cannot establish an exact scientific match.
+    else:
+        from utils.hpo_protocol import check_legacy
+
+        root = Path(reference)
+        legacy_source = (root if root.is_dir() else root.parent) / source_file if source_file else None
+        if deferred is not None and row.get("source_sha256"):
+            deferred.add((name, strategy, None))
+            return None
+        check_legacy(row, config, legacy_source)
     # Honor known split evidence in old exports; absence remains explicitly unverified.
     for field, expected in (('test_size', config.get('evaluation', {}).get('test_size', 0.2)),):
         if row.get(field) and float(row[field]) != expected:
@@ -314,6 +338,7 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
     clone(models[name]).set_params(**params)
     provenance = {
         'source_artifact': str(path),
+        'destination_holdout': destination,
         'source_row_sha256': digest(row),
         'source_dataset': '/'.join(requested),
         'source_file': source_file or None,
@@ -433,6 +458,7 @@ def build_models(reference, config, models, feature_map):
                 f'[HPO - {"EXACT" if selection == "exact" else "FALLBACK"}] {name} | {target} | '
                 f'{proof["source_scope"]} | {proof["source_file"] or proof["source_dataset"]}'
             )
+    hpo_destination.record_sources(sources, parameters, config)
     config.setdefault('stacking', {})['hpo_sources_by_feature'] = sources
     config['stacking']['hpo_runtime_by_feature'] = times
     if deferred is not None:

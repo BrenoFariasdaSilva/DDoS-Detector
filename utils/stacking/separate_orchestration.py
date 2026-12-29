@@ -588,6 +588,8 @@ def _plan_model_grid(
 ) -> tuple[HyperparameterRuns, list[float], list[str], _FeatureSelectors]:
     """Resolve runnable models, ratios, and feature descriptors before applying rules."""
     ga_sel, pca_n, rfe_sel, extra_trees_sel = selectors.ga, selectors.pca, selectors.rfe, selectors.extra_trees
+    from utils.stacking.hpo_destination import record_sources
+
     default_models = _runtime.get_models(config=config)  # Create an untouched default/current parameter model map
     hp_runs: HyperparameterRuns = [(False, default_models, {})]
     # Use the independently audited PCA specification, not the baseline test-ranked PCA reader.
@@ -630,6 +632,7 @@ def _plan_model_grid(
             config["stacking"]["hpo_runtime_by_feature"] = scoped_timing
             config["stacking"]["hpo_ids_by_feature"] = scoped_ids
             config["stacking"]["hpo_sources_by_feature"] = _runtime.parameter_sources(scoped_ids, hpo_rows)
+            record_sources(config["stacking"]["hpo_sources_by_feature"], scoped_params, config)
             hp_runs.append((True, {_runtime.HPO_SCOPED: scoped_models}, {_runtime.HPO_SCOPED: scoped_params}))
         else:
             print("HPO: no compatible optimized feature/classifier rows; default experiments only")
@@ -640,6 +643,7 @@ def _plan_model_grid(
         if scoped_models:
             config["stacking"]["hpo_runtime_by_feature"] = scoped_timing
             config["stacking"]["hpo_sources_by_feature"] = scoped_sources
+            record_sources(config["stacking"]["hpo_sources_by_feature"], scoped_params, config)
             hp_runs.append((True, {_runtime.HPO_SCOPED: scoped_models}, {_runtime.HPO_SCOPED: scoped_params}))
     return hp_runs, augmentation_ratios, feature_mode_names, _FeatureSelectors(ga_sel, pca_n, rfe_sel, extra_trees_sel)
 

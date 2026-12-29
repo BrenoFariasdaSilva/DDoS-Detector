@@ -126,6 +126,8 @@ class StudyState:
     started: float = 0
     slots: int = 0
     row: dict | None = None
+    recovered: int = 0
+    reused: bool = False
 
     def activate(self, execution, queued):
         """Restore the local state before delivering a single ordered event."""
@@ -363,6 +365,7 @@ def run_scope(
             row = states[name].row
             if row is not None:
                 provenance.record_hpo(dataset.identity, row["experiment_id"])
+                provenance.record_selection(row, states[name].recovered, states[name].reused)
             provenance.record_features(representation.outputs)
         provenance.record_output(paths[2])
     return [state.row for state in states.values()]
@@ -445,6 +448,7 @@ def _coordinate(runtime, execution, states, requests, descriptor, controls, budg
                     state.grant(0)
             elif kind == "begin":
                 execution.begin(state.index, *args, next_name=execution.next_name)
+                state.recovered = len(args[1])
                 if args[1]:
                     from utils import provenance
 
@@ -464,7 +468,9 @@ def _coordinate(runtime, execution, states, requests, descriptor, controls, budg
             elif kind == "event":
                 execution.event(*args)
             elif kind == "progress":
-                emit_progress(state.observer, SearchProgress(**args[0]))
+                progress = SearchProgress(**args[0])
+                state.reused = progress.phase == "reuse"
+                emit_progress(state.observer, progress)
             elif kind == "message":
                 execution.write(args[0])
             elif kind == "effective":

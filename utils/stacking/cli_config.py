@@ -3,20 +3,10 @@
 Keep the original argument defaults, precedence and validation order.
 """
 
-import argparse
-
 from utils.oom_policy import add_oom_recovery_arguments, apply_oom_cli_overrides
 from utils.stacking.augmentation_selection import NESTED_SELECTION
 from utils.stacking.run_selection import register_workers
-
-
-class TargetColumn(argparse.Action):
-    """Allow identical repeats but reject conflicting target selections."""
-
-    def __call__(self, parser, namespace, values, option_string=None):
-        if getattr(namespace, self.dest, None) not in (None, values):
-            raise argparse.ArgumentError(self, "conflicting --target-column values")
-        setattr(namespace, self.dest, values)
+from utils.stacking.target_resolution import TargetColumn
 
 
 def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):

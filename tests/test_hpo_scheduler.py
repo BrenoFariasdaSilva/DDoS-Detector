@@ -105,6 +105,9 @@ def test_real_recovery_and_order(scope, monkeypatch, tmp_path):
     cold = attempt()
     rows = scope.run()
     assert not cold.cache_only and cold.hits == 0
+    decisions = [item for item in cold.events if "budget" in item]
+    assert sorted(item["budget"] for item in decisions) == [1, 3]
+    assert all(item["refit"] and not item["held_out_test_used"] and not item["recovered"] for item in decisions)
     assert {e["experiment"] for e in cold.events if e["role"] == "tuning"} == {r["experiment_id"] for r in rows}
     assert [row["model"] for row in rows] == ["Random Forest", "Decision Tree"]
     folds = [line for line in scope.lines if "[FOLD]" in line]
@@ -121,6 +124,8 @@ def test_real_recovery_and_order(scope, monkeypatch, tmp_path):
     replay = attempt()
     assert scope.run() == rows
     assert replay.cache_only and replay.hits == 4
+    replayed = [item for item in replay.events if "budget" in item]
+    assert len(replayed) == 2 and all(not item["refit"] and item["recovered"] == item["budget"] for item in replayed)
     assert len(scope.processes) == 2
     with FileLock(cache / ".lock"), pytest.raises(Timeout):
         scope.run()

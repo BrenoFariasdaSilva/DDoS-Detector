@@ -360,9 +360,15 @@ def process_combined_files_evaluation(
             config=config,
         )
         if methods_cfg.get("hyperparameter_optimization", True):  # Add optimized mode only when the method is enabled
-            optimized_models, optimized_params = _runtime.build_optimized_hyperparameter_models(
-                reference_file, config=config
-            )  # Build only classifiers with valid optimized artifacts
+            from utils.stacking.hpo_destination import destination_scope
+
+            load_original = (
+                _data_session.load_original if _data_session is not None else lambda: combined_files_df_holder[0]
+            )
+            with destination_scope(load_original, config):
+                optimized_models, optimized_params = _runtime.build_optimized_hyperparameter_models(
+                    reference_file, config=config
+                )  # Build only classifiers with valid optimized artifacts
             if (
                 optimized_models
             ):  # Add optimized mode only when at least one classifier has verified optimized parameters

@@ -99,9 +99,11 @@ def select_configured_grid(
     skip_source = config.get("stacking", {}).get("skip_combinations_source", "Default")
     eligible, skip_summary = apply_skip(canonical, skip_rules, skip_source, get_run(config))
     from utils.stacking.selection_validation import check_ensemble_projection
+    from utils.stacking.hpo_destination import check_tuned_ensemble
 
     for feature in dict.fromkeys(row[0] for row in eligible if row[3] == "StackingClassifier"):
         check_ensemble_projection(feature, config)
+    check_tuned_ensemble(any(row[1] and row[3] == "StackingClassifier" for row in eligible), config)
     return ConfiguredGrid(eligible, full_plan, only_rules, only_summary, skip_rules, skip_summary)
 
 

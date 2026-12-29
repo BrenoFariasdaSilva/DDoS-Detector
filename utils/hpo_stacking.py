@@ -15,6 +15,7 @@ from sklearn.preprocessing import LabelEncoder
 
 from utils.hpo_features import ARTIFACTS, PROTOCOL, EXCLUDED, column_key, digest, file_digest, indices_digest
 from utils.hpo_search import restore_parameters, software_identity
+from utils.hpo_protocol import check_legacy, membership, verify_import
 
 SCOPED = '__hpo_by_feature__'
 DEFAULT_POLICY = 'exact_or_single'
@@ -115,7 +116,10 @@ def read_legacy_rows(file, config, match_dataset):
         raise ValueError('Ambiguous legacy HPO results; refusing model-only overwrite')
     strategy = next(iter(strategies))
     assert strategy is not None
-    return path, frame.to_dict('records'), MODE[strategy]
+    rows = frame.to_dict('records')
+    for row in rows:
+        check_legacy(row, config, file)
+    return path, rows, MODE[strategy]
 
 
 def legacy_context(file, config, sources):
@@ -238,7 +242,9 @@ def active_context(file, config, rows):
     )
 
 
-def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, config, models, *, allow_transfer=None):
+def select_scoped_rows(
+    file, frame, feature_names, features_by_mode, rows, config, models, *, allow_transfer=None, results_path=None
+):
     """Resolve exact matches first; transfer only a sole validated experiment per classifier.
 
     Source validation is independent of the scheduled feature modes. A disabled
@@ -294,6 +300,7 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
     # Most runs have no outer-train-only constant columns. Only compute the
     # per-column training variance when the claimed predictor schema differs.
     verified_predictors = None
+    splits = {}
     for row in rows:
         exp = row['experiment_id']
         if allowed and exp not in allowed:
@@ -389,6 +396,20 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         if identity['software'] != software_identity(models[name]):
             print(f'HPO row skipped: estimator or dependency mismatch {mode}/{name} {exp}')
             continue
+        split_key = digest(data)
+        if split_key not in splits:
+            splits[split_key] = membership(data, row_ids, le.transform(labels), train, test)
+        folds, sampled = splits[split_key]
+        if any(
+            int(row[key]) != expected_size
+            for key, expected_size in (
+                ("n_samples_train", len(train)),
+                ("n_samples_test", len(test)),
+                ("n_samples_cv", sampled),
+            )
+        ):
+            raise ValueError(f'HPO population counts differ from the tuning protocol: {exp}')
+        verify_import(row, identity, folds, results_path or result_path(file, config), config)
         params = json.loads(row['best_params'])
         if params not in identity['ordered_grid'] or int(row['n_trials']) != len(identity['ordered_grid']):
             raise ValueError(f'HPO row does not describe a completed grid: {exp}')

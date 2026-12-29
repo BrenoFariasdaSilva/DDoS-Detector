@@ -33,6 +33,7 @@ from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
+from utils import hpo_protocol
 from utils.hpo_reporting import Execution, TrialReporter, Unit, current_study, label
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
 from utils.lstm_sequences import indexed_sequences
@@ -332,7 +333,7 @@ def valid_trials(cache, experiment, combinations, fold_count):
                 or record.get('index') != i
                 or record.get('params') != jsonable(params)
                 or record.get('fold_count') != fold_count
-                or not isinstance(record.get('metrics', {}).get('f1_score'), (float, int))
+                or type(record.get('metrics', {}).get('f1_score')) not in (float, int)
                 or not math.isfinite(record['metrics']['f1_score'])
                 or not 0 <= record['metrics']['f1_score'] <= 1
             ):
@@ -411,6 +412,7 @@ def run_search(
     identity = experiment_identity(
         dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter
     )
+    folds = hpo_protocol.verify_search(dataset, representation)
     experiment = digest(identity)
     cache = Path(cache_root) / experiment
     bundle = Path(export_root) / experiment / 'pipeline.joblib'
@@ -595,6 +597,15 @@ def run_search(
             del X, y
         winner = _winner(trials, combinations)
         best = trials[winner]
+        scores = [float(trials[i]["metrics"]["f1_score"]) for i in range(len(combinations))]
+        proof = hpo_protocol.selection(experiment, folds, scores)
+        proof_path = hpo_protocol.receipt_path(results_path, experiment)
+        with locked(proof_path.with_suffix(".lock")):
+            if proof_path.exists():
+                if canonical(json.loads(proof_path.read_text(encoding="utf-8"))) != canonical(proof):
+                    raise ValueError("HPO trial scores conflict with the recorded winner")
+            else:
+                write_json(proof_path, proof)
         valid_export = (
             reusable
             if cache_only.get()
@@ -702,6 +713,7 @@ def run_search(
             row[output] = metrics.get(key)
         upsert_results(results_path, row)
         if provenance.enabled():
+            provenance.record_selection(row, recovered_count, valid_export)
             provenance.record_study(reused=valid_export and not pending)
         execution.event("END", f'Winner: {winner+1} | F1: {metrics["f1_score"]:.6f}')
         return row

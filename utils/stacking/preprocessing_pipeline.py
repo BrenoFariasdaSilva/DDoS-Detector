@@ -201,6 +201,10 @@ def scale_and_split(
             sample_indices, test_size=test_size, random_state=random_state, stratify=target_values
         )  # Split sample indices to avoid DataFrame duplication during train/test partitioning
 
+        from utils.stacking.automl_protocol import check_partition, defer_scaling
+
+        if defer_scaling():
+            check_partition(train_idx, test_idx, len(sample_indices))
         if provenance.enabled():
             provenance.record_split(train_idx, test_idx, seed=random_state)
             if feature_names is not None:
@@ -250,15 +254,13 @@ def scale_and_split(
 
         from utils.stacking.fold_preprocessing import capture_training
 
-        capture_training(X_train)
         fit_split_scaler(scaler, X_train)
-        X_train_scaled = _runtime.np.asarray(
-            scaler.transform(X_train, copy=False)
-        )  # Split owns this array; safely reuse it.
-
-        X_test_scaled = _runtime.np.asarray(
-            scaler.transform(X_test, copy=False)
-        )  # Reuse the private original test array.
+        if defer_scaling():
+            X_train_scaled, X_test_scaled = X_train, X_test
+        else:
+            capture_training(X_train)
+            X_train_scaled = _runtime.np.asarray(scaler.transform(X_train, copy=False))
+            X_test_scaled = _runtime.np.asarray(scaler.transform(X_test, copy=False))
         _runtime.write_memory_phase_event(
             "after_scaling",
             config=config,

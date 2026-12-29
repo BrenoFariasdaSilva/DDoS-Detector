@@ -118,7 +118,7 @@ def _boundary(name, error_type, tmp_path, monkeypatch):
                 trial, np.zeros((4, 1)), np.array([0, 1, 0, 1]), 2, {}, _runtime=runtime
             )
 
-        return SimpleNamespace(call=call, legacy=lambda result: result == 0.0, failed=failed)
+        return SimpleNamespace(call=call, legacy=lambda result: result is None, failed=failed)
     if name in {'json-missing-value', 'json-estimator'}:
 
         class Estimator:

@@ -6286,19 +6286,28 @@ def evaluate_automl_model_on_test(model, model_name, X_train, y_train, X_test, y
     )
 
 
-def export_automl_search_history(study, output_dir, study_name, dataset_file=None):
+def export_automl_search_history(study, output_dir, study_name, dataset_file=None, config=None):
     """Delegate to :func:`automl_pipeline.export_automl_search_history` using the active domain dependencies."""
     return automl_pipeline.export_automl_search_history(
         study,
         output_dir,
         study_name,
         dataset_file,
+        config=config,
         _runtime=sys.modules[__name__],
     )
 
 
 def export_automl_best_config(
-    best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file=None
+    best_model_name,
+    best_params,
+    test_metrics,
+    stacking_config,
+    output_dir,
+    feature_names,
+    dataset_file=None,
+    config=None,
+    search_summary=None,
 ):
     """Delegate to :func:`automl_pipeline.export_automl_best_config` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_config(
@@ -6309,11 +6318,13 @@ def export_automl_best_config(
         output_dir,
         feature_names,
         dataset_file,
+        config=config,
+        search_summary=search_summary,
         _runtime=sys.modules[__name__],
     )
 
 
-def export_automl_best_model(model, scaler, output_dir, model_name, feature_names, dataset_file=None):
+def export_automl_best_model(model, scaler, output_dir, model_name, feature_names, dataset_file=None, config=None):
     """Delegate to :func:`automl_pipeline.export_automl_best_model` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_model(
         model,
@@ -6322,6 +6333,7 @@ def export_automl_best_model(model, scaler, output_dir, model_name, feature_name
         model_name,
         feature_names,
         dataset_file,
+        config=config,
         _runtime=sys.modules[__name__],
     )
 
@@ -6394,6 +6406,7 @@ def export_automl_pipeline_artifacts(
     y_train_arr,
     automl_output_dir,
     config=None,
+    fitted_stacking=None,
 ):
     """Delegate to :func:`automl_pipeline.export_automl_pipeline_artifacts` using the active domain dependencies."""
     return automl_pipeline.export_automl_pipeline_artifacts(
@@ -6412,6 +6425,7 @@ def export_automl_pipeline_artifacts(
         y_train_arr,
         automl_output_dir,
         config,
+        fitted_stacking=fitted_stacking,
         _runtime=sys.modules[__name__],
     )
 
