@@ -50,6 +50,8 @@ def test_make_targets(tmp_path: Path) -> None:
         "-missing",
         "-force",
         "-snapshots",
+        "-resources",
+        "-resource-history",
         "-storage",
         "-verify",
         "-cross-dataset",
@@ -67,7 +69,7 @@ def test_make_targets(tmp_path: Path) -> None:
         result = run(target, args)
         assert result.returncode == 0 and not result.stderr, result.stderr
         assert result.stdout.strip()
-    pointer = next((tmp_path / "reports").rglob("current.json"))
+    pointer = next(p for p in (tmp_path / "reports").rglob("current.json") if p.parent.name != "resources")
     version = json.loads(pointer.read_bytes())["snapshot"]
     for target in ("ablation-pin", "ablation-unpin"):
         assert run(target, args + " --snapshot-id " + version).returncode == 0

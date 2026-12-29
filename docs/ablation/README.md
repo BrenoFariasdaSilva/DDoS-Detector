@@ -185,7 +185,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-monitoring in `resources/monitor.py` on
+resource publication in `resources/history.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Measure resource use
@@ -224,6 +224,58 @@ settings do not change scientific identity or invalidate a current report.
 - `--no-resource-include-system-context` omits host CPU and memory
   context. `--no-resource-per-dataset` omits dataset labels from resource
   measurements. Ordinary verbose logs can still include local paths.
+
+### Preserve and read execution history
+
+```bash
+make ablation ARGS="--resource-samples --resource-plots"
+make ablation-resources
+make ablation-resource-history
+make ablation-resources ARGS='--report-root "Datasets/example/ablation"'
+```
+
+The last three commands read saved measurements without starting an
+analysis. The latest command returns one JSON object. History lists one
+object per execution, newest first. Use `--output-dir` for a custom
+output tree or `--report-root` for an exact publication. Human-readable
+summaries use standard error in interactive terminals and verbose mode.
+Use `--quiet` to suppress them.
+
+Each successful monitored refresh with selected inputs has its own
+execution ID, including verified cache hits. The combined publication
+owns `resources/` when enabled. Otherwise each selected individual
+publication stores the same execution ID and shared costs. Count that
+execution only once. The history command deduplicates these copies.
+Resource files have independent lifetimes and do not participate in the
+scientific manifest, identity, or retention graph.
+
+- `resources/current.json` is the authoritative index. The CSV and JSONL
+  files named `Execution_History` are derived views. A later publication
+  refreshes these views if a write was interrupted.
+- `resources/executions/<id>/` holds `Resource_Summary` in CSV and JSON,
+  and applicable stage, dataset and storage CSV tables. Dataset IDs are
+  one-way tokens of the scientific dataset keys. Shared stages have no
+  dataset ID. Machine architecture requires `include_hardware_details`
+  and system context. No host name or hardware serial is collected.
+- In `ablation.resources`, `export_summary` and `export_history` default
+  to true. Override them with `--no-resource-summary` or
+  `--no-resource-history-export`. The latest measurement is still indexed
+  when any export is enabled. Disabling all exports leaves history alone.
+- `export_samples` and `generate_plots` default to false. Enabling either
+  retains the sample series in memory for the run. Only the first writes
+  `Resource_Samples.csv`. The second produces `plots/Resource_Usage.png`
+  when timing or process data is available. Scientific plots have their
+  own independent control.
+- `history_retention.keep_last` defaults to 100 and
+  `history_retention.max_age_days` to 90. Override with
+  `--resource-keep-last` or `--resource-max-age-days`. Both limits apply
+  on publication. Expiration checks ownership, file names and checksums.
+  A pending journal recovers interrupted promotion or expiration under
+  the resource lock. Modified and unknown files stop pruning. A resource export
+  failure prints a diagnostic and leaves the scientific report usable.
+
+[View an example resource chart](resource-usage.webp) from a small test fixture.
+Its values describe that fixture only.
 
 ## Inspect evidence
 

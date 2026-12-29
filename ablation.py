@@ -18,6 +18,10 @@ def execute(options: Namespace) -> int:
 
     from utils.ablation.snapshots.retention import ACTIONS
 
+    if options.mode in ("resources", "resource-history"):
+        from utils.ablation.resources.history import inspect as inspect_resources
+
+        return inspect_resources(options)
     if options.mode in (*ACTIONS, "snapshots", "storage", "verify"):
         from utils.ablation.snapshots.commands import inspect
 

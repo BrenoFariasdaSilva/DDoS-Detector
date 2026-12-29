@@ -148,7 +148,7 @@ class Sampler:
                     lambda: psutil.swap_memory().used / MIB
                 )
         self.summary["sample_count"] += 1
-        if self.settings.get("export_samples"):
+        if self.settings.get("export_samples") or self.settings.get("generate_plots"):
             self.samples.append(row)
 
     def finish(self) -> None:

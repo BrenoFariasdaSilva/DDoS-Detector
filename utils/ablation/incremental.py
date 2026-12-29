@@ -224,6 +224,33 @@ def refresh(options: Namespace) -> list[Record]:
     """Retry unstable reads once and retain the last publication on repeated failure."""
     with measure(options):
         summaries = _retry(options)
+    if options.resource_report is not None:
+        from .resources.history import publish as publish_resources
+
+        try:
+            publish_resources(options, summaries)
+        except (
+            ValueError,
+            OSError,
+            KeyError,
+            TypeError,
+            IndexError,
+            RuntimeError,
+            RecursionError,
+            ImportError,
+        ) as error:
+            print(f"ablation: resource export failed ({type(error).__name__})", file=sys.stderr)
+        if not options.quiet and (options.verbose or sys.stderr.isatty()):
+            metrics = options.resource_report["summary"]
+            fields = [f"{len(summaries)} datasets"]
+            for key, unit in (
+                ("wall_s", "s"),
+                ("average_process_cpu_percent", "% CPU"),
+                ("peak_sampled_rss_mib", "MiB sampled peak"),
+            ):
+                if metrics.get(key) is not None:
+                    fields.append(f"{metrics[key]:.2f} {unit}")
+            print("Ablation completed · " + " · ".join(fields), file=sys.stderr)
     if options.verbose and options.resource_report is not None:
         _note(options, "resources " + json.dumps(options.resource_report))
     return summaries
