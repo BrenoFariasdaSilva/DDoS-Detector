@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "f66849d61ccc5a11e55ce557b3659d87e3ed3529"
+      "revision": "43f02d77b607429187624bee372f4844a214ab99"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Analyze saved evidence with make ablation. Control shared comparisons and independent-source inference separately. Combined reports can reference individual snapshots, consolidate effects or include all observations.",
+      "detail": "Analyze saved results with make ablation. Optional resource monitoring includes cache checks, retries and publication. Sampling stops even on failure. Monitoring settings stay outside scientific report identity.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 466
         },
         {
-          "path": "utils/ablation/combined.py",
-          "line": 53,
-          "end_line": 112
+          "path": "utils/ablation/resources/monitor.py",
+          "line": 61,
+          "end_line": 113
         }
       ]
     },
@@ -609,8 +609,8 @@
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
-          "line": 95,
-          "end_line": 191
+          "line": 106,
+          "end_line": 202
         }
       ]
     },
@@ -1371,13 +1371,13 @@
       "citations": [
         {
           "path": "utils/ablation/runner.py",
-          "line": 32,
-          "end_line": 62
+          "line": 33,
+          "end_line": 64
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 73,
-          "end_line": 88
+          "line": 75,
+          "end_line": 91
         }
       ],
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
@@ -1394,13 +1394,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 95,
-          "end_line": 137
+          "line": 103,
+          "end_line": 162
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 181,
-          "end_line": 230
+          "line": 206,
+          "end_line": 267
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1412,18 +1412,18 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 109,
-          "end_line": 198
+          "line": 117,
+          "end_line": 237
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 182,
-          "end_line": 246
+          "line": 186,
+          "end_line": 252
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
-          "line": 194,
-          "end_line": 264
+          "line": 205,
+          "end_line": 281
         }
       ],
       "detail": "Auto combines multiple datasets with shared analysis enabled. Compact and index require individual snapshots. Index directs shared results to local subsets. Full and standard can publish alone. External dependencies defer cleanup."

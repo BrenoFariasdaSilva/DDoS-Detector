@@ -20,6 +20,7 @@ from . import runner
 from .effects import Record
 from .readers import Artifact
 from .reporting import SCHEMA, destinations, publish
+from .resources.monitor import disk, measure, published, stage, start_attempt
 from .runner import combine, inputs, process
 
 
@@ -94,6 +95,13 @@ def _cached(root: Path, key: Record, pool: ThreadPoolExecutor) -> Record:
         raise ValueError("Invalid file inventory")
     if list(pool.map(_digest, (folder / name for name in files))) != list(files.values()):
         raise ValueError("Export checksum mismatch")
+    if (storage := disk()) is not None:
+        try:
+            size = sum((folder / name).stat().st_size for name in [*files, "manifest.json"])
+        except OSError:
+            storage["reuse_incomplete"] = True
+        else:
+            storage["verified_bytes"] = storage.get("verified_bytes", 0) + size
     return refresh
 
 
@@ -107,13 +115,18 @@ def _signature(artifacts: list[Artifact]) -> str:
 
 
 def _refresh(options: Namespace) -> list[Record]:
+    start_attempt()
     if not options.individual_reports and options.combined_report is False:
         raise ValueError("Enable individual reports or a combined publication")
-    before = _stamp(options)
+    with stage("file_scan"):
+        before = _stamp(options)
+    if (storage := disk()) is not None:
+        storage.update(input_files=len(before), input_bytes=sum(info[2] for info in before.values()))
 
     def verify() -> None:
-        if _stamp(options) != before:
-            raise Changed("Source inventory changed during refresh")
+        with stage("file_scan"):
+            if _stamp(options) != before:
+                raise Changed("Source inventory changed during refresh")
 
     dependencies = {}
     for dataset, artifacts in runner.sources(options):
@@ -140,8 +153,9 @@ def _refresh(options: Namespace) -> list[Record]:
         verify()
         if options.incremental and not options.force:
             try:
-                with ThreadPoolExecutor(max_workers=min(8, options.workers)) as pool:
-                    entries = [_cached(root, key, pool) for root in roots]
+                with stage("incremental_verification"):
+                    with ThreadPoolExecutor(max_workers=min(8, options.workers)) as pool:
+                        entries = [_cached(root, key, pool) for root in roots]
                 if len({entry["generation"] for entry in entries}) != 1:
                     raise ValueError("Interrupted publication")
                 summaries = (
@@ -165,6 +179,10 @@ def _refresh(options: Namespace) -> list[Record]:
             else:
                 verify()
                 _note(options, "Reusing verified reports")
+                if (storage := disk()) is not None:
+                    storage["snapshots_reused"] = len(roots)
+                    if not storage.get("reuse_incomplete"):
+                        storage["reused_snapshot_bytes"] = storage.get("verified_bytes")
                 return summaries
         else:
             _note(options, "Rebuilding reports by request")
@@ -173,11 +191,13 @@ def _refresh(options: Namespace) -> list[Record]:
             if dependencies.get(dataset) != _signature(artifacts):
                 raise Changed("Source content changed between reads")
             _note(options, f"Analyzing {dataset}")
-            reports.append(process(dataset, artifacts, options))
+            with stage("dataset", dataset):
+                reports.append(process(dataset, artifacts, options))
         verify()
         if [r.dataset for r in reports] != list(dependencies):
             raise Changed("Dataset selection changed between reads")
-        shared = combine(reports) if options.config["studies"]["cross_dataset"] else []
+        with stage("cross_dataset"):
+            shared = combine(reports) if options.config["studies"]["cross_dataset"] else []
         summaries = [
             dict(
                 dataset=r.dataset,
@@ -192,14 +212,24 @@ def _refresh(options: Namespace) -> list[Record]:
         publish(
             reports, shared, options, refresh=dict(**key, generation=generation), summaries=summaries, verify=verify
         )
+        published()
         from .snapshots.cleanup import after_publish
 
-        after_publish(roots, options, generation)
+        with stage("cleanup"):
+            after_publish(roots, options, generation)
         return summaries
 
 
 def refresh(options: Namespace) -> list[Record]:
     """Retry unstable reads once and retain the last publication on repeated failure."""
+    with measure(options):
+        summaries = _retry(options)
+    if options.verbose and options.resource_report is not None:
+        _note(options, "resources " + json.dumps(options.resource_report))
+    return summaries
+
+
+def _retry(options: Namespace) -> list[Record]:
     try:
         return _refresh(options)
     except (Changed, FileNotFoundError, BadZipFile):

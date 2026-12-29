@@ -12,6 +12,7 @@ from time import time
 
 from utils.stacking.statistics_identity import token
 
+from ..resources.monitor import disk
 from .inventory import Checks, Generation, directory, inventory, regular
 from .registry import Record, export, folder, pins, read, register, registrations, write
 from .retention import Decision, Retention, plan
@@ -80,13 +81,23 @@ def _unlink_verified(target: Path, files: list[Path], identity: os.stat_result) 
             if not os.path.samestat(target.stat(), identity):
                 raise ValueError("Changed quarantine directory")
             regular(path)
+            storage = disk()
             if fd is None:
+                size = None
+                if storage is not None:
+                    try:
+                        size = path.lstat().st_size
+                    except OSError:
+                        storage["reclaimed_incomplete"] = True
                 path.unlink()
             else:
                 info = os.stat(path.name, dir_fd=fd, follow_symlinks=False)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise ValueError("Unsafe removal target")
+                size = info.st_size
                 os.unlink(path.name, dir_fd=fd)
+            if storage is not None and size is not None:
+                storage["reclaimed_bytes"] += size
     finally:
         if fd is not None:
             os.close(fd)
@@ -233,7 +244,9 @@ def maintain(roots: list[Path], options: Namespace, *, automatic: bool = False, 
     ):
         if decisions[row.version].retention_status == "eligible":
             _remove(row, roots, options.retention, checks)
-    _verified(roots, checks)
+    retained = _verified(roots, checks)
+    if (storage := disk()) is not None:
+        storage["retained_snapshot_bytes"] = sum(row.size_bytes for row in retained)
 
 
 def after_publish(roots: list[Path], options: Namespace, generation: str) -> None:
@@ -241,6 +254,8 @@ def after_publish(roots: list[Path], options: Namespace, generation: str) -> Non
     checks: Checks = {}
     try:
         rows = inventory(roots, checks=checks)
+        if (storage := disk()) is not None and not any(row.errors for row in rows):
+            storage["retained_snapshot_bytes"] = sum(row.size_bytes for row in rows)
         register(rows, generation)
         if options.retention.automatic():
             # Previously combined publications can refer to roots outside today's leases.
@@ -261,4 +276,6 @@ def after_publish(roots: list[Path], options: Namespace, generation: str) -> Non
                     return
             maintain(roots, options, automatic=True, checks=checks)
     except (OSError, ValueError, RecursionError) as exc:
+        if (storage := disk()) is not None:
+            storage["retained_snapshot_bytes"] = None
         print(f"ablation: maintenance failed after publication: {exc}", file=sys.stderr)

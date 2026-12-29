@@ -184,9 +184,46 @@ independent sources. An empty shared table can indicate incompatible designs.
 
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
-views link to maintenance commands. The publication controls view links to
-the table selection in `combined.py` on
+views link to maintenance commands. The current view links to
+monitoring in `resources/monitor.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
+
+## Measure resource use
+
+Run `make ablation ARGS="--verbose --resource-monitoring --resource-sampling-interval 1"`
+for a JSON diagnostic on standard error. Use `--no-resource-monitoring` to
+disable it. Both YAML files enable monitoring at one-second intervals.
+The CLI overrides `ablation.resources` and accepts intervals from 0.01 to
+86,400 seconds. Shorter intervals increase sampling work. Use
+`make ablation-help` for the individual CPU, memory, disk, execution time,
+process tree, dataset, stage and system context controls. Monitoring
+settings do not change scientific identity or invalidate a current report.
+
+- Wall time uses a monotonic clock around refresh, including cache checks
+  and retries. UTC timestamps describe the measurement window. Nested
+  stages are inclusive and cannot be summed. Dataset processing covers
+  normalization through matching. Parsing, hashing and local export have
+  separate dataset labels. Shared costs remain unassigned.
+- Process CPU time includes threads. One busy core is 100 percent.
+  Average core use is CPU seconds divided by wall seconds. System CPU
+  percent uses total host capacity. A zero duration has no utilization.
+- RSS uses MiB. The arithmetic mean and sampled peak include initial and
+  final readings. Brief spikes can be missed. The operating system high
+  water mark covers the process lifetime on Linux and macOS. Tree RSS
+  adds descendants and may count shared pages multiple times. Stage
+  boundary readings are absolute process sizes. System swap is host-wide.
+- Input bytes count selected files once, including ZIP container sizes.
+  The optional process read counter measures operating system I/O for the
+  whole analysis. Missing counters appear as null. Snapshot bytes include
+  manifests and exclude mutable pointers and maintenance logs. Peak staged
+  bytes cover complete temporary publications before promotion. Retained
+  snapshot bytes use the locked inventory after publication. Cache hits
+  report verified reuse separately and skip a full retention inventory.
+  Reclaimed bytes measure logical file sizes at successful removal.
+  Free space is measured on the configured output or dataset root volume.
+- `--no-resource-include-system-context` omits host CPU and memory
+  context. `--no-resource-per-dataset` omits dataset labels from resource
+  measurements. Ordinary verbose logs can still include local paths.
 
 ## Inspect evidence
 
