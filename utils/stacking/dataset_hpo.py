@@ -115,6 +115,9 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
         if digest(identity) != experiment or identity.get('version') != 1 or identity.get('protocol') != PROTOCOL:
             raise ValueError(f'Invalid HPO experiment identity: {experiment}')
         data = identity['dataset']
+        requested_target = config.get('dataset', {}).get('target_column')
+        if scope == 'separate_files' and requested_target and data.get('target') not in (None, requested_target):
+            return None
         rep = identity['representation']
         logical = data.get('logical_source', '')
         logical_path = Path('Datasets') / logical
@@ -240,7 +243,9 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
                     return None
                 frame.columns = columns
                 source_frames[source] = dataset_preprocessing.drop_nonfinite_rows(frame, infinity=np.inf, nan=np.nan)
-            frame = source_frames[source]
+            from utils.stacking.target_resolution import target_last
+
+            frame = target_last(source_frames[source], config)
             source_config = {
                 **config,
                 'evaluation': {**config.get('evaluation', {}), 'random_state': 42, 'test_size': 0.2},

@@ -49,6 +49,9 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         action='store_false',
         help='Disable AutoML pipeline method toggle',
     )  # Disable AutoML via CLI
+    parser.add_argument(
+        "--target-column", help="Exact normalized classification target name (overrides dataset.target_column)"
+    )
     parser.add_argument("--automl-trials", type=int, default=None, help="Number of AutoML trials")
     parser.add_argument("--automl-stacking-trials", type=int, default=None, help="Number of stacking trials")
     parser.add_argument("--automl-timeout", type=int, default=None, help="AutoML timeout in seconds")

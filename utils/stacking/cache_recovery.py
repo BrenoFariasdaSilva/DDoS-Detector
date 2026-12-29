@@ -158,7 +158,7 @@ def _consistent(rows, getter):
     return next(iter(values.values())) if len(values) == 1 else None
 
 
-def _population(reference, rows, mode, runtime):
+def _population(reference, rows, mode, runtime, config=None):
     """Resolve original feature scope and split size from matching saved observations."""
     scoped = [
         row
@@ -203,13 +203,12 @@ def _population(reference, rows, mode, runtime):
         else None
     )
     if names is None and Path(reference).is_file() and Path(reference).suffix.lower() == ".csv":
-        names = runtime.feature_columns_without_lstm_metadata(
-            [
-                column
-                for column in read_artifact(runtime.pd.read_csv, reference, nrows=0).columns
-                if column not in ("attack_type", "Label", "label")
-            ]
-        )
+        from utils.stacking.target_resolution import resolve_target
+
+        header = read_artifact(runtime.pd.read_csv, reference, nrows=0)
+        header.columns = runtime.sanitize_feature_names(header.columns.str.strip())
+        target = resolve_target(header, config or {}).column
+        names = runtime.feature_columns_without_lstm_metadata([c for c in header.columns if c != target])
     return names or [], count, attacks, split_evidence
 
 
@@ -381,7 +380,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     """Apply the production plan and matcher to one logical run."""
     rows = list(cache.values())
     run_index = runtime.get_current_experiment_run(config)
-    names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime)
+    names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime, config)
     population_known = count is not None or split_evidence is not None
     with ranking_scope(mode, paths[0]) as provenance:
         modes, metadata, basis = _features(paths[0][0] if paths[0] else reference, config, names, runtime)

@@ -1583,9 +1583,7 @@ def orchestrate_binary_combination(
             )  # Warn about load failure
             return False  # Signal failure
 
-        target_col = _runtime.detect_label_column(
-            df_original.columns.tolist()
-        )  # Detect target column for class distribution logging
+        target_col = df_original.columns[-1]  # Use the same resolved target as training.
         if target_col:  # If target column was found
             distribution = _runtime.compute_class_distribution(
                 df_original, target_col

@@ -152,6 +152,7 @@ dataset: # Dataset-level settings and paths
   test_size: 0.2 # Test set size for train-test split
   min_test_fraction: 0.05 # Minimum acceptable test fraction
   max_test_fraction: 0.50 # Maximum acceptable test fraction
+  target_column: null # Stacking and AutoML target after column normalization. CLI --target-column takes priority.
   label_candidates: # Common label column names for auto-detection
     - "label"
     - "class"

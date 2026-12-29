@@ -52,6 +52,7 @@ class AutomlPipelineRuntime(Protocol):
     optuna: Any
     os: Any
     pd: Any
+    is_lstm_metadata_column: Callable[..., bool]
     prepare_automl_training_data: Callable[..., Any]
     print_automl_pipeline_header: Callable[..., Any]
     re: Any
@@ -1262,6 +1263,37 @@ def build_automl_results_list(
         raise
 
 
+def _write_automl_results(output_path, results_list, config, _runtime):
+    """Publish the existing CSV and image schema at a validated destination."""
+    df = _runtime.pd.DataFrame(results_list)  # Convert results to DataFrame
+    column_order = list(config.get("stacking", {}).get("results_csv_columns", []))  # Use canonical column ordering
+    existing_columns = [col for col in column_order if col in df.columns]  # Filter to existing columns
+    df = df[existing_columns + [c for c in df.columns if c not in existing_columns]]  # Reorder columns
+
+    df = _runtime.add_hardware_column(df, existing_columns)  # Add hardware specifications column
+
+    _runtime.generate_csv_and_image(
+        df, str(output_path), is_visualizable=True, index=False, encoding="utf-8"
+    )  # Save AutoML results CSV and generate PNG image
+
+    print(
+        f"\n{_runtime.BackgroundColors.GREEN}AutoML results saved to:"
+        f" {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.Style.RESET_ALL}"
+    )  # Output save confirmation
+
+
+def _artifact_directory(file, target, names, config, runtime):
+    """Keep corrected outputs distinct from historical exports and other predictor sets."""
+    from hashlib import sha256
+
+    run = config.get("stacking", {}).get("experiment_run", 1)
+    identity = runtime.json.dumps([str(file), run, target, names], default=str).encode()
+    root = runtime.Path(runtime.get_stacking_output_dir(file, config))
+    directory = root / "AutoML" / ("Predictors-v2-" + sha256(identity).hexdigest()[:24])
+    directory.resolve().relative_to(root.resolve())
+    return directory
+
+
 def save_automl_results(
     csv_path,
     results_list,
@@ -1294,21 +1326,7 @@ def save_automl_results(
             "results_filename", "AutoML_Results.csv"
         )  # Build output file path
 
-        df = _runtime.pd.DataFrame(results_list)  # Convert results to DataFrame
-        column_order = list(config.get("stacking", {}).get("results_csv_columns", []))  # Use canonical column ordering
-        existing_columns = [col for col in column_order if col in df.columns]  # Filter to existing columns
-        df = df[existing_columns + [c for c in df.columns if c not in existing_columns]]  # Reorder columns
-
-        df = _runtime.add_hardware_column(df, existing_columns)  # Add hardware specifications column
-
-        _runtime.generate_csv_and_image(
-            df, str(output_path), is_visualizable=True, index=False, encoding="utf-8"
-        )  # Save AutoML results CSV and generate PNG image
-
-        print(
-            f"\n{_runtime.BackgroundColors.GREEN}AutoML results saved to:"
-            f" {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.Style.RESET_ALL}"
-        )  # Output save confirmation
+        _write_automl_results(output_path, results_list, config, _runtime)
     except Exception as e:
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1551,6 +1569,18 @@ def run_automl_model_search_and_eval(
         raise
 
 
+def _automl_columns(df, config, runtime):
+    """Select names on a zero-row view to avoid copying the entire population."""
+    from utils.stacking.target_resolution import resolve_target
+
+    target = resolve_target(df, config).column
+    schema = df.iloc[:0].drop(columns=[target])
+    names = [c for c in schema.select_dtypes(include=runtime.np.number) if not runtime.is_lstm_metadata_column(c)]
+    if not names:
+        raise ValueError("AutoML requires at least one numeric predictor after target exclusion")
+    return target, names
+
+
 def prepare_automl_training_data(
     df,
     config,
@@ -1560,7 +1590,7 @@ def prepare_automl_training_data(
     """
     Extracts features and target from DataFrame, validates class count, scales and splits data for AutoML.
 
-    :param df: Preprocessed DataFrame with numeric features and a target in the last column
+    :param df: Preprocessed DataFrame with a resolvable classification target
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (X_train_scaled, X_test_scaled, y_train_arr, y_test_arr, scaler) or None if target has fewer than 2
         classes
@@ -1570,10 +1600,11 @@ def prepare_automl_training_data(
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
-        X_full = df.select_dtypes(include=_runtime.np.number).iloc[
-            :, :-1
-        ]  # Extract all numeric columns except the last as features
-        y = df.iloc[:, -1]  # Extract the last column as the target
+        target, names = _automl_columns(df, config, _runtime)
+        y = df[target]
+        if y.isna().any():
+            raise ValueError("AutoML target contains missing labels")
+        X_full = df[names]
 
         if len(_runtime.np.unique(y)) < 2:  # If target has fewer than 2 unique classes
             print(
@@ -1648,6 +1679,14 @@ def run_automl_pipeline(
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
+        target, feature_names = _automl_columns(df, config, _runtime)
+        automl_output_dir = str(_artifact_directory(file, target, feature_names, config, _runtime))
+        filename = config.get("automl", {}).get("results_filename", "AutoML_Results.csv")
+        if not filename or _runtime.Path(filename).name != filename or filename in (".", ".."):
+            raise ValueError("automl.results_filename must be a filename")
+        output = _runtime.Path(automl_output_dir) / filename
+        output.resolve().relative_to(_runtime.Path(automl_output_dir).resolve())
+
         _runtime.print_automl_pipeline_header(file)  # Print AutoML pipeline header with dataset filename
 
         automl_start = _runtime.time.time()  # Record pipeline start time
@@ -1689,13 +1728,6 @@ def run_automl_pipeline(
             X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config=config
         )  # Phase 2: Run stacking search and evaluation if enabled
 
-        dataset_root = _runtime.resolve_dataset_root_path(
-            str(file)
-        )  # Resolve AutoML artifact root from file or directory input.
-        automl_output_dir = str(
-            dataset_root / "Feature_Analysis" / "AutoML"
-        )  # Build AutoML output directory from dataset root.
-
         _runtime.export_automl_pipeline_artifacts(
             model_study,
             stacking_study,
@@ -1727,7 +1759,7 @@ def run_automl_pipeline(
             config=config,
         )  # Build results list for CSV
 
-        _runtime.save_automl_results(file, results_list, config=config)  # Save AutoML results to CSV
+        _write_automl_results(output, results_list, config, _runtime)
         _runtime.log_training_phase(
             "AutoML", "AutoML", "Cache persistence", "Skipped (AutoML uses result export)"
         )  # Record that AutoML has no classifier resume-cache write path.
