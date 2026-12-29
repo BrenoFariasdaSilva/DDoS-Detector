@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "ec4e90410d34c3397d5302e6413f0e09d05733ae"
+      "revision": "2accfb15d14dd0b10512e7c2e5e48d7baa116292"
     }
   },
   "layout": {
@@ -605,7 +605,7 @@
         {
           "path": "utils/ablation/snapshots/layout.py",
           "line": 26,
-          "end_line": 86
+          "end_line": 113
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
