@@ -1292,6 +1292,17 @@ ablation:
     incremental: true
     workers: 1
     progress: true
+    mode: memory
+    streaming:
+      enabled: true
+      chunk_size: 1000
+      fetch_size: 1000
+      memory_budget_mb: 1024
+      temporary_storage_budget_mb: 4096
+      minimum_free_disk_mb: 2048
+      temporary_directory: null
+      spill_to_disk: true
+      cleanup_temporary_files: true
   cross_dataset:
     inference_enabled: true
     publish_individual_subsets: true

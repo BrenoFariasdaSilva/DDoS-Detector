@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "c59a560c5780924ce06f64305c659779b6c03847"
+      "revision": "b9b6c2c1178e3c913955f7170554c746f4e67869"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use saved results only. Join descriptor rows by exact filename. Compare historical per-sample costs only under compatible timing controls. Rank associations require distinct validation sources.",
+      "detail": "Use make ablation on saved evidence. Memory remains the baseline. Streaming and disk modes stage bounded records in a private SQLite workspace and match one indexed group at a time.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 470
         },
         {
-          "path": "utils/ablation/reporting.py",
-          "line": 115,
-          "end_line": 159
+          "path": "utils/ablation/storage.py",
+          "line": 36,
+          "end_line": 124
         }
       ]
     },
@@ -1370,22 +1370,22 @@
       "label": "Read saved results only",
       "citations": [
         {
-          "path": "utils/ablation/runner.py",
-          "line": 35,
-          "end_line": 167
+          "path": "utils/ablation/streaming.py",
+          "line": 56,
+          "end_line": 196
         },
         {
-          "path": "utils/ablation/cross_dataset/associations.py",
-          "line": 23,
-          "end_line": 188
+          "path": "utils/ablation/observations.py",
+          "line": 242,
+          "end_line": 323
         },
         {
-          "path": "utils/ablation/cross_dataset/efficiency.py",
-          "line": 16,
-          "end_line": 153
+          "path": "utils/ablation/indexed.py",
+          "line": 25,
+          "end_line": 121
         }
       ],
-      "detail": "Read existing experiment records and optional dataset descriptors. Match recorded filenames and verify timing provenance across duplicates. Never load raw datasets or fitted models."
+      "detail": "Hash and validate directory or ZIP inputs. Stream CSV and JSONL by record. Preserve duplicate provenance and conflicts through indexed normalization. Reject groups exceeding the configured target."
     },
     {
       "from": "config",
@@ -1399,13 +1399,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 130,
-          "end_line": 210
+          "line": 146,
+          "end_line": 240
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 246,
-          "end_line": 379
+          "line": 274,
+          "end_line": 422
         }
       ],
       "detail": "Direct analysis never starts the baseline. Workflow calls require after_workflow. Resolve independent source units before analysis and reject ambiguous path aliases."
@@ -1417,8 +1417,8 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 118,
-          "end_line": 265
+          "line": 119,
+          "end_line": 273
         },
         {
           "path": "utils/ablation/reporting.py",
@@ -1431,7 +1431,7 @@
           "end_line": 240
         }
       ],
-      "detail": "Publish eligibility, normalized historical costs and association evidence separately from resource history. Compact and index require individual snapshots. Each figure links to source table rows."
+      "detail": "Recheck the source inventory before publication. Retry unstable input in a fresh private workspace. Close intermediate storage on exit. Preserve previous valid snapshots on capacity failure."
     },
     {
       "from": "ablationreports",

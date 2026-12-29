@@ -8,6 +8,8 @@ from zlib import error as CompressionError
 
 from .discovery import STAGES, artifact_root
 from .readers import Artifact, Limits, decode
+from .storage import CURRENT
+from .streaming import decode_stream
 
 
 def read_archive(archive: Path, limits: Limits = Limits(), stages: frozenset[str] = STAGES) -> Iterator[Artifact]:
@@ -53,10 +55,15 @@ def read_archive(archive: Path, limits: Limits = Limits(), stages: frozenset[str
             source = path.relative_to(root)
             try:
                 with handle.open(member) as stream:
-                    data = stream.read(limits.member_bytes + 1)
-                if len(data) != member.file_size:
-                    raise ValueError("Unexpected member length")
+                    store = CURRENT.get()
+                    if store is not None:
+                        result = decode_stream(store, dataset, source, stream, limits, member.file_size)
+                    else:
+                        data = stream.read(limits.member_bytes + 1)
+                        if len(data) != member.file_size:
+                            raise ValueError("Unexpected member length")
+                        result = decode(dataset, source, data, limits)
             except (BadZipFile, CompressionError, EOFError, OSError, ValueError, RuntimeError) as error:
                 yield Artifact(dataset, str(source), "invalid", errors=(str(error),))
                 continue
-            yield decode(dataset, source, data, limits)
+            yield result

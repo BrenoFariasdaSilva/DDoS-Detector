@@ -241,6 +241,11 @@ def _differences(items: list[Result]) -> list[str]:
 
 def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tuple[list[Result], list[Audit]]:
     """Deduplicate by dataset and scientific context, excluding unresolved measurement conflicts."""
+    from .indexed import Candidates
+    from .storage import CURRENT
+
+    store = CURRENT.get()
+    indexed = Candidates(store) if store is not None else None
     groups: dict[str, list[Result]] = defaultdict(list)
     audit: list[Audit] = []
     for artifact in artifacts:
@@ -265,9 +270,12 @@ def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tu
             except (TypeError, ValueError, OverflowError, RecursionError) as error:
                 audit.append(Audit("", "invalid", (origin,), str(error)))
                 continue
-            groups[result.identity].append(result)
+            if indexed is None:
+                groups[result.identity].append(result)
+            else:
+                indexed.add(result)
     observations = []
-    for key, items in sorted(groups.items()):
+    for key, items in (sorted(groups.items()) if indexed is None else indexed.groups()):
         items.sort(
             key=lambda item: (
                 item.origins[0].role != ("cache" if prefer_cache else "consolidated"),
@@ -308,6 +316,8 @@ def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tu
                 if row[name] is None:
                     row[name] = next((item.row[name] for item in items if item.row[name] is not None), None)
         observations.append(Result(key, row, origins))
+    if indexed is not None:
+        indexed.finish(observations, audit)
     return observations, sorted(
         audit, key=lambda entry: (entry.identity, entry.origins[0].source, entry.origins[0].number)
     )

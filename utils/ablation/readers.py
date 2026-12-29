@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,7 @@ class Artifact:
     source: str
     kind: str
     digest: str = ""
-    records: tuple[tuple[int, dict[str, Any]], ...] = ()
+    records: Sequence[tuple[int, dict[str, Any]]] = ()
     errors: tuple[str, ...] = ()
 
     @property
@@ -93,8 +93,8 @@ def _kind(path: Path, fields: set[str]) -> str:
     return "unsupported"
 
 
-def _table(text: str, limits: Limits, errors: list[str]) -> Iterator[tuple[int, dict[str, Any]]]:
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+def _table(text: str | Iterable[str], limits: Limits, errors: list[str]) -> Iterator[tuple[int, dict[str, Any]]]:
+    reader = csv.reader(io.StringIO(text, newline="") if isinstance(text, str) else text, strict=True)
     header = next(reader, [])
     if header and not header[0]:
         header[0] = "index"
@@ -133,11 +133,12 @@ def _number(value: str) -> float:
 
 
 def _documents(
-    text: str, lines: bool, limits: Limits, features: bool, errors: list[str]
+    text: str | Iterable[str], lines: bool, limits: Limits, features: bool, errors: list[str]
 ) -> Iterator[tuple[int, dict[str, Any]]]:
     index = 0
     cells = 0
-    for document in io.StringIO(text) if lines else (text,):
+    documents = (io.StringIO(text) if lines else (text,)) if isinstance(text, str) else text
+    for document in documents:
         try:
             parsed = json.loads(document, object_pairs_hook=_object, parse_float=_number, parse_constant=_number)
         except (ValueError, RecursionError) as error:
@@ -206,6 +207,9 @@ def read_directory(
     root: Path, paths: Iterable[Path], limits: Limits = Limits(), stages: frozenset[str] = STAGES
 ) -> Iterator[Artifact]:
     """Read relative candidates from a trusted inventory, checking containment and size."""
+    from .storage import CURRENT
+    from .streaming import decode_stream
+
     root = root.resolve(strict=True)
     for relative in paths:
         path = root / relative
@@ -217,7 +221,11 @@ def read_directory(
             if not path.is_file() or path.stat().st_size > limits.member_bytes:
                 raise ValueError("Not a bounded regular file")
             with path.open("rb") as stream:
-                data = stream.read(limits.member_bytes + 1)
-            yield decode(str(root), relative, data, limits)
+                store = CURRENT.get()
+                if store is None:
+                    result = decode(str(root), relative, stream.read(limits.member_bytes + 1), limits)
+                else:
+                    result = decode_stream(store, str(root), relative, stream, limits)
+            yield result
         except (ValueError, OSError, RuntimeError) as error:
             yield Artifact(str(root), str(relative), "invalid", errors=(str(error),))

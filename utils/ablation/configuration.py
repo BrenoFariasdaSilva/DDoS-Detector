@@ -85,7 +85,23 @@ DEFAULTS: dict[str, Any] = {
     ),
     "source_units": {},
     "matching": dict(strict=False, comparison_limit=500000),
-    "execution": dict(incremental=True, workers=1, progress=True),
+    "execution": dict(
+        mode="memory",
+        incremental=True,
+        workers=1,
+        progress=True,
+        streaming=dict(
+            enabled=True,
+            chunk_size=1000,
+            fetch_size=1000,
+            memory_budget_mb=1024,
+            temporary_storage_budget_mb=4096,
+            minimum_free_disk_mb=2048,
+            temporary_directory=None,
+            spill_to_disk=True,
+            cleanup_temporary_files=True,
+        ),
+    ),
     "cross_dataset": dict(
         inference_enabled=True,
         publish_individual_subsets=True,
@@ -175,6 +191,18 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--" + option, type=int)
     p.add_argument("--confidence-level", type=float)
     p.add_argument("--output-dir", dest="directory")
+    p.add_argument("--execution-strategy", choices=("memory", "streaming", "disk", "auto"))
+    for option in (
+        "chunk-size",
+        "fetch-size",
+        "memory-budget-mb",
+        "temporary-storage-budget-mb",
+        "minimum-free-disk-mb",
+    ):
+        p.add_argument("--" + option, type=int)
+    for option in ("streaming-enabled", "spill-to-disk", "cleanup-temporary-files"):
+        p.add_argument("--" + option, action=argparse.BooleanOptionalAction)
+    p.add_argument("--temporary-directory")
     cross_options.arguments(p)
     p.add_argument("--cross-dataset-compatibility", choices=("exact", "harmonized", "descriptive"))
     for key in ("allow-harmonized", "include-descriptive", "coverage-compatibility"):
@@ -277,6 +305,20 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         config["studies"]["cross_dataset"] = args.pop("cross_dataset")
     cross_options.configure(config["cross_dataset"], args)
     compatibility.configure(config["cross_dataset"], args)
+    execution = config["execution"]
+    execution["mode"] = args.pop("execution_strategy", execution["mode"])
+    stream = execution["streaming"]
+    for field in stream:
+        stream[field] = args.pop("streaming_enabled" if field == "enabled" else field, stream[field])
+    if execution["mode"] not in ("memory", "streaming", "disk", "auto"):
+        raise ValueError("Invalid execution strategy")
+    if execution["mode"] in ("streaming", "disk") and not (stream["enabled"] and stream["spill_to_disk"]):
+        raise ValueError("Explicit streaming and disk modes require intermediate storage")
+    if any(type(v) is int and not int(k != "minimum_free_disk_mb") <= v <= 1_000_000 for k, v in stream.items()):
+        raise ValueError("Invalid streaming capacity")
+    directory = stream["temporary_directory"]
+    if directory is not None and (not isinstance(directory, str) or not directory.strip()):
+        raise ValueError("Expected a temporary directory path")
     sections = [
         config[key]
         for key in (
@@ -292,11 +334,12 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     ]
     for section in sections:
         if isinstance(section, dict):
-            for name in section.keys() & args.keys():
+            for name in (section.keys() & args.keys()) - {"mode"}:
                 section[name] = args.pop(name)
     settings = {key: value for section in sections for key, value in section.items() if not isinstance(value, dict)}
     if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
         raise ValueError("Unsupported combined report mode")
+    settings["execution_strategy"] = execution["mode"]
     settings["compatibility"] = config["cross_dataset"]["compatibility"]
     resources = settings["resources"] = config.pop("resources")
     for key in resources["history_retention"]:

@@ -183,17 +183,26 @@ def match(
     """Compare unique observed levels within exact groups, bounding output before enumeration."""
     if factor not in FACTORS or limit < 1:
         raise ValueError("Invalid factor or comparison limit")
-    groups: dict[str, dict[str, list[Result]]] = defaultdict(lambda: defaultdict(list))
-    output = []
-    for item in sorted(observations, key=lambda entry: entry.identity):
-        reason = exclusion(item.row)
-        value = level(item.row, factor)
-        if reason or not value:
-            output.append(Contrast(factor, item.identity, None, "C", reason or "Unrecorded level", {}))
-            continue
-        groups[controls(item.row, frozenset({factor}))][value].append(item)
+    from .indexed import blocks
+    from .storage import CURRENT
+
+    output: list[Contrast] = []
+    store = CURRENT.get()
+    grouped: Iterable[dict[str, list[Result]]]
+    if store is not None:
+        grouped = blocks(store, observations, factor, output)
+    else:
+        groups: dict[str, dict[str, list[Result]]] = defaultdict(lambda: defaultdict(list))
+        for item in sorted(observations, key=lambda entry: entry.identity):
+            reason = exclusion(item.row)
+            value = level(item.row, factor)
+            if reason or not value:
+                output.append(Contrast(factor, item.identity, None, "C", reason or "Unrecorded level", {}))
+                continue
+            groups[controls(item.row, frozenset({factor}))][value].append(item)
+        grouped = groups.values()
     count = 0
-    for levels in groups.values():
+    for levels in grouped:
         unique = {}
         for label, members in levels.items():
             if len(members) == 1:
