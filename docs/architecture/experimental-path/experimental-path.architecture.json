@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "106ddad17029a6cdc4e892ec08496166749b7520"
+      "revision": "f293a254ee779f714e69badb1fd94d2d3a5aa825"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 459,
-          "end_line": 461
+          "line": 463,
+          "end_line": 465
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 463,
-          "end_line": 482
+          "line": 467,
+          "end_line": 486
         },
         {
           "path": "ablation.py",
@@ -862,7 +862,7 @@
         {
           "path": "Makefile",
           "line": 299,
-          "end_line": 304
+          "end_line": 307
         },
         {
           "path": "Scripts/demo_setup.py",
@@ -873,6 +873,30 @@
           "path": "Scripts/demo_verify.py",
           "line": 12,
           "end_line": 55
+        }
+      ]
+    },
+    {
+      "id": "cpucontrol",
+      "type": "backend",
+      "label": "CPU classification demo",
+      "sublabel": "Fit once or verify predictions",
+      "detail": "Run make demo on a synthetic stratified split. Fit one CPU tree if predictions are absent. Check predictions and all scores against reference counts. Stop on conflicting evidence. Restore missing CSV, backup and report from validated predictions.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 299,
+          "end_line": 301
+        },
+        {
+          "path": "utils/demo_control.py",
+          "line": 51,
+          "end_line": 115
+        },
+        {
+          "path": "demo.py",
+          "line": 108,
+          "end_line": 162
         }
       ]
     }
@@ -2061,12 +2085,36 @@
         {
           "path": "utils/configuration.py",
           "line": 21,
-          "end_line": 31
+          "end_line": 32
         },
         {
           "path": "Scripts/demo_lock.py",
           "line": 48,
           "end_line": 130
+        }
+      ]
+    },
+    {
+      "from": "demoenv",
+      "to": "cpucontrol",
+      "label": "Select the verified interpreter",
+      "variant": "dashed",
+      "detail": "Run separately with the retained interpreter. Bootstrap and disposable smoke do not launch training. CLI overrides the selected YAML. Fresh runs use new directories. Optional provenance records the current attempt, including cache hits.",
+      "citations": [
+        {
+          "path": "Scripts/demo_setup.py",
+          "line": 160,
+          "end_line": 193
+        },
+        {
+          "path": "demo.py",
+          "line": 30,
+          "end_line": 72
+        },
+        {
+          "path": "demo.py",
+          "line": 165,
+          "end_line": 195
         }
       ]
     }
