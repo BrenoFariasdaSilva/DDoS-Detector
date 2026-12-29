@@ -116,7 +116,7 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
             raise ValueError(f'Invalid HPO experiment identity: {experiment}')
         data = identity['dataset']
         requested_target = config.get('dataset', {}).get('target_column')
-        if scope == 'separate_files' and requested_target and data.get('target') not in (None, requested_target):
+        if requested_target and data.get('target') not in (None, requested_target):
             return None
         rep = identity['representation']
         logical = data.get('logical_source', '')

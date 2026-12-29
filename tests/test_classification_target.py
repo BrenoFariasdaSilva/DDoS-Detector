@@ -160,11 +160,21 @@ def test_file_to_fit_and_export(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("suffix,separator", [("csv", ","), ("txt", "\t")])
-def test_duplicate_headers_rejected_before_pandas(tmp_path, suffix, separator):
+@pytest.mark.parametrize("prefix", ["", "   \n", "\n   \r\n"])
+def test_duplicate_headers_rejected_before_pandas(tmp_path, suffix, separator, prefix):
     source = tmp_path / f"signals.{suffix}"
-    source.write_text(separator.join(["temp", "target", "target"]) + "\n")
+    source.write_text(prefix + separator.join(["temp", "target", "target"]) + "\n")
     with pytest.raises(ValueError, match="unique column names"):
         stacking.dispatch_format_loader(str(source), suffix, config=stacking.get_default_config())
+
+
+def test_duplicate_header_recovery(tmp_path):
+    from utils.stacking.cache_recovery import _population
+
+    source = tmp_path / "duplicate.csv"
+    source.write_text("    \ntemperature,target,target\n")
+    with pytest.raises(ValueError, match="unique column names"):
+        _population(str(source), [], "separate_files", stacking, {"dataset": {"target_column": "target"}})
 
 
 def test_empty_source_and_substring_conflicts(monkeypatch):

@@ -203,8 +203,9 @@ def _population(reference, rows, mode, runtime, config=None):
         else None
     )
     if names is None and Path(reference).is_file() and Path(reference).suffix.lower() == ".csv":
-        from utils.stacking.target_resolution import resolve_target
+        from utils.stacking.target_resolution import resolve_target, validate_header
 
+        validate_header(reference, ",")
         header = read_artifact(runtime.pd.read_csv, reference, nrows=0)
         header.columns = runtime.sanitize_feature_names(header.columns.str.strip())
         target = resolve_target(header, config or {}).column

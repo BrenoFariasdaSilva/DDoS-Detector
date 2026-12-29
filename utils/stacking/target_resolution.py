@@ -21,7 +21,9 @@ def validate_header(path: str, separator: str) -> None:
     import csv
 
     with open(path, encoding="utf-8-sig", newline="") as stream:
-        header = next((row for row in csv.reader(stream, delimiter=separator) if row), [])
+        header = next(
+            (row for row in csv.reader(stream, delimiter=separator) if len(row) > 1 or (row and row[0].strip())), []
+        )
     names = [name.strip() for name in header]
     if len(set(names)) != len(names):
         raise ValueError("Classification requires unique column names before CSV parsing")
