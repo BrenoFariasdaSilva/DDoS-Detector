@@ -15,7 +15,7 @@ import pandas as pd
 
 from Dashboards.catalog import MAX_FILES
 from Dashboards.readers import MAX_BYTES, MAX_ROWS, read_bytes, safe_path
-from utils.ablation.snapshots.layout import resolve, validate
+from utils.ablation.snapshots.layout import has_publication, resolve, validate
 
 SCHEMA = "ablation-v1"
 REPORT_ERRORS = (
@@ -37,7 +37,7 @@ Row = dict[str, Any]
 def discover_reports(root: Path, scope: str) -> dict[str, str]:
     """List current reports relative to the primary results root, pruning old generations."""
     result = {}
-    for count, (directory, children, files) in enumerate(os.walk(root, followlinks=False), 1):
+    for count, (directory, children, _) in enumerate(os.walk(root, followlinks=False), 1):
         if count > MAX_FILES:
             raise ValueError("Report discovery limit reached. Select a narrower results root.")
         current = Path(directory)
@@ -51,7 +51,7 @@ def discover_reports(root: Path, scope: str) -> dict[str, str]:
         )
         if current.name == "ablation" or current.parent.name == "datasets" and current.parent.parent.name == "ablation":
             children[:] = [name for name in children if name == "datasets" and current.name == "ablation"]
-            if "current.json" in files or (current / "snapshots").exists():
+            if has_publication(current):
                 site = relative.parent.as_posix()
                 if scope == "All datasets" or scope == site or site.startswith(scope + "/"):
                     result[relative.as_posix()] = relative.as_posix()

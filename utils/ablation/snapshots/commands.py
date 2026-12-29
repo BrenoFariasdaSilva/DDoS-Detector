@@ -13,6 +13,7 @@ from filelock import FileLock
 from utils.ablation.reporting import destination
 
 from .inventory import directory, inventory, regular
+from .layout import has_publication
 from .registry import export
 
 
@@ -46,7 +47,7 @@ def roots(options: Namespace) -> list[Path]:
                 dirs.clear()
                 continue
             if path.name == "ablation" or path.parent.name == "datasets" and path.parent.parent.name == "ablation":
-                if any((path / name).exists() or (path / name).is_symlink() for name in ("current.json", "snapshots")):
+                if has_publication(path):
                     found.add(path)
                 dirs[:] = [name for name in dirs if name == "datasets"]
             elif not options.recursive and path.name != "datasets":

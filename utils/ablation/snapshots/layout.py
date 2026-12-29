@@ -103,3 +103,11 @@ def candidates(root: Path) -> Iterator[Path]:
             except ValueError:
                 continue
             yield path
+
+
+def has_publication(root: Path) -> bool:
+    """Include orphaned reports in diagnostics without selecting a replacement pointer."""
+    for path in (root / "current.json", root / "snapshots"):
+        if path.is_symlink() or path.exists():
+            return True
+    return any(not p.is_symlink() and (p / "manifest.json").is_file() for p in candidates(root))

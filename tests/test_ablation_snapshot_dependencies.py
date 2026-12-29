@@ -182,3 +182,20 @@ def test_misdirected_dependency(reports: list[Path]) -> None:
     pointer.write_text(json.dumps(dict(record, digest=token(manifest))))
     assert inventory(reports)[-1].errors
     assert ablation.main(["--cleanup"]) == 2
+
+
+def test_missing_current_is_not_skipped(reports: list[Path]) -> None:
+    """Independent valid publications cannot hide an orphaned generation."""
+    from Dashboards.research.ablation_source import discover_reports, load_report
+
+    root = Path("Datasets").resolve()
+    first, _, joint = reports
+    (joint / "current.json").unlink()
+    unrelated = root / "unused/ablation" / ("b" * 32)
+    unrelated.mkdir(parents=True)
+    assert ablation.main(["--verify"]) == 2
+    found = discover_reports(root, "All datasets")
+    assert set(found) == {r.resolve().relative_to(root).as_posix() for r in reports}
+    with pytest.raises((OSError, ValueError)):
+        load_report(root, "ablation")
+    assert load_report(root, first.resolve().relative_to(root).as_posix()).version
