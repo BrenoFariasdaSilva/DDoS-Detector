@@ -124,6 +124,14 @@ def test_normalization_and_indexed_groups():
         assert store.db.execute("SELECT count(*) FROM observations").fetchone()[0] == 3
 
 
+def _exhaust_scratch(patch, folder: Path) -> None:
+    """Simulate a full scratch volume independently of the host disk size."""
+    import shutil
+
+    usage = shutil.disk_usage(folder)
+    patch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=0))
+
+
 def test_interrupted_storage(tmp_path, monkeypatch):
     """Roll back a failed refresh and preserve its last valid pointer and unrelated files."""
     monkeypatch.chdir(tmp_path)
@@ -136,7 +144,9 @@ def test_interrupted_storage(tmp_path, monkeypatch):
     assert ablation.main(args) == 0
     pointer = Path("Datasets/A/ablation/current.json")
     before = pointer.read_bytes()
-    assert ablation.main([*args, "--minimum-free-disk-mb", "1000000", "--force"]) == 2
+    with monkeypatch.context() as patch:
+        _exhaust_scratch(patch, temp)
+        assert ablation.main([*args, "--force"]) == 2
     assert pointer.read_bytes() == before and not list(temp.iterdir())
     with pytest.raises(KeyboardInterrupt), workspace(resolve(args)) as store:
         assert store and store.root.stat().st_mode & 0o077 == 0
@@ -210,3 +220,58 @@ def test_optional_nonfinite_scores():
     assert len(actual) == len(expected) == 1
     assert actual[0].row["accuracy"] == expected[0].row["accuracy"] == 0.75
     assert math.isnan(actual[0].row["per_class_f1_scores"][0])
+
+
+def test_automatic_capacity_and_overrides(tmp_path, monkeypatch):
+    """Prefer streaming at the effective budget boundary without changing explicit choices."""
+    from types import SimpleNamespace
+    from utils.ablation.storage import MIB, sampling, strategy
+
+    monkeypatch.chdir(tmp_path)
+    options = resolve(["--memory-budget-mb", "100"])
+    assert options.execution_strategy == "auto"
+    monkeypatch.setattr(sampling, "psutil", None)
+    assert strategy(options, 0) == "memory"
+    assert strategy(options, 10 * MIB - 1) == "memory"
+    assert strategy(options, 10 * MIB) == "streaming"
+    monkeypatch.setattr(sampling, "psutil", SimpleNamespace(virtual_memory=lambda: SimpleNamespace(available=50 * MIB)))
+    assert strategy(options, 5 * MIB) == "streaming"
+    assert strategy(options, 5 * MIB - 1) == "memory"
+    assert strategy(resolve(["--archive", "saved.zip"]), 1) == "streaming"
+    for flag in ("--no-streaming-enabled", "--no-spill-to-disk"):
+        assert strategy(resolve([flag]), 1000 * MIB) == "memory"
+    for mode in ("memory", "streaming", "disk"):
+        assert strategy(resolve(["--execution-strategy", mode]), 1000 * MIB) == mode
+
+
+def test_automatic_workspace_reuse(tmp_path, monkeypatch):
+    """Record actual selection, verify reuse and preserve the pointer on capacity failure."""
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "Datasets/Site"
+    file = site / PATH
+    file.parent.mkdir(parents=True)
+    file.write_bytes(CSV)
+    scratch = tmp_path / "private"
+    scratch.mkdir()
+    flags = ["--quiet", "--no-plots", "--temporary-directory", str(scratch), "--resource-monitoring"]
+    original = resolve([*flags, "--execution-strategy", "memory"])
+    assert ablation.execute(original) == 0
+    pointer = site / "ablation/current.json"
+    before = pointer.read_bytes()
+    from utils.ablation import storage
+
+    choose = storage.strategy
+    with monkeypatch.context() as context:
+
+        def low_capacity(options, input_bytes):
+            assert input_bytes == len(CSV)
+            return choose(options, 1024 * storage.MIB)
+
+        context.setattr(storage, "strategy", low_capacity)
+        automatic = resolve(flags)
+        assert ablation.execute(automatic) == 0
+        assert automatic.resource_report["disk"]["storage_strategy"] == "streaming"
+        assert not list(scratch.iterdir()) and pointer.read_bytes() == before
+        _exhaust_scratch(context, scratch)
+        assert ablation.main([*flags, "--force"]) == 2
+        assert not list(scratch.iterdir()) and pointer.read_bytes() == before

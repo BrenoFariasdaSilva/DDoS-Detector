@@ -87,7 +87,7 @@ DEFAULTS: dict[str, Any] = {
     "matching": dict(strict=False, comparison_limit=500000),
     "execution": dict(
         benchmark_repetitions=3,
-        mode="memory",
+        mode="auto",
         incremental=True,
         workers=1,
         progress=True,

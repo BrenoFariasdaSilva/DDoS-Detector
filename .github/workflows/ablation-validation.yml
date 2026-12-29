@@ -57,3 +57,33 @@ jobs:
           python -W error -m pytest -ra -W error tests/test_dashboard_ablation.py \
             tests/test_cache_statistics_analysis.py tests/test_augmentation_ablation.py \
             tests/test_methodology_analysis.py
+      - name: Compare fresh benchmark evidence across storage strategies
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -p "$scratch/input/Stacking"
+          printf '%s\n' 'model_name,feature_set,execution_mode,accuracy' \
+            'probe,all,combined_files,0.5' > "$scratch/input/Stacking/sample_Results.csv"
+          for mode in memory streaming disk auto; do
+            make --no-print-directory ablation-benchmark PYTHON=python \
+              ARGS="--dataset-root $scratch/input --no-plots --execution-strategy $mode --benchmark-repetitions 2" \
+              > "$scratch/$mode.json"
+          done
+          python -W error - "$scratch" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          digests = set()
+          for mode in ("memory", "streaming", "disk", "auto"):
+              report = json.loads((root / f"{mode}.json").read_bytes())
+              assert report["strategy"] == mode
+              assert len(report["runs"]) == 2
+              assert all(r["datasets"] == r["observations"] == 1 for r in report["runs"])
+              digests.add(report["evidence"])
+          assert len(digests) == 1
+          assert not list((root / "input").rglob("ablation"))
+          PY

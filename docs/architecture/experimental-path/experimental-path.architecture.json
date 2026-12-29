@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0fdbe1ee9a73f37d42a83f6839a1cdf5389f49bf"
+      "revision": "533820e636910dbcb81825e068c021a7966b3fea"
     }
   },
   "layout": {
@@ -576,7 +576,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use make ablation to analyze saved evidence. Run make ablation-benchmark for repeated fresh measurements. Only the benchmark uses disposable publications and verifies deterministic tables between runs.",
+      "detail": "Use make ablation on saved results. The default auto mode checks inventory size and available memory before analysis. Use make ablation-benchmark for repeated isolated publications and table verification.",
       "sources": [
         {
           "path": "ablation.py",
@@ -1423,7 +1423,7 @@
         {
           "path": "utils/ablation/incremental.py",
           "line": 131,
-          "end_line": 281
+          "end_line": 288
         },
         {
           "path": "utils/ablation/reporting.py",
@@ -1432,11 +1432,11 @@
         },
         {
           "path": "utils/ablation/storage.py",
-          "line": 39,
-          "end_line": 133
+          "line": 98,
+          "end_line": 155
         }
       ],
-      "detail": "Verify inputs and stage eligible publications before promotion. Reuse verified results when possible. Benchmarks force fresh isolated outputs and remove them after validation."
+      "detail": "Choose storage from the initial source inventory. Automatic mode streams archives and larger inventories through temporary SQLite. Verify unchanged inputs, reuse eligible evidence and stage publications before promotion."
     },
     {
       "from": "ablationreports",

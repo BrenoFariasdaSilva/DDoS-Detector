@@ -488,10 +488,24 @@ make ablation ARGS='--execution-strategy disk --temporary-directory "/path/to/pr
 
 Choose storage with `ablation.execution.mode` or `--execution-strategy`.
 The existing `--execution-mode` still selects a historical experiment
-mode. The default `memory` uses the original reader. During validation
-`auto` also selects memory. Both `streaming` and `disk` use a private SQLite
-database per analysis attempt. Inventory-only commands retain their
-existing behavior.
+mode. Explicit `memory` uses the original reader. Both `streaming` and
+`disk` use a private SQLite database per analysis attempt. Inventory-only
+commands retain their existing behavior.
+
+The default `auto` strategy chooses storage again on each stable-read
+attempt. It uses the smaller of the configured memory target and available
+RAM when the platform exposes that value. It selects streaming when ten
+times the candidate file bytes reaches this target. This heuristic allows
+eight times the input bytes for retained structures with 20% headroom.
+Archive inputs choose streaming regardless of compressed size. Turning off
+streaming or disk spill keeps automatic selection in memory. An explicit
+request for disk or streaming with either switch off is rejected.
+
+Disk telemetry records the selected `storage_strategy`. A storage failure
+stops the refresh without retrying in memory. An operator can select memory
+explicitly after checking available RAM. The heuristic cannot predict
+group sizes or enforce a hard RSS ceiling. See [validation results](benchmarks.md)
+for measured trade-offs.
 
 CSV and JSONL input passes through a bounded member buffer. Decoding
 preserves logical record numbers, source digests and malformed-tail
