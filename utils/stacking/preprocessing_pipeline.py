@@ -62,10 +62,16 @@ def preprocess_dataframe(
             return df  # Return None
 
         from utils.stacking.target_resolution import target_last
+        from utils.stacking.selection_validation import training_columns
 
-        _runtime.dataset_preprocessing.sanitize_columns(df, _runtime.sanitize_feature_names)
         if len(df.columns) or config.get("dataset", {}).get("target_column") is not None:
             df = target_last(df, config)
+            df.attrs["selection_target"] = df.columns[-1]
+        df.attrs.setdefault("selection_size", len(df))
+        if "selection_targets" not in df.attrs:
+            _runtime.dataset_preprocessing.sanitize_columns(df, _runtime.sanitize_feature_names)
+        if not df.columns.is_unique:
+            raise ValueError("Classification requires unique column names after sanitization")
 
         _runtime.dataset_preprocessing.replace_infinities(
             df, infinity=_runtime.np.inf, nan=_runtime.np.nan, inplace=True
@@ -74,11 +80,8 @@ def preprocess_dataframe(
         del df  # Release original dataframe reference to free memory after cleaning
         _runtime.gc.collect()  # Force garbage collection to reclaim memory from deleted original dataframe
 
-        if remove_zero_variance and not df_clean.empty:
-            predictors = df_clean.iloc[:, :-1].select_dtypes(include="number")
-            constant = predictors.var(axis=0, ddof=0) == 0
-            if constant.any():
-                df_clean = df_clean.drop(columns=constant.index[constant])
+        if remove_zero_variance:
+            df_clean = training_columns(df_clean, config)
 
         _runtime.write_memory_phase_event(
             "after_preprocessing",
@@ -245,6 +248,9 @@ def scale_and_split(
         )  # Publish scaling start
         scaler = _runtime.StandardScaler()  # Initialize the StandardScaler
 
+        from utils.stacking.fold_preprocessing import capture_training
+
+        capture_training(X_train)
         fit_split_scaler(scaler, X_train)
         X_train_scaled = _runtime.np.asarray(
             scaler.transform(X_train, copy=False)

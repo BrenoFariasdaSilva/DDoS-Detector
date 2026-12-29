@@ -58,6 +58,10 @@ if __name__ == "__main__":
 
 
 from utils import notification_context
+from contextlib import ExitStack, nullcontext
+from utils.provenance_store import stable_digest
+from utils import selection_training, selection_evidence
+from utils.stacking.target_resolution import validate_header
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import feature_names
@@ -154,9 +158,17 @@ RFE_RECOVERY_SOURCE = None
 RFE_RECOVERY_SOURCE_SHA = None
 RFE_RECOVERY_SOURCE_STAT = None
 RFE_RECOVERY_RUN_TAG = None
+RFE_SELECTION: dict | None = None
 
 
-def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, random_state):
+def _rfe_output_root(directory, source):
+    """Version active selection outputs while keeping historical artifact readers usable."""
+    if RFE_SELECTION is not None:
+        return selection_evidence.training_directory(directory, source)
+    return Path(directory)
+
+
+def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, random_state, *, selection=None):
     payload = {
         "dataset": str(source),
         "dataset_sha256": source_digest,
@@ -172,6 +184,8 @@ def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, ran
             else (os.getppid(), psutil.Process(os.getppid()).create_time())
         ),
     }
+    if selection is not None:
+        payload["selection"] = selection
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -256,7 +270,7 @@ def _rfe_model_paths(csv_path):
         if os.path.isabs(results_dir_raw)
         else Path(csv_path).parent / results_dir_raw
     )
-    models_dir = results_dir.resolve() / "Models"
+    models_dir = _rfe_output_root(results_dir.resolve(), csv_path) / "Models"
     timestamp = (
         f"oom-{RFE_RECOVERY_IDENTITY[:20]}"
         if RFE_RECOVERY_IDENTITY is not None
@@ -291,10 +305,18 @@ def _rfe_publish_model_bundle(csv_path, model, scaler, features, params, origin=
         def write_params(staged):
             Path(staged).write_text(json.dumps(params, default=str), encoding="utf-8")
 
-        atomic_write(model_path, write_model)
-        atomic_write(scaler_path, write_scaler)
-        atomic_write(features_path, write_features)
-        atomic_write(params_path, write_params)
+        with ExitStack() as publications:
+            if RFE_SELECTION is not None:
+                for artifact in (model_path, scaler_path, features_path, params_path):
+                    publications.enter_context(selection_evidence.publication(Path(artifact), RFE_SELECTION))
+            atomic_write(model_path, write_model)
+            atomic_write(scaler_path, write_scaler)
+            atomic_write(features_path, write_features)
+            atomic_write(params_path, write_params)
+            if RFE_SELECTION is not None:
+                # The discoverable model is valid only after every companion has a receipt.
+                for artifact in (scaler_path, features_path, params_path, model_path):
+                    selection_evidence.publish(artifact, RFE_SELECTION)
         if RFE_RECOVERY_IDENTITY is not None:
 
             def write_origin(staged):
@@ -328,7 +350,7 @@ def _rfe_load_verified_model(csv_path, top_features):
             origin_record = json.loads(origin_path.read_text(encoding="utf-8"))
             if origin_record.get("schema_version") != 1 or origin_record.get("origin") not in {"trained", "existing"}:
                 return None
-            if origin_record["origin"] == "trained" and features != list(top_features):
+            if (RFE_SELECTION is not None or origin_record["origin"] == "trained") and features != list(top_features):
                 return None
             if origin_record["origin"] == "existing" and not CONFIG.get("rfe", {}).get("execution", {}).get(
                 "skip_train_if_model_exists"
@@ -500,6 +522,7 @@ def parse_cli_args() -> Dict[str, Any]:
             default=None,
             help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
         )  # Results filename override
+        parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
         add_oom_recovery_arguments(parser)
         args = parser.parse_args()  # Parse all arguments from sys.argv
         set_runtime_process_name(
@@ -674,7 +697,9 @@ def get_config(cli_args: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any
     merged["multiprocessing"] = mp
     merged["caching"] = cache
 
-    final = {"rfe": merged}
+    dataset = file_cfg.get("dataset", {})
+    final = {"rfe": merged, "dataset": {k: dataset[k] for k in ("target_column", "label_candidates") if k in dataset}}
+    selection_training.configure(final, cli.get("target_column"))
     validate_config_structure(final)
     sources = {"rfe": "merged"}
     return final, sources
@@ -865,6 +890,7 @@ def load_dataset(csv_path):
             print(f"{BackgroundColors.RED}CSV file not found: {csv_path}{Style.RESET_ALL}")
             return None  # Return None
 
+        validate_header(csv_path, ",")
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
         df = dataset_readers.validate_tabular_columns(
@@ -899,7 +925,7 @@ def sanitize_feature_names(columns):
         raise
 
 
-def preprocess_dataframe(df, remove_zero_variance=True):
+def preprocess_dataframe(df, remove_zero_variance=False):
     """
     Preprocess a DataFrame by removing rows with NaN or infinite values and
     dropping zero-variance numeric features.
@@ -970,14 +996,17 @@ def scale_and_split(X, y, test_size=0.2, random_state=42):
                     " RFE."
                 )
 
-        X_scaled = scaler.fit_transform(X_numeric.values)  # Scale the numeric array
-
-        stratify_param = y if len(np.unique(y)) > 1 else None  # Avoid stratify for constant labels
         X_train, X_test, y_train, y_test = train_test_split(
-            X_scaled, y, test_size=test_size, random_state=random_state, stratify=stratify_param
-        )  # Split into train/test sets
-
-        return X_train, X_test, y_train, y_test, X_numeric.columns  # Return the split data and feature columns
+            X_numeric, y, test_size=test_size, random_state=random_state, stratify=y
+        )
+        mask = selection_training.varying(np.asarray(X_train))
+        return (
+            scaler.fit_transform(np.asarray(X_train)[:, mask]),
+            scaler.transform(np.asarray(X_test)[:, mask]),
+            y_train,
+            y_test,
+            X_numeric.columns[mask],
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1015,6 +1044,10 @@ def run_rfe_selector(X_train, y_train, n_select=10, step=1, estimator_name="rand
             raise ValueError(f"n_features_to_select must be > 0, got {n_select}")
         n_select = n_select if n_features >= n_select else n_features  # Adjust n_select if more than available features
 
+        if n_features == 1:
+            from types import SimpleNamespace
+
+            return SimpleNamespace(support_=np.array([True]), ranking_=np.array([1])), model, 0.0
         selector = RFE(model, n_features_to_select=n_select, step=int(step))  # Initialize RFE
         sel_start = time.perf_counter()  # Start perf_counter for selector fitting
         selector = selector.fit(X_train, y_train)  # Fit RFE (feature selection) as part of feature extraction
@@ -1398,7 +1431,7 @@ def populate_hardware_column_and_order(df, config: Optional[Dict[str, Any]] = No
 
 def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_path):
     """
-    Train a final RandomForest on the full numeric dataset restricted to
+    Train a final RandomForest on the outer training rows restricted to
     `top_features`, save model, scaler, and feature list to disk and
     return their paths.
 
@@ -1417,7 +1450,9 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
         scaler_full = StandardScaler()  # Create a scaler for full-data training
         X_full_scaled = scaler_full.fit_transform(X_numeric.values)  # Scale all numeric features
         sel_indices = [i for i, f in enumerate(feature_columns) if f in top_features]  # Get indices for top features
-        X_final = X_full_scaled[:, sel_indices] if sel_indices else X_full_scaled  # Select columns or keep all if none
+        if not sel_indices or [feature_columns[i] for i in sel_indices] != list(top_features):
+            raise ValueError("RFE requires nonempty, unique selected features in predictor order")
+        X_final = X_full_scaled[:, sel_indices]  # Select columns or keep all if none
         model_rs = CONFIG.get("rfe", {}).get("model", {}).get("random_state") if isinstance(CONFIG, dict) else 42
         n_jobs_val = CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1
         final_model = RandomForestClassifier(
@@ -1837,6 +1872,9 @@ def resolve_results_export_path(csv_path: str) -> Tuple[str, str]:
                 os.path.expanduser(os.path.join(dataset_dir, results_dir_raw))
             )  # Join and resolve
 
+        if Path(results_filename).name != results_filename:
+            raise ValueError("RFE results_filename must be a filename inside the results directory")
+        resolved_dir = str(_rfe_output_root(resolved_dir, csv_path))
         os.makedirs(resolved_dir, exist_ok=True)  # Ensure the results directory exists
         if not os.access(resolved_dir, os.W_OK):  # Verify write access to the results directory
             raise PermissionError(f"Directory not writable: {resolved_dir}")  # Raise on non-writable directory
@@ -1959,12 +1997,21 @@ def save_rfe_results(csv_path, run_results):
         _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
         with output_lock(Path(run_csv_path)):
             cleanup_staged(run_csv_path)
+            if RFE_SELECTION is not None:
+                selection_training.check_report(run_csv_path, RFE_SELECTION)
             df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)
             if RFE_RECOVERY_RUN_TAG is not None:
                 df_out = df_out[df_out["timestamp"].astype(str) != RFE_RECOVERY_RUN_TAG]
                 df_out = pd.concat([df_out, df_new], ignore_index=True) if not df_out.empty else df_new.copy()
             try:
-                generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)
+                with (
+                    selection_evidence.publication(Path(run_csv_path), RFE_SELECTION)
+                    if RFE_SELECTION is not None
+                    else nullcontext()
+                ):
+                    generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)
+                    if RFE_SELECTION is not None:
+                        selection_evidence.publish(Path(run_csv_path), RFE_SELECTION)
                 print(
                     f"{BackgroundColors.GREEN}Run results saved to"
                     f" {BackgroundColors.CYAN}{run_csv_path}{Style.RESET_ALL}"
@@ -2041,6 +2088,7 @@ def load_exported_artifacts(csv_path):
             resolved_dir_local = os.path.abspath(
                 os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
             )
+        resolved_dir_local = str(_rfe_output_root(resolved_dir_local, csv_path))
         models_dir = os.path.join(resolved_dir_local, "Models")
 
         base_name = safe_filename(Path(csv_path).stem)  # Safe base name
@@ -2055,9 +2103,20 @@ def load_exported_artifacts(csv_path):
         latest_model = max(candidates, key=os.path.getmtime)  # Select most recent model file
         scaler_path = latest_model.replace("-model.joblib", "-scaler.joblib")  # Infer scaler path
         features_path = latest_model.replace("-model.joblib", "-features.json")  # Infer features path
+        if RFE_SELECTION is not None:
+            params_path = latest_model.replace("-model.joblib", "-params.json")
+            for artifact in (latest_model, scaler_path, features_path, params_path):
+                selection_evidence.recover_publication(Path(artifact), RFE_SELECTION)
+            if not Path(latest_model).is_file():
+                return None
         if not verify_filepath_exists(scaler_path) or not verify_filepath_exists(features_path):
             return None  # Incomplete artifact set
 
+        if RFE_SELECTION is not None:
+            params_path = latest_model.replace("-model.joblib", "-params.json")
+            for artifact in (latest_model, scaler_path, features_path, params_path):
+                if not selection_evidence.matches(Path(artifact), RFE_SELECTION):
+                    raise ValueError("RFE model does not match this training split and predictor order")
         try:
             model = load(latest_model)  # Load model with joblib
             scaler = load(scaler_path)  # Load scaler with joblib
@@ -2091,7 +2150,9 @@ def evaluate_exported_model(model, scaler, X_numeric, feature_columns, top_featu
         test_start = time.perf_counter()  # Start perf_counter immediately before prediction (testing window)
         X_scaled = scaler.transform(X_numeric.values)  # Scale full numeric data with provided scaler
         sel_indices = [i for i, f in enumerate(feature_columns) if f in top_features]  # Indices for chosen features
-        X_eval = X_scaled[:, sel_indices] if sel_indices else X_scaled  # Selected eval array
+        if not sel_indices or [feature_columns[i] for i in sel_indices] != list(top_features):
+            raise ValueError("RFE selected features differ from the evaluation schema")
+        X_eval = X_scaled[:, sel_indices]
         y_pred = model.predict(X_eval)  # Model predictions on full dataset
 
         acc = accuracy_score(y_array, y_pred)  # Compute accuracy
@@ -2099,7 +2160,10 @@ def evaluate_exported_model(model, scaler, X_numeric, feature_columns, top_featu
         rec = recall_score(y_array, y_pred, average="weighted", zero_division=cast(Any, 0))  # Recall
         f1 = f1_score(y_array, y_pred, average="weighted", zero_division=cast(Any, 0))  # F1 score
 
-        if len(np.unique(y_array)) == 2:
+        if len(np.unique(y_array)) == 1:
+            # One side of a binary rate has no denominator in a rare-class holdout.
+            fpr = fnr = None
+        elif len(np.unique(y_array)) == 2:
             cm = confusion_matrix(y_array, y_pred)
             if cm.shape == (2, 2):
                 tn, fp, fn, tp = cm.ravel()
@@ -2131,7 +2195,7 @@ def evaluate_exported_model(model, scaler, X_numeric, feature_columns, top_featu
 
         test_end = time.perf_counter()  # End perf_counter immediately after evaluation metrics computed
         testing_time_s = round(test_end - test_start, 6)  # Compute testing time rounded to 6 decimals
-        return float(acc), float(prec), float(rec), float(f1), float(fpr), float(fnr), float(testing_time_s)
+        return float(acc), float(prec), float(rec), float(f1), fpr, fnr, float(testing_time_s)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2170,6 +2234,8 @@ def get_final_model(csv_path, X_train, y_train, top_features, feature_columns):
             loaded = load_exported_artifacts(csv_path)
             if loaded is not None:
                 final_model, scaler_full, loaded_features, loaded_params = loaded
+                if RFE_SELECTION is not None and list(top_features) != loaded_features:
+                    raise ValueError("RFE model selection differs from current training-only features")
                 top_features = loaded_features
                 loaded_hyperparams = loaded_params
                 if RFE_RECOVERY_IDENTITY is not None:
@@ -2269,8 +2335,8 @@ def build_run_results(
                     "test_precision": test_metrics[1] if test_metrics[1] is not None else 0.0,
                     "test_recall": test_metrics[2] if test_metrics[2] is not None else 0.0,
                     "test_f1_score": test_metrics[3] if test_metrics[3] is not None else 0.0,
-                    "test_fpr": test_metrics[4] if test_metrics[4] is not None else 0.0,
-                    "test_fnr": test_metrics[5] if test_metrics[5] is not None else 0.0,
+                    "test_fpr": test_metrics[4],
+                    "test_fnr": test_metrics[5],
                     "testing_time_s": round(float(test_metrics[6]), 6),
                 }
             )
@@ -2350,137 +2416,48 @@ def build_results_with_hyperparams(
 
 def run_rfe_fallback(
     csv_path,
-    X_numeric,
-    y_array,
-    feature_columns,
+    X_train,
+    X_test,
+    y_train,
+    y_test,
     hyperparameters,
     n_features_to_select=None,
     step=1,
     estimator_name="random_forest",
     random_state=42,
 ):
-    """
-    Handles RFE for datasets with insufficient samples for stratified CV (fallback to single train/test split).
-
-    :param csv_path: Path to the CSV dataset file
-    :param X_numeric: Numeric features DataFrame
-    :param y_array: Target array
-    :param feature_columns: Feature column names
-    :param hyperparameters: Hyperparameters dict
-    :return: None
-    """
-
-    try:
-        print(
-            f"{BackgroundColors.YELLOW}Not enough samples per class for stratified CV; falling back to single"
-            f" train/test split.{Style.RESET_ALL}"
-        )
-        send_telegram_message(
-            TELEGRAM_BOT, f"RFE: Falling back to single train/test split for dataset {Path(csv_path).stem}"
-        )
-
-        X_train, X_test, y_train, y_test = train_test_split(
-            X_numeric.values, y_array, test_size=0.2, random_state=int(random_state), stratify=None
-        )  # Perform a single non-stratified train/test split
-        X_train = np.asarray(X_train)  # Normalize split training data to ndarray for shape-safe RFE selection
-        X_test = np.asarray(X_test)  # Normalize split testing data to ndarray for downstream metrics
-        selector, model, feature_extraction_time_s = run_rfe_selector(
-            X_train,
-            y_train,
-            n_select=n_features_to_select or X_train.shape[1],
-            step=step,
-            estimator_name=estimator_name,
-            random_state=random_state,
-        )  # Run RFE on the single split and get feature extraction time
-        metrics_tuple = compute_rfe_metrics(
-            selector, X_train, X_test, y_train, y_test, random_state=random_state, estimator_name=estimator_name
-        )  # Compute metrics on split (returns training and testing times)
-        top_features, rfe_ranking = extract_top_features(
-            selector, feature_columns
-        )  # Extract selected features and rankings
-        sorted_rfe_ranking = sorted(rfe_ranking.items(), key=lambda x: x[1])  # Sort features by ranking (ascending)
-
-        if is_verbose():
-            print_metrics(metrics_tuple)
-            print_top_features(top_features, rfe_ranking)
-
-        final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(
-            csv_path, X_numeric, y_array, top_features, feature_columns
-        )  # Get final model/scaler
-        eval_metrics = evaluate_exported_model(
-            final_model, scaler_full, X_numeric, feature_columns, top_features, y_array
-        )  # Evaluate on full dataset
-
-        run_results = build_results_with_hyperparams(
-            final_model,
-            csv_path,
-            loaded_hyperparams,
-            hyperparameters,
-            "single_train_test_split",
-            test_metrics=eval_metrics,
-            training_time=metrics_tuple[6],
-            top_features=top_features,
-            rfe_ranking=sorted_rfe_ranking,
-            feature_extraction_time=feature_extraction_time_s,
-        )  # Build results dict
-
-        save_rfe_results(csv_path, run_results)  # Save fallback run results
-        print_run_summary(run_results)  # Concise terminal summary
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
-
-
-def split_and_scale_for_cv(
-    X_numeric: pd.DataFrame, y_array: np.ndarray, random_state: int
-) -> Tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
-    """
-    Split the dataset into train/test sets and scale the training features for cross-validation.
-
-    :param X_numeric: Numeric features DataFrame.
-    :param y_array: Target label array.
-    :param random_state: Random seed for reproducibility.
-    :return: Tuple of (X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled,
-        scaling_time_s).
-    """
-
-    try:
-        stratify_param = y_array if len(np.unique(y_array)) > 1 else None  # Avoid stratify for constant labels
-        X_train_df, X_test_df, y_train_array, y_test_array = train_test_split(
-            X_numeric, y_array, test_size=0.2, random_state=int(random_state), stratify=stratify_param
-        )  # Split dataset into train/test portions
-
-        scaler_for_run = StandardScaler()  # Create scaler for the run
-        scale_start = (
-            time.perf_counter()
-        )  # Start perf_counter immediately before scaling (feature extraction window begins)
-        X_train_df = cast(pd.DataFrame, X_train_df)  # Narrow train split to DataFrame after sklearn split
-        X_test_df = cast(pd.DataFrame, X_test_df)  # Narrow test split to DataFrame after sklearn split
-        y_train_array = np.asarray(y_train_array)  # Normalize train labels to ndarray for the annotated return contract
-        y_test_array = np.asarray(y_test_array)  # Normalize test labels to ndarray for the annotated return contract
-        X_train_scaled = np.asarray(
-            scaler_for_run.fit_transform(X_train_df.values)
-        )  # Fit scaler and transform training data (scaling)
-        X_test_scaled = np.asarray(
-            scaler_for_run.transform(X_test_df.values)
-        )  # Transform test data using fitted scaler
-        scale_end = time.perf_counter()  # End perf_counter immediately after scaling (feature extraction window part)
-        scaling_time_s = round(scale_end - scale_start, 6)  # Compute scaling time rounded to 6 decimals
-
-        return (
-            X_train_df,
-            X_test_df,
-            y_train_array,
-            y_test_array,
-            X_train_scaled,
-            X_test_scaled,
-            scaling_time_s,
-        )  # Return all split and scaled artifacts
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Select once on a frozen training partition when inner CV is infeasible."""
+    print("[RFE] Not enough training samples per class for CV. Using one frozen holdout.")
+    mask = selection_training.varying(X_train.to_numpy())
+    X_train, X_test = X_train.loc[:, mask], X_test.loc[:, mask]
+    scaled = StandardScaler().fit_transform(X_train.to_numpy())
+    selector, _, feature_time = run_rfe_selector(
+        scaled,
+        y_train,
+        n_select=n_features_to_select or scaled.shape[1],
+        step=step,
+        estimator_name=estimator_name,
+        random_state=random_state,
+    )
+    features, ranking = extract_top_features(selector, X_train.columns)
+    started = time.perf_counter()
+    model, scaler, features, params = get_final_model(csv_path, X_train, y_train, features, X_train.columns)
+    training_time = time.perf_counter() - started
+    metrics = evaluate_exported_model(model, scaler, X_test, X_train.columns, features, y_test)
+    results = build_results_with_hyperparams(
+        model,
+        csv_path,
+        params,
+        hyperparameters,
+        "single_train_test_split",
+        test_metrics=metrics,
+        training_time=training_time,
+        top_features=features,
+        rfe_ranking=sorted(ranking.items(), key=lambda x: x[1]),
+        feature_extraction_time=feature_time,
+    )
+    save_rfe_results(csv_path, results)
+    print_run_summary(results)
 
 
 def resolve_cv_n_splits(y_train_array: np.ndarray, n_folds: int) -> int:
@@ -2513,7 +2490,7 @@ def resolve_cv_n_splits(y_train_array: np.ndarray, n_folds: int) -> int:
 
 
 def run_cv_fold_loop(
-    X_train_scaled: np.ndarray,
+    X_train_raw: np.ndarray,
     y_train_array: np.ndarray,
     n_splits: int,
     n_features_to_select: Optional[int],
@@ -2526,7 +2503,7 @@ def run_cv_fold_loop(
     """
     Execute the stratified K-fold cross-validation loop and collect per-fold metrics, rankings, and timing.
 
-    :param X_train_scaled: Scaled training feature array.
+    :param X_train_raw: Untransformed training feature array.
     :param y_train_array: Training target array.
     :param n_splits: Number of CV folds to execute.
     :param n_features_to_select: Number of features to select via RFE (or None for all).
@@ -2553,14 +2530,14 @@ def run_cv_fold_loop(
 
         cv_started = time.monotonic()
         for fold_idx, (train_idx, test_idx) in enumerate(
-            skf.split(X_train_scaled, y_train_array), start=1
+            skf.split(X_train_raw, y_train_array), start=1
         ):  # Iterate over each fold
             runtime_progress.emit_progress_record(
                 f"[RFE][CV] {Path(csv_path).stem} | Fold {fold_idx}/{n_splits} | Status: Started"
             )
 
             recovered = (
-                _rfe_load_fold(fold_idx, n_splits, X_train_scaled.shape[1])
+                _rfe_load_fold(fold_idx, n_splits, X_train_raw.shape[1])
                 if RFE_RECOVERY_IDENTITY is not None and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
                 else None
             )
@@ -2576,8 +2553,9 @@ def run_cv_fold_loop(
                 )
                 continue
 
-            X_train_fold = X_train_scaled[train_idx]  # Slice training data for this fold
-            X_test_fold = X_train_scaled[test_idx]  # Slice testing data for this fold
+            fit_rows = X_train_raw[train_idx]
+            mask = selection_training.varying(fit_rows)
+            X_train_fold, X_test_fold = selection_training.scaled(fit_rows, X_train_raw[test_idx], mask)
             y_train_fold = y_train_array[train_idx]  # Slice training labels for this fold
             y_test_fold = y_train_array[test_idx]  # Slice testing labels for this fold
 
@@ -2599,13 +2577,16 @@ def run_cv_fold_loop(
                 random_state=random_state,
                 estimator_name=estimator_name,
             )  # Compute metrics for this fold (returns training and testing times)
+            # Restore the original coordinate system so fold results remain comparable.
+            ranking = np.full(len(mask), len(mask) + 1, dtype=int)
+            support = np.zeros(len(mask), dtype=int)
+            ranking[mask] = selector.ranking_
+            support[mask] = selector.support_
             if RFE_RECOVERY_IDENTITY is not None:
-                _rfe_save_fold(
-                    csv_path, fold_idx, n_splits, metrics_tuple, selector.ranking_, selector.support_, feat_time
-                )
+                _rfe_save_fold(csv_path, fold_idx, n_splits, metrics_tuple, ranking, support, feat_time)
             fold_metrics.append(metrics_tuple)  # Append per-fold metrics tuple
-            fold_rankings.append(selector.ranking_)  # Append per-fold ranking array
-            fold_supports.append(selector.support_.astype(int))  # Append per-fold support mask as integers
+            fold_rankings.append(ranking)  # Append per-fold ranking array
+            fold_supports.append(support)  # Append per-fold support mask as integers
             total_elapsed += metrics_tuple[6]  # Accumulate training time from this fold
             total_feature_extraction += float(feat_time)  # Accumulate selector fit time into total feature extraction
             progress = runtime_progress.format_count_progress(
@@ -2674,9 +2655,10 @@ def aggregate_cv_fold_results(
 
 def run_rfe_cv(
     csv_path,
-    X_numeric,
-    y_array,
-    feature_columns,
+    X_train_df,
+    X_test_df,
+    y_train_array,
+    y_test_array,
     hyperparameters,
     n_features_to_select=None,
     step=1,
@@ -2687,9 +2669,10 @@ def run_rfe_cv(
     Handles RFE with stratified cross-validation.
 
     :param csv_path: Path to the CSV dataset file.
-    :param X_numeric: Numeric features DataFrame.
-    :param y_array: Target array.
-    :param feature_columns: Feature column names.
+    :param X_train_df: Frozen training predictors before any fold transform.
+    :param X_test_df: Untouched outer test predictors.
+    :param y_train_array: Training labels.
+    :param y_test_array: Outer test labels.
     :param hyperparameters: Hyperparameters dict.
     :param n_features_to_select: Number of features to select via RFE (or None for all).
     :param step: Number of features to remove at each RFE step.
@@ -2703,15 +2686,14 @@ def run_rfe_cv(
             f"{BackgroundColors.GREEN}Starting RFE with Stratified K-Fold Cross-Validation...{Style.RESET_ALL}"
         )
 
-        X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s = (
-            split_and_scale_for_cv(X_numeric, y_array, random_state)
-        )  # Split dataset and scale training features
-
+        feature_columns = X_train_df.columns
+        X_train_raw = X_train_df.to_numpy()
+        scaling_time_s = 0.0
         resolved_n = int(CONFIG.get("rfe", {}).get("cross_validation", {}).get("n_folds", 10))
         n_splits = resolve_cv_n_splits(y_train_array, resolved_n)  # Compute effective number of CV splits
 
         fold_metrics, fold_rankings, fold_supports, total_elapsed, total_feature_extraction = run_cv_fold_loop(
-            X_train_scaled,
+            X_train_raw,
             y_train_array,
             n_splits,
             n_features_to_select,
@@ -2726,6 +2708,12 @@ def run_rfe_cv(
             fold_metrics, fold_rankings, fold_supports, feature_columns, n_splits
         )  # Aggregate per-fold metrics, rankings, and support masks into final results
 
+        eligible = feature_columns[selection_training.varying(X_train_raw)]
+        if not top_features:
+            # No strict majority. Break ties deterministically by mean training-fold rank.
+            count = n_features_to_select or len(eligible)
+            best = [name for name, _ in sorted_rfe_ranking if name in eligible][:count]
+            top_features = [name for name in eligible if name in best]
         final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(
             csv_path, X_train_df, y_train_array, top_features, feature_columns
         )
@@ -2879,7 +2867,7 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
     :return: None.
     """
 
-    global RFE_RECOVERY_IDENTITY, RFE_RECOVERY_DIR, RFE_RECOVERY_SOURCE
+    global RFE_SELECTION, RFE_RECOVERY_IDENTITY, RFE_RECOVERY_DIR, RFE_RECOVERY_SOURCE
     global RFE_RECOVERY_SOURCE_SHA, RFE_RECOVERY_SOURCE_STAT, RFE_RECOVERY_RUN_TAG
     try:
         verbose_output(
@@ -2897,94 +2885,85 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
         )  # Extract config parameters and apply CLI overrides
 
         supervised = os.environ.get(SUPERVISED_ENV) == "1"
-        source = Path(csv_path).resolve() if supervised else None
-        before_stat = source.stat() if source is not None else None
-        source_digest = file_sha256(source) if source is not None else None
+        source = Path(csv_path).resolve()
+        before_stat = source.stat()
+        source_digest = file_sha256(source)
 
         df = load_dataset(csv_path)  # Load dataset
 
         if df is None:  # If loading failed
             return  # Exit the function
 
-        cleaned_df = preprocess_dataframe(df)  # Preprocess the DataFrame
+        cleaned_df = selection_training.clean_frame(df, CONFIG, preprocess_dataframe)  # Preprocess the DataFrame
         if cleaned_df is None or cleaned_df.empty:  # Verify preprocessing produced usable data
             return  # Exit the function
-        if source is not None:
-            assert before_stat is not None and source_digest is not None
-            after_stat = source.stat()
-            if (
-                Path(csv_path).resolve() != source
-                or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
-                != (after_stat.st_size, after_stat.st_mtime_ns, after_stat.st_ctime_ns)
-                or file_sha256(source) != source_digest
-            ):
-                raise RuntimeError("RFE input changed while loading dataset")
-            RFE_RECOVERY_SOURCE = str(source)
-            RFE_RECOVERY_SOURCE_SHA = source_digest
-            RFE_RECOVERY_SOURCE_STAT = (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+        after_stat = source.stat()
+        if (
+            Path(csv_path).resolve() != source
+            or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+            != (after_stat.st_size, after_stat.st_mtime_ns, after_stat.st_ctime_ns)
+            or file_sha256(source) != source_digest
+        ):
+            raise RuntimeError("RFE input changed while loading dataset")
+        RFE_RECOVERY_SOURCE = str(source)
+        RFE_RECOVERY_SOURCE_SHA = source_digest
+        RFE_RECOVERY_SOURCE_STAT = (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+        X_train, X_test, y_train, y_test, RFE_SELECTION = selection_training.freeze(
+            cleaned_df,
+            source,
+            "rfe",
+            int(default_random_state),
+            0.2,
+            source_digest,
+            allow_rare=True,
+        )
+        RFE_SELECTION["selector_settings"] = stable_digest(
+            {
+                "n_features_to_select": default_n_select,
+                "step": default_step,
+                "estimator": default_estimator,
+                "n_folds": int(CONFIG["rfe"].get("cross_validation", {}).get("n_folds", 10)),
+                "model_seed": CONFIG["rfe"].get("model", {}).get("random_state", 42),
+            }
+        )
+        results_dir, report = resolve_results_export_path(csv_path)
+        selection_training.check_report(report, RFE_SELECTION)
+        if supervised:
             RFE_RECOVERY_IDENTITY = _rfe_recovery_identity(
-                source, source_digest, default_n_select, default_step, default_estimator, default_random_state
+                source,
+                source_digest,
+                default_n_select,
+                default_step,
+                default_estimator,
+                default_random_state,
+                selection=RFE_SELECTION,
             )
-            results_dir, _ = resolve_results_export_path(csv_path)
             RFE_RECOVERY_DIR = os.path.join(results_dir, ".oom_recovery", RFE_RECOVERY_IDENTITY)
             if os.environ.get("DDOS_DETECTOR_BOOT_RUN_ID"):
                 RFE_RECOVERY_RUN_TAG = f"boot-{RFE_RECOVERY_IDENTITY[:20]}"
             else:
                 start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
                 RFE_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{RFE_RECOVERY_IDENTITY[:16]}"
-        else:
-            RFE_RECOVERY_IDENTITY = None
-            RFE_RECOVERY_DIR = None
-            RFE_RECOVERY_SOURCE = None
-            RFE_RECOVERY_SOURCE_SHA = None
-            RFE_RECOVERY_SOURCE_STAT = None
-            RFE_RECOVERY_RUN_TAG = None
-
-        X = cleaned_df.iloc[:, :-1]  # Features are all columns except the last
-        y = cleaned_df.iloc[:, -1]  # Target is the last column
-
-        if X is None or y is None:  # If feature or target extraction failed
-            return  # Exit the function
-
-        X_numeric = extract_numeric_features(X)  # Extract numeric features, applying coercion if needed
-        if X_numeric is None:  # Verify if numeric feature extraction failed
-            return  # Exit the function
-
-        feature_columns = X_numeric.columns  # Get the feature column names
-
-        y_array = np.array(y)  # Convert target to numpy array
-        unique, counts = np.unique(y_array, return_counts=True)  # Get unique classes and their counts
-        min_class_count = counts.min() if counts.size > 0 else 0  # Minimum samples in any class
-
-        if min_class_count < 2:  # If any class has fewer than 2 samples
-            run_rfe_fallback(
-                csv_path,
-                X_numeric,
-                y_array,
-                feature_columns,
-                hyperparameters,
-                n_features_to_select=default_n_select,
-                step=default_step,
-                estimator_name=default_estimator,
-                random_state=default_random_state,
-            )  # Run fallback RFE
-        else:  # If sufficient samples for stratified CV
-            run_rfe_cv(
-                csv_path,
-                X_numeric,
-                y_array,
-                feature_columns,
-                hyperparameters,
-                n_features_to_select=default_n_select,
-                step=default_step,
-                estimator_name=default_estimator,
-                random_state=default_random_state,
-            )  # Run RFE with CV
+        _, counts = np.unique(y_train, return_counts=True)
+        evaluate = run_rfe_fallback if counts.min() < 2 else run_rfe_cv
+        evaluate(
+            csv_path,
+            X_train,
+            X_test,
+            y_train,
+            y_test,
+            hyperparameters,
+            n_features_to_select=default_n_select,
+            step=default_step,
+            estimator_name=default_estimator,
+            random_state=default_random_state,
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
     finally:
+        RFE_SELECTION = None
         RFE_RECOVERY_IDENTITY = None
         RFE_RECOVERY_DIR = None
         RFE_RECOVERY_SOURCE = None

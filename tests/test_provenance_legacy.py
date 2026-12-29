@@ -177,46 +177,31 @@ def test_ga_legacy_split_lookup(ga_split, tmp_path, explicit_null, kind):
     }
     receipt = tmp_path / "recovery.json"
     receipt.write_text(json.dumps(manifest))
-    destination = tmp_path / f"data_cache_test0.2_{_GA_SPLITS['current'][explicit_null]}.pkl"
+    from utils.ga_execution import verify_snapshot_file
+
+    # The frozen historical fixture still resolves to its exact pre-change filename.
+    old_dataset = recovery_configs(ga.CONFIG)[1]["dataset"]
+    old_id = ga.identity(ga.file_digest(source), old_dataset, 0.2, software)
+    assert split.name == f"data_cache_test0.2_{old_id}.pkl"
+    if kind == "hybrid":
+        assert verify_snapshot_file(tmp_path, f"preprocessed/{split.name}", manifest) == split
+    if kind in ("hybrid", "v2"):
+        ga.CONFIG["genetic_algorithm"]["multiprocessing"][f"migrate_{kind}_from"] = str(tmp_path)
     rng = random.getstate(), pickle.dumps(np.random.get_state())
     with (
-        patch.object(ga, "ga_recovery_source", return_value=(tmp_path, software, kind)) as migration,
         patch.object(ga, "cache_preprocessed_data") as publish,
-        patch.object(provenance, "enabled", return_value=True),
-        patch.object(provenance, "record_digest") as observe,
+        patch.object(ga.pickle, "load", side_effect=AssertionError("legacy scientific data read")),
         patch.object(provenance, "record_cache_hit") as hit,
-        patch.object(ga, "train_test_split", side_effect=AssertionError("recomputed")),
     ):
-        restored = ga.split_dataset(None, str(source))
-        hit.assert_called_once()
-        observe.assert_called_once_with("input", ga.file_digest(source), size=source.stat().st_size)
-        assert ga.ga_sweep_identity(restored[:5], source, software) == prepared
+        # A two-row fixture has no valid new stratified holdout. It must not silently
+        # recover old pre-scaled data to bypass the new population check.
+        with pytest.raises(ValueError, match="legacy GA|stratified training"):
+            ga.split_dataset(pd.read_csv(source), str(source))
         assert rng == (random.getstate(), pickle.dumps(np.random.get_state()))
         assert ga.file_digest(split) == manifest["files"][f"preprocessed/{split.name}"]
-        if kind:
-            publish.assert_called_once()
-            assert publish.call_args.args[1] == str(destination)
-        else:
-            migration.assert_not_called()
-            publish.assert_not_called()
-            destination.write_bytes(pickle.dumps((*result[:5], 123.0)))
-            assert ga.split_dataset(None, str(source))[-1] == 123.0
-        if kind == "hybrid":
-            publish.reset_mock()
-            hit.reset_mock()
-            receipt.write_text(json.dumps(dict(manifest, fitness_id="wrong")))
-            with pytest.raises(RuntimeError, match="prepared arrays"):
-                ga.split_dataset(None, str(source))
-            receipt.write_text(json.dumps(manifest))
-            ga.CONFIG["dataset"]["target_column"] = "real_target"
-            with pytest.raises(RuntimeError, match="lacks the requested"):
-                ga.split_dataset(None, str(source))
-            if explicit_null:
-                ga.CONFIG["dataset"]["target_column"] = None
-            else:
-                del ga.CONFIG["dataset"]["target_column"]
-            split.write_bytes(b"corrupted")
-            with pytest.raises(RuntimeError, match="checksum"):
-                ga.split_dataset(None, str(source))
-            publish.assert_not_called()
-            hit.assert_not_called()
+        publish.assert_not_called()
+        hit.assert_not_called()
+    if kind == "hybrid":
+        split.write_bytes(b"corrupted")
+        with pytest.raises(RuntimeError, match="checksum"):
+            verify_snapshot_file(tmp_path, f"preprocessed/{split.name}", manifest)

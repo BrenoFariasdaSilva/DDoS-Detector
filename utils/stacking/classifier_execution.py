@@ -379,6 +379,14 @@ def fit_classifier_with_progress(
         eta_pending_run_experiments_label=eta_pending_run_experiments_label,
     )  # Use contextual heartbeat reporting for estimators without safe public training units.
     with progress:  # Ensure the heartbeat stops after success, failure, or interruption.
+        if classifier_name == "StackingClassifier":
+            from utils.stacking.selection_validation import check_ensemble_projection
+
+            check_ensemble_projection(feature_set, config or {})
+        if classifier_name == "StackingClassifier" and feature_set == "PCA Components":
+            from utils.stacking.fold_preprocessing import fit_projected_ensemble
+
+            return fit_projected_ensemble(model, X_train, y_train, options)
         return model.fit(X_train, y_train, **options)  # Preserve the estimator's original single blocking fit call.
 
 
@@ -1641,6 +1649,9 @@ def run_stacking_evaluation_for_feature_set(
         result dict
     """
 
+    from utils.stacking.selection_validation import check_ensemble_projection
+
+    check_ensemble_projection(name, _runtime.CONFIG if config is None else config)
     reservation = None
     experiment = ExitStack()
     stacking_ram_stats: EvaluationState | None = None

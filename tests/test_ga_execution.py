@@ -64,6 +64,7 @@ def real_cv_mask(mask, source=None, jobs=1, candidate=False):
         'safe_cv_predict',
         'run_cv_fold_loop',
         'evaluate_feature_mask_holdout',
+        '_ga_validation_method',
         'evaluate_feature_mask',
     }
     tree = ast.parse(source.read_text(encoding='utf-8'))

@@ -145,7 +145,11 @@ def test_extratrees_reuses_real_completed_csv_after_late_oom(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert fits.read_text() == '0\n'
-    assert (tmp_path / 'results' / 'ranked.csv').is_file()
+    from utils.selection_evidence import training_directory, read
+
+    report = training_directory(tmp_path / "results", dataset) / "ranked.csv"
+    assert report.is_file() and read(report)["method"] == "extra_trees"
+    assert not (tmp_path / "results" / "ranked.csv").exists()
     assert '[OOM RECOVERY] Reusing completed Extra Trees result' in result.stdout
     log = (tmp_path / 'logs' / 'extratrees.log').read_text()
     assert 'synthetic failure after completed export' in log
@@ -159,20 +163,18 @@ def test_extratrees_rejects_changed_source_before_completion(tmp_path):
     import extratrees
 
     source = tmp_path / 'dataset.csv'
-    source.write_text('feature,Label\n1,0\n2,1\n')
-    config = {'execution': {'combined_files': False}, 'extra_trees': {'export': {'results_dir': 'results'}}}
-    _, result_path = extratrees.resolve_output_paths(config, str(source))
+    source.write_text("feature,Label\n" + "".join(f"{i},{i % 2}\n" for i in range(40)))
+    config = {"execution": {"combined_files": False}, "extra_trees": {"export": {"results_dir": "results"}}}
+    _, result_path = extratrees.resolve_training_paths(config, str(source))
     with (
-        patch.dict(os.environ, {extratrees.SUPERVISED_ENV: '1'}),
-        patch.object(extratrees, 'load_dataset', return_value=pd.DataFrame()),
-        patch.object(extratrees, 'prepare_training_data', return_value=(None, None, None, None, [], {})),
+        patch.dict(os.environ, {extratrees.SUPERVISED_ENV: "1"}),
         patch.object(extratrees, 'evaluate_cross_validation_metrics', return_value=({}, 'disabled')),
         patch.object(extratrees, 'fit_extra_trees_rankings', return_value=(pd.DataFrame(), 0, {}, None)),
         patch.object(extratrees, 'evaluate_selector_metrics', return_value=({}, 0)),
         patch.object(
             extratrees,
             'build_results_dataframe',
-            side_effect=lambda *args: source.write_text('changed') or pd.DataFrame(),
+            side_effect=lambda *args: (source.write_text('changed'), pd.DataFrame())[1],
         ),
     ):
         with pytest.raises(RuntimeError, match='source data changed'):

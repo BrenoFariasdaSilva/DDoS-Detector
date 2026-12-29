@@ -22,6 +22,7 @@ import sys
 from typing import Any
 
 from utils.descriptor_inputs import configured_paths, input_rules, iter_csv_files
+from utils.selection_evidence import receipt, training_directory
 
 SCHEMA_VERSION = 1
 TELEGRAM_PROVIDER_ENV = 'DDOS_TELEGRAM_ENV_FILE'
@@ -405,7 +406,8 @@ def _layout(
         parents = {_path(item['train'], cwd).parent for item in datasets.values()}
         return roots, [parent / 'Results' for parent in parents] + [cwd / 'Results'], []
     if name in {'pca', 'rfe', 'extra_trees'}:
-        selected = override or section.get('execution', {}).get('dataset_path')
+        fallback = execution.get('dataset_path') if name == 'extra_trees' else None
+        selected = override or section.get('execution', {}).get('dataset_path', fallback)
         sources = [selected] if selected else []
     elif name == 'genetic_algorithm':
         sources = [override or paths.get('csv_path') or _ga_default_input(script)]
@@ -500,7 +502,7 @@ def _selected_stacking_inputs(
         for parent in parents:
             for key, relative in selectors.items():
                 path = _path(configured.get(key, parent / 'Feature_Analysis' / relative), cwd)
-                inputs.update((path, path.with_suffix(path.suffix + '.hpo-provenance.json')))
+                inputs.update((path, receipt(path), path.with_suffix(path.suffix + '.hpo-provenance.json')))
     if _enabled(
         options, '--enable-augmentation', '--disable-augmentation', methods.get('augmentation', True)
     ) and _enabled(
@@ -522,6 +524,27 @@ def _selected_stacking_inputs(
                 sample = source.parent / folder / f'{source.stem}{suffix}{extension}'
                 inputs.update((sample, sample.with_suffix('.provenance.json')))
     return inputs
+
+
+def _selector_locations(parent: Path, key: str, relative: str, config: dict) -> set[Path]:
+    """Return producer bases and filenames before adding source-specific subdirectories."""
+    local = parent / 'Feature_Analysis' / relative
+    section = 'genetic_algorithm' if key == 'ga' else key
+    export = config.get(section, {}).get('export', {})
+    filename = export.get('results_filename', 'RFE_Results.csv' if key == 'rfe' else local.name)
+    if not filename or Path(filename).name != filename or filename == '..':
+        raise ContextError('selector results_filename must be a filename')
+    locations = {_path(export.get('results_dir', local.parent), parent) / filename}
+    if key == 'extra_trees':
+        # Mirror the partition and canonical ancestors in extra_trees_resolution._locations.
+        locations.add(local)
+        for ancestor in parent.parents:
+            if ancestor.name == 'Datasets' or ancestor == ancestor.parent:
+                break
+            if 'Datasets' not in parent.parts and ancestor != parent.parent:
+                break
+            locations.add(ancestor / 'Feature_Analysis' / relative)
+    return locations
 
 
 def _selector_sources(
@@ -550,9 +573,16 @@ def _selector_sources(
     else:
         enabled = set(config.get(name, {}).get('feature_sets', ['full']))
     if _value(options, '--feature-sets') is not None:
-        enabled = set(str(_value(options, '--feature-sets')).split(','))
+        enabled = {item.strip().lower() for item in str(_value(options, '--feature-sets')).split(',')}
     parents = {root if root.is_dir() else root.parent for root in roots}
-    parents.update(Path(value).parent for value in manifest if '#symlink-target' not in value)
+    sources: dict[Path, set[Path]] = {}
+    for value in manifest:
+        if '#symlink-target' not in value:
+            source = Path(value)
+            parents.add(source.parent)
+            sources.setdefault(source.parent, set()).add(source)
+    selectors: set[Path] = set()
+    rankings: list[dict] = []
     candidates: set[Path] = set()
     if name == 'stacking':
         candidates.update(_selected_stacking_inputs(config, options, manifest, parents, relative, cwd))
@@ -562,10 +592,20 @@ def _selector_sources(
     for parent in parents:
         for key, value in relative.items():
             if name == 'hyperparameters_optimization':
-                candidates.add(_path(hpo_paths.get(key, parent / 'Feature_Analysis' / value), cwd))
+                selectors.add(_path(hpo_paths.get(key, parent / 'Feature_Analysis' / value), cwd))
             else:
-                for ancestor in [parent, *parent.parents]:
-                    candidates.add(ancestor / 'Feature_Analysis' / value)
+                selectors.update(ancestor / 'Feature_Analysis' / value for ancestor in [parent, *parent.parents])
+                locations = _selector_locations(parent, key, value, config)
+                if key == 'extra_trees':
+                    # Combined runs look under the partition name. A member ranking
+                    # may also be selected, even when the CLI named just one file.
+                    selectors.update(locations)
+                    selectors.update(training_directory(path.parent, parent) / path.name for path in locations)
+                    rankings.append(
+                        {'path': str(parent), 'kind': 'ranking-search', 'locations': sorted(map(str, locations))}
+                    )
+                for source in sources.get(parent, set()):
+                    selectors.update(training_directory(path.parent, source) / path.name for path in locations)
                 if 'Datasets' in parent.parts:
                     index = parent.parts.index('Datasets')
                     if index + 1 < len(parent.parts):
@@ -579,18 +619,21 @@ def _selector_sources(
                 / export.get('results_filename', filename)
             )
             candidates.update({_path(selected, parent), parent / 'Classifiers_Hyperparameters' / filename})
+    candidates.update(selectors)
+    candidates.update(receipt(path) for path in selectors)
     providers = {str(path): _sha256(path) if path.exists() else None for path in candidates}
+    suffixes = set(relative.values()) | {str(receipt(path)) for path in relative.values()}
     specifications = [
         {
             'path': str(root),
             'kind': 'selector-search',
-            'suffixes': sorted(relative.values()),
+            'suffixes': sorted(suffixes),
             'ignore_dirs': ['.git', '__pycache__'],
             'ignore_files': [],
         }
         for root in search_roots
     ]
-    return providers, specifications
+    return providers, specifications + rankings
 
 
 def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, str]:
@@ -610,6 +653,18 @@ def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, 
             candidates = [Path(name) for name in iter_csv_files(root, specification)]
         elif specification['kind'] == 'file':
             candidates = [root]
+        elif specification['kind'] == 'ranking-search':
+            # Rediscover sibling exports on replay, including files for inputs
+            # that did not yet exist at enrollment. Never walk model archives.
+            candidates = []
+            for member in root.glob('*.csv'):
+                if not member.is_file():
+                    continue
+                for location in map(Path, specification['locations']):
+                    ranked = training_directory(location.parent, member) / location.name
+                    for path in (ranked, receipt(ranked)):
+                        if path.exists():
+                            candidates.extend([path, member])
         else:
             candidates = []
             for directory, names, files in os.walk(root, followlinks=False):
@@ -637,7 +692,8 @@ def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, 
             resolved = candidate.resolve()
             if any(resolved.is_relative_to(path) for path in output_paths):
                 raise ContextError('an immutable input overlaps a mutable output claim')
-            result[str(resolved)] = _sha256(candidate)
+            if str(resolved) not in result:
+                result[str(resolved)] = _sha256(candidate)
             if candidate.is_symlink():
                 result[str(candidate.absolute()) + '#symlink-target'] = str(resolved)
     if not result:
@@ -831,6 +887,11 @@ def capture_context(
     auxiliary_providers, auxiliary_specifications = _selector_sources(
         script_name, config, roots, input_manifest, options, cwd
     )
+    claimed = set(map(Path, output_claims))
+    for provider in auxiliary_providers:
+        resolved = Path(provider).resolve()
+        if resolved in claimed or claimed.intersection(resolved.parents):
+            raise ContextError('an immutable selector or auxiliary input overlaps a mutable output claim')
     specifications.extend(auxiliary_specifications)
     if auxiliary_specifications:
         input_manifest = _input_manifest(specifications, output_claims)
@@ -953,6 +1014,8 @@ def validate_context(context: dict, repo: Path) -> None:
         if not isinstance(specification, dict) or not isinstance(specification.get('kind'), str):
             raise ContextError('malformed data discovery specification')
         kinds = {'file', 'directory', 'selector-search'}
+        if context['script_name'] == 'stacking':
+            kinds.add('ranking-search')
         if context['script_name'] == 'dataset_descriptor':
             kinds.update({'descriptor-absent', 'descriptor-input'})
         filters = (
@@ -960,6 +1023,8 @@ def validate_context(context: dict, repo: Path) -> None:
             if specification['kind'] == 'descriptor-input'
             else {'suffixes', 'ignore_dirs', 'ignore_files'}
         )
+        if specification['kind'] == 'ranking-search':
+            filters = {'locations'}
         if set(specification) != {'path', 'kind', *filters}:
             raise ContextError('malformed data discovery specification')
         if (
@@ -973,6 +1038,10 @@ def validate_context(context: dict, repo: Path) -> None:
                 not isinstance(item, str) for item in specification[field]
             ):
                 raise ContextError('malformed data discovery filter')
+        if specification['kind'] == 'ranking-search' and (
+            not specification['locations'] or not all(Path(item).is_absolute() for item in specification['locations'])
+        ):
+            raise ContextError('malformed ranking discovery locations')
     for value, expected in context['provider_manifest'].items():
         if (
             not isinstance(value, str)

@@ -247,6 +247,12 @@ def merge_configs(
             gb_settings.get("training_workers", "auto") if gb_train_workers is None else gb_train_workers
         )
 
+        from utils.provenance_options import resolve
+
+        policy = resolve(config, cli_args).policy
+        if policy == "strict" or "provenance" in config:
+            config.setdefault("provenance", {})["policy"] = policy
+
         classification_mode = config.get("execution", {}).get(
             "classification_mode", None
         )  # Read classification_mode from config if present

@@ -7,6 +7,7 @@ mutable process state, and tests retain their existing semantics.
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
+from utils.stacking.fold_preprocessing import fold_estimator, search_input, training_scope
 from typing import Any, Protocol
 
 
@@ -189,6 +190,9 @@ def automl_cross_validate_model(
 
         automl_random_state = config.get("automl", {}).get("random_state", 42)  # Get random state from config
 
+        from sklearn.base import clone
+
+        X_train = search_input(X_train)
         skf = _runtime.StratifiedKFold(
             n_splits=cv_folds, shuffle=True, random_state=automl_random_state
         )  # Create stratified k-fold
@@ -200,10 +204,12 @@ def automl_cross_validate_model(
             X_fold_val = X_train[val_idx]  # Get fold validation features
             y_fold_val = y_train[val_idx]  # Get fold validation target
 
-            model.fit(
-                X_fold_train, y_fold_train
-            )  # Fit model on fold training data using its internal n_jobs parallelism
-            y_pred = model.predict(X_fold_val)  # Predict on fold validation data
+            # The ensemble already owns one scaler per inner base-estimator fit.
+            candidate = clone(model)
+            if not isinstance(candidate, _runtime.StackingClassifier):
+                candidate = fold_estimator(candidate)
+            candidate.fit(X_fold_train, y_fold_train)
+            y_pred = candidate.predict(X_fold_val)  # Predict on fold validation data
             fold_f1 = _runtime.f1_score(
                 y_fold_val, y_pred, average="weighted", zero_division=_runtime.cast(_runtime.Any, 0)
             )  # Calculate fold F1
@@ -462,7 +468,7 @@ def automl_stacking_objective(
                 model_params = candidate_models[name]  # Get pre-optimized parameters
                 model = _runtime.create_model_from_params(name, model_params, config=config)  # Create model instance
                 safe_name = name.replace(" ", "_").replace("(", "").replace(")", "")  # Sanitize estimator name
-                estimators.append((safe_name, model))  # Add to estimators list
+                estimators.append((safe_name, fold_estimator(model)))  # Add to estimators list
 
             if meta_learner_name == "Logistic Regression":  # Logistic Regression meta-learner
                 meta_model = _runtime.classifier_catalog.module_for("Logistic Regression").create(
@@ -485,7 +491,7 @@ def automl_stacking_objective(
             )  # Create stacking classifier with sequential CV folds to prevent nested loky deadlock
 
             mean_f1 = _runtime.automl_cross_validate_model(
-                stacking, X_train, y_train, cv_folds, trial
+                stacking, X_train, y_train, cv_folds, trial, config=config
             )  # Cross-validate stacking
             return mean_f1  # Return mean F1 score
 
@@ -720,7 +726,7 @@ def build_automl_stacking_model(
             params = best_config["base_learner_params"].get(name, {})  # Get model parameters
             model = _runtime.create_model_from_params(name, params)  # Create model instance
             safe_name = name.replace(" ", "_").replace("(", "").replace(")", "")  # Sanitize estimator name
-            estimators.append((safe_name, model))  # Add to estimators list
+            estimators.append((safe_name, fold_estimator(model)))  # Add to estimators list
 
         meta_learner_name = best_config["meta_learner"]  # Get meta-learner name
 
@@ -1307,7 +1313,7 @@ def _artifact_directory(file, target, names, config, runtime):
     run = config.get("stacking", {}).get("experiment_run", 1)
     identity = runtime.json.dumps([str(file), run, target, names], default=str).encode()
     root = runtime.Path(runtime.get_stacking_output_dir(file, config))
-    directory = root / "AutoML" / ("Predictors-v2-" + sha256(identity).hexdigest()[:24])
+    directory = root / "AutoML" / ("Predictors-v3-fold-scaling-" + sha256(identity).hexdigest()[:24])
     directory.resolve().relative_to(root.resolve())
     return directory
 
@@ -1673,6 +1679,7 @@ def print_automl_pipeline_header(
         raise
 
 
+@training_scope()
 def run_automl_pipeline(
     file,
     df,

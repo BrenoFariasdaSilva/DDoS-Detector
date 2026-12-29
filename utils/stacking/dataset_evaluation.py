@@ -353,9 +353,9 @@ def iterate_feature_sets_sequentially(
                 f" {e}{_runtime.Style.RESET_ALL}"
             )  # Log PCA transformation failure.
             X_train_pca, X_test_pca, pca_transformer = None, None, None  # Suppress PCA mode after failure.
-        _runtime.cleanup_feature_source_arrays(
-            feature_source_arrays, config=config
-        )  # Release full matrices before persisting or evaluating the transformed arrays.
+        keep_source = feature_sets_config.get("_stacking_folds", False) and X_train_pca is not None
+        if not keep_source:
+            _runtime.cleanup_feature_source_arrays(feature_source_arrays, config=config)
         if (
             X_train_pca is not None and X_test_pca is not None
         ):  # Reuse the existing spill lifecycle for large dense PCA outputs.
@@ -384,8 +384,18 @@ def iterate_feature_sets_sequentially(
                         f" features.{_runtime.Style.RESET_ALL}"
                     )  # Mark the boundary between PCA transformation and classifier evaluation.
                     # Yield PCA matrices with synthetic names and fitted preprocessing.
-                    yield "PCA Components", X_train_pca, X_test_pca, None, pca_transformer
+                    if keep_source:
+                        from utils.stacking.fold_preprocessing import projection_scope
+
+                        with projection_scope(
+                            feature_source_arrays["X_train_scaled"], pca_transformer, pca_fit_row_count
+                        ):
+                            yield "PCA Components", X_train_pca, X_test_pca, None, pca_transformer
+                    else:
+                        yield "PCA Components", X_train_pca, X_test_pca, None, pca_transformer
                 finally:
+                    if keep_source:
+                        _runtime.cleanup_feature_source_arrays(feature_source_arrays, config=config)
                     _runtime.cleanup_feature_source_arrays(
                         pca_evaluation_arrays, config=config
                     )  # Close and remove PCA memmaps after this feature mode finishes.
@@ -932,7 +942,7 @@ def evaluate_on_dataset(
             rfe_selected_features,
             extra_trees_selected_features,
             file,
-            plan.feature_sets_config,
+            {**plan.feature_sets_config, "_stacking_folds": stacking_enabled},
             config,
             scaler=scaler,
             source_files=pca_source_files,
@@ -1196,7 +1206,7 @@ def process_single_file_evaluation(
             combined_file_for_features if file == "combined" else file
         )  # Determine which file to use for feature selection metadata
         inputs = combined_df.attrs.get("combined_inputs") if file == "combined" and combined_df is not None else None
-        with ranking_scope("combined_files" if file == "combined" else "separate_files", inputs):
+        with ranking_scope("combined_files" if file == "combined" else "separate_files", inputs) as imports:
             ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
                 _runtime.load_feature_selection_results(file_for_features, config=config)
             )  # Load feature selection results
@@ -1205,6 +1215,7 @@ def process_single_file_evaluation(
             file, combined_df, config=config
         )  # Load and preprocess the dataset
 
+        imports.validate(df_original_cleaned, config)
         if df_original_cleaned is None:  # If loading or preprocessing failed
             return  # Exit function early
 

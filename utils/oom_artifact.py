@@ -87,6 +87,12 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
         'dataset_descriptor.py',
         '3dd38283a00dfdfa02c1ba57ee09444db0df4fa7b36147ed2f0ff67856950fc4',
     ): '7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134',
+    # The baseline still binds labels, selected predictors and record paths.
+    # Explicit targets use isolated paths and corrected CV uses a distinct mode.
+    (
+        'main.py',
+        'e56b0e9e7a7bc795ebbf8504eba87abf5f3ee1aa782c737072178753db4efc3e',
+    ): 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
     (
         'main.py',
         '352b77cf690b451f25c18e2e04572dfc431b0d57fc895010322e4312fe106d9a',

@@ -22,7 +22,7 @@ from filelock import FileLock
 import numpy as np
 import pytest
 
-from utils import ga_execution
+from utils import ga_execution, selection_evidence
 from utils.ga_execution import (
     GA_SOURCE_NAMES,
     RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS,
@@ -230,12 +230,14 @@ def test_semantic_identity_and_verified_legacy_archive():
     originals = legacy_raw_v3_sources()
     assert semantic_sources(originals) == RAW_V3_SEMANTIC_DIGESTS
     current = tuple(Path(name).read_text(encoding="utf-8") for name in GA_SOURCE_NAMES)
-    assert semantic_sources(current) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    current_identity = semantic_sources(current)
+    assert current_identity != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert current_identity[2:] == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS[2:]
     changed_current = list(current)
     changed_current[0] = changed_current[0].replace("result /= len(trees)", "result /= (len(trees) + 1)")
     if changed_current[0] == current[0]:
         changed_current[0] = current[0].replace("configured == 0", "configured == 1", 1)
-    assert semantic_sources(changed_current) != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert semantic_sources(changed_current) != current_identity
     changed = list(originals)
     changed[2] = "# ordinary comment\n" + changed[2].replace("import json", "import json  # more commentary", 1)
     assert semantic_sources(changed) == RAW_V3_SEMANTIC_DIGESTS
@@ -439,7 +441,7 @@ def test_actual_legacy_software_and_sweep_identities(candidate, tmp_path):
         source = legacy_raw_v3_sources()
         old_software = ga.ga_identity_for_sources(source)
         migration, recognized, kind = ga.ga_recovery_source()
-        assert (migration, recognized, kind) == (Path("."), old_software, "raw-v3")
+        assert (migration, recognized, kind) == (None, None, None)
         csv_path = tmp_path / "dataset.csv"
         csv_path.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
         data = (np.array([[1.0], [2.0]]), np.array([[3.0]]), np.array([0, 1]), np.array([1]), ["feature"])
@@ -462,7 +464,10 @@ def test_actual_legacy_software_and_sweep_identities(candidate, tmp_path):
             )
         else:
             assert ga.ga_sweep_identity(data, csv_path, old_software)[0] == expected
-        current_fitness, current_run_base = ga.ga_sweep_identity(data, csv_path)
+        # Verify the low-level legacy migration within its own software generation.
+        legacy_target = ga.ga_identity_for_sources(RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS)
+        current_fitness, current_run_base = ga.ga_sweep_identity(data, csv_path, legacy_target)
+        assert current_fitness != ga.ga_sweep_identity(data, csv_path)[0]
         old_run_base = ga.identity(
             expected,
             ga.array_digest(data[1]),
@@ -581,8 +586,11 @@ def test_sweep_preserves_unrelated_identities_and_opens_only_matching_cache(
     csv_path = tmp_path / "dataset.csv"
     csv_path.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
     data = (np.array([[1.0], [2.0]]), np.array([[3.0]]), np.array([0, 1]), np.array([1]), ["feature"])
-    state = tmp_path / config["genetic_algorithm"]["progress"]["state_dir_name"]
-    state.mkdir()
+    state = (
+        selection_evidence.training_directory(tmp_path, csv_path)
+        / config["genetic_algorithm"]["progress"]["state_dir_name"]
+    )
+    state.mkdir(parents=True)
     mask = (1,)
     metrics = (0.9, 0.9, 0.9, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
     unrelated = state / "fitness-unrelated.sqlite3"
@@ -639,8 +647,8 @@ def test_sweep_preserves_unrelated_identities_and_opens_only_matching_cache(
 
 
 @pytest.mark.parametrize("candidate", [False, True])
-def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candidate):
-    """Keep real recovery discovery and migration wired into sweep startup."""
+def test_sweep_preserves_incompatible_verified_raw_cache(tmp_path, capsys, candidate):
+    """Keep old checkpoints available without migrating their scores into fold-local evaluation."""
     import genetic_algorithm as ga
 
     config = ga.get_default_config()
@@ -659,8 +667,8 @@ def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candi
         stack.enter_context(patch.object(ga, "log_sweep_start", return_value=1))
         stack.enter_context(patch.object(ga, "prepare_sweep_data", return_value=data))
         stack.enter_context(patch.object(ga, "send_exception_via_telegram"))
-        _, old_software, kind = ga.ga_recovery_source()
-        assert kind == "raw-v3"
+        assert ga.ga_recovery_source() == (None, None, None)
+        old_software = ga.ga_identity_for_sources(legacy_raw_v3_sources())
         old_fitness, _ = ga.ga_sweep_identity(data, csv_path, old_software)
         if candidate:
             old_fitness = ga.identity(old_fitness, "performance-candidate-v1")
@@ -675,8 +683,8 @@ def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candi
         def reached_evaluation(*args):
             assert ga.GA_FITNESS_ID == current_fitness
             assert ga.GA_STORE is not None
-            assert ga.GA_STORE.get((1,)) == metrics
-            assert (state / f"migration-{ga.GA_RUN_ID}.pkl").is_file()
+            assert ga.GA_STORE.get((1,)) is None
+            assert not (state / f"migration-{ga.GA_RUN_ID}.pkl").exists()
             raise RuntimeError("test sweep boundary")
 
         stack.enter_context(patch.object(ga, "create_sweep_results_and_pool", side_effect=reached_evaluation))
@@ -684,7 +692,7 @@ def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candi
             ga.run_population_sweep("dataset", str(csv_path), n_generations=2, min_pop=2, max_pop=2, runs=1)
         assert ga.GA_STORE is ga.GA_FITNESS_ID is ga.GA_RUN_ID is None
         output = capsys.readouterr().out
-        assert "Migrated 1 cached masks and 0 checkpoints from raw-v3" in output
+        assert "Migrated" not in output
         assert "Starting a fresh fitness cache" not in output
         assert old_path.read_bytes() == original
 
@@ -692,7 +700,8 @@ def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candi
 @pytest.mark.parametrize("index", [0, 2])
 def test_typing_compatibility_map_rejects_changed_computation(index):
     sources = [Path(name).read_text(encoding="utf-8") for name in GA_SOURCE_NAMES]
-    assert semantic_sources(sources) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    current_identity = semantic_sources(sources)
+    assert current_identity != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
     original = sources[index]
     sources[index] = (
         original.replace('parallel_backend)("threading")', 'parallel_backend)("loky")')
@@ -700,4 +709,4 @@ def test_typing_compatibility_map_rejects_changed_computation(index):
         else original.replace("parallel_backend)('threading')", "parallel_backend)('loky')")
     )
     assert sources[index] != original
-    assert semantic_sources(sources) != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert semantic_sources(sources) != current_identity

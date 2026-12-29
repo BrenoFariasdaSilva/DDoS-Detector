@@ -10,7 +10,9 @@ from collections.abc import Callable
 from utils.stacking.run_artifacts import read_artifact
 from typing import Any, Protocol
 
-from utils.stacking.extra_trees_resolution import resolve_ranking
+from utils.stacking.extra_trees_resolution import resolve_ranking, _scope
+from utils.selection_evidence import SelectionConflict, training_directory, receipt
+from utils.stacking.selection_validation import enabled, inspect_import, checked_names
 from utils.feature_payloads import decode_feature_payload
 
 
@@ -226,6 +228,19 @@ def find_feature_file(
 
         file_dir = _runtime.os.path.dirname(_runtime.os.path.abspath(file_path))  # Get the directory of the input file
 
+        local = _runtime.Path(file_dir) / "Feature_Analysis" / filename
+        section = {"RFE": "rfe", "Genetic_Algorithm": "genetic_algorithm", "PCA": "pca"}.get(local.parent.name)
+        export = config.get(section, {}).get("export", {}) if section else {}
+        directory = _runtime.Path(file_dir) / _runtime.Path(export.get("results_dir", local.parent)).expanduser()
+        name = export.get("results_filename", "RFE_Results.csv" if section == "rfe" else local.name)
+        if not name or _runtime.Path(name).name != name:
+            raise SelectionConflict("Selector results_filename must be a filename")
+        scoped = training_directory(directory, file_path) / name
+        if scoped.is_symlink() or receipt(scoped).is_symlink():
+            raise SelectionConflict("Unsafe selector location")
+        if scoped.exists() or receipt(scoped).exists():
+            return str(scoped)
+
         result = _runtime.find_local_feature_file(
             file_dir, filename, config=config
         )  # 1. Local Feature_Analysis in the same directory
@@ -287,6 +302,8 @@ def extract_genetic_algorithm_features(
             config=config,
         )  # Output the verbose message
 
+        if not enabled(config, "ga"):
+            return None
         ga_results_path = _runtime.find_feature_file(
             file_path, "Genetic_Algorithm/Genetic_Algorithm_Results.csv", config=config
         )  # Find the GA results file
@@ -303,6 +320,7 @@ def extract_genetic_algorithm_features(
             f" {_runtime.BackgroundColors.CYAN}{ga_results_path}{_runtime.Style.RESET_ALL}"
         )  # Log the resolved GA results file path
 
+        inspect_import(ga_results_path, "ga", file_path, config, _scope.get())
         try:  # Try to load the GA results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
             df = read_artifact(
@@ -327,7 +345,9 @@ def extract_genetic_algorithm_features(
                     df["run_index"].fillna("").astype(str).str.strip().str.lower()
                 )  # Normalize run_index values for resilient matching
                 best_rows = df[run_index_norm == "best"]  # Select rows explicitly marked as best run
-                if not best_rows.empty:  # Continue only when at least one explicit best row exists
+                if len(best_rows) > 1:
+                    df = best_rows  # Repeated sweeps may append winners. Compare only training scores.
+                elif not best_rows.empty:  # Continue only when at least one explicit best row exists
                     selected_row = best_rows.iloc[0]  # Select the first explicit best row preserving legacy behavior
                     selected_source = "run_index=best"  # Record legacy selection source for diagnostics
 
@@ -340,15 +360,7 @@ def extract_genetic_algorithm_features(
                 ]  # Keep only rows that contain a non-empty best_features payload
 
                 metric_column = None  # Initialize metric column name used for fallback ranking
-                for candidate_metric in [
-                    "cv_f1_score",
-                    "test_f1_score",
-                    "f1_score",
-                    "cv_fnr",
-                    "test_fnr",
-                    "cv_fpr",
-                    "test_fpr",
-                ]:  # Try known GA metric fields in priority order
+                for candidate_metric in ["cv_f1_score", "cv_fnr", "cv_fpr"]:
                     if (
                         candidate_metric in candidate_rows.columns
                     ):  # Use first metric field present in the candidate rows
@@ -362,11 +374,13 @@ def extract_genetic_algorithm_features(
                     ranked_rows[metric_column] = _runtime.pd.to_numeric(
                         ranked_rows[metric_column], errors="coerce"
                     )  # Convert ranking metric to numeric values for deterministic ordering
+                    if not _runtime.np.isfinite(ranked_rows[metric_column]).all():
+                        raise SelectionConflict("GA requires finite CV scores")
                     ascending_order = metric_column.lower().endswith("fpr") or metric_column.lower().endswith(
                         "fnr"
                     )  # Use ascending order for error-rate metrics and descending for score metrics
                     ranked_rows = _runtime.cast(_runtime.Any, ranked_rows).sort_values(
-                        by=metric_column, ascending=ascending_order, na_position="last"
+                        by=metric_column, ascending=ascending_order, kind="stable"
                     )  # Sort rows by the resolved metric with NaN values placed last
                     if not ranked_rows.empty:  # Continue only when ranking produced at least one usable row
                         selected_row = ranked_rows.iloc[0]  # Select the top-ranked fallback row
@@ -377,6 +391,8 @@ def extract_genetic_algorithm_features(
                 if (
                     selected_row is None and not candidate_rows.empty
                 ):  # Fallback to first valid payload row when no ranking metric was available
+                    if len(candidate_rows) != 1:
+                        raise SelectionConflict("Multiple GA candidates require a CV metric or explicit winner")
                     selected_row = candidate_rows.iloc[0]  # Select first non-empty best_features row as final fallback
                     selected_source = (  # Record positional fallback source for diagnostics
                         "fallback_first_non_empty_best_features"
@@ -415,7 +431,9 @@ def extract_genetic_algorithm_features(
                 literal_loads=_runtime.ast.literal_eval,
             )
 
-            if isinstance(parsed_features, (tuple, set)):  # Normalize tuple/set payloads into ordered list container
+            if isinstance(parsed_features, set):
+                raise SelectionConflict("GA requires an ordered projection")
+            if isinstance(parsed_features, tuple):
                 parsed_features = list(
                     parsed_features
                 )  # Convert tuple/set payload into list for downstream compatibility
@@ -450,7 +468,9 @@ def extract_genetic_algorithm_features(
                 config=config,
             )  # Output the verbose message
 
-            return ga_features  # Return the list of GA features
+            return checked_names(ga_features)  # Return the list of GA features
+        except SelectionConflict:
+            raise
         except Exception as e:  # If there is an error loading or parsing the file
             _exit_if_coordinator_memory_exhaustion()
             print(
@@ -477,15 +497,7 @@ def extract_principal_component_analysis_features(
     from the "PCA_Results.csv" file located in the "Feature_Analysis"
     subdirectory relative to the input file's directory.
 
-    Selection is based on the safest available PCA ranking logic:
-      1. Highest test_f1_score
-      2. Lowest test_fnr
-      3. Lowest test_fpr
-      4. Highest explained_variance
-      5. Lowest n_components
-
-    If the PCA results file does not contain the full metric set, the
-    function falls back to choosing the row with the highest cv_f1_score.
+    Rank only by training CV F1. Break ties by choosing the smaller projection.
 
     :param file_path: Full path to the current CSV file being processed (e.g., "./Datasets/.../DrDoS_DNS.csv").
     :param config: Configuration dictionary (uses global CONFIG if None)
@@ -503,6 +515,8 @@ def extract_principal_component_analysis_features(
             config=config,
         )  # Output the verbose message
 
+        if not enabled(config, "pca"):
+            return None
         pca_results_path = _runtime.find_feature_file(
             file_path, "PCA/PCA_Results.csv", config=config
         )  # Find the PCA results file
@@ -519,6 +533,7 @@ def extract_principal_component_analysis_features(
             f" {_runtime.BackgroundColors.CYAN}{pca_results_path}{_runtime.Style.RESET_ALL}"
         )  # Identify the analysis CSV resolved for component selection.
 
+        inspect_import(pca_results_path, "pca", file_path, config, _scope.get())
         try:  # Try to load the PCA results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
             df = read_artifact(
@@ -543,32 +558,23 @@ def extract_principal_component_analysis_features(
                 if col not in df.columns:
                     raise KeyError(col)  # Raise if a required column is missing
 
-            metric_columns = ["test_f1_score", "test_fnr", "test_fpr", "explained_variance"]  # Metrics for safe ranking
-            if all(col in df.columns for col in metric_columns):  # Use the full ranking only if all metrics exist
-                df = df.copy()  # Make a copy before numeric conversion
-                df["n_components"] = _runtime.pd.to_numeric(
-                    df["n_components"], errors="raise"
-                )  # Normalize component counts
-                df["test_f1_score"] = _runtime.pd.to_numeric(
-                    df["test_f1_score"], errors="raise"
-                )  # Normalize test F1 scores
-                df["test_fnr"] = _runtime.pd.to_numeric(df["test_fnr"], errors="raise")  # Normalize test FNR
-                df["test_fpr"] = _runtime.pd.to_numeric(df["test_fpr"], errors="raise")  # Normalize test FPR
-                df["explained_variance"] = _runtime.pd.to_numeric(
-                    df["explained_variance"], errors="raise"
-                )  # Normalize explained variance
-
-                sorted_df = df.sort_values(
-                    by=["test_f1_score", "test_fnr", "test_fpr", "explained_variance", "n_components"],
-                    ascending=[False, True, True, False, True],
-                    kind="mergesort",
-                )  # Rank candidates with stable sorting and explicit tie-breakers
-                selected_row = sorted_df.iloc[0]  # Select the best row after ranking.
-                best_n_components = selected_row["n_components"]  # Select n_components from the best row.
-            else:  # Fallback to CV F1 when the full metric set is unavailable
-                best_row_index = df["cv_f1_score"].idxmax()  # Find the highest CV F1-Score row
-                selected_row = df.loc[best_row_index]  # Select the same CV-ranked PCA row.
-                best_n_components = selected_row["n_components"]  # Select n_components from the best CV F1 row
+            counts = _runtime.pd.to_numeric(df["n_components"], errors="coerce")
+            scores = _runtime.pd.to_numeric(df["cv_f1_score"], errors="coerce")
+            if (
+                not _runtime.np.isfinite(scores).all()
+                or not scores.between(0, 1).all()
+                or not _runtime.np.isfinite(counts).all()
+                or (counts < 1).any()
+                or (counts % 1 != 0).any()
+                or counts.duplicated().any()
+            ):
+                raise SelectionConflict("PCA requires finite CV F1 scores and distinct positive integer counts")
+            selected_row = (
+                df.assign(n_components=counts, cv_f1_score=scores)
+                .sort_values(by=["cv_f1_score", "n_components"], ascending=[False, True], kind="stable")
+                .iloc[0]
+            )
+            best_n_components = selected_row["n_components"]
 
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.GREEN}Successfully extracted best PCA configuration. Optimal components:"
@@ -606,6 +612,8 @@ def extract_principal_component_analysis_features(
                 f" {_runtime.BackgroundColors.CYAN}{pca_results_path}{_runtime.Style.RESET_ALL}"
             )
             return None  # Return None if required column is missing
+        except SelectionConflict:
+            raise
         except Exception as e:  # Handle other errors (loading, parsing, etc.)
             _exit_if_coordinator_memory_exhaustion()
             print(
@@ -648,6 +656,8 @@ def extract_recursive_feature_elimination_features(
             config=config,
         )  # Output the verbose message
 
+        if not enabled(config, "rfe"):
+            return None
         rfe_runs_path = _runtime.find_feature_file(
             file_path, "RFE/RFE_Run_Results.csv", config=config
         )  # Find the RFE runs file
@@ -664,6 +674,7 @@ def extract_recursive_feature_elimination_features(
             f" {_runtime.BackgroundColors.CYAN}{rfe_runs_path}{_runtime.Style.RESET_ALL}"
         )  # Log the resolved RFE runs file path
 
+        inspect_import(rfe_runs_path, "rfe", file_path, config, _scope.get())
         try:  # Try to load the RFE runs results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
             df = read_artifact(
@@ -698,9 +709,9 @@ def extract_recursive_feature_elimination_features(
                     literal_loads=_runtime.ast.literal_eval,
                 )
 
-                if isinstance(
-                    rfe_features, (tuple, set)
-                ):  # Normalize tuple/set payloads to list for downstream compatibility
+                if isinstance(rfe_features, set):
+                    raise SelectionConflict("RFE requires an ordered projection")
+                if isinstance(rfe_features, tuple):
                     rfe_features = list(rfe_features)
                 elif isinstance(
                     rfe_features, _runtime.np.ndarray
@@ -720,7 +731,7 @@ def extract_recursive_feature_elimination_features(
                     config=config,
                 )  # Output the verbose message
 
-                return rfe_features  # Return the list of RFE features
+                return checked_names(rfe_features)  # Return the list of RFE features
             else:  # If the DataFrame is empty
                 print(
                     f"{_runtime.BackgroundColors.RED}Error: RFE runs file at"
@@ -729,6 +740,8 @@ def extract_recursive_feature_elimination_features(
                 )
                 return None  # Return None if the file is empty
 
+        except SelectionConflict:
+            raise
         except Exception as e:  # If there is an error loading or parsing the file
             _exit_if_coordinator_memory_exhaustion()
             print(
@@ -762,8 +775,7 @@ def extract_extra_trees_features(
         if config is None:  # Use global configuration when omitted
             config = _runtime.CONFIG  # Assign global config fallback
 
-        feature_sets_config = config.get("stacking", {}).get("feature_sets_config", {})  # Read feature-set toggles
-        if not feature_sets_config.get("use_extra_trees", True):  # Skip extraction when Extra Trees is disabled
+        if not enabled(config, "extra_trees"):  # Skip extraction when Extra Trees is disabled
             return None  # Return absent feature list for disabled mode
 
         extra_trees_config = config.get("extra_trees", {})  # Read Extra Trees configuration

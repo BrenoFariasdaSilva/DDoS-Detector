@@ -12,7 +12,14 @@ import psutil
 import pytest
 
 from utils import oom_artifact
-from utils.ga_execution import GA_SOURCE_NAMES, RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS, semantic_sources
+from utils.ga_execution import (
+    GA_SOURCE_NAMES,
+    RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS,
+    RAW_V3_SEMANTIC_DIGESTS,
+    TYPING_SOURCE_SEMANTIC_DIGESTS,
+    legacy_raw_v3_sources,
+    semantic_sources,
+)
 from utils.oom_supervisor import SUPERVISED_ENV
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,9 +28,9 @@ DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification
 # Target resolution, header validation and AutoML exports change the scientific AST.
 # Retain the exact allocation escape counts and every fallback check.
 ALLOCATION_GUARDS = {
-    'stacking.py': ('1b3be76120311ddbe0410c84723193ce46424d9d22b4b017a58e2a11c66337c7', 5),
+    'stacking.py': ('8502ee8b0c9c6b8b027e46182d2e9705c9342ee2d7b3cad5437a18dffc421394', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
-    'utils/stacking/automl_pipeline.py': ('6412bb6142aff3d24a5ae1d2d0e5b8db1ff9af7f2ca0abb7e0b208a631d832d9', 6),
+    'utils/stacking/automl_pipeline.py': ('63fa0a4766797a0f4da2427747bd81c09a94b4cc39819add93fc763c6a5867c8', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
     'utils/stacking/cache_storage.py': ('f3c95b8627d214f175692259e58b7533d0fe6837fca2e90132e41169dd6e8723', 3),
@@ -32,13 +39,13 @@ ALLOCATION_GUARDS = {
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('6237277df51500a85d7506c79dae4070595237fc8ee189ca1530a63217cd70d5', 7),
+    'utils/stacking/classifier_execution.py': ('c0b308c9de936b03314b5395eac782078a6b7bef0fbdb0b4b11a85473f92e9d2', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
     ),
     'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
-    'utils/stacking/dataset_evaluation.py': ('eb2e56b97b06eb370926042bb931259ce5bc764b6273bcce47a2321ba05d90ad', 1),
+    'utils/stacking/dataset_evaluation.py': ('96255a4576496f4de1cb00587b57b2e834079140439743c235683f5ddf5ec342', 1),
     'utils/stacking/dataset_evaluation_plan.py': (
         'b0da3f1f60837d95005f2538518b0c5f46f0cec5543db2096076a2b84421aa96',
         1,
@@ -48,10 +55,10 @@ ALLOCATION_GUARDS = {
         15,
     ),
     'utils/stacking/feature_artifact_loading.py': (
-        'cdd797805fd2abc4f9ae200149a9664979462064a07d657b269f173d772ea470',
+        'c7b581241587db4797265577ad8dcf3d03b37c73c901291b7b8a772998055944',
         6,
     ),
-    'utils/stacking/feature_sets.py': ('7b0d8315f67900e6f72cfb91f321cd228cc07a4dae9d71e6320fc8a5fa813cfc', 1),
+    'utils/stacking/feature_sets.py': ('3586973ae66a8d646f33de15f295f98ac14f116c49f676a087a3893bdc741867', 1),
     'utils/stacking/feature_visualization.py': ('4e1849bbd3cf1716b930ac31541ed1b65aeb376623a9f26f96de0d109bdfa732', 4),
     'utils/stacking/historical_model_recovery.py': (
         '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
@@ -64,7 +71,7 @@ ALLOCATION_GUARDS = {
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('392f3585633ba8f55be4d90b7f5c589cadac18b363d587e1e0598bbcb8318afd', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('d5246cf806b3fcdaf0e095440e5c203a80116ec260ceb0c73b5eb2c4ca8e2984', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('591d72075abb46f50e2df6bf85caf5d2f11dcee3359b3b5e302aa8c8918bf0cb', 2),
     'utils/stacking/reporting_pipeline.py': ('2c2ed4f1a8cbdb0c767bb732508dde209b13e6a20aec95f2a79c581c3eacf9f5', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),
@@ -80,7 +87,7 @@ ALLOCATION_GUARDS = {
 SOURCE_BASELINES = {
     'main.py': {
         'raw': 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
-        'ast': '9ee51eb10c1a490d67ad502d3ce12912d9c09e12fd5c864c1dac5dac69c3d8d4',
+        'ast': '8dc74dec2addafa8a3f4099b1b4eda948de0263a934fbb9d3ab6cd38fe16dec2',
     },
     'dataset_converter.py': {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
@@ -94,15 +101,15 @@ SOURCE_BASELINES = {
     },
     'pca.py': {
         'raw': '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
-        'ast': '7a2d03d36392ee5dd279d5fff2531b266a205baa8f3c64cdfb67842216923c3b',
+        'ast': '8a99772788fedf92b49f884d9180fc64fc27ceacf4549e458be7dd87c8f6d276',
     },
     'rfe.py': {
         'raw': 'f028ce1c5219566ea7759498849a1a665b9a2887d0f307557b9973400f70f4b5',
-        'ast': '7db6baf11ffb2b38d025fdd4df4b5c78e0bd396a3759bf424a89fe5a19ff5d0f',
+        'ast': 'ed360e0c7cadbe717e4228f746163a0fe4992c981710ddaae4979d0fa1f996c4',
     },
     'extratrees.py': {
         'raw': 'ac181bb8ebcaeb2e4988660584bb515fc280b2b687d9e0a3f345ede10f2408e8',
-        'ast': '436090afa24a151111053f1f097d768c00329d410cd544f21f490b0bcd3c4f2a',
+        'ast': '6bbfdcbd83922c5f34d3c5e062d0fd21ea6e31ebfa0fccf4a06fb8ebc164550a',
     },
     'genetic_algorithm.py': {
         'raw': 'ff1dbc5cc47ba8b047ef667e6c1456ada43f5d322368a27e34c6b49eb6d234a2',
@@ -126,9 +133,29 @@ SOURCE_BASELINES = {
     },
 }
 
-# Includes reviewed winner reporting, Target labels, table layout pre-shutdown sound and null-target split lookup.
-GA_LOCK_REVIEWED_SOURCE_AST = 'e1856b1186b2062d7d546c6d32086b26ae107740dc8c3c0b1cbf86ffe5fbe45f'
-GA_LOCK_REVIEWED_DELIVERY_AST = '7676c549344781fd0b4712764a4ca897762b2586a0e029824e6e5544d9023a94'
+# The selector changes affect actual fits. Keep earlier recovery aliases exact and
+# pin each current byte digest independently of notification and allocation guards.
+SELECTOR_RAW = {
+    'extratrees.py': '849d48005ff07ebffcef223bd8a5e74471638af8eec04f2d77c00d68e0e397ec',
+    'pca.py': 'e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c',
+    'rfe.py': '02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04',
+    'genetic_algorithm.py': '7e90a713aef95ee27f8929ea7d6b6757a8d1217e90e096aa0e9cccf7b1de36bb',
+}
+
+PRIOR_SELECTOR_ALIASES = {
+    'pca.py': (
+        '427fe5b449dbff3673198c580624144e6a32faf40e1e09c1aaca211869a62dd7',
+        '86cf5df0b82eaa25229d90212a52250f93c36db51b0985e9ca06c67ca733eba7',
+    ),
+    'rfe.py': (
+        '49ba853d14e1228290de3e23f8945533053ee67d8a562025d941f239838f8538',
+        '913330e8c94a155d3257f06ed2bbe16a45e2250af076feb110410a8afd60e230',
+    ),
+}
+
+# Training-only fitness, split validation and reviewed GA lock behavior.
+GA_LOCK_REVIEWED_SOURCE_AST = '3526d0703d29e084b52856debc0e7649bae122d508238756a8b9a86edbf6b6c7'
+GA_LOCK_REVIEWED_DELIVERY_AST = '0e10de3b00eab5c1017f2315b20b11f0c8020d0c3ca6c3e448f00ad887664fc3'
 
 NOTIFICATION_CALLS = {
     'main.py': {'1b9e869d7095895624bb1bbf1f88a89d0c47bf663e6e82bd29204d23a594134d': 1},
@@ -340,7 +367,7 @@ def test_ga_lock_admission_preserves_other_module_nodes():
     untouched = [node for node in tree.body[:-1] if getattr(node, 'name', None) not in changed]
     assert (
         _digest(ast.Module(body=untouched, type_ignores=[]))
-        == '27a44464b5390bbe49bed8d01d19ccc40a4d53f3c395795e97d93fe7c432c7dd'
+        == 'a1d4e73d93e9eed6dbcde23a5787f45a3cc3af4610551e7c7016377888075853'
     )
 
 
@@ -360,6 +387,13 @@ def test_notification_guards_and_call_arguments_require_exact_review():
         original_tree("genetic_algorithm.py", text.replace("RNG restored", "changed metadata", 1))
 
 
+@pytest.mark.parametrize("name", SELECTOR_RAW)
+def test_training_selector_uses_unaliased_source(name):
+    path = ROOT / name
+    assert oom_artifact.file_sha256(path) == oom_artifact.scientific_source_sha256(path) == SELECTOR_RAW[name]
+    assert SELECTOR_RAW[name] != SOURCE_BASELINES[name]["raw"]
+
+
 @pytest.mark.parametrize("name", SOURCE_HASH_CALLS)
 def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, tmp_path):
     source = ROOT / name
@@ -376,6 +410,10 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
         assert oom_artifact.file_sha256(source) == "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
+    elif name in PRIOR_SELECTOR_ALIASES:
+        for previous in PRIOR_SELECTOR_ALIASES[name]:
+            assert oom_artifact.compatible_source_digest(source, previous) == SOURCE_BASELINES[name]["raw"]
+            assert previous != oom_artifact.file_sha256(source)
     else:
         assert oom_artifact.scientific_source_sha256(source) == SOURCE_BASELINES[name]["raw"]
     assert oom_artifact.file_sha256(source) == hashlib.sha256(source.read_bytes()).hexdigest()
@@ -389,13 +427,27 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
         oom_artifact.scientific_source_sha256(link)
 
 
-def test_ga_operational_hooks_preserve_the_finite_semantic_identity():
+def test_ga_training_fitness_is_distinct_from_reviewed_operational_revisions(monkeypatch):
     sources = tuple((ROOT / name).read_text() for name in GA_SOURCE_NAMES)
-    assert semantic_sources(sources) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert semantic_sources(legacy_raw_v3_sources()) == RAW_V3_SEMANTIC_DIGESTS
+    previous = ('genetic_algorithm.py', 'd8fdba8d6056b84a6bf59343519ad9e39e09948a98888d4b19b7aa91bbedc253')
+    assert TYPING_SOURCE_SEMANTIC_DIGESTS[previous] == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS[1]
+    current = semantic_sources(sources)
+    assert current == (
+        'ga-ast-v1',
+        'd950a329bfc0338001d4e694736bba27fe18587544f7d69790175eb552cb2e26',
+        *RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS[2:],
+    )
+    assert current != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert ('genetic_algorithm.py', current[1]) not in TYPING_SOURCE_SEMANTIC_DIGESTS
+    for alias in tuple(TYPING_SOURCE_SEMANTIC_DIGESTS):
+        if alias[0] == "genetic_algorithm.py":
+            monkeypatch.delitem(TYPING_SOURCE_SEMANTIC_DIGESTS, alias)
+    assert semantic_sources(sources) == current
     changed = list(sources)
     changed[0] = changed[0].replace("configured == 0", "configured == 1", 1)
     assert changed[0] != sources[0]
-    assert semantic_sources(changed) != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    assert semantic_sources(changed) not in (current, RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS)
 
 
 IDENTITY_FUNCTIONS = {
@@ -491,7 +543,12 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
         return function(source, oom_artifact.file_sha256(source), 1, 1, "random_forest", 7)
 
     previous, current = [call(scope) for scope in scopes]
-    if name == "dataset_descriptor.py":
+    if name in PRIOR_SELECTOR_ALIASES:
+        assert current != previous
+        # Removing just the notification hooks still gives the exact current identity.
+        scopes[0]["file_sha256"] = oom_artifact.file_sha256
+        assert call(scopes[0]) == current
+    elif name == "dataset_descriptor.py":
         # Reviewed sampling changes intentionally invalidate old reports.
         assert current != previous
     else:
@@ -515,12 +572,18 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         if name == 'genetic_algorithm.py'
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
+    if name == 'main.py':
+        expected = '9038de1a270687c06330d02b662c72425ab2fe6f49e2b8a725bbb3e48792a3d1'
+    if name == 'pca.py':
+        expected = '6fb39503227849e577e4ca4b612ba54a861385a76aa2d9b6fb64cb3f13f700e5'
+    if name == 'rfe.py':
+        expected = '487dcae7a9f135cbc32933b59dbd61d511a5f44f7c930a32374d28175b6435c9'
     if name == 'extratrees.py':
-        # Pin target-key lookup separately from notification delivery.
-        expected = 'ceb3e4c29026b0c98fa0f84af843d2be5f11f247795db8b49732c90ba715f2ab'
+        # Pin training-only rankings separately from notification delivery.
+        expected = '86b5983270cc6a6d5af23be7604e4c4d104f2070da9717ca150348fad301ffa8'
     if name == 'utils/stacking/classifier_execution.py':
-        # Check fit grants after recovery and deliver results after verified cache publication.
-        expected = '0329a1ba5663c5b5d345079c405c9a4a6dbf58577f6a5204bb4da1a257305a90'
+        # Preserve the single fit grant while routing inner projections by training position.
+        expected = '5768e6f6058791e4c3b7b4c7d60c21cbe255d0c22ab0178f1fa42058a433b53b'
     if name == 'dataset_descriptor.py':
         # Pin filtered discovery and verified projection reuse separately from whole reports.
         expected = '81a25d7fd8a27b3f31fea91c4c5373ff365418ba76fff3ced032836a9641d6be'

@@ -235,7 +235,7 @@ def _run_separate_dataset(
             _runtime.send_telegram_message(  # Notify Telegram about cache-driven rerun mode.
                 _runtime.TELEGRAM_BOT, [telegram_message]  # Pass configured bot.  # Send rerun run mapping.
             )  # Finish rerun mode notification.
-        with ranking_scope("separate_files"):
+        with ranking_scope("separate_files") as imports:
             artifacts = _runtime.locate_and_verify_artifacts(
                 file, config=config
             )  # Locate feature, HP, and augmentation artifacts
@@ -258,6 +258,7 @@ def _run_separate_dataset(
             df_original, feature_names = _planning.owner.load_original(), _planning.feature_names
         if df_original is None:  # Skip files that cannot be loaded
             return  # Move to the next file
+        imports.validate(df_original, config)
         ga_sel, rfe_sel, extra_trees_sel = _runtime.sanitize_and_verify_feature_selections(
             ga_sel, rfe_sel, extra_trees_sel, feature_names, config=config
         )  # Normalize artifacts before grid counting so the denominator matches assembled feature modes

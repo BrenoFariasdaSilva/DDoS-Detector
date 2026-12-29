@@ -9,6 +9,7 @@ import pytest
 from scipy.stats import t
 from sklearn.ensemble import RandomForestClassifier, StackingClassifier
 from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
@@ -51,18 +52,23 @@ def test_observed_folds_and_holdout(monkeypatch):
     cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=17)
     actual = stacking.build_evaluation_stacking_model({"tree": TracedTree(random_state=17)}, config=cfg)
     reference = StackingClassifier(
-        estimators=[("tree", DecisionTreeClassifier(random_state=17))],
+        estimators=[("tree", make_pipeline(StandardScaler(), DecisionTreeClassifier(random_state=17)))],
         final_estimator=RandomForestClassifier(n_estimators=50, random_state=17, n_jobs=1),
         cv=cv,
         n_jobs=1,
     )
     assert actual.final_estimator.get_params() == reference.get_params()["final_estimator"].get_params()
     actual.fit(a, y)
-    assert calls == [(tuple(a[fit, 0]), tuple(a[valid, 0])) for fit, valid in cv.split(a, y)]
+    observed = []
+    for fit, valid in cv.split(a, y):
+        fold_scaler = StandardScaler().fit(a[fit])
+        observed.append((tuple(fold_scaler.transform(a[fit])[:, 0]), tuple(fold_scaler.transform(a[valid])[:, 0])))
+    assert calls == observed
     reference.fit(a, y)
     np.testing.assert_array_equal(actual.predict_proba(b), reference.predict_proba(b))
     np.testing.assert_array_equal(actual.predict(b), reference.predict(b))
-    assert calls[-1] == (tuple(a[:, 0]), tuple(b[:, 0]))
+    final = StandardScaler().fit(a)
+    assert calls[-1] == (tuple(final.transform(a)[:, 0]), tuple(final.transform(b)[:, 0]))
 
 
 def test_sparse_statistics_and_controlled_mismatch():

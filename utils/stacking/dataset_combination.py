@@ -75,8 +75,8 @@ def process_single_file(
 
         retain_constituent(f, df, config)
         df_clean = preprocess_dataframe(
-            df, remove_zero_variance=True, config=config
-        )  # Always remove zero-variance features before stacking evaluation.
+            df, remove_zero_variance=False, config=config
+        )  # Fit the mask on the combined training split, never on individual constituents.
 
         del df  # Release raw dataframe to free memory after preprocessing
         gc.collect()  # Force garbage collection to reclaim memory from deleted raw dataframe
@@ -437,6 +437,9 @@ def combine_dataset_files(
         combined = combine_and_clean_dataframes(reduced_dfs, config=config)  # Combine and clean the dataframes
 
         if combined is not None:
+            from utils.stacking.selection_validation import training_columns
+
+            combined = training_columns(combined, config)
             combined.attrs['combined_inputs'] = combined_inputs
         return combined, target_col_name  # Return the combined dataframe and target column name
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -466,6 +469,7 @@ def concat_files_into_combined_files_df(
     :param config: Configuration dictionary passed through for verbose output.
     :return: Tuple of (combined_df, attack_types_list) on success, or None when the result is empty after cleaning.
     """
+    original_sizes = tuple(df.attrs.get("selection_size", len(df)) for _, df, *_ in processed_files_with_labels)
     combined_parts = []  # Initialize list to accumulate dataframe parts
 
     total_samples = sum(
@@ -532,6 +536,8 @@ def concat_files_into_combined_files_df(
     from utils.stacking.target_resolution import Target
 
     combined_df.attrs["combined_inputs"] = tuple(item[0] for item in processed_files_with_labels)
+    combined_df.attrs["selection_targets"] = tuple(item[2] for item in processed_files_with_labels)
+    combined_df.attrs["selection_sizes"] = original_sizes
     combined_df.attrs["classification_source"] = Target(config.get("dataset", {}).get("target_column"), "source")
     del combined_parts  # Release list of dataframe parts to free memory after concatenation
     gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
@@ -569,6 +575,9 @@ def concat_files_into_combined_files_df(
         f"{BackgroundColors.GREEN}Combined files evaluation dataset feature list:"
         f" {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}"
     )  # Print all dataset features excluding target and reserved LSTM metadata
+    from utils.stacking.selection_validation import training_columns
+
+    combined_df = training_columns(combined_df, config)
     return combined_df, attack_types_list  # Return combined dataframe and attack types list
 
 
