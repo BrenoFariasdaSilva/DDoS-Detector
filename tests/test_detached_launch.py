@@ -36,7 +36,7 @@ ARGS = [
 ]
 
 
-def launch(root, target, *options):
+def launch(root, target, *options, path=None):
     return subprocess.run(
         [
             "make",
@@ -55,7 +55,7 @@ def launch(root, target, *options):
             *options,
         ],
         cwd=root,
-        env={"PATH": os.environ["PATH"], "PYTHONPATH": str(ROOT), "HOME": str(root)},
+        env={"PATH": path or os.environ["PATH"], "PYTHONPATH": str(ROOT), "HOME": str(root)},
         capture_output=True,
         text=True,
         timeout=10,
@@ -192,3 +192,49 @@ def test_caller_loss_prevents_exec(tmp_path):
         parent.close()
         assert child.wait(timeout=4) != 0
     assert not (tmp_path / "unexpected").exists()
+
+
+def test_fifo_never_blocks_make(tmp_path):
+    (tmp_path / "Logs").mkdir()
+    os.mkfifo(tmp_path / "Logs/main.log")
+    (tmp_path / "main.py").write_text("print('unexpected')")
+    result = launch(tmp_path, "main", "DETACH=True")
+    assert result.returncode != 0
+    assert "Detached process launched" not in result.stdout
+
+
+def test_delayed_startup_error(tmp_path):
+    (tmp_path / "main.py").write_text("import time; time.sleep(1.25); raise SystemExit(37)")
+    result = launch(tmp_path, "main", "DETACH=True")
+    assert result.returncode != 0
+    assert "Detached process launched" not in result.stdout
+
+
+def test_inherited_pipe_is_closed(tmp_path):
+    script = tmp_path / "worker.py"
+    script.write_text(
+        "import os,sys\ntry: os.fstat(int(sys.argv[1]))\nexcept OSError: print('closed')\nelse: raise SystemExit(1)\n"
+    )
+    read, write = os.pipe()
+    try:
+        log = tmp_path / "log"
+        subprocess.run(
+            [sys.executable, "-m", "utils.detached", "launch", str(log), str(script), str(write)],
+            pass_fds=(write,),
+            cwd=ROOT,
+            timeout=8,
+            check=True,
+        )
+        assert log.read_text() == "closed\n"
+    finally:
+        os.close(read)
+        os.close(write)
+
+
+def test_without_setsid_utility(tmp_path):
+    for tool in ("make", "uname", "mkdir", "basename"):
+        (tmp_path / tool).symlink_to(shutil.which(tool))
+    (tmp_path / "main.py").write_text("import os; assert os.getsid(0) == os.getpid()")
+    assert not shutil.which("setsid", path=str(tmp_path))
+    result = launch(tmp_path, "main", "DETACH=True", path=str(tmp_path))
+    assert result.returncode == 0, result.stderr

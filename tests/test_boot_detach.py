@@ -192,7 +192,7 @@ def configure(root, mode):
     )
 
 
-@pytest.mark.parametrize('event', ['interrupt', 'hangup', 'shell'])
+@pytest.mark.parametrize('event', ['interrupt', 'hangup', 'shell', 'attached'])
 def test_real_terminal(tmp_path, sandbox, event):
     import pty
     import termios
@@ -206,6 +206,9 @@ def test_real_terminal(tmp_path, sandbox, event):
     )
     viewer = 'exec tail -F Logs/pca.log' if event != 'shell' else 'while :; do read -r line; done'
     command = 'set +m; ' + shlex.join(make('pca')) + ' && touch accepted && ' + viewer
+    if event == 'attached':
+        configure(tmp_path, 'off')
+        command = 'set +m; exec ' + shlex.join(make('pca', 'DETACH='))
     try:
         attrs = termios.tcgetattr(slave)
         attrs[3] |= termios.ISIG
@@ -221,6 +224,22 @@ def test_real_terminal(tmp_path, sandbox, event):
         ) as terminal:
             try:
                 log = tmp_path / 'Logs/pca.log'
+                if event == 'attached':
+                    import select
+
+                    output = b''
+                    deadline = time.monotonic() + 8
+                    while b'beat ' not in output:
+                        assert time.monotonic() < deadline
+                        if select.select([master], [], [], 0.25)[0]:
+                            output += os.read(master, 4096)
+                    (worker,) = starts(tmp_path)
+                    assert worker['tpgid'] == worker['pgid'] == terminal.pid
+                    os.write(master, b'\x03')
+                    assert terminal.wait(timeout=4) != 0
+                    wait_for(lambda: not alive(worker), tmp_path / 'pca.starts')
+                    assert not log.exists()
+                    return
                 wait_for(lambda: (tmp_path / 'accepted').exists(), log)
                 if event != 'shell':
                     wait_for(lambda: Path(f'/proc/{terminal.pid}/comm').read_text().strip() == 'tail', log)
