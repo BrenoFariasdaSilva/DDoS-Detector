@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "8dd73ea838993864681f5850e9df5bd56d17b535"
+      "revision": "c59a560c5780924ce06f64305c659779b6c03847"
     }
   },
   "layout": {
@@ -605,7 +605,7 @@
         {
           "path": "utils/ablation/cross_dataset/plots.py",
           "line": 200,
-          "end_line": 251
+          "end_line": 268
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
@@ -1382,10 +1382,10 @@
         {
           "path": "utils/ablation/cross_dataset/efficiency.py",
           "line": 16,
-          "end_line": 152
+          "end_line": 153
         }
       ],
-      "detail": "Read existing experiment records and optional dataset descriptors. Match recorded filenames and timing environments. Never load raw datasets or fitted models."
+      "detail": "Read existing experiment records and optional dataset descriptors. Match recorded filenames and verify timing provenance across duplicates. Never load raw datasets or fitted models."
     },
     {
       "from": "config",

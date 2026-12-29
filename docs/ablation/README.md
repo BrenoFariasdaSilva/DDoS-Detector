@@ -363,7 +363,9 @@ Document the processor and any GPU in the hardware field. Recorded
 `concurrent_workload` must also agree. Use positive measured
 `training_time_s` with `n_samples_train` or `inference_time_s` with
 `n_samples_test`. Include both the predictive score and the timing
-metric if applying a metric filter. Mean seconds per sample use the
+metric if applying a metric filter. Timing values reconciled from
+duplicate records with inconsistent contexts are excluded from shared
+cost comparisons. Mean seconds per sample use the
 actual count at each endpoint. Total overhead and speedup compare
 equal-dataset averages of raw seconds. Gain per additional second
 requires a positive time increase. Current ablation telemetry never
@@ -397,7 +399,8 @@ This floor cannot guarantee adequate power.
 Read `Scientific_Eligibility` with the detailed study tables. Its counts
 refer to exported rows and explicit exclusions. Empty tables carry a
 missing-evidence reason. Plot previews select bounded groups, with
-one-based source rows in the manifest. Use PNG or SVG exports and
+one-based source rows in the manifest. Correlation matrices show at most
+eight sites and reference only the displayed pairs. Use PNG or SVG exports and
 dataset and classifier filters to change the selection.
 These renders use controlled test fixtures and illustrate separate
 designs. They are examples only.
