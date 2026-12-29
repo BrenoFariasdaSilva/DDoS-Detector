@@ -5,13 +5,22 @@ call time. This module does not import the entry point or own its state.
 """
 
 from utils.oom_artifact import record_validated_recovery
+from utils.wgangp_training_identity import source_revision
 
 
-def load_and_restore_generator_state(g_checkpoint_path, device, G, opt_G, scaler, *, _runtime):
+def _require_selected_pair(validated):
+    """Reject changed checkpoint paths even though restore uses only validated payloads."""
+    for path, (revision, _) in validated.items():
+        if source_revision(path) != revision:
+            raise RuntimeError(f"Checkpoint changed after selection: {path}")
+
+
+def load_and_restore_generator_state(g_checkpoint_path, device, G, opt_G, scaler, *, _runtime, validated=None):
     """
     Load generator checkpoint and restore model weights, optimizer, and scaler state.
 
     :param g_checkpoint_path: Path to the generator checkpoint file.
+    :param validated: Selected pair with checked CPU checkpoint payloads when resuming.
     :param device: Torch device for checkpoint loading via map_location.
     :param G: Generator model to restore weights into.
     :param opt_G: Generator optimizer to restore state into.
@@ -23,9 +32,11 @@ def load_and_restore_generator_state(g_checkpoint_path, device, G, opt_G, scaler
         f"{_runtime.BackgroundColors.GREEN}Loading generator checkpoint:"
         f" {g_checkpoint_path.name}{_runtime.Style.RESET_ALL}"
     )  # Print loading message
-    g_checkpoint = _runtime.torch.load(
-        g_checkpoint_path, map_location=device, weights_only=False
-    )  # Load generator checkpoint with sklearn objects
+    g_checkpoint = (
+        validated[g_checkpoint_path][1]
+        if validated is not None
+        else _runtime.torch.load(g_checkpoint_path, map_location=device, weights_only=False)
+    )
     _runtime.unwrap_flow_model(G).load_state_dict(
         g_checkpoint["state_dict"]
     )  # Restore portable weights into plain, compiled, or parallel generators.
@@ -97,11 +108,12 @@ def restore_metrics_from_checkpoint_or_json(
     return metrics_history, step, metrics_loaded  # Return updated metrics history, step counter, and loaded flag
 
 
-def load_and_restore_discriminator_state(d_checkpoint_path, device, D, opt_D, *, _runtime):
+def load_and_restore_discriminator_state(d_checkpoint_path, device, D, opt_D, *, _runtime, validated=None):
     """
     Load discriminator checkpoint and restore model weights and optimizer state.
 
     :param d_checkpoint_path: Path to the discriminator checkpoint file.
+    :param validated: Selected pair with checked CPU checkpoint payloads when resuming.
     :param device: Torch device for checkpoint loading via map_location.
     :param D: Discriminator model to restore weights into.
     :param opt_D: Discriminator optimizer to restore state into.
@@ -113,9 +125,11 @@ def load_and_restore_discriminator_state(d_checkpoint_path, device, D, opt_D, *,
             f"{_runtime.BackgroundColors.GREEN}Loading discriminator checkpoint:"
             f" {d_checkpoint_path.name}{_runtime.Style.RESET_ALL}"
         )  # Print loading message
-        d_checkpoint = _runtime.torch.load(
-            d_checkpoint_path, map_location=device, weights_only=False
-        )  # Load discriminator checkpoint
+        d_checkpoint = (
+            validated[d_checkpoint_path][1]
+            if validated is not None
+            else _runtime.torch.load(d_checkpoint_path, map_location=device, weights_only=False)
+        )
         _runtime.unwrap_flow_model(D).load_state_dict(
             d_checkpoint["state_dict"]
         )  # Restore portable weights into plain, compiled, or parallel critics.
@@ -208,16 +222,21 @@ def resume_from_checkpoint(
                     f"{_runtime.BackgroundColors.CYAN}Found existing checkpoints for"
                     f" {csv_path_obj.name}{_runtime.Style.RESET_ALL}"
                 )  # Notify checkpoint discovery
+                validated: dict = {}
                 g_checkpoint_path, d_checkpoint_path = _runtime.select_finite_saved_pair(
-                    checkpoint_files, checkpoint_dir, checkpoint_prefix, csv_path_obj, args, scaler
+                    checkpoint_files, checkpoint_dir, checkpoint_prefix, csv_path_obj, args, scaler, validated
                 )  # Select newest usable saved pair
                 try:  # Restore the prevalidated pair into live training state
+                    _require_selected_pair(validated)
                     g_checkpoint, start_epoch = _runtime.load_and_restore_generator_state(
-                        g_checkpoint_path, device, G, opt_G, scaler
+                        g_checkpoint_path, device, G, opt_G, scaler, validated
                     )  # Load and restore generator state from saved pair
-                    args._training_population_has_legacy_history = g_checkpoint.get(
-                        "training_input_population"
-                    ) is None or bool(g_checkpoint.get("training_population_has_legacy_history"))
+                    history = g_checkpoint.get("training_population_has_legacy_history")
+                    args._training_population_has_legacy_history = (
+                        True
+                        if "protocol" not in (g_checkpoint.get("training_input_population") or {})
+                        else history if isinstance(history, bool) else None
+                    )
                     old_duration = _runtime.checkpoint_training_duration(g_checkpoint, g_checkpoint_path)
                     args._last_saved_generator_path = str(g_checkpoint_path)
                     args._last_completed_epoch = start_epoch
@@ -228,7 +247,7 @@ def resume_from_checkpoint(
                         g_checkpoint, checkpoint_dir, checkpoint_prefix, metrics_history, step
                     )  # Restore metrics from saved state or JSON fallback
                     _runtime.load_and_restore_discriminator_state(
-                        d_checkpoint_path, device, D, opt_D
+                        d_checkpoint_path, device, D, opt_D, validated
                     )  # Load and restore discriminator state from saved pair
                     _runtime.regenerate_missing_training_plot(  # Regenerate plot
                         csv_path_obj,  # Pass source path
@@ -261,6 +280,7 @@ def resume_from_checkpoint(
                         _runtime.torch.cuda.set_rng_state_all(
                             [state.cpu() for state in rng_state["cuda"]]
                         )  # Restore each participating device's random stream.
+                    _require_selected_pair(validated)
                     record_validated_recovery(
                         str(g_checkpoint_path),
                         f"Paired training checkpoint epoch {start_epoch}, step {step}; optimizer and RNG restored",
@@ -482,6 +502,8 @@ def save_model_checkpoints_to_disk(
             ],  # Bind both saved models to identical source and objective semantics.
             "args": vars(args),  # Save training arguments
         }  # End discriminator checkpoint dictionary
+        if "training_input_population" in g_checkpoint:
+            d_checkpoint["training_input_population"] = g_checkpoint["training_input_population"]
         _runtime.torch.save(d_checkpoint, str(d_path))  # Save discriminator checkpoint to disk
         latest_path = checkpoint_dir / f"{checkpoint_prefix}_generator_latest.pt"  # Path for latest generator
         _runtime.torch.save(

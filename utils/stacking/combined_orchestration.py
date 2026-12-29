@@ -418,6 +418,9 @@ def process_combined_files_evaluation(
             ),
         )
         evaluation_plan, skip_summary = selection.plan, selection.skip_summary
+        from utils.stacking.synthetic_cache import bind
+
+        config = bind(config, original_files_list, augmentation_file_paths)
         if evaluation_plan:
             prepare_cache_order(
                 combined_dataset_reference, selection.full_plan, "combined_files", attack_types_list, config, _runtime
@@ -1210,7 +1213,7 @@ def execute_combined_files_augmentation(
             )  # Warn
         else:  # Have augmented files to process
             combined_aug_df, _, _ = _runtime.combine_files_for_combined_evaluation(
-                augmented_files_list, config=config
+                augmented_files_list, config={**config, "_synthetic_input": True}
             )  # Combine augmented testing files after mandatory zero-variance removal.
             if combined_aug_df is None:  # If combine failed
                 print(

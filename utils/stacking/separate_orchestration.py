@@ -296,6 +296,9 @@ def _run_separate_dataset(
         )
         historical_modes = feature_mode_names
         evaluation_plan, skip_summary = selection.plan, selection.skip_summary
+        from utils.stacking.synthetic_cache import bind
+
+        config = bind(config, [file], [artifacts.get("augmented_file")])
         if evaluation_plan:
             prepare_cache_order(file, selection.full_plan, "separate_files", None, config, _runtime)
             model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
@@ -676,6 +679,7 @@ def _execute_separate_grid(
     active_ratio = (
         None  # Track one sequential augmented ratio across every compatible feature and hyperparameter group.
     )
+    checked_sources = None
     df_sampled = None  # Retain only current ratio sample until its final canonical group completes.
     for feature_mode_name, hyperparameters_enabled, augmentation_ratio in dict.fromkeys(
         (item[0], item[1], item[2]) for item in evaluation_plan
@@ -773,6 +777,17 @@ def _execute_separate_grid(
                 del df_sampled  # Drop prior-ratio DataFrame reference.
                 _runtime.gc.collect()  # Reclaim prior-ratio memory before loading next source.
                 df_sampled = None  # Restore empty lifecycle state before current ratio construction.
+            from utils.stacking.synthetic_lineage import check_sources, assert_sources
+
+            if _prepared is not None:
+                paths = _prepared.synthetic_paths
+            else:
+                located = _runtime.find_data_augmentation_file(file, config=config)
+                if not located:
+                    raise ValueError("Missing synthetic population for pending augmentation")
+                paths = [located]
+            if checked_sources is None:
+                checked_sources = check_sources(paths, [file], lambda: df_original, feature_names, config)
             df_augmented = (
                 _prepared.synthetic
                 if _prepared is not None
@@ -786,6 +801,7 @@ def _execute_separate_grid(
                     ),
                 )
             )  # Load augmented contents once for current ratio group.
+            assert_sources(paths, checked_sources)
             if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.
                 active_ratio = augmentation_ratio  # Prevent repeated failed reloads within same ratio group.
                 continue  # Advance without retaining augmented data.

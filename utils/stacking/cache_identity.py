@@ -19,6 +19,7 @@ import pandas as pd
 class ResumeCache(dict):
     """Completed configurations plus read-only source diagnostics."""
 
+    synthetic_scope: dict | None = None
     conflicts: set[tuple] = set()
     reconciliation: list[dict]
     artifact_summaries: list[dict]
@@ -185,6 +186,7 @@ def matching_grid_cache(tasks, cache, attacks, model_maps, runtime):
         return cache
     bind_task_models(tasks, model_maps, runtime.serialize_effective_estimator_parameters)
     matches = ResumeCache()
+    matches.synthetic_scope = getattr(cache, "synthetic_scope", None)
     matches.reconciliation = getattr(cache, "reconciliation", [])
     matches.artifact_summaries = getattr(cache, "artifact_summaries", [])
     for task in tasks:
@@ -287,6 +289,10 @@ def select_result(cache, key, task, *, sequence=False):
             continue
         if not sequence and not augmented_training_count_matches(task, row.get("n_samples_train")):
             continue
+        if task.get("augmentation_ratio") is not None:
+            from utils.stacking.synthetic_cache import admit
+
+            admit(row, getattr(cache, "synthetic_scope", None))
         return row
     return None
 

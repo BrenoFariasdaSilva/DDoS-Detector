@@ -926,6 +926,9 @@ def build_feature_process_augmented_training_data(
         model_indices = process_payload["feature_metadata"].get(
             "indices"
         )  # Resolve selected original columns when feature mode is not full or PCA.
+        from utils.stacking.synthetic_lineage import worker_audit, finish_worker
+
+        audit = worker_audit(resources)
         for output_start in range(
             0, synthetic_rows, chunk_rows
         ):  # Transform selected synthetic rows in bounded slices.
@@ -934,6 +937,7 @@ def build_feature_process_augmented_training_data(
             scaled = _runtime.np.asarray(
                 resources["scaler"].transform(ratio_data["X_raw"][positions])
             )  # Apply scaler fitted only on original training data.
+            audit.observe(scaled)
             if resources["transformer"] is not None:  # Apply PCA fitted only from permitted training data.
                 transformed = _runtime.np.asarray(
                     resources["transformer"].transform(scaled)
@@ -949,6 +953,7 @@ def build_feature_process_augmented_training_data(
                 positions
             ]  # Persist aligned synthetic labels.
             del scaled, transformed  # Release bounded transformation arrays before next slice.
+        finish_worker(audit, resources, process_payload["config"])
         X_output.flush()  # Publish complete combined training features before fitting.
         y_output.flush()  # Publish complete combined training labels before fitting.
         train_metadata = None  # Preserve LSTM provenance only when classifier needs sequences.

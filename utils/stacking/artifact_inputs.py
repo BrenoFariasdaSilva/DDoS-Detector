@@ -44,15 +44,20 @@ def describe_source_bytes(path: str | Path, *, digests=None) -> tuple[Path, tupl
     return source, revision, digest
 
 
-def describe_synthetic_source(path: str | Path, *, digests=None) -> dict:
+def describe_synthetic_source(path: str | Path, *, digests=None, manifest_out=None, transient=False) -> dict:
     """Bind the observed bytes to current verified metadata when present."""
     source, revision, digest = describe_source_bytes(path, digests=digests)
+    from utils.synthetic_integrity import validate_population
+
     manifest_path = source.with_suffix(".provenance.json")
+    if manifest_path.is_symlink() or (manifest_path.exists() and not manifest_path.is_file()):
+        raise ValueError("Unsafe synthetic population manifest")
     try:
         before = _revision(manifest_path.stat())
     except FileNotFoundError:
         before = None
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if before is not None else {}
+    raw = manifest_path.read_bytes() if before is not None else None
+    manifest = json.loads(raw) if raw is not None else {}
     try:
         after = _revision(manifest_path.stat())
     except FileNotFoundError:
@@ -64,12 +69,14 @@ def describe_synthetic_source(path: str | Path, *, digests=None) -> dict:
     if _revision(source.stat()) != revision:
         raise RuntimeError(f"Synthetic population changed while reading provenance: {source}")
     result = {"path": str(source), "size": revision[2], "mtime_ns": revision[3], "sha256": digest}
-    if "population" not in manifest:
-        return result
-    population = manifest["population"]
-    if not isinstance(population, dict) or population.get("version") != 1 or population.get("sha256") != digest:
+    population = manifest.get("population", {})
+    if "population" in manifest and (
+        not isinstance(population, dict) or population.get("version") != 1 or population.get("sha256") != digest
+    ):
         raise ValueError(f"Synthetic population does not match its content manifest: {source}")
-    if "identity" in manifest or "sha256" in manifest:
+    if not isinstance(manifest.get("identity", {}), dict):
+        raise ValueError("Invalid generator training identity")
+    if ("population" in manifest and "identity" in manifest) or "sha256" in manifest:
         training = manifest.get("identity")
         if (
             not isinstance(training, dict)
@@ -77,6 +84,19 @@ def describe_synthetic_source(path: str | Path, *, digests=None) -> dict:
             != sha256(json.dumps(training, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         ):
             raise ValueError(f"Synthetic generator training descriptor does not match its manifest digest: {source}")
+    quality = source.with_suffix(".quality.json")
+    quality_hash = (
+        describe_source_bytes(quality)[2] if transient and not quality.is_symlink() and quality.is_file() else None
+    )
+    validate_population(source, manifest)
+    if transient:
+        result["_sidecars"] = (sha256(raw).hexdigest() if raw is not None else None, quality_hash)
+    if _revision(source.stat()) != revision:
+        raise RuntimeError("Synthetic population changed during quality validation")
+    if manifest_out is not None:
+        manifest_out.update(manifest)
+    if "population" not in manifest:
+        return result
     for key in ("generator_sha256", "generator_identity_kind", "quality_report_sha256"):
         result[key] = population.get(key)
     for source_key, output_key in (

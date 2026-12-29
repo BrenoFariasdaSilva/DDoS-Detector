@@ -100,6 +100,9 @@ def select_configured_grid(
     eligible, skip_summary = apply_skip(canonical, skip_rules, skip_source, get_run(config))
     from utils.stacking.selection_validation import check_ensemble_projection
     from utils.stacking.hpo_destination import check_tuned_ensemble
+    from utils.stacking.synthetic_lineage import check_ensemble
+
+    check_ensemble(any(row[2] is not None and row[3] == "StackingClassifier" for row in eligible), config)
 
     for feature in dict.fromkeys(row[0] for row in eligible if row[3] == "StackingClassifier"):
         check_ensemble_projection(feature, config)

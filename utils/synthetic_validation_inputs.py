@@ -140,3 +140,31 @@ def load_stacking_feature_space(path: Path) -> tuple[FittedFeatureSpace, dict[st
         'sha256': digest,
         'feature_set': str(metadata.get('feature_set', '')),
     }
+
+
+def validation_overlap(
+    training: Path, features: Sequence[str], training_sha256: str, validation: np.ndarray
+) -> dict[str, int]:
+    """Check every selected validation vector against all training rows, regardless of row order."""
+    revision = source_revision(training)
+    if stable_source_digest(training, revision) != training_sha256:
+        raise ValueError("Training population changed before the validation overlap audit")
+
+    def keys(matrix):
+        values = np.array(matrix, dtype="<f8", copy=True)
+        values[values == 0] = 0
+        return {row.tobytes() for row in values}
+
+    distinct = keys(validation)
+    unseen = distinct.copy()
+    header = _normalized_header(training)
+    columns = [header[name] for name in features]
+    with pd.read_csv(training, usecols=columns, chunksize=8192) as reader:
+        for part in reader:
+            unseen.difference_update(keys(part[columns].to_numpy()))
+    if source_revision(training) != revision:
+        raise ValueError("Training population changed during the validation overlap audit")
+    if not unseen:
+        raise ValueError("All selected validation predictors occur in training. Supply independent validation data")
+    # Partial equality may arise naturally, particularly in discrete traffic.
+    return {"distinct_validation_vectors": len(distinct), "shared_with_training": len(distinct) - len(unseen)}

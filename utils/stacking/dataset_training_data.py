@@ -207,6 +207,9 @@ def prepare_dataset_training_data(
                     }
                 )
             del selected_synthetic, synthetic_features, X_synthetic_scaled
+        from utils.stacking.synthetic_lineage import check_selected
+
+        check_selected(X_train_scaled[:pca_fit_row_count], X_test_scaled, X_train_scaled[pca_fit_row_count:], config)
         y_train = _runtime.np.concatenate((y_train, y_synthetic), axis=0)
         if needs_lstm_metadata:
             if synthetic_metadata is None:

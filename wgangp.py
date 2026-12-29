@@ -121,7 +121,7 @@ if __name__ == "__main__":
 from utils import notification_context
 from utils.oom_artifact import record_validated_recovery
 from utils import wgangp_monitoring
-from utils import wgangp_sampling
+from utils import wgangp_sampling, wgangp_training_identity as lineage, wgangp_publication as publication
 from utils import wgangp_training_steps
 from utils import wgangp_checkpoints
 from utils import wgangp_generation_results
@@ -131,6 +131,7 @@ from utils.wgangp_distribution_quality import (
     validate_diagnostic_rows,
 )
 from utils import label_detection
+from utils.flow_domain import flow_feature_invalid_mask, is_discrete_flow_feature
 from utils import file_discovery
 from utils import resource_reporting
 from utils import run_metadata
@@ -664,43 +665,6 @@ class ClassConditionalFlowScaler:
         return np.dtype(np.float64 if getattr(self, "preserve_source_precision", False) else np.float32)
 
 
-def is_discrete_flow_feature(name: Any) -> bool:
-    """Identify CIC flow fields that must be selected from observed discrete domains.
-
-    :param name: Original flow feature column name.
-    :return: Whether the column is a discrete-valued flow field.
-    """
-
-    column = str(name).strip().lower()  # Normalize original CIC feature naming.
-    if column in {
-        "source port",
-        "destination port",
-        "protocol",
-        "inbound",
-        "act_data_pkt_fwd",
-        "min_seg_size_forward",
-        "down/up ratio",
-        "fwd psh flags",
-        "bwd psh flags",
-        "fwd urg flags",
-        "bwd urg flags",
-        "init_win_bytes_forward",
-        "init_win_bytes_backward",
-    }:  # Identify known integer and categorical fields.
-        return True  # Preserve empirical discrete support.
-    return "flag count" in column or column in {
-        "total fwd packets",
-        "total backward packets",
-        "subflow fwd packets",
-        "subflow bwd packets",
-        "total length of fwd packets",
-        "total length of bwd packets",
-        "fwd header length",
-        "fwd header length.1",
-        "bwd header length",
-    }  # Preserve count and packet-length integer semantics.
-
-
 def flow_relationship_candidates(feature_columns: List[str]) -> List[tuple]:
     """Return mathematical identities that must be calibrated against the source before use.
 
@@ -853,55 +817,6 @@ def flow_relationship_violation_counts(generated: np.ndarray, columns: List[str]
         if count:
             violations[rule[-1]] = count
     return violations
-
-
-def flow_feature_invalid_mask(name: Any, values: Any) -> np.ndarray:
-    """Return the exact CIC flow-domain violations used by both decoding and quality validation.
-
-    The header-length fields must be nonnegative even when a source CSV or old
-    V3 checkpoint contains negative CICFlowMeter artifacts. Discrete decoding may
-    select only domain-valid values actually observed for the corresponding class.
-    Signed init-window byte sentinels remain intentionally permitted.
-    """
-
-    feature = str(name).strip().lower()
-    numbers = np.asarray(values, dtype=np.float64)
-    invalid = ~np.isfinite(numbers)
-    port = feature in {"source port", "destination port"}
-    protocol = feature == "protocol"
-    binary = feature in {"inbound", "fwd psh flags", "bwd psh flags", "fwd urg flags", "bwd urg flags"}
-    integral = is_discrete_flow_feature(feature) and feature not in {
-        "init_win_bytes_forward",
-        "init_win_bytes_backward",
-    }
-    nonnegative = (
-        (
-            "count" in feature
-            or "packets" in feature
-            or "bytes" in feature
-            or "length" in feature
-            or "duration" in feature
-            or "iat" in feature
-            or "flag" in feature
-            or "size" in feature
-            or "/s" in feature
-        )
-        and not feature.startswith("init_win_bytes")
-        and feature != "min_seg_size_forward"
-    )
-    if nonnegative or port or protocol or binary:
-        invalid |= numbers < 0
-    if feature == "down/up ratio":
-        invalid |= numbers < 0
-    if port:
-        invalid |= numbers > 65535
-    if protocol:
-        invalid |= numbers > 255
-    if integral:
-        invalid |= np.abs(numbers - np.rint(numbers)) > 1e-5
-    if binary:
-        invalid |= (numbers != 0) & (numbers != 1)
-    return invalid
 
 
 def compute_tail_quantile_levels(n_quantiles: int, total_rows: int) -> tuple:
@@ -1173,12 +1088,16 @@ class CSVFlowDataset(Dataset):
         :return: None
         """
 
+        lineage.check_source_header(csv_path)
         df = pd.read_csv(
             csv_path, low_memory=False
         )  # Load CSV file into a DataFrame with low_memory=False to avoid DtypeWarning
 
         df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
+        if not df.columns.is_unique or not isinstance(df.index, pd.RangeIndex):
+            raise ValueError("Ambiguous generator source columns or malformed CSV row widths")
+        source_rows = len(df)
         if label_col not in df.columns:  # If the specified label column is not found
             detected_col = detect_label_column(df.columns)  # Try to detect the label column
             if detected_col is not None:  # If a label column was detected
@@ -1195,6 +1114,9 @@ class CSVFlowDataset(Dataset):
         df = preprocess_dataframe(df, label_col, remove_zero_variance=None)  # Clean and filter DataFrame
         if df is None or df.empty:  # Ensure preprocessing returned usable tabular data
             raise ValueError(f"No valid data remaining after preprocessing {csv_path}")  # Raise error
+        if df[label_col].isna().any():
+            raise ValueError("Generator training labels must not be missing")
+        self.training_coordinates = lineage.training_coordinates(df.index, source_rows)
         self.original_num_samples = len(df)  # Store number of samples after preprocessing (NaN/inf removed)
 
         if len(df) == 0:  # If all rows were dropped
@@ -1205,11 +1127,9 @@ class CSVFlowDataset(Dataset):
         if feature_cols is None:  # When user does not specify features
             feature_cols = available_features  # Use all available numeric features
         else:  # User specified features
-            feature_cols = [c for c in feature_cols if c in available_features]  # Keep valid features
-            if not feature_cols:  # If no valid features remain
-                raise ValueError(
-                    f"None of the specified feature columns are numeric or available in {csv_path}"
-                )  # Raise error
+            missing = [c for c in feature_cols if c not in available_features]
+            if not feature_cols or len(set(feature_cols)) != len(feature_cols) or missing:
+                raise ValueError(f"Generator requires unique numeric predictors; unavailable features: {missing!r}")
 
         self.label_col = label_col  # Save label column name
         self.feature_cols = feature_cols  # Save list of feature columns
@@ -2325,7 +2245,13 @@ def verify_wgangp_provenance(saved: Any, args: Any, context: str) -> None:
 
     expected = build_wgangp_provenance(args)  # Resolve current source and configuration fingerprint.
     if (
-        not isinstance(saved, dict) or saved.get("sha256") != expected["sha256"]
+        not isinstance(saved, dict)
+        or saved.get("sha256") != expected["sha256"]
+        or (
+            "identity" in saved
+            and json.dumps(saved["identity"], sort_keys=True, default=str)
+            != json.dumps(expected["identity"], sort_keys=True, default=str)
+        )
     ):  # Reject legacy or mismatched checkpoint configurations.
         raise ValueError(
             f"{context} provenance does not match the current source/configuration; use --from_scratch with a fresh"
@@ -2556,6 +2482,16 @@ def audit_discrete_mode(reference, valid_generated, col_index, feature):
     }
 
 
+def _output_references(args, config):
+    policy = (config or {}).get("generation", {}).get("selection_validation") or {}
+    return [
+        getattr(args, "csv_path", None),
+        getattr(args, "checkpoint", None),
+        policy.get("real_training"),
+        policy.get("real_validation"),
+    ]
+
+
 def assess_generated_flow_quality(
     args: Any,
     config: Dict,
@@ -2564,6 +2500,7 @@ def assess_generated_flow_quality(
     label_encoder: Optional[Any] = None,
     persist_report: bool = True,
     enforce: bool = True,
+    defer_publication: bool = False,
 ) -> Dict[str, Any]:
     """Audit per-class joint fidelity, diversity and network constraints before output acceptance.
 
@@ -2573,12 +2510,14 @@ def assess_generated_flow_quality(
     :param scaler: Fitted class-specific flow transformer containing source-supported joint rules.
     :param label_encoder: Fitted label encoder aligning class strings with the transformer.
     :param persist_report: Persist the report and optional rejected candidate only for the final audit.
+    :param defer_publication: Keep accepted evidence in memory until the CSV is ready to commit.
     :param enforce: Raise the original strict rejection exceptions rather than returning a diagnostic report.
     :return: Class-specific quality report with the unchanged validation decisions.
     """
 
     if persist_report:
         require_production_path()  # Benchmark audit probes cannot publish reports.
+        publication.recover(Path(args.out_file), _output_references(args, config))
     settings = config.get("quality", {})
     if not settings.get("enabled", True):
         raise ValueError("Quality auditing cannot be disabled in the strict flow generation format")
@@ -2618,6 +2557,9 @@ def assess_generated_flow_quality(
             str(source_file.resolve()),
             int(source_stat.st_size),
             int(source_stat.st_mtime_ns),
+            int(source_stat.st_ctime_ns),
+            source_stat.st_dev,
+            source_stat.st_ino,
             tuple(required_columns),
             tuple(category_columns),
             int(sample_limit),
@@ -3193,11 +3135,13 @@ def assess_generated_flow_quality(
     }  # Version the expanded diagnostics and preserve strict acceptance decisions.
     if len(collision_synthetic) > 1:
         result["exact_label_collisions"] = exact_label_collision_report(collision_real, collision_synthetic)
-    if persist_report:  # Leave the final quality report untouched during failed or intermediate probes.
-        with report_path.open("w", encoding="utf-8") as stream:  # Persist the exact existing report format.
-            json.dump(
-                result, stream, indent=2, allow_nan=False
-            )  # Preserve the original metrics and acceptance thresholds.
+    if persist_report:
+        if not accepted:
+            report_path = Path(args.out_file).with_suffix(".rejected.quality.json")
+        elif not defer_publication and Path(args.out_file).exists():
+            report_path = Path(args.out_file).with_suffix(".audit.quality.json")
+        if not accepted or not defer_publication:
+            publication.write_report(report_path, result)
     print(
         f"[QUALITY] {'Report' if persist_report else 'Recovery probe'}: {report_path} | accepted={accepted} | invalid"
         f" values={invalid_total} | flagged classes={rejecting_classes}"
@@ -3233,23 +3177,17 @@ def assess_generated_flow_quality(
         # Save under a quarantine name. NEVER write rejected samples to the accepted
         # output path or a valid-looking results/provenance record.
         quarantine_path = Path(args.out_file).with_suffix(".rejected.csv")
-        temporary_path = quarantine_path.with_name(quarantine_path.name + ".tmp")
-        try:
-            candidate_limit = max(1, int(settings.get("rejected_candidate_max_rows", 250000)))
-            candidate = (
-                generated
-                if len(generated) <= candidate_limit
-                else generated.sample(n=candidate_limit, random_state=int(getattr(args, "seed", 42)) + 619)
-            )
-            candidate.to_csv(temporary_path, index=False)
-            os.replace(temporary_path, quarantine_path)
-            print(
-                f"[QUALITY] Rejected candidate retained for inspection ONLY: {quarantine_path}"
-                f" ({len(candidate)}/{len(generated)} rows)"
-            )
-        finally:
-            if temporary_path.exists():
-                temporary_path.unlink()
+        candidate_limit = max(1, int(settings.get("rejected_candidate_max_rows", 250000)))
+        candidate = (
+            generated
+            if len(generated) <= candidate_limit
+            else generated.sample(n=candidate_limit, random_state=int(getattr(args, "seed", 42)) + 619)
+        )
+        atomic_write(quarantine_path, lambda staged: candidate.to_csv(staged, index=False))
+        print(
+            f"[QUALITY] Rejected candidate retained for inspection ONLY: {quarantine_path}"
+            f" ({len(candidate)}/{len(generated)} rows)"
+        )
     if (
         enforce and invalid_total and settings.get("reject_invalid", True)
     ):  # Keep the existing fail-closed invalid-domain behavior.
@@ -3679,6 +3617,7 @@ def resolve_generation_source_label(args: Any, feature_cols: Collection[Hashable
     source = getattr(args, "csv_path", None)
     if not source:
         return configured_label
+    lineage.check_source_header(source)
     columns = pd.read_csv(source, nrows=0).columns.str.strip().tolist()
     if len(columns) != len(set(columns)):
         raise ValueError(f"Generation source {source} has ambiguous column names after stripping whitespace")
@@ -5073,6 +5012,7 @@ def select_finite_saved_pair(
     csv_path_obj: Path,
     args: Any,
     scaler: Any,
+    validated: Optional[dict] = None,
 ) -> tuple:
     """
     Select the newest complete saved epoch whose training state is finite.
@@ -5083,6 +5023,7 @@ def select_finite_saved_pair(
     :param csv_path_obj: Dataset path used in diagnostics.
     :param args: Runtime arguments containing the current dataset path.
     :param scaler: AMP gradient scaler when mixed precision is active.
+    :param validated: Optional destination for the checked revisions and CPU payloads used for restore.
     :return: Generator and discriminator paths for the newest usable epoch.
     """
 
@@ -5102,6 +5043,8 @@ def select_finite_saved_pair(
                 raise FileNotFoundError(
                     f"Discriminator checkpoint not found: {d_candidate_path}"
                 )  # Preserve precise missing-pair diagnostic
+            g_revision = source_revision(g_candidate_path)
+            d_revision = source_revision(d_candidate_path)
             g_candidate = torch.load(
                 g_candidate_path, map_location="cpu", weights_only=False
             )  # Load generator candidate on CPU for validation
@@ -5116,12 +5059,7 @@ def select_finite_saved_pair(
             )  # Require matching critic source and training semantics.
             saved_population = g_candidate.get("training_input_population")
             current_population = getattr(args, "_training_input_population", None)
-            if (
-                saved_population is not None
-                and current_population is not None
-                and saved_population != current_population
-            ):
-                raise ValueError("Saved checkpoint training input differs from the current encoded population")
+            lineage.check_resume(saved_population, current_population, d_candidate.get("training_input_population"))
             if (
                 g_candidate.get("epoch") != epoch_num or d_candidate.get("epoch") != epoch_num
             ):  # Require both serialized epochs to match the selected pair.
@@ -5146,6 +5084,11 @@ def select_finite_saved_pair(
                 require_finite_saved_state(
                     g_candidate["scaler_state"], "scaler", args, epoch_num, "saved_generator"
                 )  # Reject invalid AMP scaler values
+            if g_revision != source_revision(g_candidate_path) or d_revision != source_revision(d_candidate_path):
+                raise RuntimeError("Checkpoint pair changed during validation")
+            if validated is not None:
+                validated[g_candidate_path] = (g_revision, g_candidate)
+                validated[d_candidate_path] = (d_revision, d_candidate)
             return g_candidate_path, d_candidate_path  # Return the newest finite saved pair
         except (
             OSError,
@@ -6497,6 +6440,12 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
         dataset.feature_cols,
         dataset.label_encoder.classes_.tolist(),
     )
+    args._training_input_population.update(
+        dataset.training_coordinates,
+        target=dataset.label_col,
+        predictors=list(dataset.feature_cols),
+        class_counts=lineage.encoded_counts(dataset.labels, dataset.label_encoder.classes_),
+    )
     args._training_population_has_legacy_history = False
 
     args._mixed_categorical_groups = list(
@@ -6907,6 +6856,7 @@ def load_and_restore_generator_state(
     G,
     opt_G,
     scaler,
+    validated: Optional[dict] = None,
 ) -> tuple:
     """Load generator checkpoint and restore model weights, optimizer, and scaler state."""
     return wgangp_checkpoints.load_and_restore_generator_state(
@@ -6915,6 +6865,7 @@ def load_and_restore_generator_state(
         G,
         opt_G,
         scaler,
+        validated=validated,
         _runtime=sys.modules[__name__],
     )
 
@@ -6942,6 +6893,7 @@ def load_and_restore_discriminator_state(
     device: torch.device,
     D,
     opt_D,
+    validated: Optional[dict] = None,
 ) -> None:
     """Load discriminator checkpoint and restore model weights and optimizer state."""
     return wgangp_checkpoints.load_and_restore_discriminator_state(
@@ -6949,6 +6901,7 @@ def load_and_restore_discriminator_state(
         device,
         D,
         opt_D,
+        validated=validated,
         _runtime=sys.modules[__name__],
     )
 
@@ -8377,6 +8330,42 @@ def evaluate_existing_augmentation_file(
     return True  # Regenerate without deleting the prior output before validation succeeds.
 
 
+def _generation_request(args):
+    return {"n_samples": float(args.n_samples), "label": getattr(args, "label", None)}
+
+
+def _validate_reused_population(path, manifest, args, config):
+    """Apply independent source, allocation and domain checks even when capture is disabled."""
+    from utils.synthetic_integrity import validate_population
+
+    population = manifest.get("population", {})
+    if "request" in population and population["request"] != _generation_request(args):
+        raise ValueError("Generation request differs from the published conditioning or quota")
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if policy is not None:
+        lineage.require_training_source(args.csv_path, manifest.get("training_input_population"), policy)
+        validation_digest = lineage.validation_source(policy, manifest.get("generation_quality_recovery"))
+        if manifest.get("validation_source_sha256", validation_digest) != validation_digest:
+            raise ValueError("Adaptive validation digest contradicts the selected population")
+    elif "validation_source_sha256" in manifest or (manifest.get("generation_quality_recovery") or {}).get(
+        "validation_selection"
+    ):
+        raise ValueError("Existing population used adaptive candidate selection")
+    training = getattr(args, "_generation_training_input_population", None)
+    if training is not None and manifest.get("training_input_population") != training:
+        raise ValueError("Published training population differs from selected checkpoint")
+    validate_population(path, manifest)
+    return True
+
+
+def _observe_reuse(manifest):
+    from utils import provenance
+
+    if provenance.enabled():
+        provenance.record_generation(manifest)
+        provenance.record_cache_hit()
+
+
 def verify_population_binding(
     path: Path, manifest: dict, generator_digest: Optional[str] = None, *, source: Optional[Path] = None
 ) -> bool:
@@ -8385,13 +8374,16 @@ def verify_population_binding(
         return generator_digest is None  # Historical manifests cannot attest to a selected generator.
     population = manifest["population"]
     training_population = manifest.get("training_input_population")
-    if source is not None and training_population is not None:
-        if stable_source_digest(source, source_revision(source)) != training_population.get("source_sha256"):
+    if source is not None and (training_population is not None or "generation_source_sha256" in population):
+        digest = stable_source_digest(source, source_revision(source))
+        if digest != population.get("generation_source_sha256", digest):
+            return False
+        if training_population is not None and digest != training_population.get("source_sha256"):
             return False
     return (
         population.get("version") == 1
         and (generator_digest is None or population.get("generator_sha256") == generator_digest)
-        and population.get("sha256") == file_sha256(path)
+        and population.get("sha256") == stable_source_digest(path, source_revision(path))
         and population.get("quality_report_sha256") == file_sha256(path.with_suffix(".quality.json"))
     )
 
@@ -8434,6 +8426,7 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
     :return: bool, True => proceed with generation, False => skip generation
     """
 
+    publication.recover(Path(args.out_file), _output_references(args, config or CONFIG))
     try:
         if config is None:  # Use global if not provided
             config = CONFIG or get_default_config()  # Load default config when needed
@@ -8476,8 +8469,12 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
                 and (existing_manifest.get("generation_selection") or {}).get("settings_sha256")
                 == build_generation_selection_fingerprint(config)
                 and verify_population_binding(
-                    out_path, existing_manifest, getattr(args, "_generation_checkpoint_digest", None)
+                    out_path,
+                    existing_manifest,
+                    getattr(args, "_generation_checkpoint_digest", None),
+                    source=Path(args.csv_path) if getattr(args, "csv_path", None) else None,
                 )
+                and _validate_reused_population(out_path, existing_manifest, args, config)
             )  # Never reuse outputs from another uniqueness or candidate selection policy.
         except (
             OSError,
@@ -8508,7 +8505,7 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
             return True  # Preserve existing bytes until validated replacement is ready.
 
         try:
-            existing_count = len(pd.read_csv(out_path, low_memory=False))  # Count rows safely
+            existing_count = count_persisted_output_rows(out_path)
         except Exception:
             existing_count = None  # Fallback if unreadable
 
@@ -8519,9 +8516,10 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
             )
             return True  # Preserve prior output until a replacement passes quality validation.
 
-        return evaluate_existing_augmentation_file(
-            out_path, file_prefix, existing_count, expected_n, args
-        )  # Evaluate whether to regenerate or skip based on count comparison
+        regenerate = evaluate_existing_augmentation_file(out_path, file_prefix, existing_count, expected_n, args)
+        if not regenerate:
+            _observe_reuse(existing_manifest)
+        return regenerate  # Evaluate whether to regenerate or skip based on count comparison
 
     except Exception as e:
         print(str(e))
@@ -8746,16 +8744,17 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
         f" requested_gpu={getattr(args, 'gpu', None)} | device={device}",
     )  # Include the selected CUDA device in generation telemetry.
     checkpoint_path = Path(args.checkpoint)
-    before = checkpoint_path.stat()
+    before = source_revision(checkpoint_path)
     args._generation_checkpoint_digest = file_sha256(checkpoint_path)
     args._generation_model_identity_kind = "checkpoint_bytes"
     ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)  # Load trusted local checkpoint.
-    after = checkpoint_path.stat()
-    if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+    if before != source_revision(checkpoint_path):
         raise RuntimeError("Generator checkpoint changed during loading; retry with a stable checkpoint")
     args_ck = ckpt.get("args", {})  # Retrieve saved arguments from checkpoint
     args._generation_training_input_population = ckpt.get("training_input_population")
     args._generation_population_has_legacy_history = ckpt.get("training_population_has_legacy_history")
+    if args._generation_training_input_population and "protocol" not in args._generation_training_input_population:
+        args._generation_population_has_legacy_history = True
     args._generation_epoch = int(ckpt.get("epoch", 0))  # Store checkpoint epoch for generation diagnostics
     if (
         not getattr(args, "csv_path", None) and isinstance(args_ck, dict) and args_ck.get("csv_path")
@@ -8766,12 +8765,9 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     verify_wgangp_provenance(
         ckpt.get("provenance"), args, str(args.checkpoint)
     )  # Reject mismatched checkpoint source and configuration before generation.
+    lineage.check_generation_checkpoint(ckpt)
     if args._generation_training_input_population is not None:
-        source = Path(args.csv_path)
-        if stable_source_digest(source, source_revision(source)) != args._generation_training_input_population.get(
-            "source_sha256"
-        ):
-            raise ValueError("Generator checkpoint training source content differs from the current input")
+        lineage.require_training_source(args.csv_path, args._generation_training_input_population)
     restore_generation_training_time(args, config, ckpt)
     scaler = ckpt.get("scaler", None)  # Try to get scaler from checkpoint
     label_encoder = ckpt.get("label_encoder", None)  # Try to get label encoder from checkpoint
@@ -8930,7 +8926,7 @@ def compute_generation_counts_and_labels(
     n_classes: int,
 ) -> tuple:
     """Compute per-class counts and build the label array for generation."""
-    return wgangp_sampling.compute_generation_counts_and_labels(
+    allocation = wgangp_sampling.compute_generation_counts_and_labels(
         args,
         config,
         class_distribution,
@@ -8938,6 +8934,8 @@ def compute_generation_counts_and_labels(
         n_classes,
         _runtime=sys.modules[__name__],
     )
+    args._requested_class_counts = lineage.encoded_counts(allocation[1], label_encoder.classes_)
+    return allocation
 
 
 def notify_start_of_generation(args, n: int) -> None:
@@ -9106,6 +9104,9 @@ def require_compatible_validation_output(args, config: Dict) -> None:
     """Keep optional validation-based output separate from existing production artifacts."""
     policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
     path = Path(args.out_file)
+    publication.recover(path, _output_references(args, config))
+    if getattr(args, "csv_path", None):
+        args._reference_digest = lineage.require_training_source(args.csv_path, None, policy)
     if policy is not None and (path == Path("generated.csv") or getattr(args, "_default_generation_output", False)):
         raise ValueError("Validation candidate selection requires an explicit separate --out_file")
     if not path.exists():
@@ -10940,6 +10941,11 @@ def recover_generated_flow_quality(
         config
     )  # Validate bounded trial and repair configuration before drawing anything.
     validation_policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if validation_policy is not None:
+        validation_identity = validation_policy.identity()
+        lineage.require_training_source(
+            args.csv_path, getattr(args, "_generation_training_input_population", None), validation_policy
+        )
     if validation_policy is not None and (not settings["enabled"] or not settings["max_rounds"]):
         raise ValueError("Validation candidate selection requires enabled complete-candidate recovery")
     print(
@@ -11081,6 +11087,7 @@ def recover_generated_flow_quality(
                     getattr(args, "_last_generation_selection", {}).get("settings_sha256")
                     != build_generation_selection_fingerprint(config)
                     or record["validation_selection"]["policy_identity"] != validation_policy.identity()
+                    or record["validation_selection"]["policy_identity"] != validation_identity
                 ):
                     raise ValueError("Candidate validation sources changed during generation")
                 rank, choice, path, report = response
@@ -11199,19 +11206,11 @@ def recover_generated_flow_quality(
             diagnostic_path = Path(args.out_file).with_suffix(
                 ".recovery.json"
             )  # Use a permanent path-free failure explanation, not an unsafe augmented CSV.
-            with diagnostic_path.open(
-                "w", encoding="utf-8"
-            ) as stream:  # Retain bounded diagnostics when all fifteen attempts fail.
-                json.dump(
-                    {
-                        "status": record["status"],
-                        "rejected_classes": final_probe["rejected_classes"],
-                        "recovery": record,
-                    },
-                    stream,
-                    indent=2,
-                    allow_nan=False,
-                )  # Persist no references to private files scheduled for deletion.
+            publication.check_paths(Path(args.out_file), _output_references(args, config))
+            publication.write_report(
+                diagnostic_path,
+                {"status": record["status"], "rejected_classes": final_probe["rejected_classes"], "recovery": record},
+            )
         else:  # Selection or targeted repair passed the original auditor exactly.
             if record.get("status") not in {
                 "classwise_combination_strictly_accepted",
@@ -11682,8 +11681,6 @@ def postprocess_generated_arrays_to_dataframe(
 
     if isinstance(all_fake, pd.DataFrame):  # Strict unique generation already decoded and verified every candidate row.
         df_generated = all_fake  # Preserve the exact deduplicated rows without repeating the inverse transform.
-        if len(df_generated) != n or df_generated.duplicated(subset=feature_cols + [args.label_col]).any():
-            raise RuntimeError("Invalid decoded unique generation population")
     else:  # Preserve the original postprocessor interface for legacy/manual callers.
         X_fake = (
             np.vstack(all_fake) if isinstance(all_fake, list) else all_fake
@@ -11699,11 +11696,35 @@ def postprocess_generated_arrays_to_dataframe(
         X_orig = scaler.inverse_transform(X_fake, Y_fake)
         df_generated = pd.DataFrame(X_orig, columns=pd.Index(feature_cols))
         df_generated[args.label_col] = label_encoder.inverse_transform(Y_fake)
+    if (
+        list(df_generated.columns) != [*feature_cols, args.label_col]
+        or len(df_generated) != n
+        or df_generated[args.label_col].isna().any()
+    ):
+        raise ValueError("Generated schema, labels or sample count differ from the request")
+    counts = {str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items() if count}
+    if counts != getattr(args, "_requested_class_counts", counts):
+        raise ValueError("Generated class allocation differs from requested conditioning")
+    training_population = getattr(args, "_generation_training_input_population", None)
+    source = Path(args.csv_path)
+    output_path = Path(args.out_file)
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    references = _output_references(args, config)
+    publication.recover(output_path, references)
+    source_digest = lineage.require_training_source(source, training_population, policy)
+    if source_digest != getattr(args, "_reference_digest", source_digest):
+        raise ValueError("Source changed during generation")
+    if policy is not None:
+        validation_digest = lineage.validation_source(policy, getattr(args, "_last_generation_quality_recovery", None))
+        if getattr(args, "_last_generation_selection", {}).get(
+            "settings_sha256"
+        ) != build_generation_selection_fingerprint(config):
+            raise ValueError("Candidate selection policy changed before publication")
     if df_generated.duplicated(subset=list(feature_cols) + [args.label_col]).any():
         raise RuntimeError("Exact decoded flow duplicates remain; refusing to publish a non-unique CSV")
     try:  # Release transient statistical source references on both successful and rejected final audits.
         dashboard_quality = assess_generated_flow_quality(
-            args, config, df_generated, scaler=scaler, label_encoder=label_encoder
+            args, config, df_generated, scaler=scaler, label_encoder=label_encoder, defer_publication=True
         )  # Enforce unchanged strict quality acceptance before saving.
     finally:  # Never retain source reservoirs from deleted temporary candidate reports across file runs.
         if hasattr(
@@ -11712,6 +11733,8 @@ def postprocess_generated_arrays_to_dataframe(
             delattr(
                 args, "_generation_quality_reference_cache"
             )  # Discard transient source statistics after the final report has been written.
+    if dashboard_quality.get("accepted") is not True:
+        raise ValueError("Refusing to publish a rejected WGAN population")
     output_df, original_count = build_augmented_output_dataframe(args, df_generated)  # Build output
     source_label = resolve_generation_source_label(
         args, feature_cols
@@ -11749,19 +11772,19 @@ def postprocess_generated_arrays_to_dataframe(
     output_provenance["generation_quality_recovery"] = getattr(
         args, "_last_generation_quality_recovery", None
     )  # Preserve post-audit recovery evidence independently of the compatible model checkpoint.
-    output_path = Path(args.out_file)
     output_provenance["population"] = {
+        "predictors": list(feature_cols),
+        "request": _generation_request(args),
+        "generation_source_sha256": source_digest,
         "version": 1,
         "generator_sha256": getattr(args, "_generation_checkpoint_digest", None),
         "generator_identity_kind": getattr(args, "_generation_model_identity_kind", None),
         "generator_epoch": getattr(args, "_generation_epoch", None),
-        "quality_report_sha256": file_sha256(output_path.with_suffix(".quality.json")),
         "rows": len(output_df),
-        "class_counts": {
-            str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()
-        },
+        "class_counts": counts,
     }
-    training_population = getattr(args, "_generation_training_input_population", None)
+    if policy is not None:
+        output_provenance["validation_source_sha256"] = validation_digest
     if training_population is not None:
         output_provenance["training_input_population"] = training_population
         output_provenance["training_population_has_legacy_history"] = getattr(
@@ -11770,16 +11793,19 @@ def postprocess_generated_arrays_to_dataframe(
 
     def bind_manifest(staged_csv: Path) -> None:
         output_provenance["population"]["sha256"] = file_sha256(staged_csv)
+        if source_digest != lineage.require_training_source(source, training_population, policy):
+            raise ValueError("Generation source changed before publication")
 
-        def write_manifest(staged: str) -> None:
-            with open(staged, "w", encoding="utf-8") as stream:
-                json.dump(output_provenance, stream, indent=2)
+        if policy is not None and validation_digest != lineage.validation_source(
+            policy, output_provenance["generation_quality_recovery"]
+        ):
+            raise ValueError("Adaptive validation source changed before publication")
 
-        # Readers reject a mismatched pair if interrupted before the final CSV replacement.
-        atomic_write(output_path.with_suffix(".provenance.json"), write_manifest)
+        prepare(staged_csv, dashboard_quality, output_provenance)
 
     safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")
-    generate_csv_and_image(output_df, output_path, is_visualizable=True, before_publish=bind_manifest)
+    with publication.publication(output_path, references) as prepare:
+        generate_csv_and_image(output_df, output_path, is_visualizable=True, before_publish=bind_manifest)
     from utils.synthetic_dashboard import publish_quality
 
     publish_quality(output_path, dashboard_quality)
@@ -13277,6 +13303,7 @@ def skip_both_mode_when_augmented_output_sufficient(
         return skip_existing_augmented_output_in_missing_mode(
             args, csv_path_obj, file_progress_prefix
         )  # Preserve existing outputs regardless of the force flag.
+    publication.recover(out_path, _output_references(args, config))
     force_regenerate = bool(
         getattr(args, "force_regenerate_samples", False)
     )  # Resolve the effective force-regeneration value once for this file.
@@ -13313,8 +13340,8 @@ def skip_both_mode_when_augmented_output_sufficient(
         return False  # Proceed through normal training and generation.
 
     try:  # Validate existing output readability and count rows.
-        existing_rows = len(
-            pd.read_csv(out_path, low_memory=False)
+        existing_rows = count_persisted_output_rows(
+            out_path
         )  # Count existing augmented output rows with the existing CSV reader behavior.
     except Exception as read_error:  # Continue normal flow for corrupt or unreadable output.
         message = (  # Build unreadable-output evidence.
@@ -13357,6 +13384,7 @@ def skip_both_mode_when_augmented_output_sufficient(
             == build_generation_selection_fingerprint(config)
             and verify_population_binding(out_path, existing_provenance, source=csv_path_obj)
             and population_meets_training_request(csv_path_obj, existing_provenance, args, config)
+            and _validate_reused_population(out_path, existing_provenance, args, config)
         )  # Reject outputs from another uniqueness or candidate selection policy.
     except (
         OSError,
@@ -13377,6 +13405,7 @@ def skip_both_mode_when_augmented_output_sufficient(
         )  # Log skip before returning to directory loop.
         safe_log("info", skip_message)  # Persist skip through existing logger.
         send_telegram_message(TELEGRAM_BOT, skip_message)  # Notify skip through existing Telegram path.
+        _observe_reuse(existing_provenance)
         return True  # Skip both training and generation for this file only.
 
     return False  # Proceed through normal training and generation for missing capacity or incompatible provenance.
@@ -13697,6 +13726,16 @@ def setup_per_file_output(args: Any, config: Dict, file: str, results_suffix: st
     # One namespace is reused for every source in batch mode: never carry a
     # previous file's sample counts, epoch duration, or metrics into this row.
     for previous_field in (
+        "_last_generation_quality_recovery",
+        "_last_generation_selection",
+        "_last_generation_uniqueness",
+        "_reference_digest",
+        "_requested_class_counts",
+        "_generation_training_input_population",
+        "_generation_population_has_legacy_history",
+        "_generation_checkpoint_digest",
+        "_generation_quality_reference_cache",
+        "_training_input_population",
         "_last_original_num_samples",
         "_last_original_preprocessed_num_samples",
         "_last_generated_num_samples",

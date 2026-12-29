@@ -113,6 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     import numpy as np
     from sklearn.preprocessing import StandardScaler
 
+    from utils.synthetic_integrity import validate_population
     from utils.synthetic_class_consistency import validate_synthetic_class_labels
     from utils.synthetic_utility import (
         TABULAR_CLASSIFIERS,
@@ -120,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         evaluate_validation_utility,
         reference_estimators,
     )
-    from utils.synthetic_validation_inputs import infer_training_features, read_validation_csv
+    from utils.synthetic_validation_inputs import infer_training_features, read_validation_csv, validation_overlap
     from utils.wgangp_distribution_quality import distribution_quality
     from utils.wgangp_training_identity import source_revision, stable_source_digest
 
@@ -166,6 +167,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         x, y, training_source = read(args.real_training, seeds[0])
         validation_x, validation_y, validation_source = read(args.real_validation, seeds[1])
+        if training_source["csv_sha256"] == validation_source["csv_sha256"]:
+            raise ValueError("Checkpoint validation duplicates training data")
+        overlap = validation_overlap(args.real_training, features, training_source["csv_sha256"], validation_x)
         classes = np.unique(y)
         if not np.array_equal(classes, np.unique(validation_y)):
             raise ValueError("Real validation must cover the real training classes")
@@ -197,6 +201,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 or binding.get("quality_report_sha256") != sha256(quality_bytes).hexdigest()
             ):
                 raise ValueError(f"Candidate at epoch {epoch} lacks matching checkpoint, CSV and quality evidence")
+            if population["csv_sha256"] in (training_source["csv_sha256"], validation_source["csv_sha256"]):
+                raise ValueError("Synthetic candidate duplicates an original population")
+            training_input = manifest.get("training_input_population", {})
+            if (
+                "generation_source_sha256" in binding
+                and binding["generation_source_sha256"] != training_source["csv_sha256"]
+            ):
+                raise ValueError("Generation reference differs from real training")
+            if not isinstance(training_input, dict) or (
+                "source_sha256" in training_input and training_input["source_sha256"] != training_source["csv_sha256"]
+            ):
+                raise ValueError("Generator training source disagrees with the reference population")
+            validate_population(csv_path, manifest)
             quality = json.loads(quality_bytes)
             policy = quality.get("quality_policy_sha256")
             if not policy or quality_policy not in (None, policy):
@@ -250,6 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             details[epoch] = {
                 "population": population,
+                "training_source": "matched" if training_input.get("source_sha256") else "unknown",
                 "utility": comparison,
                 "distribution_by_class": diagnostics,
                 "class_consistency": validate_synthetic_class_labels(
@@ -278,6 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             features=list(features),
             training=training_source,
             validation=validation_source,
+            overlap=overlap,
             candidate_evidence=details,
         )
         serialized = json.dumps(result, indent=2, allow_nan=False)

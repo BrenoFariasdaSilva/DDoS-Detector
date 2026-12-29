@@ -10,7 +10,7 @@ from sklearn.preprocessing import StandardScaler
 
 from utils.synthetic_class_consistency import validate_synthetic_class_labels
 from utils.synthetic_utility import LabeledPopulation, evaluate_validation_utility, reference_estimators
-from utils.synthetic_validation_inputs import read_validation_csv
+from utils.synthetic_validation_inputs import read_validation_csv, validation_overlap
 from utils.wgangp_distribution_quality import distribution_quality, quality_sample_indices
 from utils.wgangp_training_identity import source_revision, stable_source_digest
 
@@ -52,7 +52,9 @@ def resolve_validation_policy(value: Any) -> ValidationPolicy | None:
         raise ValueError("Candidate selection requires real_training and real_validation files")
     training = Path(value["real_training"])
     validation = Path(value["real_validation"])
-    if training.samefile(validation):
+    if training.samefile(validation) or stable_source_digest(
+        training, source_revision(training)
+    ) == stable_source_digest(validation, source_revision(validation)):
         raise ValueError("Candidate validation requires separate real training and validation files")
     rows = value.get("rows_per_class", 512)
     shortlist = value.get("shortlist", 3)
@@ -84,11 +86,14 @@ def choose_validation_candidate(
     identity = policy.identity()
     x, y, training = read_validation_csv(policy.training, features, label, rows_per_class=cap, seed=seed)
     vx, vy, validation = read_validation_csv(policy.validation, features, label, rows_per_class=cap, seed=seed)
+    if training["csv_sha256"] == validation["csv_sha256"]:
+        raise ValueError("Candidate validation duplicates training data")
     if (training["csv_sha256"], validation["csv_sha256"]) != (
         identity["training_sha256"],
         identity["validation_sha256"],
     ):
         raise ValueError("Candidate validation sources changed during selection")
+    overlap = validation_overlap(policy.training, features, training["csv_sha256"], vx)
     classes = np.unique(y)
     if len(classes) < 2 or not np.array_equal(classes, np.unique(vy)):
         raise ValueError("Candidate validation needs every real training class in real validation")
@@ -185,5 +190,6 @@ def choose_validation_candidate(
         "policy_identity": identity,
         "real_training": training,
         "real_validation": validation,
+        "overlap": overlap,
         "shortlist": evidence,
     }

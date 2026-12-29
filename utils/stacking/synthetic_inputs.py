@@ -513,10 +513,16 @@ def select_synthetic_training_indices(
                 f" distribution: available={available_counts}"
             )
 
+    def record(positions):
+        from utils import provenance
+
+        provenance.record_augmentation(positions, ratio, seed, quotas=quotas, selection=selection)
+        return positions
+
     if selection == NESTED_SELECTION:
         if not sum(quotas.values()):
             raise ValueError(f"No synthetic rows fit the rounded allocation at ratio {ratio}")
-        return select_nested_positions(candidate_labels, quotas, seed)
+        return record(select_nested_positions(candidate_labels, quotas, seed))
 
     selected_positions = []  # Retain only bounded per-class index vectors.
     for class_index in classes:  # Select every original training class independently.
@@ -527,8 +533,8 @@ def select_synthetic_training_indices(
             np.sort(generator.choice(candidate_positions[class_index], size=quotas[class_index], replace=False))
         )  # Select and order class rows without replacement.
 
-    return np.concatenate(selected_positions).astype(
-        np.int64, copy=False
+    return record(
+        np.concatenate(selected_positions).astype(np.int64, copy=False)
     )  # Return deterministic class-grouped source positions.
 
 
@@ -561,7 +567,7 @@ def sample_combined_files_by_ratio(
     common_features = None  # Build the same numeric feature intersection without retaining source frames
     total_files = len(files_list)  # Resolve progress metadata once for both bounded passes
     for index, file_path in enumerate(files_list, start=1):  # Inspect one preprocessed source at a time
-        source_config = dict(config)  # Isolate per-file progress metadata
+        source_config = dict(config, _synthetic_input=True)  # Isolate per-file progress metadata
         source_config["execution"] = dict(
             source_config.get("execution", {}), progress_index=index, progress_total=total_files
         )  # Preserve established source progress reporting
@@ -610,7 +616,7 @@ def sample_combined_files_by_ratio(
         remaining_sample -= source_sample_count  # Remove the current source contribution from later allocation
         if source_sample_count == 0:  # Avoid reloading a source that contributes no selected rows
             continue  # Proceed directly to the next allocated source
-        source_config = dict(config)  # Isolate second-pass progress metadata
+        source_config = dict(config, _synthetic_input=True)  # Isolate second-pass progress metadata
         source_config["execution"] = dict(
             source_config.get("execution", {}), progress_index=index, progress_total=total_files
         )  # Preserve established source progress reporting
@@ -690,7 +696,9 @@ def load_feature_process_ratio_frame_data(
 
     paths = process_payload["augmentation_file_paths"]
     source_before = single_source_snapshot(paths)
-    synthetic_sources = [describe_synthetic_source(path) for path in paths]
+    synthetic_sources = [describe_synthetic_source(path, transient=True) for path in paths]
+    if process_payload.get("validated_sources", synthetic_sources) != synthetic_sources:
+        raise RuntimeError("Synthetic population changed after coordinator validation")
     if (
         process_payload["execution_mode"] == "combined_files"
     ):  # Preserve combined-files augmented source assembly semantics
@@ -759,7 +767,9 @@ def load_feature_process_ratio_frame_data(
     frame_data["dashboard_source_observation"] = stable_source_observation(
         source_before, process_payload["augmentation_file_paths"]
     )
-    if synthetic_sources != [describe_synthetic_source(path) for path in paths]:
+    if synthetic_sources != [describe_synthetic_source(path, transient=True) for path in paths]:
         raise RuntimeError("Synthetic population changed during candidate materialization")
+    for snapshot in synthetic_sources:
+        snapshot.pop("_sidecars")  # Keep transient race checks out of historical model identities.
     frame_data["synthetic_source_snapshot"] = synthetic_sources
     return frame_data  # Return the complete aligned synthetic candidate frame

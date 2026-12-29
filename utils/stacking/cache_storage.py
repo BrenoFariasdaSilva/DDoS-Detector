@@ -251,7 +251,9 @@ def merge_valid_cache_snapshots(
 
 def load_cache_results(csv_path, config=None, notify_discovery=True, *, _runtime):
     """Read saved configurations without modifying cache files."""
-    cache = reconcile(csv_path, config if config is not None else _runtime.CONFIG, _runtime)
+    active = config if config is not None else _runtime.CONFIG
+    cache = reconcile(csv_path, active, _runtime)
+    cache.synthetic_scope = getattr(active, "synthetic_scope", None)
     if cache.conflicts:
         raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {csv_path}")
     return cache
@@ -663,6 +665,9 @@ def persist_cache_result_entry(
         result_entry.get("augmentation_ratio", None),
         result_entry.get("data_augmentation_enabled", False),
     )  # Persist row-level DA context.
+    from utils.stacking.synthetic_cache import attach
+
+    attach(result_entry, config)
     _runtime.validate_cache_result_payload(
         result_entry, config=config
     )  # Validate the complete normalized cache payload before writing.

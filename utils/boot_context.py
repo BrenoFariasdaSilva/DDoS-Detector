@@ -522,7 +522,7 @@ def _selected_stacking_inputs(
             if '#symlink-target' not in filename:
                 source = Path(filename)
                 sample = source.parent / folder / f'{source.stem}{suffix}{extension}'
-                inputs.update((sample, sample.with_suffix('.provenance.json')))
+                inputs.update((sample, sample.with_suffix('.provenance.json'), sample.with_suffix('.quality.json')))
     return inputs
 
 
@@ -556,6 +556,15 @@ def _selector_sources(
     file misses a newly appearing candidate with higher native lookup precedence.
     The search inventory contains CSV metadata, never deserialized estimators.
     """
+    if name == 'wgangp':
+        mode = _value(options, '--mode') or config.get('wgangp', {}).get('mode', 'both')
+        policy = config.get('generation', {}).get('selection_validation')
+        if mode != 'train' and policy is not None:
+            keys = ('real_training', 'real_validation')
+            if not isinstance(policy, dict) or any(not policy.get(key) for key in keys):
+                raise ContextError('candidate selection requires immutable training and validation sources')
+            references = {_path(policy[key], cwd) for key in keys}
+            return {str(path): _sha256(path) if path.exists() else None for path in references}, []
     if name not in {'stacking', 'hyperparameters_optimization'}:
         return {}, []
     relative = {

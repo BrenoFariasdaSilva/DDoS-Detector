@@ -118,6 +118,18 @@ def execute_combined_grid(
                 if (
                     df_sampled is None and active_ratio != augmentation_ratio
                 ):  # Reuse the unchanged candidate population across all ratios, regardless of storage format.
+                    from utils.stacking.synthetic_lineage import check_sources, assert_sources
+
+                    def original_frame():
+                        if _data_session is not None:
+                            return _data_session.load_original()
+                        if combined_files_df_holder:
+                            return combined_files_df_holder[0]
+                        return _runtime.combine_files_for_combined_evaluation(original_files_list, config=config)[0]
+
+                    checked_sources = check_sources(
+                        augmentation_file_paths, original_files_list, original_frame, feature_names, config
+                    )
                     df_sampled, spill_directory = _open_synthetic_candidates(
                         _data_session,
                         augmentation_file_paths,
@@ -126,6 +138,7 @@ def execute_combined_grid(
                         config,
                         _runtime=_runtime,
                     )
+                    assert_sources(augmentation_file_paths, checked_sources)
                     if spill_directory is not None:
                         print(f"[MEMORY] Disk-backed synthetic candidate pool: {spill_directory}")
                     active_ratio = augmentation_ratio
@@ -294,7 +307,9 @@ def _open_synthetic_candidates(
         pool_already_available = _data_session.synthetic is not None
         df_sampled = _data_session.get_synthetic(
             augmentation_file_paths,
-            lambda: _runtime.combine_files_for_combined_evaluation(augmentation_file_paths, config=config)[0],
+            lambda: _runtime.combine_files_for_combined_evaluation(
+                augmentation_file_paths, config={**config, "_synthetic_input": True}
+            )[0],
             feature_names,
             int(memory_cfg.get("spill_min_array_nbytes", 1073741824) or 0),
             max(1, int(memory_cfg.get("process_memmap_chunk_rows", 100000))),
@@ -305,7 +320,7 @@ def _open_synthetic_candidates(
             print(f"[MEMORY] {storage} synthetic candidate pool {action}: {_data_session.directory}")
     else:
         combined_augmented_df, _, _ = _runtime.combine_files_for_combined_evaluation(
-            augmentation_file_paths, config=config
+            augmentation_file_paths, config={**config, "_synthetic_input": True}
         )  # Load the unchanged candidate population only when first needed.
         if combined_augmented_df is None:
             return None, None

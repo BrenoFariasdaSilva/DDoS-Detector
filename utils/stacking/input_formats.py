@@ -297,6 +297,9 @@ def load_augmented_dataset(
             return None
 
         from utils import provenance
+        from utils.synthetic_integrity import validate_frame
+
+        validate_frame(df, file_path, config)
 
         if provenance.enabled():
             provenance.record_input(file_path)
@@ -359,6 +362,11 @@ def load_dataset(
             return None
 
         from utils import provenance
+
+        if config.get("_synthetic_input"):
+            from utils.synthetic_integrity import validate_frame
+
+            validate_frame(df, file_path, config)
 
         if provenance.enabled():
             provenance.record_input(file_path)

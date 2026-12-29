@@ -86,6 +86,14 @@ def test_checkpoint_cli_reads_bounded_validation_and_requires_content_bound_cand
     assert result["configured_final_epoch"] == 2
     assert result["best_overall_epoch"] == 1
     assert result["candidate_evidence"]["1"]["utility"]["TRTR"]["weighted_f1"] == 1
+    manifest["population"]["generation_source_sha256"] = sha256(validation.read_bytes()).hexdigest()
+    candidate.with_suffix(".provenance.json").write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit) as failure:
+        main(arguments[:-1] + [str(tmp_path / "leaked.json")])
+    assert failure.value.code == 2
+    assert not (tmp_path / "leaked.json").exists()
+    del manifest["population"]["generation_source_sha256"]
+    candidate.with_suffix(".provenance.json").write_text(json.dumps(manifest))
     candidate.write_bytes(population("replacement", 4).read_bytes())
     with pytest.raises(SystemExit) as failure:
         main(arguments[:-1] + [str(tmp_path / "other.json")])

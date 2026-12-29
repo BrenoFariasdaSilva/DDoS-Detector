@@ -61,6 +61,18 @@ def run_feature_set_process_worker(
         scope(run_id=run_id, phase="worker", role="Feature", execution_id=execution_id),
         ExitStack() as streams,
     ):
+        if process_payload.get("relay_augmentation"):
+            from utils.provenance import relay_augmentation
+
+            streams.enter_context(relay_augmentation(status_queue.put))
+        if "augmentation_proof" in process_payload:
+            from utils.stacking.synthetic_cache import bind
+
+            active = bind(
+                process_payload["config"], process_payload["source_files"], process_payload["augmentation_file_paths"]
+            )
+            active.synthetic_scope["validated"] = process_payload["augmentation_proof"]
+            process_payload["config"] = active
         _run_feature_queue(process_payload, status_queue, status_state, streams, _runtime)
 
 
@@ -511,6 +523,8 @@ def execute_feature_set_processes(
                 feature_set_name
             )  # Assign the concise configured feature-set process identity
             child_payload["worker_index"] = 1  # Use the only safely supported worker index
+            if provenance.enabled():
+                child_payload["relay_augmentation"] = True
             child_payload["tasks"] = list(
                 pending_by_feature[feature_set_name]
             )  # Assign only matrix-free feature-local pending descriptors
@@ -629,6 +643,9 @@ def execute_feature_set_processes(
                 continue  # Leave the monitor loop through the common failure path
             status_type = status.get("status")  # Resolve the child lifecycle record type
             feature_set_name = status.get("feature_set")  # Resolve the child feature identity
+            if status_type == "augmentation_evidence":
+                provenance.accept_augmentation(status["event"])
+                continue
             if status_type == "error":  # Preserve the first complete child exception and traceback
                 if status.get("global_id") is None:  # Recover task identity when exception transport lacked it
                     status["global_id"] = running_task_by_feature.get(feature_set_name, {}).get(
@@ -1070,6 +1087,9 @@ def run_persistent_feature_set_grid(
         plan_global_ids,
         canonical_total,
     )  # Build dynamic task identities without opening augmentation rows
+    from utils.stacking.synthetic_cache import bind
+
+    config = bind(config, source_files, augmentation_file_paths)
     cache_dict = _runtime.load_cache_results(
         file, config=config
     )  # Recover primary or backup cache before worker startup
@@ -1175,6 +1195,12 @@ def run_persistent_feature_set_grid(
         if (
             pending_augmented_exists
         ):  # Allocate shared ratio backing only when at least one uncached augmented task requires it
+            from utils.stacking.synthetic_lineage import check_sources
+
+            process_payload["validated_sources"] = check_sources(
+                augmentation_file_paths, source_files, lambda frame=original_df: frame, feature_names, config
+            )
+            process_payload["augmentation_proof"] = config.synthetic_scope["validated"]
             augmentation_shared_directory = _runtime.create_feature_process_temp_directory(
                 file, config=config
             )  # Create one coordinator-owned directory for lazily published ratio pairs
