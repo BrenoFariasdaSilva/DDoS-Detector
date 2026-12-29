@@ -20,7 +20,7 @@ from . import runner
 from .effects import Record
 from .readers import Artifact
 from .reporting import SCHEMA, destinations, publish
-from .resources.monitor import disk, measure, stage
+from .resources.monitor import disk, measure, published, stage, start_attempt
 from .runner import combine, inputs, process
 
 
@@ -115,6 +115,7 @@ def _signature(artifacts: list[Artifact]) -> str:
 
 
 def _refresh(options: Namespace) -> list[Record]:
+    start_attempt()
     if not options.individual_reports and options.combined_report is False:
         raise ValueError("Enable individual reports or a combined publication")
     with stage("file_scan"):
@@ -211,6 +212,7 @@ def _refresh(options: Namespace) -> list[Record]:
         publish(
             reports, shared, options, refresh=dict(**key, generation=generation), summaries=summaries, verify=verify
         )
+        published()
         from .snapshots.cleanup import after_publish
 
         with stage("cleanup"):

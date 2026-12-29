@@ -158,11 +158,11 @@ class Sampler:
             self.thread.join()
         self._safe_sample()
         result = self.summary
-        wall = self.previous_ns - self.start_ns
+        wall = time.perf_counter_ns() - self.start_ns
         if self.settings["monitor_execution_time"]:
             result["wall_s"] = wall / 1e9
         if self.settings["monitor_cpu"]:
-            cpu = self.previous_cpu - self.start_cpu
+            cpu = time.process_time_ns() - self.start_cpu
             result.update(
                 cpu_s=cpu / 1e9,
                 average_process_cpu_percent=percent(cpu, wall),

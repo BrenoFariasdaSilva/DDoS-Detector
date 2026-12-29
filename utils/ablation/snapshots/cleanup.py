@@ -276,4 +276,6 @@ def after_publish(roots: list[Path], options: Namespace, generation: str) -> Non
                     return
             maintain(roots, options, automatic=True, checks=checks)
     except (OSError, ValueError, RecursionError) as exc:
+        if (storage := disk()) is not None:
+            storage["retained_snapshot_bytes"] = None
         print(f"ablation: maintenance failed after publication: {exc}", file=sys.stderr)

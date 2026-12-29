@@ -88,6 +88,7 @@ def test_interruption_and_rng(monkeypatch):
     assert state[0] == after[0] and np.array_equal(state[1], after[1]) and state[2:] == after[2:]
     assert not any(thread.name == "ablation-resources" for thread in threads())
     assert options.resource_report["summary"]["sample_errors"] >= 2
+    assert options.resource_report["summary"]["wall_s"] > 0
     assert "private details" not in json.dumps(options.resource_report)
     assert disk() is None
 
@@ -188,3 +189,52 @@ def test_worker_start_failure(monkeypatch):
         pass
     summary = options.resource_report["summary"]
     assert summary["sampler_unavailable"] and summary["sample_count"] == 2
+
+
+def test_retry_after_staging(tmp_path, monkeypatch, capsys):
+    """A discarded first attempt cannot count as simultaneous or published files."""
+    from utils.ablation import incremental
+    from utils.ablation.snapshots import cleanup
+
+    monkeypatch.chdir(tmp_path)
+    site = Path("Datasets/one")
+    source = site / "Stacking/example_Results.csv"
+    source.parent.mkdir(parents=True)
+    source.write_text("model_name,feature_set,execution_mode,accuracy\nprobe,all,combined_files,0.5\n")
+    original = incremental.publish
+    attempts = []
+
+    def retry(*args, **kwargs):
+        verify = kwargs["verify"]
+
+        def changed():
+            folders = (site / "ablation/snapshots").glob("*/*")
+            attempts.append(sum(f.stat().st_size for f in folders))
+            if len(attempts) == 1:
+                raise incremental.Changed("retry")
+            verify()
+
+        kwargs["verify"] = changed
+        return original(*args, **kwargs)
+
+    def failed(*args, **kwargs):
+        raise OSError("cleanup interrupted")
+
+    monkeypatch.setattr(incremental, "publish", retry)
+    monkeypatch.setattr(cleanup, "maintain", failed)
+    options = resolve(["--no-plots"])
+    assert ablation.execute(options) == 0 and len(attempts) == 2
+    storage = options.resource_report["disk"]
+    assert storage["peak_staged_bytes"] == max(attempts)
+    assert storage["output_bytes"] == attempts[-1] > 0 and storage["snapshots_generated"] == 1
+    assert storage["retained_snapshot_bytes"] is None and "maintenance failed" in capsys.readouterr().err
+
+
+def test_nested_disabled_isolation():
+    """Do not expose disabled measurements through an enclosing telemetry context."""
+    outer = resolve([])
+    with measure(outer):
+        with measure(resolve(["--no-resource-monitoring"])), stage("private", "private"):
+            assert disk() is None
+        assert disk() is not None
+    assert "private" not in json.dumps(outer.resource_report)

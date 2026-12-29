@@ -31,6 +31,7 @@ class Monitor:
             retained_snapshot_bytes=None,
             spill_bytes=0,
         )
+        self.pending: Record = {}
         self.report: Record = dict(summary=self.sampler.summary, stages=[], samples=self.sampler.samples)
         if self.settings["monitor_disk"]:
             self.report["disk"] = self.disk
@@ -61,7 +62,11 @@ def measure(options: Namespace) -> Iterator[None]:
     """Bind telemetry to this invocation and always stop its worker."""
     options.resource_report = None
     if not options.resources["enabled"]:
-        yield
+        inactive = _ACTIVE.set(None)
+        try:
+            yield
+        finally:
+            _ACTIVE.reset(inactive)
         return
     monitor = Monitor(options)
     token = _ACTIVE.set(monitor)
@@ -114,11 +119,30 @@ def disk() -> Record | None:
     return monitor.disk if monitor and monitor.settings["monitor_disk"] else None
 
 
+def start_attempt() -> None:
+    """Forget uncommitted evidence while preserving the maximum staging footprint."""
+    monitor = _ACTIVE.get()
+    if monitor and monitor.settings["monitor_disk"]:
+        monitor.pending = dict(output_files=0, output_bytes=0)
+        monitor.disk.pop("verified_bytes", None)
+        monitor.disk.pop("reuse_incomplete", None)
+
+
+def published() -> None:
+    """Move counters into the report only after all pointers have advanced."""
+    monitor = _ACTIVE.get()
+    if monitor and monitor.settings["monitor_disk"]:
+        monitor.disk.update(monitor.pending)
+        monitor.disk["snapshots_generated"] = monitor.pending.get("staged_snapshots", 0)
+
+
 def staged(folder: Path, dataset: str | None) -> None:
     """Count generated snapshot files once before their same-filesystem rename."""
-    counters = disk()
-    if counters is None:
+    monitor = _ACTIVE.get()
+    if not monitor or not monitor.settings["monitor_disk"]:
         return
+    counters = monitor.pending
+    counters["staged_snapshots"] = counters.get("staged_snapshots", 0) + 1
     try:
         sizes = [(p.suffix, p.stat().st_size) for p in folder.iterdir()]
     except OSError:
@@ -130,7 +154,6 @@ def staged(folder: Path, dataset: str | None) -> None:
         counters[key] = counters.get(key, 0) + size
         counters["output_bytes"] += size
         counters["output_files"] += 1
-    counters["peak_staged_bytes"] = counters["output_bytes"]
-    monitor = _ACTIVE.get()
-    if dataset and monitor and monitor.settings["per_dataset"]:
+    monitor.disk["peak_staged_bytes"] = max(monitor.disk["peak_staged_bytes"], counters["output_bytes"])
+    if dataset and monitor.settings["per_dataset"]:
         counters.setdefault("dataset_output_bytes", {})[dataset] = sum(size for _, size in sizes)
