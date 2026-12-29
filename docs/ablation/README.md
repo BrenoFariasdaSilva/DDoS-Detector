@@ -212,6 +212,68 @@ study configuration under `ablation.cross_dataset`, set the following.
    shared means. A declared mapping records an assumption and cannot
    establish causality or independence.
 
+### Component consistency and classifier ranks
+
+Run all enabled shared studies with `make ablation-cross-dataset`. To declare a
+practical threshold of 0.001 for accuracy and omit classifier rankings in a
+specific analysis, use the following command. The threshold is illustrative.
+
+```bash
+make ablation ARGS="--practical-equivalence --neutral-threshold accuracy=0.001 --no-cross-classifier-rankings"
+```
+
+Repeat `--neutral-threshold METRIC=VALUE` for other metrics. In YAML, set
+`ablation.cross_dataset.practical_equivalence.enabled` and its `thresholds`
+mapping. Declare and justify margins before looking at results. Disabled or
+unspecified margins use zero. The neutral interval includes both endpoints.
+A practical threshold changes directional counts only. It supplies no
+evidence of statistical significance.
+
+Each row in the following table gives the key under
+`ablation.cross_dataset.studies`. For CLI overrides replace underscores
+with hyphens and prefix the key with `--cross-` or `--no-cross-`.
+
+| Study | Key | Interpretation |
+| --- | --- | --- |
+| CD01 | `component_contributions` | Signed candidate minus control and direction-adjusted improvement |
+| CD02 | `direction_consistency` | Improved, neutral and worsened counts and percentage improved |
+| CD03 | `magnitude_consistency` | Mean, median, sample standard deviation, interquartile range and extremes |
+| CD04 | `classifier_rankings` | Shared methods, ranks, coverage, concordance and eligible comparisons |
+| CD05 | `feature_selection` | Feature changes involving full features |
+| CD06 | `augmentation_effectiveness` | Original versus augmented training |
+| CD07 | `augmentation_dose_response` | Observed ratios and incremental changes per unit of ratio |
+| CD08 | `hyperparameter_optimization` | Default versus optimized settings |
+| CD09 | `ensemble_contributions` | Matched individual and stacking models |
+| CD10 | `per_class` | Paired F1 for explicit shared class labels in exact grade A comparisons |
+
+Read the recorded before and after levels when choosing a nondefault
+reference. Each dataset contributes its mean paired change once. A lower
+false-positive rate gives a negative signed change and positive improvement.
+Site-level spread describes repeat variation. A single pair has no sample
+standard deviation. A declared source can span multiple datasets. Use the
+design key to find the original pairs in shared effects. CD07 estimates
+adjacent slopes only within an unambiguous series with the same reference
+observations, support and augmentation method. There is no extrapolation.
+CD10 needs a recorded class list and paired class scores on eligible
+component contrasts. A vocabulary mapping alone cannot establish an
+individual class correspondence.
+
+Start with `Classifier_Ranking_Coverage`. Within a compatible block, the
+analysis intersects available methods and excludes incomplete or ambiguous
+runs. It ranks the mean observed score per method per dataset, giving rank
+one to the best score and midranks to ties. Spearman correlation and
+Kendall tau-b are undefined for a constant ranking. Kendall W accounts for
+ties. These measures describe agreement.
+
+The asymptotic Friedman test requires at least seven methods and the larger
+of eleven datasets and the configured minimum source count. Each must be
+a distinct declared source with one unique dataset fingerprint and
+verified exact real-validation evidence.
+Separate Holm families cover all tested omnibus hypotheses and all eligible
+two-sided paired sign comparisons in the analysis. The sign tests require
+the configured minimum number of nonzero source differences. Inspect both
+adjusted probabilities before interpreting any pairwise finding.
+
 ### Combined report contents
 
 Choose a mode with `make ablation ARGS="--combined-report --combined-report-mode compact"`
@@ -238,7 +300,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-compatibility grouping in `cross_dataset/groups.py` on
+common-block rankings in `cross_dataset/rankings.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Measure resource use

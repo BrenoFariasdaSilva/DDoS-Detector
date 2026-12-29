@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "0554ec60c75b599fdcfe1d716b35ce7e2ebaa65d"
+      "revision": "7a09ef06e2997a9b5728057258f6a56330663efe"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Analyze saved results with make ablation. Compare equivalent endpoints by default. Harmonization requires explicit mappings and a declared estimand. Descriptive results stay outside the independent-source tests.",
+      "detail": "Read saved results with make ablation. Compare compatible component changes with equal dataset weights. Rank common methods on complete blocks. Only distinct verified validation sources qualify for rank tests.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 470
         },
         {
-          "path": "utils/ablation/cross_dataset/groups.py",
-          "line": 15,
-          "end_line": 117
+          "path": "utils/ablation/cross_dataset/rankings.py",
+          "line": 111,
+          "end_line": 217
         }
       ]
     },
@@ -595,17 +595,17 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Keep current, pinned, referenced and historical snapshots. A partial root selection protects external dependencies. Cleanup journals each move to quarantine and rechecks retained reports before deletion.",
+      "detail": "Preserve immutable publications and dependency chains. Configured shared tables include signed changes, observed doses and rank coverage. Index mode retains only dataset and study references.",
       "sources": [
         {
-          "path": "utils/ablation/snapshots/registry.py",
-          "line": 86,
-          "end_line": 140
+          "path": "utils/ablation/reporting.py",
+          "line": 118,
+          "end_line": 131
         },
         {
-          "path": "utils/ablation/snapshots/retention.py",
-          "line": 115,
-          "end_line": 189
+          "path": "utils/ablation/cross_dataset/contributions.py",
+          "line": 106,
+          "end_line": 180
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
@@ -1399,13 +1399,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 116,
-          "end_line": 197
+          "line": 117,
+          "end_line": 198
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 231,
-          "end_line": 308
+          "line": 233,
+          "end_line": 311
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1422,8 +1422,8 @@
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 191,
-          "end_line": 258
+          "line": 208,
+          "end_line": 281
         },
         {
           "path": "utils/ablation/resources/history.py",
@@ -1431,7 +1431,7 @@
           "end_line": 240
         }
       ],
-      "detail": "Compact and index require individual snapshots. Full and standard can publish alone. Resource history uses the combined root when active and the selected individual roots otherwise. A separate journal protects resource rotation."
+      "detail": "Shared studies can publish in individual subsets even with combined output disabled. Compact and index require individual snapshots. Full and standard can stand alone. Resource history rotates independently."
     },
     {
       "from": "ablationreports",
