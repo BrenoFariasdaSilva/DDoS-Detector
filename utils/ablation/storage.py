@@ -95,10 +95,34 @@ class Store:
 CURRENT: ContextVar[Store | None] = ContextVar("ablation_workspace", default=None)
 
 
+def strategy(options: Namespace, input_bytes: int) -> str:
+    """Choose scratch storage from the frozen inventory and the effective soft target."""
+    requested = options.execution_strategy
+    if requested != "auto":
+        return requested
+    config = options.config["execution"]["streaming"]
+    if not config["enabled"] or not config["spill_to_disk"]:
+        return "memory"
+    # Compressed sizes cannot reliably estimate the decoded inventory.
+    if options.archives:
+        return "streaming"
+    target = config["memory_budget_mb"] * MIB
+    available = sampling.read(lambda: sampling.psutil.virtual_memory().available)
+    if available is not None:
+        target = min(target, available)
+    # Allow eight times the source bytes for retained structures, plus 20% headroom.
+    return "streaming" if input_bytes and 10 * input_bytes >= target else "memory"
+
+
 @contextmanager
-def workspace(options: Namespace) -> Iterator[Store | None]:
+def workspace(options: Namespace, *, input_bytes: int = 0) -> Iterator[Store | None]:
     """Close every cursor and connection before releasing only the private directory."""
-    if options.execution_strategy not in ("disk", "streaming"):
+    from .resources.monitor import disk
+
+    selected = strategy(options, input_bytes)
+    if (metrics := disk()) is not None:
+        metrics["storage_strategy"] = selected
+    if selected == "memory":
         yield None
         return
     config = options.config["execution"]["streaming"]
@@ -120,8 +144,6 @@ def workspace(options: Namespace) -> Iterator[Store | None]:
                 yield store
             finally:
                 CURRENT.reset(marker)
-                from .resources.monitor import disk
-
                 if (metrics := disk()) is not None:
                     metrics["temporary_peak_observed_bytes"] = store.peak
     except (CapacityError, sqlite3.Error) as error:

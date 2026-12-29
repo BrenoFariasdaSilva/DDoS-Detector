@@ -1,13 +1,13 @@
 """Exercise the public analysis boundary with portable, serialized evidence."""
 
 import csv
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 import yaml
@@ -580,3 +580,82 @@ def test_combined_evidence_requires_tables(tmp_path: Path, monkeypatch, mode: st
     Path("config.yaml").write_text("ablation: {reporting: {export_json: false, export_csv: false}}")
     assert ablation.main(["--combined-report", "--combined-report-mode", mode]) == 2
     assert not list(Path("Datasets").rglob("current.json"))
+
+
+def _evidence(root: Path) -> dict[str, object]:
+    """Verify content and exclude only nondeterministic publication references."""
+    result: dict[str, object] = {}
+    for pointer in sorted(root.rglob("current.json")):
+        if pointer.parent.name == "resources":
+            continue
+        parent = pointer.parent
+        folder = parent / "snapshots" / json.loads(pointer.read_bytes())["snapshot"]
+        manifest = json.loads((folder / "manifest.json").read_bytes())
+        stable = {}
+        for name, digest in manifest["files"].items():
+            path = folder / name
+            with path.open("rb") as stream:
+                assert file_digest(stream, "sha256").hexdigest() == digest
+            if path.stem == "Datasets":
+                if path.suffix == ".json":
+                    stable[name] = [
+                        {k: v for k, v in row.items() if k != "publication"} for row in json.loads(path.read_bytes())
+                    ]
+            elif path.suffix in {".json", ".csv"}:
+                stable[name] = digest
+        result[parent.relative_to(root).as_posix()] = (manifest["refresh"]["sources"], manifest["tables"], stable)
+    return result
+
+
+@pytest.mark.parametrize("archive", [False, True], ids=["directory", "zip"])
+def test_frozen_evidence(tmp_path: Path, monkeypatch, archive: bool) -> None:
+    """Require matching complete scientific tables, partial-run diagnostics and unchanged sources."""
+    monkeypatch.chdir(tmp_path)
+    saved = Path("saved")
+    originals = [_cache(saved / "North", 17), _cache(saved / "South", 17, verified=False, accuracy=0.3)]
+    partial = saved / "South/Stacking/events.jsonl"
+    partial.write_text('{"event_kind":"partial"}\n{')
+    originals.append(partial)
+    if archive:
+        with ZipFile("saved.zip", "w", ZIP_DEFLATED) as handle:
+            for source in originals:
+                handle.write(source, source.relative_to(saved))
+        inputs = ["--archive", "saved.zip"]
+        originals = [Path("saved.zip")]
+    else:
+        inputs = ["--dataset-root", "saved"]
+    initial = {p: p.read_bytes() for p in originals}
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    baseline = None
+    for mode in ("memory", "disk", "streaming", "auto"):
+        root = tmp_path / mode
+        flags = [
+            *inputs,
+            "--output-dir",
+            str(root),
+            "--execution-strategy",
+            mode,
+            "--temporary-directory",
+            str(scratch),
+            "--no-plots",
+            "--quiet",
+            "--chunk-size",
+            "1",
+            "--fetch-size",
+            "1",
+            "--combined-report-mode",
+            "full",
+        ]
+        assert ablation.main(flags) == 0
+        evidence = _evidence(root)
+        assert len(evidence) == 3
+        combined = root / "ablation"
+        folder = combined / "snapshots" / json.loads((combined / "current.json").read_bytes())["snapshot"]
+        assert len(json.loads((folder / "Observations.json").read_bytes())) == 4
+        assert json.loads((folder / "Effects.json").read_bytes())
+        if baseline is None:
+            baseline = evidence
+        assert evidence == baseline
+        assert not list(scratch.iterdir())
+        assert initial == {p: p.read_bytes() for p in originals}

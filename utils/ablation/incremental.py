@@ -134,8 +134,15 @@ def _refresh(options: Namespace) -> list[Record]:
         raise ValueError("Enable individual reports or a combined publication")
     with stage("file_scan"):
         before = _stamp(options)
+    size = sum(info[2] for info in before.values())
     if (storage := disk()) is not None:
-        storage.update(input_files=len(before), input_bytes=sum(info[2] for info in before.values()))
+        storage.update(input_files=len(before), input_bytes=size)
+    with workspace(options, input_bytes=size):
+        return _publish_inventory(options, before)
+
+
+def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) -> list[Record]:
+    """Use the same inventory for strategy selection and concurrent-write checks."""
 
     def verify() -> None:
         with stage("file_scan"):
@@ -319,9 +326,7 @@ def refresh(options: Namespace) -> list[Record]:
 
 def _retry(options: Namespace) -> list[Record]:
     try:
-        with workspace(options):
-            return _refresh(options)
+        return _refresh(options)
     except (Changed, FileNotFoundError, BadZipFile):
         _note(options, "Retrying source inventory once")
-        with workspace(options):
-            return _refresh(options)
+        return _refresh(options)

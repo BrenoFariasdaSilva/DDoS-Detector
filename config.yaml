@@ -1227,7 +1227,7 @@ ablation:
     incremental: true
     workers: 1
     progress: true
-    mode: memory
+    mode: auto
     streaming:
       enabled: true
       chunk_size: 1000
