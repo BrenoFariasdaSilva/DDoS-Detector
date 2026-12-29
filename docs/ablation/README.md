@@ -321,7 +321,10 @@ individual class correspondence.
 
 Start with `Classifier_Ranking_Coverage`. Within a compatible block, the
 analysis intersects available methods and excludes incomplete or ambiguous
-runs. It ranks the mean observed score per method per dataset, giving rank
+runs. A verified ranking also excludes blocks where different names
+refer to the same recorded model, classifier type, architecture, ensemble
+members and scientific parameters. Aliases cannot fill a missing method.
+It ranks the mean observed score per method per dataset, giving rank
 one to the best score and midranks to ties. Spearman correlation and
 Kendall tau-b are undefined for a constant ranking. Kendall W accounts for
 ties. These measures describe agreement. Individual subsets keep local ranks,
@@ -859,7 +862,10 @@ make ablation ARGS='--dataset-path "saved results" --provenance-dir "run records
    evidence link. Grade A additionally requires the task, classes, feature
    list, scientific settings and a distinct observed factor change.
    Augmentation requires growth within the requested training allocation.
-   Recorded counts and hashes cannot prove the absence of leakage.
+   Two positive doses must admit at least one common original training
+   count. A limited pool can supply fewer rows than requested, so the
+   realized increase need not equal the requested quota. Recorded counts
+   and hashes cannot prove the absence of leakage.
 4. Compare the report generation and input fingerprint after a refresh.
    A changed matching record invalidates the affected analysis. Unrelated
    valid outputs do not change its fingerprint. Historical and pinned

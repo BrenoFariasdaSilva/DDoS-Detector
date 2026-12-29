@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "8b0ab0f494d94dc0d4f5c9f39c515a086585c53e"
+      "revision": "d2632dc3408e742500622f80598b89c0843d1d2f"
     }
   },
   "layout": {
@@ -617,12 +617,12 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Grade matched comparisons",
-      "detail": "Match one measured change within a run. Require source, split, seed, task and settings for grade A. Keep incomplete matches descriptive or exclude them in strict matching.",
+      "detail": "Require a common split, seed, task and settings. Check both training counts. Reject aliases in verified rankings. Strict matching excludes descriptive pairs.",
       "sources": [
         {
-          "path": "ablation.py",
-          "line": 24,
-          "end_line": 49
+          "path": "utils/ablation/cross_dataset/rankings.py",
+          "line": 131,
+          "end_line": 158
         },
         {
           "path": "utils/ablation/matching.py",
@@ -631,8 +631,8 @@
         },
         {
           "path": "utils/ablation/matching.py",
-          "line": 302,
-          "end_line": 342
+          "line": 311,
+          "end_line": 346
         }
       ]
     },
