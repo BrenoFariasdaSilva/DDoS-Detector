@@ -22,6 +22,12 @@
 # ================================================================================
 
 
+# Synthetic CPU experiment. Use --demo-profile, --demo-output and --fresh or --resume.
+demo:
+  profile: tiny # tiny (64 rows) or small (128 rows)
+  output: ~/.local/state/ddos-detector/demo # private parent outside the checkout
+  fresh: false # true creates a new run without removing previous results
+
 # Optional clean demo parent outside the checkout. Override with --demo-parent.
 # Omit for the system temporary directory (smoke) or home directory (bootstrap).
 # demo_setup:
