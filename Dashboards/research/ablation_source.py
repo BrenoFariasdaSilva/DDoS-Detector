@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 from typing import Any
 
 import pandas as pd
@@ -16,7 +17,18 @@ from Dashboards.catalog import MAX_FILES
 from Dashboards.readers import MAX_BYTES, MAX_ROWS, read_bytes, safe_path
 
 SCHEMA = "ablation-v1"
-REPORT_ERRORS = (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError, csv.Error)
+REPORT_ERRORS = (
+    ValueError,
+    OSError,
+    KeyError,
+    TypeError,
+    OverflowError,
+    RecursionError,
+    csv.Error,
+    sqlite3.Error,
+    IndexError,
+    AttributeError,
+)
 NAME = re.compile(r"[A-Za-z0-9_-]+\.(csv|json|tex|md|svg|png)")
 Row = dict[str, Any]
 
@@ -205,10 +217,11 @@ def load_report(root: Path, folder: str) -> Snapshot:
     return Snapshot(root, folder, manifest)
 
 
-def evidence_frame(rows: list[Row]) -> pd.DataFrame:
+def evidence_frame(rows: list[Row], numbers: list[int] | None = None) -> pd.DataFrame:
     """Serialize nested evidence without changing its numeric fields."""
-    result = []
-    for index, row in enumerate(rows, 1):
+    result: list[Row] = []
+    budget = 0
+    for index, row in zip(numbers if numbers is not None else range(1, len(rows) + 1), rows, strict=True):
         base = {
             key: (
                 json.dumps(value, sort_keys=True) if isinstance(value, (dict, list)) else None if value == "" else value
@@ -218,6 +231,9 @@ def evidence_frame(rows: list[Row]) -> pd.DataFrame:
         base["Source row"] = index
         deltas = row.get("deltas")
         if isinstance(deltas, dict) and deltas:
+            budget += len(deltas) * len(json.dumps(base).encode())
+            if len(result) + len(deltas) > MAX_ROWS or budget > MAX_BYTES:
+                raise ValueError("Expanded evidence exceeds dashboard limits")
             for metric, value in deltas.items():
                 result.append({**base, "metric": metric, "Delta": value})
         else:

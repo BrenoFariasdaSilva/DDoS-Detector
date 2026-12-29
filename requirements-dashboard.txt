@@ -6,3 +6,4 @@ kaleido>=1,<2
 Jinja2>=3.1,<4
 optuna>=4.3,<5
 scikit-learn>=1.7,<2
+PyYAML>=6.0.3,<7
