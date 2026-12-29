@@ -56,6 +56,7 @@ def test_publication_failure_preserves_cache_and_allows_next_file(
     collaborators = {
         "determine_files_to_process": Mock(return_value=files),
         "locate_and_verify_artifacts": Mock(return_value={"augmented_file": str(augmented_file)}),
+        "find_data_augmentation_file": Mock(return_value=str(augmented_file)),
         "load_and_preprocess_dataset": Mock(return_value=(frame, ["feature"])),
         "get_models": Mock(return_value={"Nearest Centroid": object()}),
         "get_cache_file_path": Mock(return_value=str(tmp_path / "fixture-cache.csv")),
