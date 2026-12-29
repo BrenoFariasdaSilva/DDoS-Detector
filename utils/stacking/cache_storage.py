@@ -941,3 +941,9 @@ def persist_final_results_dataframe_atomically(
         _runtime.remove_cache_temporary_file(primary_temporary)  # Remove unpublished primary staging.
         _runtime.remove_cache_temporary_file(backup_temporary)  # Remove unpublished backup staging.
         _runtime.remove_cache_temporary_file(rollback_temporary)  # Remove unused rollback staging.
+
+    # Observe the committed primary only after the entire rollback boundary.
+    from utils import provenance
+
+    if provenance.enabled():
+        provenance.record_output(final_path)

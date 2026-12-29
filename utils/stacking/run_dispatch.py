@@ -555,6 +555,11 @@ class Scope:
             reasons=dict(reasons),
         )
         current_outcomes().record((self.mode, self.reference, run), counts)
+        if verified > committed:
+            from utils import provenance
+
+            if provenance.enabled():
+                provenance.record_cache_hit(count=verified - committed)
         return counts, unresolved
 
     @batch

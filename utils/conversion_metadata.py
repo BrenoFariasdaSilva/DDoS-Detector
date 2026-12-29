@@ -73,6 +73,13 @@ def observed_conversion(
                         event["column_names_preserved"] = event["output_columns"] == event["input_columns"]
                 except Exception:
                     event["output_verification"] = "unavailable_or_invalid"
+                from utils import provenance
+
+                if provenance.enabled():
+                    if status == "reused":
+                        provenance.record_cache_hit()
+                    provenance.record_digest("input", event.get("source_sha256"), size=event.get("source_size_bytes"))
+                    provenance.record_digest("output", event.get("output_sha256"), size=event.get("output_size_bytes"))
             # Unique event files avoid read-modify-write races between converters.
             if not publish_metadata(
                 path.with_name(f"{path.name}.{event['event_id']}.conversion_meta.json"),

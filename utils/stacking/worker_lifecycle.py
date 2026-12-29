@@ -415,6 +415,8 @@ def execute_feature_set_processes(
     new_best_decisions = {
         feature_set_name: context.Value("q", 0) for feature_set_name in process_payload["feature_mode_names"]
     }  # Create one signed authoritative best-result response per worker.
+    from utils import provenance
+
     for task in tasks:  # Log each valid pre-start cache result without changing already initialized counters
         if task.get("global_id") not in cached_results:  # Skip pending tasks during cache recovery reporting
             continue  # Move to next authoritative task
@@ -446,6 +448,8 @@ def execute_feature_set_processes(
             notified_global_ids,
         )  # Preserve established sequential cache notification semantics without a Finished message
         journal.record(task.get("global_id"), "cache_recovered")
+        if provenance.enabled():
+            provenance.record_cache_hit()
     initial_snapshot = _runtime.read_feature_process_status(
         status_state
     )  # Read exact startup state before any child transition

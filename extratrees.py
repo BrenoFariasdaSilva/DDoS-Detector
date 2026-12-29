@@ -31,6 +31,8 @@ from utils import runtime_logging
 from utils import configuration
 from utils import run_metadata
 from utils.oom_artifact import (
+    RecoveryDigest,
+    observe_digest,
     completed_matches as completed_result_matches,
     completion_path,
     file_sha256,
@@ -43,7 +45,6 @@ from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
-import hashlib
 import json  # Serialize configuration metadata
 import math  # Validate finite numeric values
 import os  # Resolve filesystem paths
@@ -644,10 +645,9 @@ def list_combined_dataset_files(dataset_dir: Path) -> list[Path]:
     return files  # Return ordered CSV files
 
 
-def recovery_identity(config: dict, csv_path: str) -> str:
+def recovery_identity(config: dict, csv_path: str, *, lookup: list[str] | None = None) -> str:
     """Fingerprint the exact configuration and source bytes of this selection."""
-    digest = hashlib.sha256()
-    digest.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
+    digest = RecoveryDigest(config, lookup)
     source = Path(csv_path).expanduser().resolve()
     files = (
         list_combined_dataset_files(source) if config.get("execution", {}).get("combined_files", False) else [source]
@@ -656,7 +656,10 @@ def recovery_identity(config: dict, csv_path: str) -> str:
         path_bytes = str(path).encode("utf-8")
         digest.update(len(path_bytes).to_bytes(8, "big"))
         digest.update(path_bytes)
-        digest.update(bytes.fromhex(file_sha256(path)))
+        sha = file_sha256(path)
+        if lookup is not None:
+            observe_digest(path, "input", sha)
+        digest.update(bytes.fromhex(sha))
     return digest.hexdigest()
 
 
@@ -1552,12 +1555,16 @@ def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> 
 
     started_at = datetime.datetime.now(datetime.timezone.utc)  # Record start timestamp
     output_dir, csv_output = resolve_output_paths(config, csv_path)  # Resolve output locations
-    identity = recovery_identity(config, csv_path) if os.environ.get(SUPERVISED_ENV) == "1" else None
+    lookup: list[str] = []
+    identity = recovery_identity(config, csv_path, lookup=lookup) if os.environ.get(SUPERVISED_ENV) == "1" else None
     if (
         identity
         and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
-        and completed_result_matches(csv_output, identity)
+        and any(completed_result_matches(csv_output, candidate) for candidate in lookup)
     ):
+        from utils.provenance import record_cache_hit
+
+        record_cache_hit()
         record_validated_recovery(str(csv_output), "Validated completed Extra Trees selection")
         print(f"[OOM RECOVERY] Reusing completed Extra Trees result: {csv_output}")
         send_telegram_notice(TELEGRAM_BOT, f"Recovered completed Extra Trees result: {csv_output}")

@@ -12,7 +12,7 @@
 #   3. Hard-coded defaults in each script's get_default_config()
 #
 # Sections:
-#   [Shared]       execution, dataset, paths, sound, logging, telegram, plotting
+#   [Shared]       provenance, execution, dataset, paths, sound, logging, telegram, plotting
 #   [GA-specific]  genetic_algorithm, early_stop, cross_validation,
 #                  multiprocessing, resource_monitor, model, caching,
 #                  progress, export
@@ -21,6 +21,14 @@
 #                  gradient_penalty, generation, dataloader
 # ================================================================================
 
+
+# ==============================================================================
+# PROVENANCE — Optional local records, independent of required recovery checks
+# ==============================================================================
+provenance:
+  enabled: true # --enable-provenance or --disable-provenance overrides this setting
+  directory: null # --provenance-dir defaults to ~/.local/state/ddos-detector/provenance
+  policy: compatibility # --provenance-policy accepts compatibility or strict for consumers
 
 # ==============================================================================
 # EXECUTION — Used by multiple scripts
@@ -152,7 +160,7 @@ dataset: # Dataset-level settings and paths
   test_size: 0.2 # Test set size for train-test split
   min_test_fraction: 0.05 # Minimum acceptable test fraction
   max_test_fraction: 0.50 # Maximum acceptable test fraction
-  target_column: null # Stacking and AutoML target after column normalization. CLI --target-column takes priority.
+  # target_column: null # Stacking and AutoML target after column normalization. CLI --target-column takes priority.
   label_candidates: # Common label column names for auto-detection
     - "label"
     - "class"

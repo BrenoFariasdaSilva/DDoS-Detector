@@ -21,6 +21,11 @@ def publish_metadata(path, value):
             temporary = Path(stream.name)
             json.dump(value, stream, allow_nan=False, ensure_ascii=False)
         os.replace(temporary, target)
+        if target.name == "generation_history.json" or target.name.endswith((".variance.json", ".rfe_folds_meta.json")):
+            from utils import provenance
+
+            if provenance.enabled():
+                provenance.record_output(target)
         return True
     except (OSError, TypeError, ValueError, OverflowError):
         return False

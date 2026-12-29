@@ -93,9 +93,19 @@ def scope(tmp_path, monkeypatch):
     )
 
 
-def test_real_recovery_and_order(scope):
+def test_real_recovery_and_order(scope, monkeypatch, tmp_path):
     """Reuse verified exports without startup and recompute only a removed trial under a new cap."""
+    from utils import provenance
+
+    def attempt():
+        current = provenance.Attempt(tmp_path / "evidence", "hyperparameters_optimization", Path(__file__), [], {})
+        monkeypatch.setattr(provenance, "_active", current)
+        return current
+
+    cold = attempt()
     rows = scope.run()
+    assert not cold.cache_only and cold.hits == 0
+    assert {e["experiment"] for e in cold.events if e["role"] == "tuning"} == {r["experiment_id"] for r in rows}
     assert [row["model"] for row in rows] == ["Random Forest", "Decision Tree"]
     folds = [line for line in scope.lines if "[FOLD]" in line]
     assert len(folds) == 40
@@ -108,7 +118,9 @@ def test_real_recovery_and_order(scope):
     manifest = scope.paths[1] / rows[0]["experiment_id"] / "manifest.json"
     assert json.loads(manifest.read_text())["winner"] == 0
     scope.execution.update(classifier_workers=1, classifier_threads=1)
+    replay = attempt()
     assert scope.run() == rows
+    assert replay.cache_only and replay.hits == 4
     assert len(scope.processes) == 2
     with FileLock(cache / ".lock"), pytest.raises(Timeout):
         scope.run()
@@ -116,7 +128,9 @@ def test_real_recovery_and_order(scope):
     trial = cache / "000001.json"
     original = json.loads(trial.read_text())
     trial.unlink()
+    mixed = attempt()
     assert scope.run()[0]["best_params"] == rows[0]["best_params"]
+    assert not mixed.cache_only and mixed.hits == 3
     assert len(scope.processes) == 3
     assert sum("[FOLD]" in line for line in scope.lines) == 10
     assert json.loads(trial.read_text())["metrics"] == original["metrics"]

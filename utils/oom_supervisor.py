@@ -225,13 +225,19 @@ def maybe_supervise(
     from utils.boot_recovery import child_handshake, maybe_boot_launch
     from utils.oom_notifications import notify_entry_started, prepare_launch_notifications
 
+    def start_worker() -> None:
+        from utils.provenance import begin_cli
+
+        begin_cli(script_path, script_name)
+        notify_entry_started()
+
     child_handshake()
     if any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
         return
     if os.environ.get(SUPERVISED_ENV) == '1':
         if script_name == 'stacking' and os.environ.get(OOM_MARKER_ENV):
             _install_allocation_hook()
-        notify_entry_started()
+        start_worker()
         return
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--config')
@@ -277,7 +283,7 @@ def maybe_supervise(
         policy = resolve_restart_policy({}, script_name, cli)
         prepare_launch_notifications({}, script_name, cli=cli)
         maybe_boot_launch(script_path, script_name, config_path, {}, cli, policy)
-        notify_entry_started()
+        start_worker()
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
     config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
@@ -287,11 +293,11 @@ def maybe_supervise(
     prepare_launch_notifications(config, script_name, cli=cli)
     maybe_boot_launch(script_path, script_name, config_path, config, cli, policy)
     if not policy.enabled or (recovery_allowed is not None and not recovery_allowed(config, sys.argv[1:])):
-        notify_entry_started()
+        start_worker()
         return
     if os.name == 'nt':
         print('[OOM RECOVERY] Primary-process supervision requires POSIX; running directly', file=sys.stderr)
-        notify_entry_started()
+        start_worker()
         return
     context = capture_execution_context(script_path)
     if not context.get('ok'):

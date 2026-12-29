@@ -137,7 +137,10 @@ def scale_and_split(
             y if isinstance(y, _runtime.pd.Series) else _runtime.pd.Series(y)
         )  # Normalize target to pandas Series only when needed
 
+        from utils import provenance
         from utils.stacking.split_storage import Predictors, fit_split_scaler
+
+        feature_names = None
 
         if isinstance(X, Predictors):
             X_values = X
@@ -157,8 +160,10 @@ def scale_and_split(
                         f" filtering.{_runtime.Style.RESET_ALL}"
                     )  # Raise an error if no numeric features remain
                 X_values = numeric_X.to_numpy(copy=False)  # Convert numeric DataFrame to numpy view when possible
+                feature_names = numeric_X.columns
                 del numeric_X  # Release temporary numeric DataFrame reference to reduce peak memory
             else:  # If all columns are already numeric
+                feature_names = X.columns
                 X_values = X.to_numpy(
                     copy=False
                 )  # Convert directly to numpy view when possible without extra DataFrame filtering copy
@@ -192,6 +197,11 @@ def scale_and_split(
         train_idx, test_idx = _runtime.train_test_split(
             sample_indices, test_size=test_size, random_state=random_state, stratify=target_values
         )  # Split sample indices to avoid DataFrame duplication during train/test partitioning
+
+        if provenance.enabled():
+            provenance.record_split(train_idx, test_idx, seed=random_state)
+            if feature_names is not None:
+                provenance.record_features(feature_names.tolist())
 
         X_train = X_values[train_idx]  # Materialize training features from index split
         X_test = X_values[test_idx]  # Materialize test features from index split
@@ -316,7 +326,7 @@ def prepare_evaluation_data_splits(
             for column in df.iloc[:0, :-1].select_dtypes(include=_runtime.np.number).columns
             if not _runtime.is_lstm_metadata_column(column)
         ]
-        from utils.stacking.split_storage import predictors
+        from utils.stacking.split_storage import Predictors, predictors
 
         X_full = predictors(df, numeric_columns, config)
         y = df.iloc[:, -1]  # Extract target column as the last column
@@ -329,6 +339,13 @@ def prepare_evaluation_data_splits(
                 f" Skipping.{_runtime.Style.RESET_ALL}"
             )  # Output the error message
             return None  # Return None to signal classification is not possible
+
+        if isinstance(X_full, Predictors):
+            # The chunked gather object retains only vectors, never column names.
+            from utils import provenance
+
+            if provenance.enabled():
+                provenance.record_features(numeric_columns)
 
         feature_input = [X_full]
         del X_full

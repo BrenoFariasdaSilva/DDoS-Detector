@@ -709,6 +709,10 @@ def recover_cached_individual_classifier_result(
         return (False, current_combination)  # Signal cache rejection without advancing the progress counter.
 
     results_dict[(feature_set_name, model_name)] = cached_result  # Reuse cached entry without recomputation
+    from utils import provenance
+
+    if provenance.enabled():
+        provenance.record_cache_hit()
     combination_header = _runtime.build_telegram_combination_header(
         feature_set_name,
         model_name,

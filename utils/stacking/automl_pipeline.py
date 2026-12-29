@@ -1273,6 +1273,10 @@ def _write_automl_results(output_path, results_list, config, _runtime):
     _runtime.generate_csv_and_image(
         df, str(output_path), is_visualizable=True, index=False, encoding="utf-8"
     )  # Save AutoML results CSV and generate PNG image
+    from utils import provenance
+
+    if provenance.enabled():
+        provenance.record_output(output_path)
 
     print(
         f"\n{_runtime.BackgroundColors.GREEN}AutoML results saved to:"

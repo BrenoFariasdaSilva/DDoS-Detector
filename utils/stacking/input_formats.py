@@ -296,6 +296,10 @@ def load_augmented_dataset(
         if df is None:
             return None
 
+        from utils import provenance
+
+        if provenance.enabled():
+            provenance.record_input(file_path)
         return df  # Return the loaded DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -354,6 +358,10 @@ def load_dataset(
         if df is None:
             return None
 
+        from utils import provenance
+
+        if provenance.enabled():
+            provenance.record_input(file_path)
         return df  # Return the loaded DataFrame
     except Exception as e:
         print(str(e))
