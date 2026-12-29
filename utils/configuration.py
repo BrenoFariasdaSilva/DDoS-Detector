@@ -22,10 +22,11 @@ def parse_yaml(stream: Any, loader: Callable[..., Any], *, empty_mapping: bool =
     """Parse an already-open YAML stream, preserving falsey-value handling."""
     value = loader(stream)
     # Producers such as Extra Trees and the descriptor hash the entire mapping.
-    # Operational provenance is read separately, outside their scientific identities.
-    if isinstance(value, dict) and "provenance" in value:
+    # Operational settings are read separately, outside scientific identities.
+    if isinstance(value, dict) and ("provenance" in value or "demo_setup" in value):
         value = value.copy()
-        del value["provenance"]
+        value.pop("provenance", None)
+        value.pop("demo_setup", None)
     return (value or {}) if empty_mapping else value
 
 

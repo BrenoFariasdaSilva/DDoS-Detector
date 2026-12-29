@@ -22,6 +22,11 @@
 # ================================================================================
 
 
+# Optional clean demo parent outside the checkout. Override with --demo-parent.
+# Omit for the system temporary directory (smoke) or home directory (bootstrap).
+# demo_setup:
+#   parent: /existing/private/directory
+
 # ==============================================================================
 # PROVENANCE — Optional local records, independent of required recovery checks
 # ==============================================================================
