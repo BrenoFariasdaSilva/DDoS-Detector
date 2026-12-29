@@ -202,7 +202,7 @@ def test_make(home):
     """Use real Make with quoted paths and reject invalid manifests and conflicting flags."""
     config = home / "my profile.yaml"
     config.write_text("demo_analysis: {output: invalid}")
-    command = ["make", "demo-analysis", f"PYTHON_CMD={sys.executable}"]
+    command = ["make", "--no-print-directory", "demo-analysis", f"PYTHON_CMD={sys.executable}"]
     args = f'ARGS=--config "{config}" --analysis-output "{home}/out here"'
 
     def launch(extra):
