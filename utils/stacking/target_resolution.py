@@ -30,6 +30,9 @@ def validate_header(path: str, separator: str) -> None:
 def configure_target(config: dict, args: Any) -> None:
     """Apply an explicit CLI name over the selected YAML without changing legacy defaults."""
     dataset = config.setdefault("dataset", {})
+    for key in dataset:
+        if str(key).startswith(("target_col", "target-col")) and key != "target_column":
+            raise ValueError(f"Unknown dataset option {key!r}. Use dataset.target_column")
     cli = getattr(args, "target_column", None)
     name = cli if cli is not None else dataset.get("target_column")
     if name is not None:

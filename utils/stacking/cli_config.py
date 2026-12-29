@@ -3,9 +3,20 @@
 Keep the original argument defaults, precedence and validation order.
 """
 
+import argparse
+
 from utils.oom_policy import add_oom_recovery_arguments, apply_oom_cli_overrides
 from utils.stacking.augmentation_selection import NESTED_SELECTION
 from utils.stacking.run_selection import register_workers
+
+
+class TargetColumn(argparse.Action):
+    """Allow identical repeats but reject conflicting target selections."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) not in (None, values):
+            raise argparse.ArgumentError(self, "conflicting --target-column values")
+        setattr(namespace, self.dest, values)
 
 
 def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
@@ -50,7 +61,9 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help='Disable AutoML pipeline method toggle',
     )  # Disable AutoML via CLI
     parser.add_argument(
-        "--target-column", help="Exact normalized classification target name (overrides dataset.target_column)"
+        "--target-column",
+        action=TargetColumn,
+        help="Exact normalized classification target name (overrides dataset.target_column)",
     )
     parser.add_argument("--automl-trials", type=int, default=None, help="Number of AutoML trials")
     parser.add_argument("--automl-stacking-trials", type=int, default=None, help="Number of stacking trials")

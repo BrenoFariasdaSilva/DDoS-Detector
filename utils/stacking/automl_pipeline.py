@@ -1016,9 +1016,7 @@ def export_automl_best_config(
 
         output_path = _runtime.os.path.join(
             output_dir,
-            _runtime.CONFIG.get("automl", {})
-            .get("results_filename", "AutoML_Results.csv")
-            .replace(".csv", "_best_config.json"),
+            _runtime.Path(_results_filename(_runtime.CONFIG)).stem + "_best_config.json",
         )  # Build output path
 
         if dataset_file is not None:
@@ -1280,6 +1278,22 @@ def _write_automl_results(output_path, results_list, config, _runtime):
         f"\n{_runtime.BackgroundColors.GREEN}AutoML results saved to:"
         f" {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.Style.RESET_ALL}"
     )  # Output save confirmation
+
+
+def _results_filename(config: dict) -> str:
+    """Prevent a result export from replacing a study, configuration or model."""
+    from pathlib import Path
+
+    name = config.get("automl", {}).get("results_filename", "AutoML_Results.csv")
+    reserved = {"model_search_search_history.csv", "stacking_search_search_history.csv"}
+    if (
+        not isinstance(name, str)
+        or Path(name).name != name
+        or Path(name).suffix.lower() != ".csv"
+        or name.lower() in reserved
+    ):
+        raise ValueError("automl.results_filename must be a standalone CSV filename distinct from trial histories")
+    return name
 
 
 def _artifact_directory(file, target, names, config, runtime):
@@ -1681,9 +1695,7 @@ def run_automl_pipeline(
 
         target, feature_names = _automl_columns(df, config, _runtime)
         automl_output_dir = str(_artifact_directory(file, target, feature_names, config, _runtime))
-        filename = config.get("automl", {}).get("results_filename", "AutoML_Results.csv")
-        if not filename or _runtime.Path(filename).name != filename or filename in (".", ".."):
-            raise ValueError("automl.results_filename must be a filename")
+        filename = _results_filename(config)
         output = _runtime.Path(automl_output_dir) / filename
         output.resolve().relative_to(_runtime.Path(automl_output_dir).resolve())
 

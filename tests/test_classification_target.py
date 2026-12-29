@@ -232,3 +232,18 @@ def test_make_target_argument_boundaries(tmp_path, monkeypatch):
         args = json.loads((tmp_path / "args.json").read_text())
         assert args[-4:] == ["--target-column", "Sensor State", "--config", "demo file.yaml"]
         assert settings(monkeypatch, "unused", *args[1:])["dataset"]["target_column"] == "Sensor State"
+
+
+def test_conflicting_options_and_unknown_key(monkeypatch):
+    with pytest.raises(SystemExit):
+        settings(monkeypatch, None, "--target-column", "a", "--target-column", "b")
+    same = settings(monkeypatch, None, "--target-column", "a", "--target-column", "a")
+    assert same["dataset"]["target_column"] == "a"
+    with pytest.raises(ValueError, match="dataset.target_column"):
+        stacking.merge_configs(stacking.get_default_config(), {"dataset": {"target_col": "typo"}}, None)
+
+
+@pytest.mark.parametrize("name", ["../a.csv", "results", "model_search_search_history.csv", "AutoML_best_model.joblib"])
+def test_result_file_collisions(name):
+    with pytest.raises(ValueError, match="results_filename"):
+        automl_pipeline._results_filename({"automl": {"results_filename": name}})

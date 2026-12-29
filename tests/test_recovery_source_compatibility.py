@@ -23,7 +23,7 @@ DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification
 ALLOCATION_GUARDS = {
     'stacking.py': ('1b3be76120311ddbe0410c84723193ce46424d9d22b4b017a58e2a11c66337c7', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
-    'utils/stacking/automl_pipeline.py': ('b084a40d02fc494c8aa0f49ab9f37dcb076eef799136d5e575497a7836f10439', 6),
+    'utils/stacking/automl_pipeline.py': ('b2547a664ea6cde7b54206c235292470504508d5a4e0529f79feb3c05c529ccb', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
     'utils/stacking/cache_storage.py': ('2b7a38ef00b59fd8c1423751b64e502b9db374067fa4e4e9a9ec2f5bf4367d35', 3),
