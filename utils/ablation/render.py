@@ -1,5 +1,6 @@
 """Render deterministic, headless evidence panels without registering pyplot figures."""
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from utils.stacking.statistics_identity import token
 
 from .cross_dataset import plots
 from .effects import Record
-from .figures import MAX_LABELS, label_text, measure, previews
+from .figures import MAX_LABELS, label_text, measure, selected_panels
 
 NAVY = "#19334A"
 TEAL = "#00766C"
@@ -95,7 +96,7 @@ def _scatter(ax: Any, rows: list[Record]) -> None:
     ax.grid(color="#DFE7ED")
 
 
-def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) -> list[Record]:
+def render(folder: Path, tables: Mapping[str, Sequence[Record]], formats: list[str]) -> list[Record]:
     """Link every panel to its table, metric and displayed row numbers in the manifest."""
     catalog = []
     with rc_context(
@@ -111,7 +112,7 @@ def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) ->
             "axes.spines.right": False,
         }
     ):
-        for panel in previews(tables):
+        for panel, available in selected_panels(tables, bounded=True):
             first = panel[0]
             kind = first["kind"]
             scatter = "x" in first
@@ -131,7 +132,7 @@ def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) ->
                 figure.text(0.045, 1 - 0.43 / height, title, fontsize=18, weight="bold")
                 group = first.get("group")
                 context = f"  |  group {token(group)[:10]}" if group else ""
-                subtitle = f"{label_text(first['metric'], 35)}  /  {len(rows)} of {len(panel)} points{context}"
+                subtitle = f"{label_text(first['metric'], 35)}  /  {len(rows)} of {available} points{context}"
                 figure.text(0.045, 1 - 0.74 / height, subtitle, fontsize=10, color=TEAL)
                 if scatter:
                     _scatter(ax, rows)
@@ -159,7 +160,7 @@ def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) ->
                         table=first["table"],
                         group=group,
                         rows=[p["index"] + 1 for p in rows],
-                        available=len(panel),
+                        available=available,
                     )
                 )
             finally:

@@ -1,6 +1,7 @@
 """Select combined publication contents without changing scientific calculations."""
 
 from argparse import Namespace
+from collections.abc import Sequence
 from statistics import mean
 from typing import Callable
 
@@ -10,10 +11,10 @@ from .cross_dataset.groups import COVERAGE
 from .effects import Record
 from .runner import DatasetReport
 
-Tables = dict[str, list[Record]]
+Tables = dict[str, Sequence[Record]]
 
 
-def _coverage(reports: list[DatasetReport], shared: list[Record]) -> list[Record]:
+def _coverage(reports: list[DatasetReport], shared: Sequence[Record]) -> list[Record]:
     """Report absence of shared designs explicitly per dataset."""
     counts = {r.dataset: 0 for r in reports}
     for row in shared:
@@ -54,7 +55,7 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
     return tables
 
 
-def _inference(effects: list[Record], shared: list[Record]) -> list[Record]:
+def _inference(effects: Sequence[Record], shared: Sequence[Record]) -> list[Record]:
     """Link strict inference strata to contributing observations and compatible shared contrasts."""
     links = _links(shared)
     strata: dict[str, Record] = {}
@@ -82,7 +83,7 @@ def combined_tables(
     reports: list[DatasetReport],
     summary: Tables,
     options: Namespace,
-    individual: Callable[[DatasetReport, Namespace], Tables],
+    individual: Callable[[DatasetReport, Namespace], dict[str, list[Record]]],
 ) -> Tables:
     """Keep legacy consolidation stable while isolating compact, full and index schemas."""
     mode = options.combined_report_mode
@@ -96,10 +97,12 @@ def combined_tables(
     if mode == "compact":
         return _compact(summary, reports, options)
     if mode == "full":
+        extra: dict[str, list[Record]] = {}
         for report in reports:
             for name, rows in individual(report, options).items():
                 if name not in ("cross_dataset", "Study_Availability", "Datasets", "Effects", COVERAGE):
-                    summary.setdefault(name, []).extend(dict(row, dataset=report.dataset) for row in rows)
+                    extra.setdefault(name, []).extend(dict(row, dataset=report.dataset) for row in rows)
+        summary.update(extra)
         return summary
     for name in ("Source_Files", "Experimental_Dimensions", "Run_Coverage", "Missing_Experiments"):
         if (
@@ -113,7 +116,7 @@ def combined_tables(
     return summary
 
 
-def _links(shared: list[Record]) -> dict[tuple, str]:
+def _links(shared: Sequence[Record]) -> dict[tuple, str]:
     """Resolve a metric-specific observation pair to its shared design."""
     links = {}
     for contrast in shared:

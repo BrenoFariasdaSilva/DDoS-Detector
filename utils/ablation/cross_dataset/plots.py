@@ -1,5 +1,6 @@
 """Bounded scientific panels with explicit support and table references."""
 
+from collections.abc import Mapping, Sequence
 from collections import defaultdict
 from collections.abc import Iterator
 from math import sqrt, ulp
@@ -38,7 +39,7 @@ PANELS = {
 }
 
 
-def _panels(tables: dict[str, list[Record]]) -> Iterator[tuple[str, list[tuple[int, Record]]]]:
+def _panels(tables: Mapping[str, Sequence[Record]]) -> Iterator[tuple[str, list[tuple[int, Record]]]]:
     """Select one homogeneous preview per kind without aggregating omitted designs."""
     for kind, (name, _) in PANELS.items():
         if kind == "interaction" and "Scientific_Eligibility" not in tables:
@@ -217,7 +218,7 @@ def _correlations(series: list[tuple[int, Record]]) -> list[tuple[int, Record]]:
     return [(i, r) for i, r in series if {r["first"], r["second"]} <= selected]
 
 
-def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) -> list[Record]:
+def render(folder: Path, tables: Mapping[str, Sequence[Record]], formats: list[str]) -> list[Record]:
     """Write deterministic PNG and SVG previews with source indices."""
     catalog = []
     for kind, series in _panels(tables):

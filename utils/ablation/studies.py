@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from utils.stacking.statistics_summary import finite_number
 
 from .effects import Record, class_scores, histories, interactions, members, pareto, stability
-from .matching import FACTORS, Contrast, compare, exclusion, level, match
+from .interaction_index import InteractionIndex
+from .storage import CURRENT
+from .matching import FACTORS, Contrast, compare, exclusion, iter_matches, level
 from .observations import Result
 from .readers import Artifact
 
@@ -106,7 +108,10 @@ def analyze(
     tables: dict[str, list[Record]] = {name: [] for name in names}
     rejected: list[Contrast] = []
     index = {r.identity: r for r in observations}
+    store = CURRENT.get()
+    graph = InteractionIndex(store) if store and "interactions" in tables else None
     edges = []
+    comparisons = 0
     components = []
     importance: dict[tuple[str, str, str], float] = {}
     for artifact in artifacts:
@@ -142,7 +147,9 @@ def analyze(
             }
         ):
             continue
-        for pair in match(index.values(), factor, reference=(references or {}).get(factor), strict=strict, limit=limit):
+        for pair in iter_matches(
+            index.values(), factor, reference=(references or {}).get(factor), strict=strict, limit=limit
+        ):
             if not pair.candidate or pair.grade not in ({"A"} if strict else {"A", "B"}):
                 rejected.append(pair)
                 continue
@@ -188,9 +195,13 @@ def analyze(
             for name in categories:
                 if name in tables:
                     tables[name].append(entry)
-            edges.append(entry)
-            if len(edges) > limit:
+            comparisons += 1
+            if comparisons > limit:
                 raise ValueError("Study comparison budget exceeded")
+            if graph:
+                graph.add(entry)
+            elif "interactions" in tables:
+                edges.append(entry)
             if "computational_efficiency" in tables and any(k.endswith("_s") for k in pair.deltas):
                 tables["computational_efficiency"].append(entry)
             if (
@@ -209,7 +220,7 @@ def analyze(
                         tables["xai_agreement"].append(dict(entry, group=group, importance=weight))
     eligible = [item for item in index.values() if not exclusion(item.row)]
     if "interactions" in tables:
-        tables["interactions"].extend(interactions(edges, limit))
+        tables["interactions"].extend(interactions(graph or edges, limit))
     if "stability" in tables:
         tables["stability"].extend(stability(eligible))
     if "pareto" in tables:

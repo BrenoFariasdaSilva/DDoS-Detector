@@ -1,9 +1,9 @@
 """Build traceable, complete report snapshots separately from experiment storage."""
 
 from argparse import Namespace
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
-from hashlib import sha256
+from hashlib import file_digest
 from itertools import chain
 import json
 import os
@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from utils.stacking.statistics_identity import token
 
-from .combined import annotate, combined_tables
+from .combined import Tables, annotate, combined_tables
 from .cross_dataset import associations, contributions, efficiency, rankings, sensitivity
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
@@ -22,7 +22,8 @@ from .observations import SCORES
 from .publication import LIMITATIONS, encode, publication, write_table
 from .resources.monitor import stage as measure_stage, staged as count_staged
 from .runner import DatasetReport
-from .statistics import summarize
+from .statistics import summary_rows
+from .partitions import Estimates
 
 SCHEMA = "ablation-v1"
 
@@ -68,9 +69,7 @@ def _data(report: DatasetReport, options: Namespace) -> dict[str, list[Record]]:
     return tables
 
 
-def build(
-    reports: list[DatasetReport], shared: list[Record], options: Namespace, *, local: bool = False
-) -> dict[str, list[Record]]:
+def build(reports: list[DatasetReport], shared: list[Record], options: Namespace, *, local: bool = False) -> Tables:
     """Calculate summary statistics across eligible sources once before partitioning exports."""
     observations = {item.identity: item for report in reports for item in report.results}
     edges = (
@@ -95,7 +94,7 @@ def build(
         for dataset, pairs in study["pairs"].items()
         for pair in pairs
     )
-    effects = summarize(
+    effects = summary_rows(
         chain(edges, supporting),
         observations,
         policy=options.policy,
@@ -130,7 +129,7 @@ def _studies(reports: list[DatasetReport], shared: list[Record], options: Namesp
     return tables
 
 
-def _eligibility(tables: dict[str, list[Record]], sites: list[str]) -> list[Record]:
+def _eligibility(tables: Mapping[str, Sequence[Record]], sites: list[str]) -> list[Record]:
     """Summarize scientific availability for the current publication scope."""
     output = []
     for name, rows in tables.items():
@@ -183,7 +182,7 @@ def _stage(
     stack: ExitStack,
     staged: dict[Path, Path],
     folder: Path,
-    tables: dict[str, list[Record]],
+    tables: Mapping[str, Sequence[Record]],
     options: Namespace,
     refresh: Record,
 ) -> Record:
@@ -192,7 +191,11 @@ def _stage(
     snapshots.mkdir(parents=True, exist_ok=True)
     version = uuid4().hex
     stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=snapshots)))
-    index = {name: write_table(stage, name, rows, options.config["reporting"]) for name, rows in tables.items()}
+    files: dict[str, str] = {}
+    index = {
+        name: write_table(stage, name, rows, options.config["reporting"], digests=files)
+        for name, rows in tables.items()
+    }
     for latex, enabled in ((False, options.export_markdown), (True, options.export_latex)):
         if enabled:
             publication(stage, tables, latex)
@@ -202,7 +205,13 @@ def _stage(
 
         with measure_stage("plots"):
             figures = render(stage, tables, options.plot_formats)
-    files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir())}
+    for path in sorted(stage.iterdir()):
+        with path.open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        if files.setdefault(path.name, digest) != digest:
+            raise ValueError("Export digest changed during staging")
+    if set(files) != {path.name for path in stage.iterdir()}:
+        raise ValueError("Missing staged export")
     manifest = dict(
         schema=SCHEMA,
         snapshot=version,
@@ -278,7 +287,7 @@ def publish(
         individual = reports if options.individual_reports else []
         for index, report in enumerate(individual):
             root, entry = roots[index], summary["Datasets"][index]
-            tables = _data(report, options)
+            tables: Tables = dict(_data(report, options))
             tables["Datasets"] = [entry]
             if options.publish_individual_subsets:
                 for name, rows in studies.items():
@@ -286,7 +295,12 @@ def publish(
                 if studies:
                     tables["Scientific_Eligibility"] = _eligibility(tables, [report.dataset])
             if options.publish_individual_subsets or not options.config["studies"]["cross_dataset"]:
-                tables["Effects"] = [row for row in summary["Effects"] if row["dataset"] == report.dataset]
+                effects = summary["Effects"]
+                tables["Effects"] = (
+                    Estimates(effects.store, effects.batch, report.dataset)
+                    if isinstance(effects, Estimates)
+                    else [row for row in effects if row["dataset"] == report.dataset]
+                )
             else:
                 tables["Effects"] = build([report], [], options, local=True)["Effects"]
             with measure_stage("export", report.dataset):

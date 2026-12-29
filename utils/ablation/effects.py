@@ -11,6 +11,7 @@ from utils.stacking.statistics_analysis import metric_value, repeated_groups
 from utils.stacking.statistics_identity import observation_variant, token
 from utils.stacking.statistics_summary import finite_number
 
+from .interaction_index import InteractionIndex
 from .observations import CONTEXT, Result, SCORES
 from .readers import Artifact
 
@@ -46,23 +47,34 @@ def class_scores(row: Record) -> dict[str, float]:
     return scores
 
 
-def interactions(edges: list[Record], limit: int) -> Iterator[Record]:
+def interactions(edges: list[Record] | InteractionIndex, limit: int) -> Iterator[Record]:
     """Require all four controlled edges and identical directed factor levels."""
-    outgoing: dict[str, list[Record]] = defaultdict(list)
-    lookup = {}
-    for edge in edges:
-        outgoing[edge["reference"]].append(edge)
-        lookup[edge["reference"], edge["factor"], edge["before"], edge["after"]] = edge
+    groups: Iterable[tuple[str, list[Record]]]
+    if isinstance(edges, InteractionIndex):
+        groups = edges.groups()
+        find = edges.get
+    else:
+        outgoing: dict[str, list[Record]] = defaultdict(list)
+        lookup: dict[tuple, Record] = {}
+        for edge in edges:
+            outgoing[edge["reference"]].append(edge)
+            lookup[edge["reference"], edge["factor"], edge["before"], edge["after"]] = edge
+        groups = outgoing.items()
+
+        def find_edge(key: tuple) -> Record | None:
+            return lookup.get(key)
+
+        find = find_edge
     attempts = 0
-    for start, pairs in outgoing.items():
+    for start, pairs in groups:
         for x, y in combinations(pairs, 2):
             attempts += 1
             if attempts > limit:
                 raise ValueError("Interaction budget exceeded. Narrow the selection.")
             if x["factor"] == y["factor"]:
                 continue
-            xy = lookup.get((x["candidate"], y["factor"], y["before"], y["after"]))
-            yx = lookup.get((y["candidate"], x["factor"], x["before"], x["after"]))
+            xy = find((x["candidate"], y["factor"], y["before"], y["after"]))
+            yx = find((y["candidate"], x["factor"], x["before"], x["after"]))
             if not xy or not yx or xy["candidate"] != yx["candidate"]:
                 continue
             corners = [start, x["candidate"], y["candidate"], xy["candidate"]]
