@@ -130,4 +130,17 @@ def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
             assert result["weighted_f1"] == 0.75 and Path(result["manifest"]).is_file()
             with capsys.disabled():
                 print("Linux CPU control", fits, "fits, zero pending, weighted F1", result["weighted_f1"])
+        recovery = subprocess.run(
+            ["make", "--no-print-directory", "demo-recovery", f"PYTHON_CMD={interpreter}"],
+            cwd=root,
+            env={**os.environ, "HOME": scratch, "PYTHONPATH": "", "ARGS": ""},
+            text=True,
+            capture_output=True,
+        )
+        assert recovery.returncode == 0, recovery.stderr[-1800:]
+        proof = json.loads(recovery.stdout)
+        assert proof["completed"] == 2 and proof["preserved"] == 1 and proof["manifests"] == 6
+        assert proof["pending"] == proof["repeated"] == proof["cancelled_restarts"] == 0
+        with capsys.disabled():
+            print("Linux recovery simulation verified", proof["launches"])
     assert not list(parent.iterdir())

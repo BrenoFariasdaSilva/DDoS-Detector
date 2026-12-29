@@ -193,6 +193,65 @@ Use the full ablation workflow for larger or mixed datasets.
 The demonstration makes no claim to reproduce a historical subset without
 its original inventory, files and analysis settings.
 
+## Demonstrate checkpoint recovery
+
+With the retained environment active, run `make demo-recovery`. Alternatively
+use `make demo-recovery PYTHON_CMD="$DEMO/bin/python"`. Each invocation
+creates its own private exercise directory. The command uses no user jobs,
+services, real memory exhaustion, reboots, external notifications or traffic.
+It never scans for processes to stop. Each supervised worker starts a new
+session with a separate home, one CPU thread per numerical library and no
+inherited boot registry. Both profiles use the same scientific settings as
+[the CPU experiment](#run-the-cpu-experiment).
+
+The exercise first runs both configurations without interruption. A second
+worker finishes the first profile, checks the cache and backup and durably
+publishes its receipt. It then exits with a **simulated** allocation failure.
+The production supervisor checks the marker and schedules one immediate retry.
+The adapter verifies the released lock and checkpoint before permitting this
+retry. A separate control cancels the scheduled retry by invoking the
+isolated supervisor's own interrupt handler after the worker has exited.
+No signal is sent to another process.
+
+| Scenario | Worker launches | Actual fits | Pending at end |
+| --- | --- | --- | --- |
+| Uninterrupted | 1 | 2 | 0 |
+| Managed restart | 2 | 1 before restart and 1 after it | 0 |
+| Deliberate cancellation | 1 | 1 | 1 |
+
+The final JSON reports two completed profiles, one preserved result, zero
+repeated fits, one pending profile at restart and zero cancellation retries.
+The verifier checks individual estimator calls, logical execution IDs,
+physical attempts and session ownership. Exact file digests must agree for
+the fixture, predictions, both cache copies and report. Enabled provenance
+adds six distinct records, including a lookup for the preserved profile.
+Operational timestamps and attempt identifiers are excluded from scientific
+equality. A failed run exits nonzero. Preserve incomplete directories for
+diagnosis. Only a successful exit with `verified.json` establishes completion.
+
+### Recovery options
+
+Pass flags through `ARGS`. Explicit flags override the YAML selected with
+`--config`, which defaults to config.yaml. For example, use
+`make demo-recovery ARGS='--first-profile small --worker-seconds 90'`.
+
+| CLI | YAML | Default and constraints |
+| --- | --- | --- |
+| `--recovery-output` | `demo_recovery.output` | `~/.local/state/ddos-detector/recovery-demo` or a private parent outside the checkout |
+| `--first-profile` | `demo_recovery.first_profile` | `tiny` or `small`. The other profile follows |
+| `--worker-seconds` | `demo_recovery.worker_seconds` | Integer 5–120 seconds per worker, default 60 |
+| `--enable-provenance`, `--disable-provenance` | `provenance.enabled` | Boolean, true captures each attempt |
+| `--provenance-dir` | `provenance.directory` | Null selects `~/.local/state/ddos-detector/provenance`, separate from the exercise |
+| `--provenance-policy` | `provenance.policy` | Consumer setting only, `compatibility` or `strict` |
+
+The cooperative deadline includes scientific imports. Disposable workers
+also have a local exit timer with two seconds of grace. A separate local
+supervisor timer allows two such budgets plus 15 seconds for coordination.
+The caller requests a cooperative stop on interruption and waits for the
+owned process. This exercise substitutes local evidence for kernel probes
+and reaps known leaf workers directly. It does not test kernel victim
+selection, process-group termination, service installation or a real boot.
+
 ## Settings
 
 | CLI via Make ARGS | YAML | Default and constraints |
