@@ -4,14 +4,11 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import pytest
-from sklearn import metrics as sk
 
 from utils.ablation.matrices import derive, enrich, metric_audit
 from utils.ablation.observations import reconcile
 from utils.ablation.readers import Artifact, Limits, decode
-from utils.stacking.evaluation_metrics import compute_fpr_fnr
 
 
 def fixture(**changes):
@@ -70,42 +67,56 @@ def fixture(**changes):
 
 
 @pytest.mark.parametrize(
-    "data",
+    ("data", "expected"),
     [
-        [[3, 0], [1, 0]],
-        [[1, 2], [0, 1]],
-        [[1, 2, 0], [3, 1, 0], [1, 2, 4]],
-        [[4, 0, 0], [1, 3, 0], [1, 2, 0]],
+        ([[3, 0], [1, 0]], (3 / 4, 1 / 2, 9 / 16, 3 / 4, 9 / 14, 3 / 8, 1 / 2, 3 / 7, 0, 1, 6 / 7, 0)),
+        ([[1, 2], [0, 1]], (1 / 2, 2 / 3, 5 / 6, 1 / 2, 1 / 2, 2 / 3, 2 / 3, 1 / 2, 2 / 3, 0, 1 / 2, 1 / 2)),
+        (
+            [[1, 2, 0], [3, 1, 0], [1, 2, 4]],
+            (
+                3 / 7,
+                97 / 252,
+                3 / 5,
+                3 / 7,
+                2665 / 5544,
+                7 / 15,
+                97 / 252,
+                475 / 1188,
+                74 / 385,
+                4 / 7,
+                1 / 4,
+                2 / 9,
+                8 / 11,
+            ),
+        ),
+        (
+            [[4, 0, 0], [1, 3, 0], [1, 2, 0]],
+            (7 / 11, 7 / 12, 76 / 165, 7 / 11, 8 / 15, 19 / 45, 7 / 12, 22 / 45, 16 / 77, 4 / 11, 4 / 5, 2 / 3, 0),
+        ),
     ],
 )
-def test_parity_with_producer(data):
+def test_reference_values_without_training_dependencies(data, expected):
+    """Use exact fractions from the independent full-stack parity cases, including undefined precision."""
     labels = [str(i) for i in range(len(data))]
     records = tuple(
         (i + 2, dict(true_label=label, **dict(zip(labels, counts, strict=True))))
         for i, (label, counts) in enumerate(zip(labels, data, strict=True))
     )
-    original, predicted = zip(
-        *((i, j) for i, row in enumerate(data) for j, n in enumerate(row) for _ in range(n)), strict=True
+    scores = derive(Artifact("site", "confusion_matrix_raw.csv", "matrix", "raw", records), labels, sum(map(sum, data)))
+    fields = (
+        "accuracy",
+        "balanced_accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "weighted_f1_score",
+        "macro_precision",
+        "macro_recall",
+        "macro_f1_score",
+        "fpr",
+        "fnr",
     )
-    matrix = Artifact("site", "confusion_matrix_raw.csv", "matrix", "raw", records)
-    metrics = derive(matrix, labels, len(original))
-    assert metrics["accuracy"] == sk.accuracy_score(original, predicted)
-    assert metrics["balanced_accuracy"] == pytest.approx(sk.balanced_accuracy_score(original, predicted))
-    for average in ("weighted", "macro"):
-        for metric, function in (
-            ("precision", sk.precision_score),
-            ("recall", sk.recall_score),
-            ("f1_score", sk.f1_score),
-        ):
-            assert metrics[f"{average}_{metric}"] == pytest.approx(
-                function(original, predicted, average=average, zero_division=0)
-            )
-    assert [s["f1_score"] for s in metrics["per_class_f1_scores"]] == pytest.approx(
-        sk.f1_score(original, predicted, average=None, zero_division=0)
-    )
-    assert (metrics["fpr"], metrics["fnr"]) == pytest.approx(
-        compute_fpr_fnr(original, predicted, confusion_matrix=sk.confusion_matrix, np=np)
-    )
+    actual = tuple(scores[k] for k in fields) + tuple(s["f1_score"] for s in scores["per_class_f1_scores"])
+    assert actual == pytest.approx(expected)
 
 
 def test_missing_counts_and_provenance_are_separate():
