@@ -337,6 +337,8 @@ help:
 	@echo 'make ablation-cleanup-dry-run / ablation-cleanup / ablation-pin / ablation-unpin  Manage generations'
 	@echo 'make ablation-cross-dataset  Analyze shared designs independently of combined publication'
 	@echo 'make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports'
+	@echo 'make ablation-resources  Display the latest resource summary'
+	@echo 'make ablation-resource-history  Display retained execution measurements'
 	@echo 'make ablation-help  Show selectors and output options'
 	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
 	@echo 'make ablation-force  Rebuild reports from existing results'
@@ -440,7 +442,7 @@ zenodo-publish:
 	@"$(PYTHON_CMD)" -m Scripts.zenodo_publish $(ARGS)
 
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+ABLATION_TARGETS := ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
 ifneq ($(filter $(ABLATION_TARGETS),$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
@@ -454,6 +456,8 @@ ablation-snapshots: ABLATION_FLAG := --snapshots
 ablation-storage: ABLATION_FLAG := --storage
 ablation-cross-dataset: ABLATION_FLAG := --cross-dataset
 ablation-verify: ABLATION_FLAG := --verify
+ablation-resources: ABLATION_FLAG := --resources
+ablation-resource-history: ABLATION_FLAG := --resource-history
 ablation-help: ABLATION_FLAG := --help
 ablation-dry-run: ABLATION_FLAG := --dry-run
 ablation-coverage: ABLATION_FLAG := --coverage-only

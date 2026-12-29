@@ -93,7 +93,7 @@ def verify(root: Path) -> dict[str, int]:
 
 
 def _verify(root: Path) -> dict[str, int]:
-    pointers = sorted(root.rglob("current.json"))
+    pointers = sorted(p for p in root.rglob("current.json") if p.parent.name != "resources")
     _check(bool(pointers), "No reports found")
     totals = dict(datasets=0, observations=0, effects=0, differences=0, exports=0)
     selected = {}

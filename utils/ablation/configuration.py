@@ -49,6 +49,12 @@ DEFAULTS: dict[str, Any] = {
         per_dataset=True,
         per_stage=True,
         include_system_context=True,
+        include_hardware_details=False,
+        export_summary=True,
+        export_history=True,
+        export_samples=False,
+        generate_plots=False,
+        history_retention=dict(keep_last=100, max_age_days=90),
     ),
     "retention": vars(retention.Retention()),
     "inventory": dict(report_roots=[]),
@@ -119,8 +125,15 @@ def parser() -> argparse.ArgumentParser:
         "per_dataset",
         "per_stage",
         "include_system_context",
+        "include_hardware_details",
+        "summary",
+        "history-export",
+        "samples",
+        "plots",
     ):
         p.add_argument("--resource-" + key.replace("_", "-"), action=argparse.BooleanOptionalAction)
+    p.add_argument("--resource-keep-last", type=int)
+    p.add_argument("--resource-max-age-days", type=int)
     p.add_argument("--config", type=Path)
     p.add_argument("--after-workflow", action="store_true", help="Run only when the YAML post-processing flag is set")
     p.add_argument("--dataset-root", type=Path)
@@ -164,6 +177,8 @@ def parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group()
     for option in (
         *retention.ACTIONS,
+        "resources",
+        "resource-history",
         "snapshots",
         "storage",
         "verify",
@@ -252,14 +267,33 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
         raise ValueError("Unsupported combined report mode")
     resources = settings["resources"] = config.pop("resources")
+    for key in resources["history_retention"]:
+        policy = resources["history_retention"]
+        policy[key] = args.pop("resource_" + key, policy[key])
+        if not 1 <= policy[key] <= 100000:
+            raise ValueError("Invalid resource history retention")
     for key in resources:
-        suffix = {"enabled": "monitoring", "sampling_interval_seconds": "sampling_interval"}.get(key, key)
+        suffix = {
+            "enabled": "monitoring",
+            "sampling_interval_seconds": "sampling_interval",
+            "export_summary": "summary",
+            "export_history": "history_export",
+            "export_samples": "samples",
+            "generate_plots": "plots",
+        }.get(key, key)
         resources[key] = args.pop("resource_" + suffix, resources[key])
     if not 0.01 <= resources["sampling_interval_seconds"] <= 86400:
         raise ValueError("Resource sampling interval must be between 0.01 and 86400 seconds")
     settings["retention"] = retention.configure(config.pop("retention"), args)
     configured_roots = config.pop("inventory")["report_roots"]
-    if "report_roots" in args and args.get("mode") not in (*retention.ACTIONS, "snapshots", "storage", "verify"):
+    if "report_roots" in args and args.get("mode") not in (
+        *retention.ACTIONS,
+        "snapshots",
+        "storage",
+        "verify",
+        "resources",
+        "resource-history",
+    ):
         raise ValueError("--report-root requires an inventory command")
     settings["report_roots"] = [] if explicit_selection else configured_roots
     settings.update(args)

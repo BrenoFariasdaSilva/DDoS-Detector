@@ -1130,6 +1130,14 @@ ablation:
     per_dataset: true
     per_stage: true
     include_system_context: true
+    include_hardware_details: false
+    export_summary: true
+    export_history: true
+    export_samples: false
+    generate_plots: false
+    history_retention:
+      keep_last: 100
+      max_age_days: 90
   after_workflow: false
   inventory:
     report_roots: []
