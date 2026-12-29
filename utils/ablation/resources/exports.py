@@ -50,7 +50,13 @@ def _plot(folder: Path, report: Record) -> None:
         ax.set_xlabel("Inclusive stage time (s), overlapping scopes")
     for key, label in panels:
         ax = next(axes)
-        ax.plot([r.get("elapsed_s", i) for i, r in enumerate(samples)], [r.get(key) for r in samples], color=NAVY)
+        ax.plot(
+            [r.get("elapsed_s", i) for i, r in enumerate(samples)],
+            [r.get(key) for r in samples],
+            color=NAVY,
+            marker="o" if len(samples) < 5 else None,
+            markersize=4,
+        )
         ax.set_xlabel("Elapsed time (s)" if "elapsed_s" in samples[0] else "Sample index")
         ax.set_ylabel(label)
     target = folder / "plots"

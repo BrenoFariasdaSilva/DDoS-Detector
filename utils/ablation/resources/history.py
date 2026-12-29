@@ -17,7 +17,7 @@ from filelock import FileLock
 from utils.stacking.statistics_identity import token
 
 from ..publication import encode, write_table
-from ..reporting import destinations
+from ..reporting import destination, destinations
 from ..snapshots.commands import roots
 from ..snapshots.inventory import directory, regular
 from .exports import CSV, Record, export, summary
@@ -116,9 +116,12 @@ def _files(folder: Path) -> dict[str, str]:
 
 def _expire(folder: Path, entry: Record) -> None:
     target = folder / "executions" / entry["id"]
-    if _files(target) != entry["files"]:
+    if not target.exists() and not target.is_symlink():
+        return
+    remaining = _files(target)
+    if not remaining.items() <= entry["files"].items():
         raise ValueError("Changed execution evidence")
-    for name in entry["files"]:
+    for name in remaining:
         path = target / name
         directory(path.parent)
         regular(path)
@@ -128,8 +131,57 @@ def _expire(folder: Path, entry: Record) -> None:
     target.rmdir()
 
 
+def _journal(folder: Path, stage: Path, records: list[Record], entries: list[Record], expired: list[Record]) -> None:
+    """Record both possible commits before moving any directory out of staging."""
+    data = dict(
+        schema=SCHEMA,
+        owner=token(str(folder.resolve())),
+        before=token(records),
+        after=token(entries),
+        new=entries[0],
+        expired=expired,
+    )
+    encoded = encode(dict(data=data, digest=token(data)))
+    if len(encoded.encode()) > LIMIT * 2:
+        raise ValueError("Resource journal capacity exceeded")
+    pending = stage / "pending.json"
+    with pending.open("x", encoding="utf-8") as stream:
+        stream.write(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(pending, folder / "pending.json")
+
+
+def _recover(folder: Path, records: list[Record]) -> None:
+    """Resume only the verified inactive side of an interrupted transaction."""
+    pending = folder / "pending.json"
+    if not pending.exists() and not pending.is_symlink():
+        return
+    regular(pending)
+    if pending.stat().st_size > LIMIT * 2:
+        raise ValueError("Resource journal too large")
+    journal = json.loads(pending.read_bytes())
+    data = journal["data"]
+    if token(data) != journal["digest"] or data["schema"] != SCHEMA or data["owner"] != token(str(folder.resolve())):
+        raise ValueError("Invalid resource journal")
+    candidates = [data["new"], *data["expired"]]
+    _validated(folder, dict(data, entries=candidates, digest=token(candidates), execution_id=data["new"]["id"]))
+    if token(records) == data["before"]:
+        discarded = [data["new"]]
+    elif token(records) == data["after"]:
+        discarded = data["expired"]
+    else:
+        raise ValueError("Resource index changed during recovery")
+    if {e["id"] for e in discarded} & {e["id"] for e in records}:
+        raise ValueError("Active execution in cleanup")
+    for entry in discarded:
+        _expire(folder, entry)
+    pending.unlink()
+
+
 def _publish(folder: Path, report: Record, settings: Record, row: Record) -> None:
     records = _records(folder)
+    _recover(folder, records)
     for suffix in (".csv", ".jsonl"):
         view = folder / (HISTORY + suffix)
         if view.exists() or view.is_symlink():
@@ -174,18 +226,28 @@ def _publish(folder: Path, report: Record, settings: Record, row: Record) -> Non
                     raise ValueError("Unmanaged resource file")
         if (runs / key).exists() or (runs / key).is_symlink():
             raise ValueError("Resource execution collision")
+        _journal(folder, stage, records, entries, expired)
         run.rename(runs / key)
         try:
             os.replace(stage / "current.json", folder / "current.json")
         except OSError:
-            _expire(folder, current)
+            _recover(folder, _records(folder))
             raise
-        for e in expired:
-            _expire(folder, e)
+        _recover(folder, _records(folder))
         for suffix in (".csv", ".jsonl"):
             path = stage / (HISTORY + suffix)
             if path.exists():
                 os.replace(path, folder / path.name)
+
+
+def _selection(options: Namespace) -> str:
+    """Match repeated CLI selectors without storing path names."""
+    return token(
+        [
+            sorted({str(Path(p).resolve()) for p in paths})
+            for paths in (options.dataset_paths, options.exclude_datasets, options.archives)
+        ]
+    )
 
 
 def publish(options: Namespace, summaries: list[Record]) -> None:
@@ -202,6 +264,8 @@ def publish(options: Namespace, summaries: list[Record]) -> None:
     if not options.individual_reports or len(selected) > len(summaries):
         selected = selected[-1:]
     row = summary(report, settings, uuid4().hex)
+    row["selection_id"] = _selection(options)
+    row["dataset_set_id"] = token(sorted(s["dataset"] for s in summaries))
     failures = []
     for root in selected:
         try:
@@ -216,12 +280,22 @@ def publish(options: Namespace, summaries: list[Record]) -> None:
 def inspect(options: Namespace) -> int:
     """Read the authoritative resource index without opening source artifacts."""
     found = {}
-    for root in roots(options):
+    selected = set(roots(options))
+    filters = None
+    if not options.report_roots and (options.dataset_paths or options.exclude_datasets):
+        selected.add(destination(None, options).absolute())
+        sites = {str(Path(path).resolve()) for path in options.dataset_paths}
+        sites.difference_update(str(Path(path).resolve()) for path in options.exclude_datasets)
+        filters = (_selection(options), token(sorted(sites)))
+    for root in sorted(selected):
         folder = root / "resources"
         if not folder.exists() and not folder.is_symlink():
             continue
         directory(folder)
         for entry in _records(folder):
+            row = entry["summary"]
+            if filters and row.get("selection_id") != filters[0] and row.get("dataset_set_id") != filters[1]:
+                continue
             if options.mode == "resources" or entry["history"]:
                 found[entry["id"]] = entry
             if options.mode == "resources":

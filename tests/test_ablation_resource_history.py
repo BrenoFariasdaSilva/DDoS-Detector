@@ -139,3 +139,53 @@ def test_failed_index_promotion_and_damaged_index(sites, monkeypatch, capsys):
     (folder / "current.json").write_text("{}")
     assert ablation.main(["--resources"]) == 2
     assert "Invalid resource index" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_recover_history_transaction(sites, monkeypatch, before):
+    """Recover an orphaned new run or an interrupted deletion without collecting unrelated content."""
+    args = ["--no-plots", "--quiet", "--resource-keep-last", "1"]
+    root = Path("Datasets/ablation")
+    assert ablation.main(args) == 0
+    folder = root / "resources"
+    runs = folder / "executions"
+    previous = _current(root)["execution_id"]
+    original = history.os.replace
+
+    def interrupt(src, dst):
+        if Path(dst).resolve() == (folder / "current.json").resolve():
+            if not before:
+                original(src, dst)
+            raise KeyboardInterrupt
+        return original(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(history.os, "replace", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            ablation.main(args)
+    assert (folder / "pending.json").is_file()
+    assert len(list(runs.iterdir())) == 2
+    assert (_current(root)["execution_id"] == previous) == before
+    if not before:
+        (runs / previous / "Resource_Summary.csv").unlink()
+    unrelated = runs / "unknown"
+    unrelated.mkdir()
+    assert ablation.main(args) == 0
+    assert not (folder / "pending.json").exists()
+    assert set(runs.iterdir()) == {unrelated, runs / _current(root)["execution_id"]}
+
+
+@pytest.mark.parametrize("output", [[], ["--output-dir", "custom"]])
+def test_selected_combined_history(sites, capsys, output):
+    """Select the same combined execution after switching away from individual storage."""
+    args = ["--dataset-path", str(sites[0]), "--dataset-path", str(sites[1]), *output]
+    assert ablation.main([*args, "--quiet", "--no-plots", "--no-combined-report"]) == 0
+    assert ablation.main([*args, "--quiet", "--no-plots", "--combined-report"]) == 0
+    root = Path("custom" if output else "Datasets") / "ablation"
+    current = _current(root)["execution_id"]
+    assert ablation.main(["--resources", *args]) == 0
+    assert json.loads(capsys.readouterr().out)["execution_id"] == current
+    assert ablation.main(["--resource-history", *args]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 2
+    assert ablation.main(["--resources", *args[:2], *output]) == 2
+    assert "No resource measurements" in capsys.readouterr().err

@@ -270,7 +270,8 @@ scientific manifest, identity, or retention graph.
   `history_retention.max_age_days` to 90. Override with
   `--resource-keep-last` or `--resource-max-age-days`. Both limits apply
   on publication. Expiration checks ownership, file names and checksums.
-  A damaged history or unexpected file stops pruning. A resource export
+  A pending journal recovers interrupted promotion or expiration under
+  the resource lock. Modified and unknown files stop pruning. A resource export
   failure prints a diagnostic and leaves the scientific report usable.
 
 [View an example resource chart](resource-usage.webp) from a small test fixture.
