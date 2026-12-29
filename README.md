@@ -185,7 +185,7 @@ For example, `make stacking ARGS='--automl-only --target-column "Sensor State"'`
 
 Historical AutoML runs with nonnumeric targets could omit the last numeric predictor. Combined runs could also include numeric sequence metadata. Historical feature lists alone cannot establish what reached the fit. Preserve original scores and models. New AutoML exports under `<stacking.results_dir>/AutoML/Predictors-v4-training-search-<digest>/attempt-*` separate attempts by source path, run, target, ordered columns and search settings. AutoML has no classifier resume cache. Legacy commands retain their grid cache paths. Explicit target names select a separate `Target-v1-<digest>` directory for results and recovery because the legacy key cannot verify target identity. Use the same target setting on resume.
 
-Supply an isolated training CSV to `wgangp.py`. It trains on the supplied population. In the [ratio experiments](utils/stacking/dataset_evaluation.py), `--test-augmentation` controls comparisons of training strategies. Synthetic rows supplement training after the original split. The evaluation uses the original holdout. The December 14 [snapshot](RESULTS.md) includes 405 original-only and 79 augmented-training observations. Stored scores alone cannot verify generator isolation or identical split membership.
+Supply an [isolated training CSV](docs/augmentation.md) to `wgangp.py`. It trains on the supplied population. In the [ratio experiments](utils/stacking/dataset_evaluation.py), `--test-augmentation` controls comparisons of training strategies. Synthetic rows supplement training after the original split. The evaluation uses the original holdout. The December 14 [snapshot](RESULTS.md) includes 405 original-only and 79 augmented-training observations. Stored scores alone cannot verify generator isolation or identical split membership.
 
 See [Stacking training augmentation](#stacking-training-augmentation) for the original-only control and supported synthetic ratios. Optional explainability runs on original-only classifier results.
 
@@ -465,8 +465,7 @@ checkpoint/CSV pair to the validation selector. The selector verifies the checkp
 digests, then ranks eligible candidates using real validation metrics and worst-class safeguards.
 
 ```bash
-python wgangp.py --mode gen --csv_path source.csv --checkpoint epoch30.pt \
-  --n_samples 4096 --out_file epoch30.csv --distribution-diagnostic-rows 512
+make wgangp ARGS='--mode gen --csv_path train.csv --checkpoint epoch30.pt --n_samples 4096 --out_file epoch30.csv --distribution-diagnostic-rows 512'
 python -m utils.wgangp_checkpoint_selection \
   --real-training train.csv --real-validation validation.csv --final-epoch 60 --interval 30 \
   --candidate 30 epoch30.pt epoch30.csv --candidate 60 epoch60.pt epoch60.csv \
