@@ -40,9 +40,21 @@ def test_redirect_streams():
     assert streams.stdout is logger and streams.stderr is logger
 
 
-def test_import_owned_log_files_close_at_interpreter_shutdown(tmp_path):
+def test_run_and_import_owned_log_files_close_at_interpreter_shutdown(tmp_path):
     repo = Path(__file__).resolve().parents[1]
-    script = "import atexit; atexit.register(print, 'early exit callback'); import main; import dataset_converter"
+    script = """
+import atexit
+from pathlib import Path
+atexit.register(print, "early exit callback")
+import main
+assert not Path("Logs/main.log").exists()
+main.DATASETS = {}
+main.RUN_FUNCTIONS["Play Sound"] = False
+main.setup_telegram_bot = lambda: None
+main.send_telegram_message = main.send_exception_via_telegram = lambda *args: None
+main.main(extract_features=False)
+import dataset_converter
+"""
     result = subprocess.run(
         [sys.executable, "-W", "error", "-c", script],
         cwd=tmp_path,
@@ -57,3 +69,4 @@ def test_import_owned_log_files_close_at_interpreter_shutdown(tmp_path):
     assert {path.name for path in (tmp_path / "Logs").glob("*.log")} == {"main.log", "dataset_converter.log"}
     assert "early exit callback" in result.stdout
     assert "early exit callback" in (tmp_path / "Logs" / "dataset_converter.log").read_text(encoding="utf-8")
+    assert "Program finished." in (tmp_path / "Logs" / "main.log").read_text(encoding="utf-8")
