@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from utils import provenance_options
+
 from .cross_dataset import compatibility, options as cross_options
 from .observations import SCORES
 from .readers import Limits
@@ -173,6 +175,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--resource-" + key.replace("_", "-"), action=argparse.BooleanOptionalAction)
     p.add_argument("--resource-keep-last", type=int)
     p.add_argument("--resource-max-age-days", type=int)
+    provenance_options.add_arguments(p)
     p.add_argument("--config", type=Path)
     p.add_argument("--after-workflow", action="store_true", help="Run only when the YAML post-processing flag is set")
     p.add_argument("--dataset-root", type=Path)
@@ -298,6 +301,11 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         shared = yaml.safe_load(text)
     if not isinstance(shared, dict) or not all(isinstance(shared.get(k, {}), dict) for k in ("paths", "stacking")):
         raise ValueError("Expected a YAML mapping")
+    provenance = provenance_options.resolve(shared, argparse.Namespace(**args))
+    if not provenance.enabled and provenance.policy == "strict":
+        raise ValueError("Strict provenance requires enabled provenance reading")
+    for name in ("provenance_enabled", "provenance_dir", "provenance_policy"):
+        args.pop(name, None)
     config = _merge(DEFAULTS, shared.get("ablation", {}))
     if "dataset_root" in args:
         config["discovery"].update(dataset_paths=[], archives=[])
@@ -431,5 +439,6 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         settings["random_seed"],
         settings["symmetric"],
     )
+    settings["provenance"] = provenance
     settings["bounds"] = Limits(**config["limits"])
     return argparse.Namespace(**settings)

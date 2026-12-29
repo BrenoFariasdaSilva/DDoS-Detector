@@ -43,6 +43,10 @@ def test_make_targets(tmp_path: Path) -> None:
         )
 
     args = '--dataset-path "saved $results; literal" --output-dir reports --no-plots'
+    strict = run("ablation", args + ' --provenance-dir "missing evidence" --provenance-policy strict')
+    assert strict.returncode != 0 and "provenance" in strict.stderr.lower()
+    active = run("ablation", args + ' --provenance-dir "run records" --enable-provenance')
+    assert active.returncode == 0 and not active.stderr
     for suffix in (
         "",
         "-help",

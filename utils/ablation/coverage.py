@@ -109,6 +109,7 @@ def inventory(
                 kind=artifact.kind,
                 records=len(artifact.records),
                 errors=list(artifact.errors),
+                **({"run_evidence": artifact.run_evidence["fingerprint"]} if artifact.run_evidence else {}),
             )
         )
         if artifact.kind != "plan" or artifact.errors:

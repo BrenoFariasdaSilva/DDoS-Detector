@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from . import manifest_index, run_evidence
 from .archives import read_archive
 from .configuration import FILTERS, SOURCES
 from .coverage import inventory
@@ -55,18 +56,26 @@ def sources(options: Namespace) -> Iterator[tuple[str, list[Artifact]]]:
     found = inputs(options)
     stages = STAGES.union(name.casefold() for name in options.stage_names)
     preview = options.mode in ("dry-run", "list-datasets")
+    index = None if preview else manifest_index.load(options.provenance, options.bounds)
+
+    def attach(items: list[Artifact]) -> list[Artifact]:
+        if index is None:
+            return items
+        return run_evidence.attach(items, index, options.provenance)
+
     for root, paths in found.datasets.items():
         yield str(root), (
             [Artifact(str(root), str(p), "candidate") for p in paths]
             if preview
-            else list(read_directory(root, paths, options.bounds, stages))
+            else attach(list(read_directory(root, paths, options.bounds, stages)))
         )
     for archive in sorted({Path(p).resolve() for p in options.archives}):
         grouped: dict[str, list[Artifact]] = defaultdict(list)
         for artifact in read_archive(archive, options.bounds, stages):
             if artifact.dataset.split("!/")[-1] not in options.exclude_datasets:
                 grouped[artifact.dataset].append(artifact)
-        yield from sorted(grouped.items())
+        for site, items in sorted(grouped.items()):
+            yield site, attach(items)
 
 
 def _selected(result: Result, options: Namespace) -> bool:
@@ -93,6 +102,7 @@ def _prepare(
     with stage("normalization", dataset):
         results, audit = reconcile(active, prefer_cache=options.prefer_cache_results)
         results, matrix_issues = enrich(results, active)
+        audit.extend(run_evidence.validate(results, active))
     audit.extend(matrix_issues)
     coverage = inventory(dataset, results, artifacts, audit, Analysis({}, []))
     complete = {(item["family"], item["run"]) for item in coverage["Run_Coverage"] if item["status"] == "complete"}
