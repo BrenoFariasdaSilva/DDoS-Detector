@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "338a150f4db5f0cc51302b8df17cf788a4e7b4ec"
+      "revision": "ec4e90410d34c3397d5302e6413f0e09d05733ae"
     }
   },
   "layout": {
@@ -403,8 +403,8 @@
         },
         {
           "path": "Dashboards/research/ablation_source.py",
-          "line": 178,
-          "end_line": 216
+          "line": 185,
+          "end_line": 234
         }
       ]
     },
@@ -600,17 +600,17 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Follow current.json to the scientific manifest. Combined reports reference individual generations. Verify retention protections after publication. Execution history uses a separate pointer under resources, including on verified reuse.",
+      "detail": "Follow current.json to the UTC timestamp and snapshot ID directory. Verify the manifest and exact combined links. Keep verified legacy paths on reuse. Retention protects dependencies. Resource history has its own pointer.",
       "sources": [
         {
-          "path": "utils/ablation/reporting.py",
-          "line": 238,
-          "end_line": 334
+          "path": "utils/ablation/snapshots/layout.py",
+          "line": 26,
+          "end_line": 86
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
-          "line": 205,
-          "end_line": 281
+          "line": 210,
+          "end_line": 286
         },
         {
           "path": "utils/ablation/resources/history.py",
@@ -1422,13 +1422,13 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 131,
-          "end_line": 288
+          "line": 148,
+          "end_line": 305
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 272,
-          "end_line": 361
+          "line": 190,
+          "end_line": 371
         },
         {
           "path": "utils/ablation/storage.py",
@@ -1436,18 +1436,18 @@
           "end_line": 155
         }
       ],
-      "detail": "Choose storage from the initial source inventory. Automatic mode streams archives and larger inventories through temporary SQLite. Verify unchanged inputs, reuse eligible evidence and stage publications before promotion."
+      "detail": "Automatic storage can stream archives and large inventories through temporary SQLite. Under ordered locks, reuse verified reports or stage fresh UTC directories. Promote complete exports before replacing each pointer."
     },
     {
       "from": "ablationreports",
       "to": "dashboard",
       "label": "Open Ablation Studies",
-      "detail": "Verify the selected snapshot. Browse oversized tables through a temporary SQLite index with bounded pages. Inspect resource journals, generations and retention decisions without changing published reports.",
+      "detail": "Read the verified locator or unique legacy path. Keep downloads and paged SQLite tables bound to that generation. Inspect resource journals and retention decisions without changing published reports.",
       "variant": "dashed",
       "citations": [
         {
           "path": "Dashboards/research/ablation_page.py",
-          "line": 279,
+          "line": 231,
           "end_line": 340
         },
         {
@@ -1457,8 +1457,8 @@
         },
         {
           "path": "Dashboards/research/ablation_history.py",
-          "line": 139,
-          "end_line": 198
+          "line": 140,
+          "end_line": 190
         }
       ]
     },
