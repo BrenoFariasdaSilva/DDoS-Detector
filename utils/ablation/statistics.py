@@ -144,6 +144,8 @@ def summarize(
     units: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     metadata: dict[str, Record] = {}
     pairs: dict[str, list[Record]] = defaultdict(list)
+    owners: dict[tuple[str, str], str] = {}
+    conflicts: set[str] = set()
     seen = set()
     for edge in edges:
         left, right = (observations[edge[k]].row for k in ("reference", "candidate"))
@@ -205,8 +207,15 @@ def summarize(
             )
             samples[key].append((edge["run"], value))
             if eligible and source:
+                fingerprint = str(left.get("dataset_sha256") or "").lower()
+                if not fingerprint or owners.setdefault((design, fingerprint), source) != source:
+                    conflicts.add(design)
                 units[design][source].append(value)
+    for design in conflicts:
+        units.pop(design, None)
     inference = infer(units, policy) if inference_enabled else {}
+    for design in conflicts:
+        inference[design] = {"status": "unverified independent source fingerprints"}
     return [
         {
             **metadata[k],

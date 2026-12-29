@@ -14,7 +14,7 @@ from uuid import uuid4
 from utils.stacking.statistics_identity import token
 
 from .combined import annotate, combined_tables
-from .cross_dataset import contributions, rankings
+from .cross_dataset import contributions, rankings, sensitivity
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
 from .effects import Record
@@ -80,10 +80,7 @@ def build(
         for edge in rows
         if "reference" in edge and "candidate" in edge and "deltas" in edge
     )
-    units = {
-        str(Path(key).resolve()) if "!/" not in key else key: value
-        for key, value in options.config["source_units"].items()
-    }
+    units = options.config["source_units"]
     supporting = (
         dict(
             dataset=dataset,
@@ -120,12 +117,10 @@ def _studies(reports: list[DatasetReport], shared: list[Record], options: Namesp
     if len(reports) < 2 or not options.config["studies"]["cross_dataset"]:
         return {}
     config = options.config["cross_dataset"]
-    units = {
-        str(Path(key).resolve()) if "!/" not in key else key: value
-        for key, value in options.config["source_units"].items()
-    }
+    units = options.config["source_units"]
     results = {r.identity: r for report in reports for r in report.results}
     tables = contributions.tables(shared, results, config, units)
+    tables.update(sensitivity.tables(shared, results, units, options, [r.dataset for r in reports]))
     if config["studies"]["classifier_rankings"]:
         tables.update(rankings.tables({r.dataset: r.results for r in reports}, options, units))
     return tables

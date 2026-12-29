@@ -91,6 +91,18 @@ DEFAULTS: dict[str, Any] = {
         publish_individual_subsets=True,
         compatibility=compatibility.DEFAULTS,
         studies=dict.fromkeys((*cross_options.STUDIES, "coverage_compatibility"), True),
+        meta_analysis=dict(
+            enabled=True,
+            minimum_independent_sources=5,
+            require_sampling_variance=True,
+            require_verified_matching=True,
+            model="random_effects",
+            estimator="reml",
+            confidence_level=0.95,
+            prediction_interval=True,
+        ),
+        sensitivity=dict(enabled=True, leave_one_dataset_out=True, leave_one_source_out=True),
+        sampling_variances={},
         practical_equivalence=dict(enabled=False, thresholds={}),
         mappings={key: {} for key in compatibility.DOMAINS},
     ),
@@ -348,8 +360,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         raise ValueError("Invalid execution or inference policy")
     if not settings["directory"].strip() or not any(config["studies"].values()):
         raise ValueError("Select an output directory and at least one study")
-    if not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in config["source_units"].items()):
-        raise ValueError("Invalid independent source declarations")
+    config["source_units"] = compatibility.source_units(config["source_units"])
     refs = config["references"]
     ratio = refs["augmentation_ratio"]
     if not math.isfinite(ratio) or ratio < 0:
