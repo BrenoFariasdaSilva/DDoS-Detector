@@ -278,6 +278,70 @@ two-sided paired sign comparisons in the analysis. The sign tests require
 the configured minimum number of nonzero source differences. Inspect both
 adjusted probabilities before interpreting any pairwise finding.
 
+### Heterogeneity, pooling and sensitivity
+
+`make ablation-cross-dataset` includes CD13, CD14, CD15 and CD17.
+Use `--no-cross-heterogeneity`, `--no-cross-meta-analysis`,
+`--no-cross-sensitivity-analysis` or `--no-cross-methodological-robustness`
+to omit a study. Their YAML keys under `ablation.cross_dataset.studies` are
+`heterogeneity`, `meta_analysis`, `sensitivity_analysis` and
+`methodological_robustness`. The separate `meta_analysis.enabled` and
+`sensitivity.enabled` switches also control the corresponding outputs.
+
+1. Declare `ablation.source_units` using the actual dataset paths and
+   independently justified source names. Repeated runs and multiple
+   exports of one dataset do not create new sources.
+2. Inspect the support records in `CD13_Heterogeneity` or
+   `CD14_Meta_Analysis`. Each `variance_key` binds the exact design, site,
+   source unit, paired changes, fingerprints and source artifact digests.
+   Changed evidence requires a new review. Only exact grade A real
+   validation comparisons with distinct source units and dataset hashes
+   qualify. Every contributing site needs a declaration.
+3. If a reviewed external analysis provides the sampling variance of
+   that **paired mean change**, add a record under
+   `ablation.cross_dataset.sampling_variances`, keyed by the full
+   `variance_key`. Record `source_unit`, `variance`, `sample_size` (at least
+   two independent sampling units), `method` (`paired_bootstrap`,
+   `paired_analytic` or `paired_jackknife`), a traceable `evidence` reference
+   and `verified: true`. Verification is a researcher attestation.
+   Review the sampling design, clustering and shared control covariance
+   before declaring a value. Never substitute seed dispersion or the
+   standard error itself. Declarations are included in saved settings.
+4. Rerun with the reviewed settings. Inspect all exclusion reasons.
+   `insufficient_sampling_variance` means the variance evidence is
+   incomplete. The numerical range for variance is 1e-30 through 1 on
+   the squared native score scale. The larger of the general and
+   meta-analysis independent-source minima applies, with a floor of five.
+
+```bash
+make ablation ARGS="--meta-estimator paule_mandel --meta-minimum-independent-sources 6 --meta-confidence-level 0.95"
+make ablation ARGS="--no-meta-prediction-interval --no-sensitivity-leave-one-dataset-out"
+```
+
+The default estimator is restricted maximum likelihood (`reml`).
+CD13 reports Cochran's Q, its chi-square probability, I², between-source
+variance and its Q-profile interval where defined. I² is undefined at
+zero Q. CD14 pools signed differences using inverse total variance
+weights and a modified Knapp–Hartung interval with a unit floor on the
+variance multiplier and k − 1 degrees of freedom. For positive estimated
+heterogeneity, the optional approximate prediction interval uses k − 2
+degrees of freedom. Interpret it only for exchangeable populations and
+approximately normal random effects. Small studies provide weak evidence
+about heterogeneity. Interval bounds are left on the untruncated scale.
+See the [metafor estimator reference](https://wviechtb.github.io/metafor/reference/rma.uni.html).
+The numerical tests compare both fits to independent reference values.
+
+CD15 removes one dataset or all members of a declared source and
+recomputes the equal-dataset mean. Relative change divides the signed
+change by the absolute full mean. Values within 2.22 × 10⁻¹⁶
+of zero have no reliable direction or percentage denominator.
+With two datasets, the exercise is descriptive and limited. When a full
+model exists, inspect each reduced model's eligibility and intervals
+separately. Use `sensitivity.leave_one_dataset_out` and
+`sensitivity.leave_one_source_out` to select omissions. CD17 compares
+the descriptive mean with stricter validation support and, where all
+units are declared, equal source weights.
+
 ### Combined report contents
 
 Choose a mode with `make ablation ARGS="--combined-report --combined-report-mode compact"`
@@ -304,7 +368,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-common-block rankings in `cross_dataset/rankings.py` on
+variance and source checks in `cross_dataset/sensitivity.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Measure resource use
