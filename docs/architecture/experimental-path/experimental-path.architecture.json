@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "008037ea9702d1a9f8ee5775486e592da1ce0ac1"
+      "revision": "5b2afc7fdfc913428715fb54a18c7b75c716ab45"
     }
   },
   "layout": {
@@ -79,7 +79,7 @@
       "sources": [
         {
           "path": "genetic_algorithm.py",
-          "line": 9639
+          "line": 9667
         },
         {
           "path": "pca.py",
@@ -758,13 +758,13 @@
       "sources": [
         {
           "path": "utils/provenance.py",
-          "line": 161,
-          "end_line": 189
+          "line": 170,
+          "end_line": 198
         },
         {
           "path": "utils/provenance.py",
-          "line": 216,
-          "end_line": 228
+          "line": 225,
+          "end_line": 237
         },
         {
           "path": "utils/provenance_store.py",
@@ -1755,8 +1755,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 346,
-          "end_line": 372
+          "line": 355,
+          "end_line": 381
         }
       ]
     },
@@ -1779,8 +1779,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 322,
-          "end_line": 343
+          "line": 331,
+          "end_line": 352
         }
       ]
     },
@@ -1798,8 +1798,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 255,
-          "end_line": 272
+          "line": 264,
+          "end_line": 281
         }
       ]
     },
@@ -1822,8 +1822,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 305,
-          "end_line": 310
+          "line": 314,
+          "end_line": 319
         }
       ]
     },
@@ -1850,6 +1850,30 @@
           "end_line": 325
         }
       ]
+    },
+    {
+      "to": "manifests",
+      "label": "Observe split reuse",
+      "variant": "dashed",
+      "detail": "GA looks for the exact split first, then the alternate unset target spelling. Hybrid recovery still verifies source, software, checksum and prepared arrays. Only accepted reuse counts as a hit.",
+      "citations": [
+        {
+          "path": "genetic_algorithm.py",
+          "line": 1950,
+          "end_line": 1977
+        },
+        {
+          "path": "genetic_algorithm.py",
+          "line": 1979,
+          "end_line": 2011
+        },
+        {
+          "path": "utils/oom_artifact.py",
+          "line": 20,
+          "end_line": 30
+        }
+      ],
+      "from": "featurescripts"
     }
   ],
   "cards": [
