@@ -16,7 +16,7 @@ from .matrices import enrich
 from .observations import Result, SCORES, reconcile
 from .readers import Artifact, read_directory
 from .resources.monitor import stage
-from .studies import Analysis, analyze, cross_dataset
+from .studies import Analysis, analyze
 
 
 @dataclass
@@ -143,16 +143,21 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
     return DatasetReport(dataset, selected, analysis, coverage, components)
 
 
-def combine(reports: list[DatasetReport]) -> list[Record]:
+def combine(reports: list[DatasetReport], options: Namespace | None = None) -> list[Record]:
     """Summarize shared designs once, exposing only relevant contrasts per dataset."""
     eligible = [report for report in reports if "cross_dataset" in report.analysis.tables]
-    if len(eligible) < 2:
-        return []
-    shared = cross_dataset(
+    from .cross_dataset.groups import COVERAGE, compare
+
+    config = options.config["cross_dataset"] if options else None
+    shared, diagnostics = compare(
         (edge for report in eligible for edge in report.components),
         {item.identity: item for report in eligible for item in report.results},
+        [report.dataset for report in eligible],
+        config,
     )
     for report in eligible:
+        if config and config["studies"]["coverage_compatibility"]:
+            report.coverage[COVERAGE] = diagnostics[report.dataset]
         report.analysis.tables["cross_dataset"] = [entry for entry in shared if report.dataset in entry["means"]]
         for row in report.coverage["Study_Availability"]:
             if row["study"] == "cross_dataset":

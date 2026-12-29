@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from .cross_dataset import compatibility
 from .observations import SCORES
 from .readers import Limits
 from .snapshots import retention
@@ -85,7 +86,13 @@ DEFAULTS: dict[str, Any] = {
     "source_units": {},
     "matching": dict(strict=False, comparison_limit=500000),
     "execution": dict(incremental=True, workers=1, progress=True),
-    "cross_dataset": dict(inference_enabled=True, publish_individual_subsets=True),
+    "cross_dataset": dict(
+        inference_enabled=True,
+        publish_individual_subsets=True,
+        compatibility=compatibility.DEFAULTS,
+        studies=dict(coverage_compatibility=True),
+        mappings={key: {} for key in compatibility.DOMAINS},
+    ),
     "reporting": dict(
         individual_reports=True,
         combined_report="auto",
@@ -154,6 +161,9 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--" + option, type=int)
     p.add_argument("--confidence-level", type=float)
     p.add_argument("--output-dir", dest="directory")
+    p.add_argument("--cross-dataset-compatibility", choices=("exact", "harmonized", "descriptive"))
+    for key in ("allow-harmonized", "include-descriptive", "coverage-compatibility"):
+        p.add_argument("--" + key, action=argparse.BooleanOptionalAction)
     p.add_argument("--combined-report-mode", choices=("compact", "standard", "full", "index"))
     for flag, dest in (
         ("recursive", "recursive"),
@@ -227,7 +237,11 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         raise ValueError("Use either --report-root or dataset and output selectors")
     explicit_config = "config" in args
     path = args.pop("config", Path("config.yaml"))
-    shared = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() or explicit_config else {}
+    shared: Any = {}
+    if path.exists() or explicit_config:
+        text = path.read_text(encoding="utf-8")
+        compatibility.validate_keys(text)
+        shared = yaml.safe_load(text)
     if not isinstance(shared, dict) or not all(isinstance(shared.get(k, {}), dict) for k in ("paths", "stacking")):
         raise ValueError("Expected a YAML mapping")
     config = _merge(DEFAULTS, shared.get("ablation", {}))
@@ -246,6 +260,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         config["studies"] = {key: key in choices for key in STUDIES}
     if "cross_dataset" in args:
         config["studies"]["cross_dataset"] = args.pop("cross_dataset")
+    compatibility.configure(config["cross_dataset"], args)
     sections = [
         config[key]
         for key in (
@@ -263,9 +278,10 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         if isinstance(section, dict):
             for name in section.keys() & args.keys():
                 section[name] = args.pop(name)
-    settings = {key: value for section in sections for key, value in section.items()}
+    settings = {key: value for section in sections for key, value in section.items() if not isinstance(value, dict)}
     if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
         raise ValueError("Unsupported combined report mode")
+    settings["compatibility"] = config["cross_dataset"]["compatibility"]
     resources = settings["resources"] = config.pop("resources")
     for key in resources["history_retention"]:
         policy = resources["history_retention"]

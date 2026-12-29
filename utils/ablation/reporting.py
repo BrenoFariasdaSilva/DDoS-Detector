@@ -13,7 +13,8 @@ from uuid import uuid4
 
 from utils.stacking.statistics_identity import token
 
-from .combined import combined_tables
+from .combined import annotate, combined_tables
+from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
 from .effects import Record
 from .observations import SCORES
@@ -61,6 +62,7 @@ def _data(report: DatasetReport, options: Namespace) -> dict[str, list[Record]]:
     tables.update(report.analysis.tables)
     if not options.publish_individual_subsets:
         tables.pop("cross_dataset", None)
+        tables.pop(COVERAGE, None)
         tables["Study_Availability"] = [r for r in tables["Study_Availability"] if r["study"] != "cross_dataset"]
     return tables
 
@@ -100,7 +102,10 @@ def build(
         observations,
         policy=options.policy,
         source_units=units,
-        inference_enabled=not local and options.config["studies"]["cross_dataset"] and options.inference_enabled,
+        inference_enabled=not local
+        and options.config["studies"]["cross_dataset"]
+        and options.inference_enabled
+        and options.compatibility["mode"] == "exact",
     )
     datasets = [
         dict(dataset=r.dataset, observations=len(r.results), source_digest=token(r.coverage["Source_Files"]))
@@ -223,6 +228,7 @@ def publish(
     by_dataset = {s["dataset"]: s for s in summaries or []}
     with measure_stage("statistics"):
         summary = build(reports, shared, options)
+        annotate(reports, summary)
     with ExitStack() as stack:
         individual = reports if options.individual_reports else []
         for index, report in enumerate(individual):

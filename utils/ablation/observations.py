@@ -11,13 +11,23 @@ from pathlib import Path
 from utils.stacking.cache_schema import parse_cache_flag
 from utils.stacking.statistics_analysis import METRICS, metric_value, text
 from utils.stacking.statistics_cache import parse_logical_run_filename
-from utils.stacking.statistics_identity import observation_variant, token
+from utils.stacking.statistics_identity import observation_variant, persisted_value, token
 from utils.stacking.statistics_summary import AGGREGATED_METRICS
 
 from .readers import Artifact
 
 ALIASES = {name: alias for name, _, _, alias in AGGREGATED_METRICS if alias}
 SCORES = (*METRICS, "balanced_accuracy", "macro_precision", "macro_recall")
+LABELS = ("classes", "label_mapping", "class_label_mapping", "attack_types_combined")
+OUTCOME_FIELDS = (
+    "evaluation_protocol",
+    "evaluation_method",
+    "scoring",
+    "metric_definitions",
+    "metric_average",
+    "positive_label",
+    "threshold",
+)
 CONTEXT = (
     "dataset",
     "experiment_run",
@@ -83,6 +93,38 @@ class Result:
     identity: str
     row: dict[str, Any]
     origins: tuple[Origin, ...]
+
+
+def verified_terms(row: dict[str, Any]) -> bool:
+    """Require nonempty, distinct feature names and a meaningful complete class vocabulary."""
+
+    def distinct(values: Any, minimum: int) -> bool:
+        if not isinstance(values, list) or len(values) < minimum:
+            return False
+        if not all(
+            type(v) in (str, int, float) and str(v).strip() and (type(v) is not float or math.isfinite(v))
+            for v in values
+        ):
+            return False
+        return len({str(v).strip() for v in values}) == len(values)
+
+    features = persisted_value(row, "features_list")
+    if not distinct(features, 1) or row.get("n_features") not in (None, "", len(features)):
+        return False
+    present = False
+    for key in LABELS:
+        labels = persisted_value(row, key)
+        if labels is None or (
+            key == "attack_types_combined" and labels == [] and row.get("execution_mode") == "separate_files"
+        ):
+            continue
+        if isinstance(labels, dict):
+            if not distinct(list(labels), 2) or not distinct(list(labels.values()), 2):
+                return False
+        elif not distinct(labels, 2):
+            return False
+        present = True
+    return present
 
 
 def _parse(value: Any) -> Any:
@@ -170,6 +212,7 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
     scores = raw.get("per_class_f1_scores")
     row["per_class_f1_scores"] = _parse(scores) if text(scores) else None
     context = {name: row.get(name) for name in CONTEXT}
+    context.update({k: row[k] for k in OUTCOME_FIELDS if k in row})
     context.update({k: v for k, v in row.items() if k.endswith(("_sha256", "_hash"))})
     if stage:
         context.update(tool=row.get("tool"), timestamp=row.get("timestamp"), source=filename)

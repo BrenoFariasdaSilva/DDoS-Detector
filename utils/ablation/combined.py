@@ -6,6 +6,7 @@ from typing import Callable
 
 from utils.stacking.statistics_identity import token
 
+from .cross_dataset.groups import COVERAGE
 from .effects import Record
 from .runner import DatasetReport
 
@@ -30,6 +31,8 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
     tables = {name: summary[name] for name in ("Datasets", "Study_Availability")}
     if not options.config["studies"]["cross_dataset"]:
         return tables
+    if COVERAGE in summary:
+        tables[COVERAGE] = summary[COVERAGE]
     tables["Cross_Dataset_Coverage"] = _coverage(reports, shared)
     tables["Cross_Dataset_Effects"] = shared
     tables["Cross_Dataset_Summary"] = [
@@ -39,6 +42,7 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
             before=row["before"],
             after=row["after"],
             grade=row["grade"],
+            compatibility=row["compatibility"],
             metric=row["metric"],
             dataset_count=len(row["means"]),
             mean_delta=mean(row["means"].values()),
@@ -52,12 +56,7 @@ def _compact(summary: Tables, reports: list[DatasetReport], options: Namespace) 
 
 def _inference(effects: list[Record], shared: list[Record]) -> list[Record]:
     """Link strict inference strata to contributing observations and compatible shared contrasts."""
-    links = {}
-    for contrast in shared:
-        design = token(contrast["design"])
-        for pairs in contrast["pairs"].values():
-            for pair in pairs:
-                links[pair["reference"], pair["candidate"], contrast["factor"], contrast["metric"]] = design
+    links = _links(shared)
     strata: dict[str, Record] = {}
     for effect in effects:
         if "source_count" not in effect["inference"]:
@@ -92,12 +91,14 @@ def combined_tables(
     ]
     if mode == "index":
         return {name: summary[name] for name in ("Datasets", "Study_Availability")}
+    if any(COVERAGE in r.coverage for r in reports):
+        summary[COVERAGE] = [row for r in reports for row in r.coverage.get(COVERAGE, [])]
     if mode == "compact":
         return _compact(summary, reports, options)
     if mode == "full":
         for report in reports:
             for name, rows in individual(report, options).items():
-                if name not in ("cross_dataset", "Study_Availability", "Datasets", "Effects"):
+                if name not in ("cross_dataset", "Study_Availability", "Datasets", "Effects", COVERAGE):
                     summary.setdefault(name, []).extend(dict(row, dataset=report.dataset) for row in rows)
         return summary
     for name in ("Source_Files", "Experimental_Dimensions", "Run_Coverage", "Missing_Experiments"):
@@ -110,3 +111,36 @@ def combined_tables(
             continue
         summary[name] = [dict(row, dataset=r.dataset) for r in reports for row in r.coverage[name]]
     return summary
+
+
+def _links(shared: list[Record]) -> dict[tuple, str]:
+    """Resolve a metric-specific observation pair to its shared design."""
+    links = {}
+    for contrast in shared:
+        design = token(contrast["design"])
+        for pairs in contrast["pairs"].values():
+            for pair in pairs:
+                links[pair["reference"], pair["candidate"], contrast["factor"], contrast["metric"]] = design
+    return links
+
+
+def annotate(reports: list[DatasetReport], summary: Tables) -> None:
+    """Record observed inference decisions for each exact validation comparison."""
+    links = _links(summary["cross_dataset"])
+    if not links:
+        return
+    decisions: dict[tuple, set[str]] = {}
+    for effect in summary["Effects"]:
+        if effect["label"] is not None:
+            continue
+        for pair in effect["pairs"]:
+            design = links.get((pair["reference"], pair["candidate"], effect["factor"], effect["metric"]))
+            if design:
+                decisions.setdefault((effect["dataset"], design), set()).add(effect["inference"]["status"])
+    for report in reports:
+        for row in report.coverage.get(COVERAGE, []):
+            if row["inference"] == "see metric_inference":
+                row["metric_inference"] = {
+                    metric: sorted(decisions.get((report.dataset, design), {"no eligible effect"}))
+                    for metric, design in row["metric_designs"].items()
+                }

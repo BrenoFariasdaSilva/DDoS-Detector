@@ -13,8 +13,9 @@ from utils.stacking.statistics_analysis import DIRECTIONS
 from utils.stacking.statistics_identity import persisted_value, token
 from utils.stacking.statistics_summary import calculate_metric_statistics
 
+from .cross_dataset.compatibility import protocol
 from .effects import Record, class_scores
-from .observations import Result
+from .observations import Result, verified_terms
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,7 @@ def _design(row: Record, timing: bool) -> str:
     )
     return token(
         [
+            protocol(row),
             *(row.get(k) for k in keys),
             persisted_value(row, "hyperparameters"),
             persisted_value(row, "features_list"),
@@ -147,6 +149,18 @@ def summarize(
         left, right = (observations[edge[k]].row for k in ("reference", "candidate"))
         dataset = edge["dataset"]
         source = (source_units or {}).get(dataset)
+        eligible = (
+            inference_enabled
+            and source
+            and edge["grade"] == "A"
+            and all(
+                row.get("task")
+                and row.get("cv_method")
+                and row.get("evaluation_population") == "real_validation"
+                and verified_terms(row)
+                for row in (left, right)
+            )
+        )
         designs = {}
         for name, value in edge["deltas"].items():
             pair = (edge["reference"], edge["candidate"], edge["factor"], edge.get("label"), name)
@@ -190,12 +204,7 @@ def summarize(
                 source_unit=source,
             )
             samples[key].append((edge["run"], value))
-            if (
-                inference_enabled
-                and source
-                and edge["grade"] == "A"
-                and left.get("evaluation_population") == "real_validation"
-            ):
+            if eligible and source:
                 units[design][source].append(value)
     inference = infer(units, policy) if inference_enabled else {}
     return [

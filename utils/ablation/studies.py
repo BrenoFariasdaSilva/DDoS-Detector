@@ -1,11 +1,8 @@
 """Run only studies supported by the observed experimental design."""
 
-from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from statistics import mean
 
-from utils.stacking.statistics_identity import token
 from utils.stacking.statistics_summary import finite_number
 
 from .effects import Record, class_scores, histories, interactions, members, pareto, stability
@@ -226,71 +223,9 @@ def analyze(
 
 def cross_dataset(edges: Iterable[Record], observations: Mapping[str, Result]) -> list[Record]:
     """Report dataset means for shared designs without pooling observations or assuming independence."""
-    groups: dict[tuple, dict[str, list[Record]]] = defaultdict(lambda: defaultdict(list))
-    for edge in edges:
-        row = observations[edge["reference"]].row
-        if not row.get("task"):
-            continue
-        for metric, delta in edge["deltas"].items():
-            if metric.endswith("_s"):
-                continue
-            endpoints = tuple(
-                token(
-                    {
-                        key: observations[edge[side]].row.get(key)
-                        for key in (
-                            "model",
-                            "model_name",
-                            "classifier_type",
-                            "feature_set",
-                            "hyperparameter_mode",
-                            "hyperparameters",
-                            "augmentation_method",
-                            "augmentation_allocation",
-                            "evaluation_population",
-                            "architecture",
-                            "base_classifiers",
-                            "experiment_mode",
-                            "task",
-                            "classes",
-                            "label_mapping",
-                            "class_label_mapping",
-                            "attack_types_combined",
-                        )
-                    }
-                )
-                for side in ("reference", "candidate")
-            )
-            key = (
-                endpoints,
-                row["task"],
-                row["execution_mode"],
-                row["cv_method"],
-                row["model_name"],
-                row["feature_set"],
-                row["hyperparameter_mode"],
-                row["augmentation_ratio"],
-                edge["factor"],
-                edge["before"],
-                edge["after"],
-                edge["grade"],
-                metric,
-            )
-            groups[key][edge["dataset"]].append(
-                dict(reference=edge["reference"], candidate=edge["candidate"], run=edge["run"], delta=delta)
-            )
-    return [
-        dict(
-            design=key,
-            metric=key[-1],
-            grade=key[-2],
-            factor=key[-5],
-            before=key[-4],
-            after=key[-3],
-            means={k: mean(pair["delta"] for pair in v) for k, v in by_source.items()},
-            sample_counts={k: len(v) for k, v in by_source.items()},
-            pairs=dict(by_source),
-        )
-        for key, by_source in groups.items()
-        if len(by_source) > 1
-    ]
+    from .cross_dataset.groups import compare as compare_sites
+
+    sites = sorted({item.origins[0].dataset for item in observations.values()})
+    if len(sites) < 2:
+        return []
+    return compare_sites(edges, observations, sites)[0]

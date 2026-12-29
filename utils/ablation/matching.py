@@ -12,7 +12,7 @@ from utils.stacking import statistics_analysis as stats
 from utils.stacking.statistics_summary import finite_number
 from utils.stacking.statistics_identity import persisted_value, token
 
-from .observations import CONTEXT, SCORES, Result
+from .observations import CONTEXT, OUTCOME_FIELDS, SCORES, Result, verified_terms
 
 FACTORS = (
     "feature",
@@ -76,7 +76,11 @@ def controls(row: dict[str, Any], varying: frozenset[str]) -> str:
     omit = set(varying)
     for factor in varying:
         omit.update(DEPENDENT.get(factor, set()))
-    fields = set(CONTEXT) | {key for key in row if key.endswith(("_sha256", "_hash"))}
+    fields = (
+        set(CONTEXT)
+        | set(OUTCOME_FIELDS).intersection(row)
+        | {key for key in row if key.endswith(("_sha256", "_hash"))}
+    )
     fields.update(("cache_family", "n_samples_train", "data_source", "experiment_mode"))
     if "augmentation" in varying:
         omit.update(("n_samples_train", "data_source", "experiment_mode"))
@@ -130,14 +134,10 @@ def _verified(row: dict[str, Any]) -> bool:
 
     return (
         bool(stats.text(row.get("task")))
-        and any(
-            isinstance(value := persisted_value(row, key), (dict, list)) and len(value) >= 2
-            for key in ("classes", "label_mapping", "class_label_mapping", "attack_types_combined")
-        )
+        and verified_terms(row)
         and digest("dataset_sha256")
         and (digest("test_indices_sha256") or digest("test_population_sha256"))
         and digest("train_indices_sha256")
-        and bool(stats.text(row.get("features_list")))
         and bool(stats.text(row.get("hyperparameters")))
         and bool(stats.text(row.get("seed")) or stats.text(row.get("random_state")))
     )

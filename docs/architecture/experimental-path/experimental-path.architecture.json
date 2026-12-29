@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "91e1e801084126e7cb4972f67cb320da7455fd97"
+      "revision": "0554ec60c75b599fdcfe1d716b35ce7e2ebaa65d"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Analyze saved results with make ablation. Resource summaries and history use separate execution IDs even on cache hits. Inspect them with make ablation-resources or make ablation-resource-history without starting an analysis.",
+      "detail": "Analyze saved results with make ablation. Compare equivalent endpoints by default. Harmonization requires explicit mappings and a declared estimand. Descriptive results stay outside the independent-source tests.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 470
         },
         {
-          "path": "utils/ablation/resources/history.py",
-          "line": 243,
-          "end_line": 309
+          "path": "utils/ablation/cross_dataset/groups.py",
+          "line": 15,
+          "end_line": 117
         }
       ]
     },
@@ -1377,7 +1377,12 @@
         {
           "path": "utils/ablation/runner.py",
           "line": 75,
-          "end_line": 91
+          "end_line": 165
+        },
+        {
+          "path": "utils/ablation/cross_dataset/compatibility.py",
+          "line": 155,
+          "end_line": 212
         }
       ],
       "detail": "Cache rows are optional. The reader also accepts historical result tables and diagnostic artifacts. Fitted models and checkpoints stay outside this path."
@@ -1394,13 +1399,13 @@
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 109,
-          "end_line": 189
+          "line": 116,
+          "end_line": 197
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 221,
-          "end_line": 299
+          "line": 231,
+          "end_line": 308
         }
       ],
       "detail": "Call ablation.py separately after success with --after-workflow. This invocation requires after_workflow in YAML. Direct analysis is enabled by default and never starts the baseline."
@@ -1412,13 +1417,13 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 117,
-          "end_line": 264
+          "line": 118,
+          "end_line": 265
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 186,
-          "end_line": 252
+          "line": 191,
+          "end_line": 258
         },
         {
           "path": "utils/ablation/resources/history.py",
