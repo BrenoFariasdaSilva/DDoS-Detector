@@ -80,10 +80,7 @@ def build(
         for edge in rows
         if "reference" in edge and "candidate" in edge and "deltas" in edge
     )
-    units = {
-        str(Path(key).resolve()) if "!/" not in key else key: value
-        for key, value in options.config["source_units"].items()
-    }
+    units = options.config["source_units"]
     supporting = (
         dict(
             dataset=dataset,
@@ -120,10 +117,7 @@ def _studies(reports: list[DatasetReport], shared: list[Record], options: Namesp
     if len(reports) < 2 or not options.config["studies"]["cross_dataset"]:
         return {}
     config = options.config["cross_dataset"]
-    units = {
-        str(Path(key).resolve()) if "!/" not in key else key: value
-        for key, value in options.config["source_units"].items()
-    }
+    units = options.config["source_units"]
     results = {r.identity: r for report in reports for r in report.results}
     tables = contributions.tables(shared, results, config, units)
     tables.update(sensitivity.tables(shared, results, units, options, [r.dataset for r in reports]))

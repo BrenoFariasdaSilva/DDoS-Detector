@@ -58,8 +58,14 @@ def validate_keys(text: str) -> None:
         for key, value in node.value:
             if not isinstance(key, yaml.ScalarNode):
                 continue
-            if len(path) < 2 and key.value != ("ablation", "cross_dataset")[len(path)]:
+            if not path and key.value != "ablation":
                 continue
+            if len(path) == 1 and key.value not in ("source_units", "cross_dataset"):
+                continue
+            if len(path) >= 2 and key.tag == "tag:yaml.org,2002:merge":
+                raise ValueError("Ambiguous merged source declaration")
+            if len(path) >= 2 and key.tag != "tag:yaml.org,2002:str" and path[1] == "source_units":
+                raise ValueError("Invalid independent source declaration")
             if key.value in seen:
                 raise ValueError("Duplicate cross-dataset declaration")
             seen.add(key.value)
@@ -210,3 +216,21 @@ def level(policy: Record, edge: Record, left: Record, right: Record, a: Endpoint
             return "descriptive", "incomplete verified design or evaluation context"
         return "excluded", "verified matching and explicit evaluation required"
     return policy["mode"], "verified endpoint evidence"
+
+
+def source_units(declarations: Record) -> dict[str, str]:
+    """Resolve dataset paths and ZIP roots once without last-value-wins aliases."""
+    result: dict[str, str] = {}
+    for site, unit in declarations.items():
+        if not all(isinstance(value, str) and value and value.strip() == value for value in (site, unit)):
+            raise ValueError("Invalid independent source declarations")
+        archive, sep, root = site.partition("!/")
+        key = str(Path(archive).resolve())
+        if sep:
+            if not archive or not root or Path(root).is_absolute() or ".." in Path(root).parts:
+                raise ValueError("Invalid source archive root")
+            key += sep + str(Path(root))
+        if key in result:
+            raise ValueError("Duplicate independent source path")
+        result[key] = unit
+    return result

@@ -360,8 +360,7 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
         raise ValueError("Invalid execution or inference policy")
     if not settings["directory"].strip() or not any(config["studies"].values()):
         raise ValueError("Select an output directory and at least one study")
-    if not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in config["source_units"].items()):
-        raise ValueError("Invalid independent source declarations")
+    config["source_units"] = compatibility.source_units(config["source_units"])
     refs = config["references"]
     ratio = refs["augmentation_ratio"]
     if not math.isfinite(ratio) or ratio < 0:

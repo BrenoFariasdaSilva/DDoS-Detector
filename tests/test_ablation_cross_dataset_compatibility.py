@@ -326,9 +326,23 @@ def test_variance_provenance_and_source_exclusion(sites):
     assert all(r["remaining_status"] == "insufficient_independent_sources" for r in _table("CD15_Sensitivity"))
     assert ablation.main([*ARGS, "--no-cross-dataset-inference"]) == 0
     assert _table("CD14_Meta_Analysis")[0]["status"] == "inference_disabled"
-    sites[1].write_text(sites[1].read_text() + "\n")
+    original = sites[1].read_text()
+    sites[1].write_text(original.replace(sha256(b"B").hexdigest(), sha256(b"A").hexdigest()))
+    assert execute()["status"] == "unverified_independence"
+    assert not _table("Cross_Dataset_Inference")
+    assert all(r["metric_inference"] == {"accuracy": ["unverified independent source fingerprints"]} for r in _table())
+    sites[1].write_text(original + "\n")
     assert execute()["status"] == "insufficient_sampling_variance"
     units["Datasets/B"] = "A"
     assert execute()["status"] == "unverified_independence"
     group = [r for r in _table("CD15_Sensitivity") if r["exclusion"] == "source" and r["excluded"] == "A"]
     assert len(group) == 1 and group[0]["remaining_datasets"] == 4
+
+
+@pytest.mark.parametrize("entries", ["A: a, A: b", "A: a, ./A: b", "A: 'lab '", "x.zip!/A: a, ./x.zip!/./A: b"])
+def test_ambiguous_units(entries, tmp_path, monkeypatch):
+    """Reject ambiguous dataset aliases and whitespace before any analysis."""
+    monkeypatch.chdir(tmp_path)
+    Path("config.yaml").write_text("ablation: {source_units: {" + entries + "}}")
+    with pytest.raises(ValueError, match="Duplicate|Invalid"):
+        resolve([])
