@@ -70,9 +70,38 @@ recorded gaps without publication. Each accepts the same quoted `ARGS`.
 `make ablation-force` requests a rebuild. `make ablation-test` runs the
 results-only tests. The [Makefile](../../Makefile) launches analysis
 independently of the experimental pipeline. For optional automation, invoke
-`python ablation.py --after-workflow` separately after a successful workflow.
+`make ablation ARGS="--after-workflow"` separately after a successful workflow.
 It requires both `ablation.enabled` and `ablation.after_workflow` in the
 effective configuration. The latter defaults to false.
+
+### Benchmark saved evidence
+
+```sh
+make ablation-benchmark ARGS='--dataset-path "Datasets/CICDDoS2019/01-12" --dataset-path "Datasets/LATAM DDoS IoT/Converted" --no-plots --execution-strategy streaming'
+make ablation-test ARGS='-k "test_domains or test_format_replay" -q'
+```
+
+The benchmark uses the usual dataset selection. Without selectors it uses
+configured discovery. Each repetition forces a fresh analysis in its own
+temporary directory. The command removes its own reports after validation.
+It never publishes to the normal output directory. Input hashes and
+machine-readable table digests must agree across repetitions. The dataset
+index is compared without newly generated snapshot references.
+
+Set `ablation.execution.benchmark_repetitions` or `--benchmark-repetitions`
+to an integer from 1 to 100. The default is 3. The JSON result includes
+elapsed and process CPU seconds, sampled peak RSS in MiB when available,
+export bytes, observation counts and median elapsed time. Each measurement
+includes the refresh and excludes the independent export check. Later
+repetitions can benefit from filesystem caching. Leave the input selection
+stable during the run. Compare identical settings across strategies.
+
+`make ablation-test` keeps the warning-strict suite and accepts `-k`, `-q`
+and `-x` through `ARGS`. Run `make ablation-help` to inspect analysis flags.
+Use `--[no-]csv`, `--[no-]json`, `--[no-]markdown`, `--[no-]latex`,
+`--[no-]plots` or repeated `--plot-format` options for exports. Use
+`--[no-]progress`, `--[no-]prefer-cache-results` and
+`--[no-]include-legacy-results` to override the corresponding YAML settings.
 
 ## Configure
 
@@ -445,7 +474,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-refresh dependencies in `dependencies.py` on
+isolated measurements in `benchmark.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Select intermediate storage
