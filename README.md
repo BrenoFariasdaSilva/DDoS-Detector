@@ -388,6 +388,25 @@ make stacking-full
 make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
 ```
 
+On Linux and macOS, use `make DETACH=True stacking LOG_FILE=trial.log` and then
+`tail -F Logs/trial.log`. The shared launcher appends both streams, reads from the null device
+and starts a separate session before service setup hands off to the script. By default the log
+uses the script basename, such as `Logs/stacking.log`. Omit `DETACH` or leave it empty for
+foreground execution. For compatibility every nonempty value, including `False` and `0`, detaches.
+
+Wait for Make to confirm launch before closing the terminal. An interrupted setup before authorization
+cannot launch the script. After authorization, losing the caller can leave the job running even if
+confirmation was lost. Check the log and recovery status before retrying. Confirmation covers the
+handoff and initial exit check, not training progress. Ctrl+C in the viewer stops the viewer alone.
+For managed experiments, `make stop-experiments ARGS="stacking.py"` cancels **all** matching
+managed runs in this checkout. Check the selection first.
+
+Ordinary SSH stream closure and terminal hangup leave the detached session running. Session isolation
+cannot prevent SIGKILL, host shutdown or a login manager terminating the entire login cgroup.
+Sites with that policy need an authorized service outside the login cgroup for continuous execution.
+The systemd user service with lingering or cron reboot backend described below handles boot recovery
+separately. Neither moves a running Make job out of its login cgroup.
+
 To train with dedicated class-conditional fidelity batches, run
 `python wgangp.py --mode train --csv_path ./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv --fidelity-batch-size 32`.
 The same flag works in `both` mode. For generation from a dedicated checkpoint, use the matching flag with

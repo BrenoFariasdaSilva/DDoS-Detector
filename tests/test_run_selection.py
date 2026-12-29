@@ -220,7 +220,7 @@ def test_help_and_duplicate_cli(capsys):
     assert "one comma-separated map" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The detached Make recipe uses POSIX nohup")
+@pytest.mark.skipif(os.name == "nt", reason="The detached Make recipe requires POSIX sessions")
 def test_detached_full_recipe_preserves_both_owner_filters(tmp_path):
     # Run the actual detached recipe in an isolated directory. Supply only a recording
     # entry point. The original shell metacharacters must arrive as one literal value.

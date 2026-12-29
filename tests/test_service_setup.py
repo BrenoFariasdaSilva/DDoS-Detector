@@ -628,21 +628,28 @@ def test_make_experiment_isolates_optional_failure(tmp_path, detached, setup_res
     python = tmp_path / 'fixture python'
     marker = tmp_path / 'calls'
     logs = tmp_path / 'logs'
+    (tmp_path / 'stacking.py').write_text(
+        'import sys, os, json\n'
+        'assert os.environ["DDOS_NOTIFICATION_SETUP_FAILED"] == "1"\n'
+        'assert os.environ["XDG_STATE_HOME"] == "/tmp/state root"\n'
+        'with open("calls", "a") as out: out.write(json.dumps(sys.argv)+"\\n")\n'
+        'print("launch continues", flush=True)\n'
+        f'sys.exit({scientific_result})\n'
+    )
     python.write_text(
         '#!/usr/bin/env python3\nimport json,sys,os\n'
+        'if sys.argv[2] in ("utils.detached", "utils.service_setup") and "prepare-experiment" not in sys.argv:\n'
+        '    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n'
         f'with open({str(marker)!r}, "a") as out: out.write(json.dumps(sys.argv[1:])+"\\n")\n'
         f'if "prepare-experiment" in sys.argv: os.write(3,b"/tmp/state root"); sys.exit({setup_result})\n'
-        'if "run-experiment" in sys.argv:\n'
-        '    assert os.environ["DDOS_NOTIFICATION_SETUP_FAILED"] == "1"\n'
-        '    assert os.environ["XDG_STATE_HOME"] == "/tmp/state root"\n'
-        '    print("launch continues", flush=True)\n'
-        f'    sys.exit({scientific_result})\n'
     )
     python.chmod(0o700)
     result = subprocess.run(
         [
             'make',
             '--silent',
+            '-f',
+            str(repo / 'Makefile'),
             'stacking',
             f'PYTHON={python}',
             f'VENV={tmp_path}',
@@ -652,7 +659,12 @@ def test_make_experiment_isolates_optional_failure(tmp_path, detached, setup_res
             'DETACH=True' if detached else 'DETACH=',
             'ARGS=--name "a b"',
         ],
-        cwd=repo,
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PYTHONPATH': str(repo),
+            'PATH': str(Path(sys.executable).parent) + ':' + os.environ['PATH'],
+        },
         capture_output=True,
         text=True,
         timeout=12,
@@ -660,7 +672,7 @@ def test_make_experiment_isolates_optional_failure(tmp_path, detached, setup_res
     calls = [json.loads(line) for line in marker.read_text().splitlines()]
     assert calls[2] == ['-m', 'utils.service_setup', 'prepare-experiment']
     if setup_result == 42:
-        assert calls[3:] == [['-m', 'utils.service_setup', 'run-experiment', './stacking.py', '--name', 'a b']]
+        assert calls[3:] == [['./stacking.py', '--name', 'a b']]
         assert 'launch continues' in ((logs / 'session.log').read_text() if detached else result.stdout)
     else:
         assert len(calls) == 3

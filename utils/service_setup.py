@@ -17,7 +17,7 @@ import re
 import ssl
 import sys
 import time
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
@@ -673,8 +673,14 @@ def _disabled_environment(base: dict[str, str]) -> dict[str, str]:
     return clean
 
 
-def run_experiment(arguments: list[str]) -> int:
+def run_experiment(arguments: list[str], *, before_exec: Callable[[], None] | None = None) -> int:
     """Replace this process while preserving the original scientific invocation."""
+
+    def execute() -> None:
+        if before_exec is not None:
+            before_exec()
+        os.execv(sys.executable, [sys.executable, *arguments])
+
     if not arguments:
         raise ValueError('an experiment or maintenance script is required')
     from utils.boot_recovery import EXPERIMENTS, INSPECTION
@@ -683,14 +689,14 @@ def run_experiment(arguments: list[str]) -> int:
     script = Path(arguments[0]).resolve()
     eligible = script.parent == repo and script.name in {name + '.py' for name in EXPERIMENTS | {'telegram_bot'}}
     if sys.platform != 'linux' or not eligible or INSPECTION.intersection(arguments[1:]):
-        os.execv(sys.executable, [sys.executable, *arguments])
+        execute()
         return 0
     config_path = repo / 'config.yaml'
     config = yaml.safe_load(config_path.read_text(encoding='utf-8')) if config_path.is_file() else {}
     if not isinstance(config, dict) or not isinstance(config.get('telegram', {}), dict):
         raise diagnostics.SetupProblem('configuration must contain valid mappings', diagnostics.CONFIG)
     if config.get('telegram', {}).get('enabled', True) is False:
-        os.execv(sys.executable, [sys.executable, *arguments])
+        execute()
         return 0
     base = dict(os.environ)
     failed = base.pop('DDOS_NOTIFICATION_SETUP_FAILED', '') == '1'
@@ -710,7 +716,7 @@ def run_experiment(arguments: list[str]) -> int:
     try:
         os.environ.clear()
         os.environ.update(environment)
-        os.execv(sys.executable, [sys.executable, *arguments])
+        execute()
     finally:
         os.environ.clear()
         os.environ.update(original)

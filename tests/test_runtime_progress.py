@@ -2,8 +2,13 @@
 
 import io
 import os
+import shutil
+import subprocess
+import sys
 from datetime import datetime, timezone
 from unittest.mock import patch
+
+import pytest
 
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME
 from utils.runtime_progress import DurableTqdm, format_count_progress
@@ -111,15 +116,43 @@ def test_failed_iteration_does_not_report_full_completion():
     assert "2/4" in stream.getvalue() and "4/4" not in stream.getvalue()
 
 
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("make"), reason="POSIX Make launcher")
 def test_detached_log_redirection_is_append_only(tmp_path):
+    """Check the actual file description before and after external truncation."""
     from pathlib import Path
 
-    makefile = Path(__file__).resolve().parents[1] / "Makefile"
-    assert '</dev/null >>"$$ACTIVE_LOG_FILE" 2>&1' in makefile.read_text()
+    root = Path(__file__).resolve().parents[1]
     path = tmp_path / "detached.log"
-    with path.open("ab") as writer:
-        writer.write(b"old log content\n")
-        writer.flush()
-        path.write_bytes(b"")
-        writer.write(b"new record\n")
+    path.write_bytes(b"old log content\n")
+    (tmp_path / "main.py").write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "log = Path('detached.log')\n"
+        "assert sys.stdin.read() == ''\n"
+        "print('appended', flush=True)\n"
+        "assert log.read_bytes() == b'old log content\\nappended\\n'\n"
+        "log.write_bytes(b'')\n"
+        "print('new record', file=sys.stderr, flush=True)\n"
+    )
+    subprocess.run(
+        [
+            "make",
+            "-s",
+            "-f",
+            str(root / "Makefile"),
+            "-o",
+            "experiment-dependencies",
+            "main",
+            "PREPARE_EXPERIMENT=",
+            "CLEAR_CMD=:",
+            f"PYTHON={sys.executable}",
+            "DETACH=True",
+            "LOG_DIR=.",
+            "LOG_FILE=detached.log",
+        ],
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "PYTHONPATH": str(root)},
+        timeout=10,
+        check=True,
+    )
     assert path.read_bytes() == b"new record\n"
