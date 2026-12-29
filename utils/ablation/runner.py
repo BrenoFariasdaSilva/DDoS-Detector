@@ -101,17 +101,26 @@ def _prepare(
         ]
     with stage("normalization", dataset):
         results, audit = reconcile(active, prefer_cache=options.prefer_cache_results)
-        results, matrix_issues = enrich(results, active)
+        if config["sources"]["confusion_matrices"] and config["sources"]["experiment_metadata"]:
+            results, matrix_issues = enrich(results, active)
+            audit.extend(matrix_issues)
         audit.extend(run_evidence.validate(results, active))
-    audit.extend(matrix_issues)
-    coverage = inventory(dataset, results, artifacts, audit, Analysis({}, []))
+    coverage = inventory(
+        dataset, results, artifacts, audit, Analysis({}, []), plans=config["sources"]["dashboard_events"]
+    )
     complete = {(item["family"], item["run"]) for item in coverage["Run_Coverage"] if item["status"] == "complete"}
+    covered = {
+        identity
+        for item in coverage["Experiment_Coverage"]
+        if item["category"] == "completed" and (item["family"], item["run"]) in complete
+        for identity in item["observations"]
+    }
     selected = []
     for result in results:
         row = result.row
         if not _selected(result, options):
             continue
-        if not options.include_partial_runs and (row["cache_family"], row["experiment_run"]) not in complete:
+        if not options.include_partial_runs and result.identity not in covered:
             continue
         if options.metrics:
             row = dict(row)
@@ -156,6 +165,7 @@ def restore(dataset: str, artifacts: list[Artifact], options: Namespace, snapsho
             "Source_Files",
             "Experimental_Dimensions",
             "Metric_Availability",
+            "Metric_Audit",
             "Study_Availability",
             "Experiment_Coverage",
             "Missing_Experiments",
@@ -216,7 +226,7 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
         for key in ("optimization_convergence", "generator_convergence"):
             if key in analysis.tables:
                 analysis.tables[key] = [point for point in analysis.tables[key] if point["metric"] in options.metrics]
-    coverage = inventory(dataset, results, artifacts, audit, analysis)
+    coverage = inventory(dataset, results, artifacts, audit, analysis, plans=config["sources"]["dashboard_events"])
     return DatasetReport(dataset, selected, analysis, coverage, components, descriptors(active))
 
 

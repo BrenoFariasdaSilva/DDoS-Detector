@@ -18,6 +18,10 @@ def execute(options: Namespace) -> int:
 
     from utils.ablation.snapshots.retention import ACTIONS
 
+    if options.mode == "compare-inventories":
+        from utils.ablation.inventory_comparison import execute as compare_inventories
+
+        return compare_inventories(options)
     if options.mode in ("resources", "resource-history"):
         from utils.ablation.resources.history import inspect as inspect_resources
 

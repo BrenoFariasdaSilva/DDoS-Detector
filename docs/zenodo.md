@@ -1,5 +1,8 @@
 # Local Zenodo result bundles
 
+For an offline check of two prepared JSON inventories, see
+[Compare supplied inventories](ablation/README.md#compare-supplied-inventories).
+
 Run at the checkout root with Git, Make, Python 3.12, lsof and the free
 Zstandard CLI (1.5.x or later 1.x). On macOS install with `brew install zstd`
 (lsof ships with macOS). On Ubuntu 24.04 use `sudo apt install zstd lsof`.

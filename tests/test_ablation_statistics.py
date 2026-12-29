@@ -41,7 +41,7 @@ def test_verified_matrix() -> None:
     """Verify held-out count, ordered labels, raw integers and exact experiment linkage."""
     counts = Artifact(
         "site",
-        "confusion_matrix_raw.csv",
+        "bundle/confusion_matrix_raw.csv",
         "matrix",
         "hash",
         ((2, {"true_label": "a", "a": "2", "b": "1"}), (3, {"true_label": "b", "a": "0", "b": "1"})),
@@ -53,12 +53,39 @@ def test_verified_matrix() -> None:
     for order, total in ((labels, 3), (labels[::-1], 4)):
         with pytest.raises(ValueError):
             derive(counts, order, total)
-    row = dict(model_name="custom", experiment_run=1, n_samples_test=4, experiment_id="x")
+    experiment = dict(
+        model_name="custom",
+        experiment_run=1,
+        n_samples_test=4,
+        experiment_id="x",
+        dataset="flows",
+        execution_mode="separate_files",
+        attack_types_combined=None,
+        feature_set="Full Features",
+        classifier_type="Individual",
+        model="Tree",
+        hyperparameter_mode="Default Hyperparameters",
+        experiment_mode="original_only",
+        augmentation_ratio=0.0,
+        data_augmentation_enabled=False,
+        n_features=2,
+        n_samples_train=16,
+        cv_method="StratifiedKFold(n_splits=10)",
+        hyperparameters={"max_depth": 3},
+        features_list=["f1", "f2"],
+    )
+    row = dict(experiment, data_source="Original")
     results, _ = reconcile([Artifact("site", "results.csv", "consolidated", "results", ((1, row),))])
     meta = Artifact(
-        "site", "experiment_metrics_metadata.json", "metadata", "m", ((1, {"artifact_identity": {"result": row}}),)
+        "site",
+        "bundle/experiment_metrics_metadata.json",
+        "metadata",
+        "m",
+        ((1, {"artifact_identity": {"result": row, "directory_name": "bundle"}, "experiment": experiment}),),
     )
-    mapping = Artifact("site", "class_label_mapping.json", "metadata", "l", ((1, {"confusion_matrix_order": labels}),))
+    mapping = Artifact(
+        "site", "bundle/class_label_mapping.json", "metadata", "l", ((1, {"confusion_matrix_order": labels}),)
+    )
     enriched, issues = enrich(results, [counts, meta, mapping])
     assert not issues and enriched[0].row["accuracy"] == 0.75
     assert results[0].row["accuracy"] is None
@@ -68,6 +95,7 @@ def test_verified_matrix() -> None:
         unchanged, rejected = enrich(incompatible, [counts, meta, mapping])
         assert unchanged == incompatible and rejected[0].status == "unverified_matrix"
         row.pop(next(iter(mismatch)))
+    row["attack_types_combined"] = None
     mapping.records[0][1]["encoded_to_class"] = [
         {"encoded_label": 0, "class_label": "b"},
         {"encoded_label": 1, "class_label": "a"},

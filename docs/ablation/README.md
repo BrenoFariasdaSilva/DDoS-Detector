@@ -772,6 +772,70 @@ when comparing reports across refreshes.
    `longtable` package. See [figure interpretation](figures.md) and
    [dashboard filters and downloads](dashboard.md).
 
+### Reconcile plans and measurements
+
+Read the individual report before pooling datasets. Each run uses its
+own runtime plan, cache family and target namespace. The denominator
+counts unique tasks after planner exclusions. The numerator requires
+one consistent observation with valid weighted F1 per eligible task.
+A resource delay stays pending. A failed persistence event records a
+write failure and says nothing about whether training succeeded.
+Conflicting plans, unreadable plan members and absent plans cannot
+establish a denominator. A run with no eligible tasks has no fraction.
+Never multiply a single plan by the number of anticipated runs.
+
+In `Experiment_Coverage`, read `category`, `reason`, `resolved_status`
+and `metric_source` together. Repeated records contribute to
+`duplicate_count` separately. Repeated declarations retain the legacy
+`ambiguous_plan` display status even when their effective status is
+known. Check `Plan_Errors` and `Observation_Audit` for conflicts.
+`--exclude-partial-runs` selects completed tasks in complete runs only.
+
+`Metric_Audit` records original gaps, invalid measurements, recovered
+values, source digests and remaining gaps for each reconciled observation
+before user filters. Sum `missing_macro_f1_score` and
+`missing_per_class_f1_scores` separately. A missing score never becomes
+zero. Only a linked Stacking raw confusion matrix with verified experiment
+dimensions, ordered labels, test size, positive class support and compatible
+recorded metrics can supply a score. Macro means give each class equal
+weight. Weighted means use true support. Undefined precision contributes
+zero. Timing gaps stay open. `Observations.derived_metrics` marks computed
+fields in the analysis copy. Original files stay unchanged. Standard and
+full combined reports include the audit. Use individual reports for
+observation details with compact or index output.
+
+### Compare supplied inventories
+
+Use two approved results-only [bundle manifests](../zenodo.md) on a
+POSIX filesystem. Supply the exact JSON files privately. The comparison
+does not read archive members, query a repository or verify publication.
+Use a fresh output path in an existing directory outside the source trees.
+
+```bash
+make ablation-compare ARGS='--local-inventory "Review/local.json" --publication-inventory "Review/public.json" --inventory-output "Review/difference.json"'
+```
+
+Explicit CLI settings override YAML under `ablation`. Choose the comparison
+action with Make or `--compare-inventories`. Source switches govern ordinary
+analysis. The comparison reads only the two named inventories.
+
+| CLI | YAML under `ablation` | Default |
+| --- | --- | --- |
+| `--local-inventory` | `inventory.local_inventory` | Required for comparison |
+| `--publication-inventory` | `inventory.publication_inventory` | Required for comparison |
+| `--inventory-output` | `inventory.inventory_output` | Standard output, also selected by `-` |
+| `--dashboard-events` / `--no-dashboard-events` | `sources.dashboard_events` | On, plan and persistence evidence |
+| `--confusion-matrices` / `--no-confusion-matrices` | `sources.confusion_matrices` | On, raw counts |
+| `--experiment-metadata` / `--no-experiment-metadata` | `sources.experiment_metadata` | On, required for recovery |
+
+The report binds each manifest by SHA-256, preparation date, archive digest,
+selection and revision when present. Compare included paths within shared
+dataset scopes. Inspect exclusions, changed digests and paths present on
+only one side. Paths outside shared scopes cannot establish missing files.
+An empty overlap provides no evidence of agreement. A manifest can describe
+a partial collection. Even identical declarations cannot prove archive
+availability or the contents of a live release. Review paths before sharing.
+
 ### Supported inputs
 
 Discovery recognizes saved result paths and stage directories, including

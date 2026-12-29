@@ -142,7 +142,7 @@ def combined_tables(
                     extra.setdefault(name, []).append((report.dataset, rows))
         summary.update({name: _tagged(parts) for name, parts in extra.items()})
         return summary
-    for name in ("Source_Files", "Experimental_Dimensions", "Run_Coverage", "Missing_Experiments"):
+    for name in ("Source_Files", "Experimental_Dimensions", "Run_Coverage", "Metric_Audit", "Missing_Experiments"):
         if (
             name == "Run_Coverage"
             and not options.coverage
@@ -150,7 +150,9 @@ def combined_tables(
             and not options.missing_experiments
         ):
             continue
-        summary[name] = _tagged((r.dataset, r.coverage[name]) for r in reports)
+        if name == "Metric_Audit" and not any(name in report.coverage for report in reports):
+            continue
+        summary[name] = _tagged((r.dataset, r.coverage.get(name, [])) for r in reports)
     return summary
 
 

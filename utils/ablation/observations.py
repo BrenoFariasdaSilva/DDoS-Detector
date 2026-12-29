@@ -26,6 +26,9 @@ OUTCOME_FIELDS = (
     "scoring",
     "metric_definitions",
     "metric_average",
+    "average",
+    "averaging",
+    "zero_division",
     "positive_label",
     "threshold",
 )
@@ -137,8 +140,25 @@ def _parse(value: Any) -> Any:
     return value
 
 
+def _namespace(artifact: Artifact) -> tuple[str, ...]:
+    return tuple(part for part in Path(artifact.source).parts[:-1] if part.startswith("Target-v1-"))
+
+
+def scoped_family(artifact: Artifact, family: str) -> str:
+    """Keep the producer's target namespace while retaining legacy family fingerprints."""
+    return token([artifact.dataset, family, *_namespace(artifact)])
+
+
 def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Origin) -> Result:
-    row = {k: v for k, v in raw.items() if k not in {'_run_status', '_run_reason'}}
+    private = {
+        "_target_namespace_hash",
+        "_run_status",
+        "_run_reason",
+        "_invalid_metrics",
+        "_metric_evidence",
+        "derived_metrics",
+    }
+    row = {k: v for k, v in raw.items() if k not in private}
     stage = artifact.kind == "evaluation"
     filename = Path(artifact.source).name
     parsed = parse_logical_run_filename(filename) if not stage else None
@@ -161,6 +181,7 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
                 raise ValueError(f"Invalid {name}")
             row[name] = int(count)
     weighted_test = stage and raw.get("tool") in ("PCA", "RFE", "Genetic Algorithm", "Extra Trees")
+    invalid = []
     for metric in SCORES:
         value = raw.get(metric)
         if not text(value) and metric in ALIASES and not stage:
@@ -170,6 +191,10 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
         if weighted_test and not text(value) and metric in ALIASES:
             value = raw.get("test_" + ALIASES[metric])
         row[metric] = metric_value({metric: value}, metric)
+        if text(value) and row[metric] is None:
+            invalid.append(metric)
+    if invalid:
+        row["_invalid_metrics"] = tuple(invalid)
     attacks = _parse(raw.get("attack_types_combined"))
     scope = json.dumps(sorted(map(str, attacks))) if isinstance(attacks, list) else text(attacks)
     ratio = text(raw.get("augmentation_ratio"))
@@ -208,7 +233,9 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
     ]
     row["cache_identity"] = json.dumps(identity)
     family = parsed[0] if parsed and artifact.kind == "cache" else "export"
-    row["cache_family"] = token([artifact.dataset, family])
+    row["cache_family"] = scoped_family(artifact, family)
+    if namespace := _namespace(artifact):
+        row["_target_namespace_hash"] = token(namespace)
     row["evidence_role"] = artifact.kind
     scores = raw.get("per_class_f1_scores")
     row["per_class_f1_scores"] = _parse(scores) if text(scores) else None
@@ -299,6 +326,9 @@ def reconcile(artifacts: Iterable[Artifact], *, prefer_cache: bool = True) -> tu
             if any(not name.endswith("_s") for name in differences):
                 continue
         row = dict(items[0].row)
+        invalid = {name for item in items for name in item.row.get("_invalid_metrics", ())}
+        if invalid:
+            row["_invalid_metrics"] = tuple(sorted(invalid))
         # Retain local measurements while recording which timings lack a common provenance.
         context = (*TIMING_CONTEXT, "concurrent_workload", "n_samples_train", "n_samples_test")
         row["_incompatible_timings"] = tuple(
