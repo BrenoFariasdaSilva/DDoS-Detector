@@ -27,6 +27,7 @@ def test_make_targets(tmp_path: Path) -> None:
         return subprocess.run(
             [
                 executable,
+                "--no-print-directory",
                 "-f",
                 str(repo / "Makefile"),
                 *(["-n"] if dry else []),
