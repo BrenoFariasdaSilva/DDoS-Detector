@@ -263,3 +263,72 @@ def test_rank_subsets(sites):
     assert len(pairs) == 2 and all(site in (r["first"], r["second"]) for r in pairs)
     assert len(_table("Classifier_Rankings")) == 6
     assert len(_table("Classifier_Rank_Correlations")) == 3
+
+
+def test_limited_sensitivity(sites):
+    """A pair of datasets permits descriptive influence only."""
+    assert ablation.main(ARGS) == 0
+    (meta,) = _table("CD14_Meta_Analysis")
+    assert "insufficient_sampling_variance" in meta["reasons"]
+    assert "insufficient_independent_sources" in meta["reasons"]
+    assert "estimate" not in meta
+    rows = _table("CD15_Sensitivity")
+    assert len(rows) == 2 and all(r["interpretation"] == "limited descriptive" for r in rows)
+    assert all(r["change"] == 0 and r["remaining_interval"] is None for r in rows)
+    assert ablation.main([*ARGS, "--no-cross-meta-analysis", "--no-sensitivity-enabled"]) == 0
+    for table in ("CD14_Meta_Analysis", "CD15_Sensitivity"):
+        with pytest.raises(FileNotFoundError):
+            _table(table)
+
+
+def test_variance_provenance_and_source_exclusion(sites):
+    """Invalidate stale variances and reapply the five-source gate after deletion."""
+    units = {}
+    for i, name in enumerate("ABCDEF"):
+        source = Path("Datasets") / name / "Stacking" / sites[0].name
+        source.parent.mkdir(parents=True, exist_ok=True)
+        with sites[0].open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        with source.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            for row, score in zip(rows, (0.5, 0.25 + 0.1 * i), strict=True):
+                row.update(dataset=name, dataset_sha256=sha256(name.encode()).hexdigest(), accuracy=str(score))
+                writer.writerow(row)
+        units[f"Datasets/{name}"] = name
+    declarations: dict[str, dict] = {}
+
+    def execute():
+        Path("config.yaml").write_text(
+            yaml.safe_dump(dict(ablation=dict(source_units=units, cross_dataset=dict(sampling_variances=declarations))))
+        )
+        assert ablation.main(ARGS) == 0
+        return _table("CD14_Meta_Analysis")[0]
+
+    first = execute()
+    assert first["status"] == "insufficient_sampling_variance"
+    for item in first["support"]:
+        declarations[item["variance_key"]] = dict(
+            variance=0.005,
+            verified=True,
+            method="paired_analytic",
+            source_unit=item["source_unit"],
+            sample_size=20,
+            evidence="paired test fixture",
+        )
+    result = execute()
+    assert result["status"] == "estimated" and abs(result["estimate"]) < 1e-12
+    rows = _table("CD15_Sensitivity")
+    assert all(r["relative_change_percent"] is None for r in rows)
+    assert len(rows) == 12 and all(r["remaining_declared_sources"] == 5 for r in rows)
+    assert all(r["remaining_status"] == "estimated" and r["remaining_interval"] for r in rows)
+    assert ablation.main([*ARGS, "--meta-minimum-independent-sources", "6"]) == 0
+    assert all(r["remaining_status"] == "insufficient_independent_sources" for r in _table("CD15_Sensitivity"))
+    assert ablation.main([*ARGS, "--no-cross-dataset-inference"]) == 0
+    assert _table("CD14_Meta_Analysis")[0]["status"] == "inference_disabled"
+    sites[1].write_text(sites[1].read_text() + "\n")
+    assert execute()["status"] == "insufficient_sampling_variance"
+    units["Datasets/B"] = "A"
+    assert execute()["status"] == "unverified_independence"
+    group = [r for r in _table("CD15_Sensitivity") if r["exclusion"] == "source" and r["excluded"] == "A"]
+    assert len(group) == 1 and group[0]["remaining_datasets"] == 4
