@@ -16,6 +16,7 @@ from utils.stacking import pending_sort, run_selection
 from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
 from utils.stacking.gradient_training import validate_gradient_training_workers
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings
+from utils.stacking.target_resolution import configure_target
 import argparse
 import copy
 import math
@@ -232,8 +233,6 @@ def merge_configs(
     :return: Merged configuration dictionary
     """
     try:
-        from utils.stacking.target_resolution import configure_target
-
         config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
         config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(
             config, cli_args
