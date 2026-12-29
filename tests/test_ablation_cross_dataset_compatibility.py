@@ -253,7 +253,7 @@ def test_rank_subsets(sites):
             writer = csv.DictWriter(stream, fieldnames=list(row))
             writer.writeheader()
             for model, score in (("M", 0.5), ("N", 0.75)):
-                writer.writerow(dict(row, dataset=name, model_name=model, accuracy=score))
+                writer.writerow(dict(row, dataset=name, model_name=model, model=model, accuracy=score))
     assert ablation.main(ARGS) == 0
     root = Path("Datasets/A/ablation")
     site = str(root.parent.resolve())

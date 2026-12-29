@@ -259,14 +259,17 @@ def _verified(row: dict[str, Any]) -> bool:
     return not _conflict(row) and not _gap(row)
 
 
+def classifier_signature(row: dict[str, Any]) -> str:
+    """Identify a measured classifier independently of display names."""
+    fields = ("model", "classifier_type", "architecture", "base_classifiers", "hyperparameters")
+    return token([persisted_value(row, key) for key in fields])
+
+
 def _contrast_gap(a: dict[str, Any], b: dict[str, Any], factor: str) -> str:
     gaps = list(dict.fromkeys(reason for row in (a, b) if (reason := _gap(row))))
     if gaps:
         return ". ".join(gaps)
-    if factor == "classifier" and all(
-        persisted_value(a, key) == persisted_value(b, key)
-        for key in ("model", "classifier_type", "architecture", "base_classifiers", "hyperparameters")
-    ):
+    if factor == "classifier" and classifier_signature(a) == classifier_signature(b):
         return "Classifier labels differ without a recorded model change"
     if factor in {"feature_groups", "base_classifiers"}:
         groups = []
@@ -313,15 +316,21 @@ def compare(left: Result, right: Result, factor: str, *, strict: bool = False) -
     first, second = level(a, factor), level(b, factor)
     if not reason and factor == "augmentation_method" and a["experiment_mode"] == stats.ORIGINAL:
         reason = "No augmentation method applied to original-only training"
-    if not reason and factor == "augmentation" and stats.ORIGINAL in (a["experiment_mode"], b["experiment_mode"]):
-        base, augmented = (a, b) if a["experiment_mode"] == stats.ORIGINAL else (b, a)
-        before_count, after_count = base.get("n_samples_train"), augmented.get("n_samples_train")
-        if (
-            type(before_count) is int
-            and type(after_count) is int
-            and not training_count_matches(before_count, augmented)
-        ):
-            reason = "Augmented training count is inconsistent with the original population and requested ratio"
+    if not reason and factor == "augmentation":
+        if all(type(row.get("n_samples_train")) is int for row in (a, b)):
+            # The largest feasible original count maximizes both allocation ceilings.
+            # A capped synthetic pool may contribute fewer than the requested rows.
+            original = min(
+                int(row["n_samples_train"]) - int(row["experiment_mode"] != stats.ORIGINAL) for row in (a, b)
+            )
+            for row in (a, b):
+                if row["experiment_mode"] == stats.ORIGINAL:
+                    valid = original == row["n_samples_train"]
+                else:
+                    valid = original > 0 and training_count_matches(original, row)
+                if not valid:
+                    reason = "Augmented training count is inconsistent with the original population and requested ratio"
+                    break
     if not reason and (not first or not second or first == second):
         reason = "No distinct observed levels"
     if reason:

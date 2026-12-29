@@ -210,3 +210,11 @@ def test_conflicting_seed_alias_is_not_deduplicated():
     results, _ = reconcile([Artifact("site", "results.csv", "consolidated", "digest", rows)])
     assert len(results) == 2
     assert {compare(item, observation(0.25), "augmentation").grade for item in results} == {"D"}
+
+
+@pytest.mark.parametrize("size,grade", [(300, "D"), (150, "A"), (118, "A")])
+def test_two_doses_need_a_common_original_training_count(size, grade):
+    low, high = observation(0.25, n_samples_train=125), observation(0.5, n_samples_train=size)
+    for left, right in ((low, high), (high, low)):
+        pair = compare(left, right, "augmentation", strict=True)
+        assert pair.grade == grade and bool(pair.deltas) == (grade == "A")

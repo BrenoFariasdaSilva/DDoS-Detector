@@ -26,7 +26,7 @@ def sample(site, method, score, run=1, ratio=0.0):
         n_features=2,
         task="binary",
         classes=["a", "b"],
-        hyperparameters={"x": 1},
+        hyperparameters={"kernel": method},
         seed=7,
         evaluation_population="real_validation",
         experiment_run=run,
@@ -165,3 +165,14 @@ def test_decimal_boundaries():
     for enabled, expected in ((True, (1, 1, 3)), (False, (3, 2, 0))):
         item = contributions.contribution(row, {}, dict(enabled=enabled, thresholds={"accuracy": 0.1}))
         assert (item["improved"], item["worsened"], item["neutral"]) == expected
+
+
+@pytest.mark.parametrize("flags", [[], ["--strict-matching"]])
+def test_aliases_cannot_supply_seven_methods(flags):
+    """Eleven independent sources do not compensate for a repeated method."""
+    sites = {str(i): [sample(str(i), str(j), j / 10) for j in range(7)] for i in range(11)}
+    for items in sites.values():
+        items[-1].row["hyperparameters"] = items[0].row["hyperparameters"]
+    output = rankings.tables(sites, resolve(flags), {site: site for site in sites})
+    assert not output[rankings.NAMES[0]] and not output[rankings.NAMES[-1]]
+    assert output[rankings.NAMES[3]][0]["status"] == "duplicate scientific classifier under different names"
