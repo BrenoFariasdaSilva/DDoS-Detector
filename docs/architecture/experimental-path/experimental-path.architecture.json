@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "d2632dc3408e742500622f80598b89c0843d1d2f"
+      "revision": "02377f978fd926169f9c00b27cf4f179de14043d"
     }
   },
   "layout": {
@@ -616,23 +616,23 @@
       "id": "ablation",
       "type": "backend",
       "label": "Results-only ablation",
-      "sublabel": "Grade matched comparisons",
-      "detail": "Require a common split, seed, task and settings. Check both training counts. Reject aliases in verified rankings. Strict matching excludes descriptive pairs.",
+      "sublabel": "Check each planned run",
+      "detail": "Count unique eligible tasks by target and run. Leave disputed totals unknown. Grade comparisons by split and settings. Recover only missing scores from compatible, ordered raw counts.",
       "sources": [
         {
-          "path": "utils/ablation/cross_dataset/rankings.py",
-          "line": 131,
-          "end_line": 158
+          "path": "utils/ablation/plan_coverage.py",
+          "line": 284,
+          "end_line": 313
+        },
+        {
+          "path": "utils/ablation/matrices.py",
+          "line": 72,
+          "end_line": 100
         },
         {
           "path": "utils/ablation/matching.py",
           "line": 221,
           "end_line": 254
-        },
-        {
-          "path": "utils/ablation/matching.py",
-          "line": 311,
-          "end_line": 346
         }
       ]
     },
@@ -640,9 +640,14 @@
       "id": "ablationreports",
       "type": "database",
       "label": "Ablation snapshots",
-      "sublabel": "Tables and source manifests",
-      "detail": "Follow current.json to the UTC timestamp and snapshot ID directory. Verify the manifest and exact combined links. Keep verified legacy paths on reuse. Retention protects dependencies. Resource history has its own pointer.",
+      "sublabel": "Show gaps and derived scores",
+      "detail": "Keep sources unchanged. Separate original gaps, derived values and unresolved gaps in the metric audit. Verify snapshot links and retain dependencies during cleanup.",
       "sources": [
+        {
+          "path": "utils/ablation/metric_recovery.py",
+          "line": 213,
+          "end_line": 249
+        },
         {
           "path": "utils/ablation/snapshots/layout.py",
           "line": 26,
@@ -652,11 +657,6 @@
           "path": "utils/ablation/snapshots/cleanup.py",
           "line": 210,
           "end_line": 286
-        },
-        {
-          "path": "utils/ablation/resources/history.py",
-          "line": 146,
-          "end_line": 242
         }
       ]
     },
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 449,
-          "end_line": 451
+          "line": 450,
+          "end_line": 452
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -825,6 +825,30 @@
           "path": "utils/provenance_store.py",
           "line": 366,
           "end_line": 393
+        }
+      ]
+    },
+    {
+      "id": "inventories",
+      "type": "backend",
+      "label": "Compare inventories",
+      "sublabel": "Two supplied manifests",
+      "detail": "Run make ablation-compare offline. Compare included paths and hashes within shared dataset scopes. Write a new JSON file or print the report. Publication status remains unverified.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 454,
+          "end_line": 473
+        },
+        {
+          "path": "ablation.py",
+          "line": 19,
+          "end_line": 28
+        },
+        {
+          "path": "utils/ablation/inventory_comparison.py",
+          "line": 178,
+          "end_line": 252
         }
       ]
     }
@@ -1549,17 +1573,17 @@
           "end_line": 79
         },
         {
-          "path": "utils/ablation/runner.py",
-          "line": 89,
-          "end_line": 107
+          "path": "utils/ablation/observations.py",
+          "line": 141,
+          "end_line": 159
         },
         {
-          "path": "utils/ablation/observations.py",
-          "line": 278,
-          "end_line": 309
+          "path": "utils/ablation/metric_recovery.py",
+          "line": 61,
+          "end_line": 82
         }
       ],
-      "detail": "Read saved measurements from directories or ZIP members. Reconcile duplicate rows and check their evidence before matching. No training or model loading."
+      "detail": "Read saved measurements from directories or ZIP members. Reconcile duplicates within the target namespace. Check experiment identity before filling a gap. No training or model loading."
     },
     {
       "from": "config",
@@ -1568,21 +1592,21 @@
       "citations": [
         {
           "path": "utils/ablation/configuration.py",
-          "line": 173,
-          "end_line": 182
+          "line": 297,
+          "end_line": 319
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 293,
-          "end_line": 313
+          "line": 393,
+          "end_line": 411
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 200,
-          "end_line": 216
+          "line": 204,
+          "end_line": 223
         }
       ],
-      "detail": "Explicit CLI choices override YAML. Provenance reading defaults on. Strict validation requires enabled reading. Strict matching separately excludes descriptive pairs."
+      "detail": "Explicit CLI choices override YAML. Provenance reading defaults on. Source flags govern plans and matrix evidence. Strict matching excludes descriptive pairs."
     },
     {
       "from": "ablation",
@@ -1591,21 +1615,21 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 35,
-          "end_line": 46
+          "line": 60,
+          "end_line": 84
         },
         {
-          "path": "utils/ablation/incremental.py",
-          "line": 135,
-          "end_line": 171
+          "path": "utils/ablation/combined.py",
+          "line": 129,
+          "end_line": 156
         },
         {
-          "path": "utils/ablation/incremental.py",
-          "line": 265,
-          "end_line": 295
+          "path": "utils/ablation/runner.py",
+          "line": 155,
+          "end_line": 184
         }
       ],
-      "detail": "Include matching records in analysis dependencies. Recheck inventory changes before publishing and reuse verified snapshots when the evidence is unchanged."
+      "detail": "Refresh derived reports when sources or analysis rules change. Reuse unchanged snapshots. Standard and full combined reports carry the metric audit."
     },
     {
       "from": "ablationreports",
@@ -1976,6 +2000,25 @@
           "path": "utils/ablation/run_evidence.py",
           "line": 95,
           "end_line": 124
+        }
+      ]
+    },
+    {
+      "from": "config",
+      "to": "inventories",
+      "label": "Select both inputs",
+      "variant": "dashed",
+      "detail": "Use explicit CLI paths or the inventory settings in YAML. Read only the two declared manifests. Leave ablation snapshots untouched.",
+      "citations": [
+        {
+          "path": "utils/ablation/configuration.py",
+          "line": 393,
+          "end_line": 414
+        },
+        {
+          "path": "utils/ablation/inventory_comparison.py",
+          "line": 117,
+          "end_line": 139
         }
       ]
     }
