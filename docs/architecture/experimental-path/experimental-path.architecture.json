@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "02377f978fd926169f9c00b27cf4f179de14043d"
+      "revision": "ea2168d45a12cde767167a71d98adc47e4ee1d7c"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 450,
-          "end_line": 452
+          "line": 460,
+          "end_line": 462
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 454,
-          "end_line": 473
+          "line": 464,
+          "end_line": 483
         },
         {
           "path": "ablation.py",
@@ -849,6 +849,30 @@
           "path": "utils/ablation/inventory_comparison.py",
           "line": 178,
           "end_line": 252
+        }
+      ]
+    },
+    {
+      "id": "demoenv",
+      "type": "backend",
+      "label": "Clean demo setup",
+      "sublabel": "Verify a new CPU environment",
+      "detail": "Use a private copy of the wheel lock. Check installed versions, Chromium, CLI help and dashboard fixtures. Keep successful bootstraps only. Smoke runs leave no environment.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 299,
+          "end_line": 305
+        },
+        {
+          "path": "Scripts/demo_setup.py",
+          "line": 139,
+          "end_line": 193
+        },
+        {
+          "path": "Scripts/demo_verify.py",
+          "line": 12,
+          "end_line": 55
         }
       ]
     }
@@ -2019,6 +2043,30 @@
           "path": "utils/ablation/inventory_comparison.py",
           "line": 117,
           "end_line": 139
+        }
+      ]
+    },
+    {
+      "from": "config",
+      "to": "demoenv",
+      "label": "Select a private parent",
+      "variant": "dashed",
+      "detail": "The CLI overrides demo_setup.parent in the selected YAML. This setting is excluded from training identities. Generate or check both platform resolutions independently.",
+      "citations": [
+        {
+          "path": "Scripts/demo_setup.py",
+          "line": 63,
+          "end_line": 110
+        },
+        {
+          "path": "utils/configuration.py",
+          "line": 21,
+          "end_line": 31
+        },
+        {
+          "path": "Scripts/demo_lock.py",
+          "line": 48,
+          "end_line": 130
         }
       ]
     }
