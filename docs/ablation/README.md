@@ -445,7 +445,7 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-private execution storage in `storage.py` on
+ordered effect partitions in `partitions.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
 
 ## Select intermediate storage
@@ -469,8 +469,26 @@ diagnostics. ZIP files use the same inventory and decoded byte limits.
 JSON documents still use the bounded whole-document parser. Candidate
 records, origins, conflicts and factor memberships are indexed on disk.
 One comparison group is retrieved at a time. The scientific comparison
-limit remains in force. Selected observations, analysis and reporting
-can still allocate memory above the soft target.
+limit remains in force. The disk-backed strategies also index directed
+interaction edges and deduplicate metric comparisons across studies.
+Each effect retains its ordered observation pairs. Statistics use one
+complete group at a time for exact medians and interpolated quartiles.
+A group that exceeds the configured serialized size fails the refresh.
+Narrow the selection or increase the budget before retrying.
+
+Verified independent sources contribute one mean each. Bootstrap sampling
+retains the configured seed, design order and batches of up to 64 draws.
+The complete family of eligible tests enters Holm correction before
+publication. A capacity failure never reduces the number of draws,
+observations or tests. Repeated measurements cannot add independent units.
+
+CSV and JSON exports use a deterministic column union and stream rows into
+the staged snapshot. The writer hashes the bytes and checks the finished
+files again before promotion. Markdown and LaTeX summaries read effects
+in order. Categorical previews retain their displayed rows and full counts.
+Selected observations, study tables, shared designs, scatter points and
+the complete test family can still allocate memory above the soft target.
+The budget is not a process RSS cap.
 
 Configure `ablation.execution.streaming` with the following keys.
 CLI options replace underscores with hyphens and begin with `--`, except
