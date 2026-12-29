@@ -130,6 +130,13 @@ def restore(dataset: str, artifacts: list[Artifact], options: Namespace, snapsho
     tables = {
         name: snapshot.table(name) if name != "cross_dataset" else [] for name, enabled in studies.items() if enabled
     }
+    # Strict JSON sorts keys alphabetically. Shared designs must retain the
+    # original matching order, including the assignment of seeded draws.
+    for edge in tables.get("pipeline_components", []):
+        deltas = edge["deltas"]
+        if not isinstance(deltas, dict) or set(deltas).difference(SCORES):
+            raise ValueError("Unsupported component metrics")
+        edge["deltas"] = {name: deltas[name] for name in SCORES if name in deltas}
     coverage = {
         name: snapshot.table(name)
         for name in (
