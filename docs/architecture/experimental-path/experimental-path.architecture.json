@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "10d3f5cd8d51dbe4b492fbca698dcf002a0d6ab5"
+      "revision": "24c1fe47644b90d5d9a78fec31d51ab50ce12280"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use make ablation on saved evidence. In streaming and disk modes, index comparison groups and directed interactions in private SQLite storage. Replay one exact effect group at a time.",
+      "detail": "Use make ablation on saved evidence. Verify fingerprints and prior exports. Reuse eligible local matches, refresh shared dependencies, or restage complete JSON tables for format changes.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 470
         },
         {
-          "path": "utils/ablation/partitions.py",
-          "line": 23,
-          "end_line": 143
+          "path": "utils/ablation/dependencies.py",
+          "line": 22,
+          "end_line": 116
         }
       ]
     },
@@ -599,8 +599,8 @@
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
-          "line": 186,
-          "end_line": 247
+          "line": 187,
+          "end_line": 243
         },
         {
           "path": "utils/ablation/cross_dataset/plots.py",
@@ -1375,9 +1375,9 @@
           "end_line": 196
         },
         {
-          "path": "utils/ablation/observations.py",
-          "line": 242,
-          "end_line": 323
+          "path": "utils/ablation/runner.py",
+          "line": 78,
+          "end_line": 166
         },
         {
           "path": "utils/ablation/indexed.py",
@@ -1385,7 +1385,7 @@
           "end_line": 121
         }
       ],
-      "detail": "Hash and validate directory or ZIP inputs. Stream CSV and JSONL by record. Preserve duplicate provenance and conflicts through indexed normalization. Reject groups exceeding the configured target."
+      "detail": "Verify source signatures. Normalize selected inputs and validate observation identities before reusing local study tables. Fall back to fresh matching when evidence is incomplete."
     },
     {
       "from": "config",
@@ -1416,22 +1416,22 @@
       "label": "Select publications",
       "citations": [
         {
-          "path": "utils/ablation/statistics.py",
-          "line": 156,
-          "end_line": 274
+          "path": "utils/ablation/incremental.py",
+          "line": 131,
+          "end_line": 281
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 271,
-          "end_line": 331
+          "line": 272,
+          "end_line": 361
         },
         {
-          "path": "utils/ablation/publication.py",
-          "line": 45,
-          "end_line": 88
+          "path": "utils/ablation/storage.py",
+          "line": 39,
+          "end_line": 133
         }
       ],
-      "detail": "Preserve complete test families and exact quartiles. Write machine tables in order and verify staged digests. Recheck the source inventory before advancing publication pointers."
+      "detail": "Reuse verified generations across operational changes. Recompute dependent statistics on new evidence. Stage exports and check sources before promotion. Apply retention only after fresh publication."
     },
     {
       "from": "ablationreports",

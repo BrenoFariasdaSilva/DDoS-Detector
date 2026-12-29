@@ -372,3 +372,43 @@ def test_descriptor_inputs_and_exclusions(sites):
     for name in ("CD11_Computational_Efficiency", "CD12_Pareto_Frontier", "CD16_Dataset_Associations"):
         with pytest.raises(FileNotFoundError):
             _table(name)
+
+
+def test_reused_metric_order(sites, monkeypatch):
+    """Keep shared multi-metric designs in fresh matching order after JSON replay."""
+    from utils.ablation import incremental
+
+    for path in sites:
+        with path.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        for row in rows:
+            row["weighted_f1_score"] = row["accuracy"]
+            row["macro_f1_score"] = row["accuracy"]
+            row["balanced_accuracy"] = row["accuracy"]
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+    args = [
+        "--no-plots",
+        "--quiet",
+        "--studies",
+        "pipeline-components,cross-dataset",
+        "--combined-report-mode",
+        "compact",
+    ]
+    assert ablation.main(args) == 0
+    original = _table("Cross_Dataset_Effects")
+    assert [row["metric"] for row in original] == [
+        "weighted_f1_score",
+        "accuracy",
+        "macro_f1_score",
+        "balanced_accuracy",
+    ]
+    args.extend(["--random-seed", "811"])
+    with monkeypatch.context() as patch:
+        patch.setattr(incremental, "process", lambda *a: pytest.fail("matching should be reused"))
+        assert ablation.main(args) == 0
+    reused = _table("Cross_Dataset_Effects")
+    assert ablation.main([*args, "--force"]) == 0
+    assert original == _table("Cross_Dataset_Effects") == reused

@@ -10,11 +10,12 @@ from .archives import read_archive
 from .configuration import FILTERS, SOURCES
 from .coverage import inventory
 from .cross_dataset.associations import descriptors
+from .dependencies import Snapshot
 from .discovery import Inventory, STAGES, discover
 from .effects import Record
 from .matching import level
 from .matrices import enrich
-from .observations import Result, SCORES, reconcile
+from .observations import Audit, Result, SCORES, reconcile
 from .readers import Artifact, read_directory
 from .resources.monitor import stage
 from .studies import Analysis, analyze
@@ -74,8 +75,10 @@ def _selected(result: Result, options: Namespace) -> bool:
     )
 
 
-def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> DatasetReport:
-    """Analyze eligible evidence and keep plan coverage based on the unfiltered snapshot."""
+def _prepare(
+    dataset: str, artifacts: list[Artifact], options: Namespace
+) -> tuple[list[Artifact], list[Result], list[Audit], dict[str, list[Record]], list[Result]]:
+    """Normalize source-specific context that is intentionally absent from public exports."""
     config = options.config
     disabled = {kind for key, kinds in SOURCES.items() if not config["sources"][key] for kind in kinds}
     active = [a for a in artifacts if a.kind not in disabled]
@@ -105,6 +108,66 @@ def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> Data
             row["per_class_f1_scores"] = None
             result = replace(result, row=row)
         selected.append(result)
+    return active, results, audit, coverage, selected
+
+
+def restore(dataset: str, artifacts: list[Artifact], options: Namespace, snapshot: Snapshot) -> DatasetReport:
+    """Reuse complete local study tables and rebuild shared context from verified inputs."""
+    studies = options.config["studies"]
+    if studies["cross_dataset"] and not studies["pipeline_components"]:
+        raise ValueError("Missing intermediate pipeline components")
+    from .storage import CURRENT
+
+    store = CURRENT.get()
+    if store:
+        needed = sum(
+            (snapshot.folder / name).stat().st_size
+            for name in snapshot.manifest["files"]
+            if name.endswith(".json") and name != "Effects.json"
+        )
+        if needed > store.memory // 4:
+            raise ValueError("local table replay exceeds the memory target")
+    tables = {
+        name: snapshot.table(name) if name != "cross_dataset" else [] for name, enabled in studies.items() if enabled
+    }
+    # Strict JSON sorts keys alphabetically. Shared designs must retain the
+    # original matching order, including the assignment of seeded draws.
+    for edge in tables.get("pipeline_components", []):
+        deltas = edge["deltas"]
+        if not isinstance(deltas, dict) or set(deltas).difference(SCORES):
+            raise ValueError("Unsupported component metrics")
+        edge["deltas"] = {name: deltas[name] for name in SCORES if name in deltas}
+    coverage = {
+        name: snapshot.table(name)
+        for name in (
+            "Run_Coverage",
+            "Source_Files",
+            "Experimental_Dimensions",
+            "Metric_Availability",
+            "Study_Availability",
+            "Experiment_Coverage",
+            "Missing_Experiments",
+            "Excluded_Comparisons",
+            "Plan_Errors",
+            "Observation_Audit",
+        )
+    }
+    if not snapshot.manifest["settings"]["reporting"]["conflicting_observations"]:
+        raise ValueError("Incomplete conflict evidence")
+    if studies["cross_dataset"] and not any(row["study"] == "cross_dataset" for row in coverage["Study_Availability"]):
+        raise ValueError("Missing shared availability")
+    active, _, _, _, selected = _prepare(dataset, artifacts, options)
+    if [row["identity"] for row in snapshot.table("Observations")] != [r.identity for r in selected]:
+        raise ValueError("Changed observation identities")
+    return DatasetReport(
+        dataset, selected, Analysis(tables, []), coverage, tables.get("pipeline_components", []), descriptors(active)
+    )
+
+
+def process(dataset: str, artifacts: list[Artifact], options: Namespace) -> DatasetReport:
+    """Analyze eligible evidence and keep plan coverage based on the unfiltered snapshot."""
+    config = options.config
+    active, results, audit, coverage, selected = _prepare(dataset, artifacts, options)
     studies = [name for name, enabled in config["studies"].items() if enabled]
     references = {}
     for key, factor, default in (

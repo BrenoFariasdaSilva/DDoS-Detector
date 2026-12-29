@@ -17,6 +17,7 @@ from .combined import RowView, Tables, annotate, combined_tables
 from .cross_dataset import associations, contributions, efficiency, rankings, sensitivity
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
+from .dependencies import Snapshot
 from .effects import Record
 from .observations import SCORES
 from .publication import LIMITATIONS, encode, publication, write_table
@@ -325,6 +326,35 @@ def publish(
                 pending[roots[-1]] = _stage(stack, staged, roots[-1], summary, options, joint_refresh)
         if verify:
             verify()
+        for stage, final in staged.items():
+            stage.rename(final)
+    for root, pointer in pending.items():
+        promote(root, pointer)
+
+
+def transform(
+    roots: list[Path], prior: list[Snapshot], options: Namespace, refresh: Record, verify: Callable[[], None]
+) -> None:
+    """Restage verified scientific tables in new formats and relink every combined reference."""
+    staged: dict[Path, Path] = {}
+    pending: dict[Path, Record] = {}
+    references: dict[str, Record] = {}
+    with ExitStack() as stack:
+        for root, snapshot in zip(roots, prior, strict=True):
+            tables: Tables = {name: snapshot.table(name) for name in snapshot.manifest["tables"]}
+            for item in tables["Datasets"]:
+                if "publication" in item:
+                    item["publication"] = references[item["dataset"]]
+            metadata = {
+                field: snapshot.refresh[field] for field in ("summary", "summaries") if field in snapshot.refresh
+            }
+            with measure_stage("export"):
+                pointer = _stage(stack, staged, root, tables, options, dict(refresh, **metadata))
+            if "summary" in metadata:
+                references[metadata["summary"]["dataset"]] = pointer
+            pending[root] = pointer
+            del tables
+        verify()
         for stage, final in staged.items():
             stage.rename(final)
     for root, pointer in pending.items():
