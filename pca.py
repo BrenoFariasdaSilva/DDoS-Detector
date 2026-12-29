@@ -60,6 +60,7 @@ if __name__ == "__main__":
     maybe_supervise(__file__, "pca")
 
 
+from contextlib import nullcontext
 from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
@@ -67,6 +68,8 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.stacking.target_resolution import validate_header
+from utils import selection_evidence, selection_training, provenance
 from utils.atomic_file import atomic_write, cleanup_staged
 from utils.oom_artifact import (
     completed_matches,
@@ -174,6 +177,8 @@ def _pca_recovery_identity(
         "dataset": str(source),
         "dataset_sha256": dataset_sha256 if dataset_sha256 is not None else file_sha256(source),
         "script_sha256": scientific_source_sha256(Path(__file__)),
+        "target_column": globals().get("app_cfg", {}).get("dataset", {}).get("target_column"),
+        "label_candidates": globals().get("app_cfg", {}).get("dataset", {}).get("label_candidates"),
         "config": globals().get("cfg"),
         "n_components": n_components,
         "parallel": parallel,
@@ -495,6 +500,7 @@ def parse_cli_args() -> dict:
             default=None,
             help="Override results filename for PCA exports (overrides config.pca.export.results_filename)",
         )  # Results filename override
+        parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
         add_oom_recovery_arguments(parser)
 
         args = parser.parse_args()  # Parse all CLI arguments
@@ -976,6 +982,7 @@ def get_config() -> tuple:
 
         final = deep_merge_dicts(merged, pca_overrides)  # Merge merged config with CLI overrides
 
+        selection_training.configure(final, cli.get("target_column"))
         validate_config_structure(final.get("pca", {}))  # Validate the final merged config structure before use
 
         sources = build_sources_map(file_cfg, pca_overrides)  # Build the origin map for all config sections
@@ -1141,6 +1148,7 @@ def load_dataset(csv_path):
             print(f"{BackgroundColors.RED}CSV file not found: {csv_path}{Style.RESET_ALL}")
             return None  # Return None
 
+        validate_header(csv_path, ",")
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
         df = dataset_readers.validate_tabular_columns(
@@ -1283,8 +1291,8 @@ def fit_transform_pca(X_train, X_test, n_components: int, scaling_time: float, r
     """
     Fit PCA on training data and transform both training and test sets.
 
-    :param X_train: Scaled training feature array.
-    :param X_test: Scaled test feature array.
+    :param X_train: Untransformed training feature array.
+    :param X_test: Test observations, or None to defer holdout evaluation.
     :param n_components: Number of principal components to retain.
     :param scaling_time: Elapsed scaling time to include in feature extraction timing.
     :param random_state: Random seed for PCA reproducibility.
@@ -1296,7 +1304,7 @@ def fit_transform_pca(X_train, X_test, n_components: int, scaling_time: float, r
 
         start_pca = time.perf_counter()  # Start PCA timer (feature extraction part)
         X_train_pca = pca.fit_transform(X_train)  # Fit PCA on training data and transform
-        X_test_pca = pca.transform(X_test)  # Transform test data using the fitted PCA
+        X_test_pca = None if X_test is None else pca.transform(X_test)  # Transform test data using the fitted PCA
         pca_time = round(time.perf_counter() - start_pca, 6)  # End PCA timer and round
 
         feature_extraction_time_s = round((scaling_time or 0.0) + pca_time, 6)  # Sum scaling and PCA times
@@ -1336,14 +1344,37 @@ def build_rf_classifier(random_state: int, workers: int) -> RandomForestClassifi
         raise
 
 
+def _projection_inputs(train, validation, scale_data, remove_zero_variance):
+    """Fit the mask and optional scaler on this partition alone."""
+    mask = selection_training.varying(train, remove_zero_variance)
+    train = train[:, mask]
+    if validation is not None:
+        validation = validation[:, mask]
+    scaler = None
+    if scale_data:
+        scaler = StandardScaler()
+        train = scaler.fit_transform(train)
+        if validation is not None:
+            validation = scaler.transform(validation)
+    return train, validation, scaler, mask
+
+
 def run_cv_folds(
-    model: RandomForestClassifier, X_train_pca, y_train, skf: StratifiedKFold, n_components: int, n_folds: int
+    model: RandomForestClassifier,
+    X_train_pca,
+    y_train,
+    skf: StratifiedKFold,
+    n_components: int,
+    n_folds: int,
+    *,
+    scale_data=False,
+    remove_zero_variance=False,
 ) -> tuple:
     """
     Execute stratified cross-validation folds and accumulate per-fold metrics.
 
     :param model: Configured RandomForestClassifier instance.
-    :param X_train_pca: PCA-transformed training feature array.
+    :param X_train_pca: Raw training predictors before any fitted transformation.
     :param y_train: Training target array or Series.
     :param skf: Configured StratifiedKFold splitter.
     :param n_components: Number of PCA components used for Telegram notifications.
@@ -1364,6 +1395,12 @@ def run_cv_folds(
             )  # Notify
             X_train_fold = X_train_pca[train_idx]  # Training data for this fold
             X_val_fold = X_train_pca[val_idx]  # Validation data for this fold
+            X_train_fold, X_val_fold, _, _ = _projection_inputs(
+                X_train_fold, X_val_fold, scale_data, remove_zero_variance
+            )
+            fold_pca = PCA(n_components=n_components, random_state=getattr(skf, "random_state", None))
+            X_train_fold = fold_pca.fit_transform(X_train_fold)
+            X_val_fold = fold_pca.transform(X_val_fold)
             y_train_fold = (  # Support both Series and ndarray
                 y_train.iloc[train_idx] if isinstance(y_train, pd.Series) else y_train[train_idx]
             )  # End y_train_fold
@@ -1475,7 +1512,9 @@ def compute_fpr_fnr_from_labels(y_true, y_pred) -> tuple:
         raise
 
 
-def compute_test_metrics(model: RandomForestClassifier, X_train_pca, y_train, X_test_pca, y_test) -> tuple:
+def compute_test_metrics(
+    model: RandomForestClassifier, X_train_pca, y_train, X_test_pca, y_test, *, fitted=False
+) -> tuple:
     """
     Fit the model on the full training set and evaluate on the test set.
 
@@ -1489,7 +1528,10 @@ def compute_test_metrics(model: RandomForestClassifier, X_train_pca, y_train, X_
 
     try:
         start_final_fit = time.perf_counter()  # Start timer immediately before final model.fit
-        model.fit(X_train_pca, y_train)  # Fit model on full training data
+        if not fitted:
+            model.fit(X_train_pca, y_train)
+        if X_test_pca is None:
+            return (None,) * 6 + (round(time.perf_counter() - start_final_fit, 6), 0.0)
         final_fit_elapsed = round(
             time.perf_counter() - start_final_fit, 6
         )  # Stop timer immediately after final fit and round
@@ -1518,12 +1560,23 @@ def compute_test_metrics(model: RandomForestClassifier, X_train_pca, y_train, X_
 
 
 def apply_pca_and_evaluate(
-    X_train, y_train, X_test, y_test, n_components, cv_folds=10, workers=1, scaling_time=0.0, random_state=42
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    n_components,
+    cv_folds=10,
+    workers=1,
+    scaling_time=0.0,
+    random_state=42,
+    *,
+    scale_data=False,
+    remove_zero_variance=False,
 ):
     """
     Applies PCA transformation and evaluates performance using 10-fold Stratified Cross-Validation.
 
-    :param X_train: Training features (scaled).
+    :param X_train: Training features before fold-local fitting.
     :param y_train: Training target.
     :param X_test: Testing features (scaled).
     :param y_test: Testing target.
@@ -1543,10 +1596,6 @@ def apply_pca_and_evaluate(
         if random_state is None:
             random_state = 42  # Fall back to default random state when None
 
-        X_train_pca, X_test_pca, pca, feature_extraction_time_s, explained_variance = fit_transform_pca(
-            X_train, X_test, n_components, scaling_time, random_state
-        )  # Fit and transform PCA on training and test data
-
         model = build_rf_classifier(random_state, workers)  # Initialize RF classifier with job configuration
 
         if not isinstance(cv_folds, int) or cv_folds < 2:  # Verify cv_folds is a valid integer >= 2
@@ -1560,7 +1609,14 @@ def apply_pca_and_evaluate(
         )  # Initialize stratified splitter
 
         cv_accs, cv_precs, cv_recs, cv_f1s, total_training_time, total_testing_time = run_cv_folds(
-            model, X_train_pca, y_train, skf, n_components, cv_folds
+            model,
+            X_train,
+            y_train,
+            skf,
+            n_components,
+            cv_folds,
+            scale_data=scale_data,
+            remove_zero_variance=remove_zero_variance,
         )  # Run all CV folds and collect per-fold metrics
 
         cv_acc_mean = np.mean(cv_accs)  # Mean CV accuracy
@@ -1572,14 +1628,17 @@ def apply_pca_and_evaluate(
             TELEGRAM_BOT, f"Finished PCA training for n_components={n_components} with CV F1: {cv_f1_mean}"
         )  # Notify completion
 
+        started = time.perf_counter()
+        train, test, scaler_export, mask = _projection_inputs(X_train, X_test, scale_data, remove_zero_variance)
+        X_train_pca, X_test_pca, pca, feature_extraction_time_s, explained_variance = fit_transform_pca(
+            train, test, n_components, scaling_time + (time.perf_counter() - started), random_state
+        )
         acc, prec, rec, f1, fpr, fnr, final_fit_elapsed, test_pred_elapsed = compute_test_metrics(
             model, X_train_pca, y_train, X_test_pca, y_test
         )  # Evaluate on the held-out test set
 
         total_training_time += final_fit_elapsed  # Add final fit duration to training total
         total_testing_time += test_pred_elapsed  # Add test prediction duration to testing total
-
-        scaler_export = StandardScaler().fit(np.vstack([X_train, X_test]))  # Create scaler for export
 
         try:  # Try to get trained classifier parameters
             trained_classifier_params = model.get_params()  # Get model parameters
@@ -1607,7 +1666,9 @@ def apply_pca_and_evaluate(
                 round(total_testing_time, 6)
             ),  # Testing time (sum of all prediction+metric durations)
             "pca_object": pca,  # PCA object
-            "scaler": scaler_export,  # Scaler for export
+            "scaler": scaler_export,
+            "feature_mask": mask,
+            "cv_folds": cv_folds,  # Scaler for export
             "trained_classifier": model,  # Trained classifier object
             "trained_classifier_params": trained_classifier_params,  # Trained classifier params
         }
@@ -1636,8 +1697,8 @@ def print_pca_results(results):
             f" ({results['explained_variance']*100}%){Style.RESET_ALL}"
         )  # Print explained variance ratio
         print(
-            f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}10-Fold Cross-Validation Metrics (Training"
-            f" Set):{Style.RESET_ALL}"
+            f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}{results.get('cv_folds', 10)}-Fold Cross-Validation"
+            f" Metrics (Training Set):{Style.RESET_ALL}"
         )  # Print cross-validation section header
         print(
             f"  {BackgroundColors.GREEN}CV Accuracy: {BackgroundColors.CYAN}{results['cv_accuracy']}{Style.RESET_ALL}"
@@ -1937,9 +1998,11 @@ def build_result_rows(all_results: list, csv_path: str) -> list:
             "hyperparameters": json.dumps(
                 eval_params or evaluator_fallback, sort_keys=True, ensure_ascii=False, default=str
             ),  # JSON-encoded params
-            "cv_method": cv_method,  # CV method string
+            "cv_method": (
+                f"StratifiedKFold(n_splits={results['cv_folds']})" if "cv_folds" in results else cv_method
+            ),  # CV method string
             "train_test_split": train_test_split_desc,  # Train/test split descriptor
-            "scaling": scaling,  # Scaling descriptor
+            "scaling": "None" if "scaler" in results and results["scaler"] is None else scaling,  # Scaling descriptor
             "n_components": validated_n_components,  # Validated integer or None
             "explained_variance": results.get("explained_variance"),  # Explained variance formatted
             "cv_accuracy": results.get("cv_accuracy"),  # CV accuracy preserved at full precision
@@ -2063,6 +2126,18 @@ def resolve_pickle_protocol(cfg: dict) -> int:
         raise
 
 
+def _publish_pca_model(destination, writer, cfg):
+    """Keep each model and its evidence under the same publication and output lock."""
+    path = Path(destination)
+    evidence = (cfg or {}).get("_training_evidence")
+    with output_lock(path):
+        cleanup_staged(path)
+        with selection_evidence.publication(path, evidence) if evidence is not None else nullcontext():
+            atomic_write(path, writer)
+            if evidence is not None:
+                selection_evidence.publish(path, evidence)
+
+
 def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str, timestamp: str, cfg: Any) -> None:
     """
     Save PCA objects, scalers, and trained classifiers to disk for each configuration.
@@ -2091,9 +2166,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                         with open(staged, "wb") as stream:
                             pickle.dump(pca_obj, stream, protocol=int(proto))
 
-                    with output_lock(Path(pca_file)):
-                        cleanup_staged(pca_file)
-                        atomic_write(pca_file, write_pca)
+                    _publish_pca_model(pca_file, write_pca, cfg)
                     verbose_output(
                         f"{BackgroundColors.GREEN}PCA object saved to"
                         f" {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}"
@@ -2132,9 +2205,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     def write_scaler(staged):
                         dump(scaler, staged, protocol=int(proto))
 
-                    with output_lock(Path(scaler_path)):
-                        cleanup_staged(scaler_path)
-                        atomic_write(scaler_path, write_scaler)
+                    _publish_pca_model(scaler_path, write_scaler, cfg)
                     verbose_output(
                         f"{BackgroundColors.GREEN}Scaler saved to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}"
                     )  # Log successful scaler save
@@ -2155,9 +2226,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     def write_model(staged):
                         dump(clf, staged, protocol=int(proto))
 
-                    with output_lock(Path(model_path)):
-                        cleanup_staged(model_path)
-                        atomic_write(model_path, write_model)
+                    _publish_pca_model(model_path, write_model, cfg)
                     verbose_output(
                         f"{BackgroundColors.GREEN}Trained classifier saved to"
                         f" {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}"
@@ -2216,7 +2285,12 @@ def save_pca_results(csv_path, all_results, cfg=None):
         comparison_df = populate_hardware_column(comparison_df, column_name=hardware_column)
         with output_lock(Path(csv_output)):
             cleanup_staged(csv_output)
-            df_out = merge_or_create_results_df(csv_output, comparison_df, header)
+            evidence = (cfg or {}).get("_training_evidence")
+            if evidence is not None:
+                selection_training.check_report(csv_output, evidence)
+                df_out = comparison_df
+            else:
+                df_out = merge_or_create_results_df(csv_output, comparison_df, header)
             if PCA_RECOVERY_RUN_TAG is not None:
                 df_out = df_out[df_out["timestamp"].astype(str) != PCA_RECOVERY_RUN_TAG]
                 df_out = pd.concat([df_out, comparison_df], ignore_index=True)
@@ -2225,7 +2299,11 @@ def save_pca_results(csv_path, all_results, cfg=None):
             except Exception:
                 pass
             try:  # Attempt to save the CSV
-                generate_csv_and_image(df_out, csv_output, is_visualizable=True)
+                report = Path(csv_output)
+                with selection_evidence.publication(report, evidence) if evidence is not None else nullcontext():
+                    generate_csv_and_image(df_out, csv_output, is_visualizable=True)
+                    if evidence is not None:
+                        selection_evidence.publish(report, evidence)
                 print(
                     f"{BackgroundColors.GREEN}PCA results saved to {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
                 )
@@ -2235,6 +2313,8 @@ def save_pca_results(csv_path, all_results, cfg=None):
 
         models_dir = os.path.join(resolved_dir, "Models")  # Build the models subdirectory path
         timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
+        if evidence is not None:
+            timestamp += f"-{time.time_ns()}"
         if PCA_RECOVERY_RUN_FILE is not None:
             assert PCA_RECOVERY_IDENTITY is not None
             run_time = PCA_RECOVERY_RUN_FILE.stat().st_mtime_ns
@@ -2307,14 +2387,16 @@ def load_and_prepare_pca_dataset(csv_path: str, remove_zero_variance: bool) -> t
         if df is None:  # Verify if dataset loading failed
             return None  # Return None to signal failure
 
-        cleaned_df = preprocess_dataframe(df, remove_zero_variance=remove_zero_variance)  # Preprocess the DataFrame
-        if cleaned_df is None or cleaned_df.empty:  # Verify if preprocessing produced a usable DataFrame
-            return None  # Return None to signal failure
-        X = cleaned_df.select_dtypes(include=["number"]).iloc[
-            :, :-1
-        ]  # Select numeric features (all columns except last)
-        y = cleaned_df.iloc[:, -1]  # Select target variable (last column)
-
+        # Variance is a fitted preprocessing decision. Defer it until each split is fixed.
+        cleaned_df = selection_training.clean_frame(
+            df, app_cfg, lambda frame: preprocess_dataframe(frame, remove_zero_variance=False)
+        )
+        if cleaned_df.empty:
+            return None
+        y = cleaned_df.iloc[:, -1].rename(cleaned_df.attrs["selection_target"])
+        X = cleaned_df.iloc[:, :-1].select_dtypes(include=["number"])
+        if not X.shape[1]:
+            raise ValueError("PCA requires at least one numeric predictor")
         return X, y  # Return the feature matrix and target vector
     except Exception as e:
         print(str(e))
@@ -2377,14 +2459,24 @@ def print_pca_configuration(n_components_list: list) -> None:
 
 
 def execute_pca_parallel(
-    X_train, y_train, X_test, y_test, n_components_list: list, scaler, max_workers, random_state: int
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    n_components_list: list,
+    scaler,
+    max_workers,
+    random_state: int,
+    *,
+    scale_data=False,
+    remove_zero_variance=False,
 ) -> tuple:
     """
     Execute PCA analysis on all component configurations using a process pool.
 
-    :param X_train: Scaled training feature array.
+    :param X_train: Untransformed training feature array.
     :param y_train: Training target array or Series.
-    :param X_test: Scaled test feature array.
+    :param X_test: Test observations, or None to defer holdout evaluation.
     :param y_test: Test target array or Series.
     :param n_components_list: List of component counts to test in parallel.
     :param scaler: Fitted scaler with attached scaling time attribute.
@@ -2432,6 +2524,8 @@ def execute_pca_parallel(
                     workers=workers,
                     scaling_time=scaling_time_val,
                     random_state=random_state,
+                    scale_data=scale_data,
+                    remove_zero_variance=remove_zero_variance,
                 )  # Submit task to the executor with scaling_time
                 future_to_ncomp[fut] = n_components  # Map future to n_components
 
@@ -2486,14 +2580,23 @@ def execute_pca_parallel(
 
 
 def execute_pca_sequential(
-    X_train, y_train, X_test, y_test, n_components_list: list, scaler, random_state: int
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    n_components_list: list,
+    scaler,
+    random_state: int,
+    *,
+    scale_data=False,
+    remove_zero_variance=False,
 ) -> list:
     """
     Execute PCA analysis on all component configurations sequentially.
 
-    :param X_train: Scaled training feature array.
+    :param X_train: Untransformed training feature array.
     :param y_train: Training target array or Series.
-    :param X_test: Scaled test feature array.
+    :param X_test: Test observations, or None to defer holdout evaluation.
     :param y_test: Test target array or Series.
     :param n_components_list: List of component counts to test sequentially.
     :param scaler: Fitted scaler with attached scaling time attribute.
@@ -2525,6 +2628,8 @@ def execute_pca_sequential(
             workers=1,
             scaling_time=scaling_time_val,
             random_state=random_state,
+            scale_data=scale_data,
+            remove_zero_variance=remove_zero_variance,
         )  # Apply PCA and evaluate (single worker)
         if PCA_RECOVERY_IDENTITY is not None:
             _pca_save_checkpoint(results)
@@ -2540,6 +2645,11 @@ def execute_pca_sequential(
     return all_results  # Return the list of all sequential evaluation results
 
 
+def _cv_winner(all_results: list) -> dict:
+    """Choose the smallest projection among equal training-CV scores."""
+    return max(all_results, key=lambda row: (row["cv_f1_score"], -row["n_components"]))
+
+
 def print_best_pca_configuration(all_results: list) -> None:
     """
     Identify and print the best PCA configuration based on CV F1-Score.
@@ -2549,9 +2659,7 @@ def print_best_pca_configuration(all_results: list) -> None:
     """
 
     try:
-        best_result = max(
-            all_results, key=lambda x: x["cv_f1_score"]
-        )  # Find the best configuration based on CV F1-Score
+        best_result = _cv_winner(all_results)  # Find the best configuration based on CV F1-Score
 
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Best Configuration:{Style.RESET_ALL}"
@@ -2572,6 +2680,36 @@ def print_best_pca_configuration(all_results: list) -> None:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
+
+def _evaluate_selected(result: dict, X_test, y_test) -> None:
+    """Open the outer holdout only for the CV winner, without refitting."""
+    values = X_test[:, result["feature_mask"]]
+    if result["scaler"] is not None:
+        values = result["scaler"].transform(values)
+    projected = result["pca_object"].transform(values)
+    scores = compute_test_metrics(result["trained_classifier"], None, None, projected, y_test, fitted=True)
+    for metric, value in zip(("accuracy", "precision", "recall", "f1_score", "fpr", "fnr"), scores[:6], strict=True):
+        result["test_" + metric] = value
+    result["testing_time_s"] += scores[-1]
+
+
+def _verified_outputs(report: Path, source: str, evidence: dict) -> bool:
+    """Skip only if every requested artifact is bound to this exact comparison."""
+    if not report.is_file() or not selection_evidence.matches(report, evidence):
+        return False
+    for count in evidence["settings"]["components"]:
+        prefix = f"PCA-{glob.escape(Path(source).stem)}-{count}c-"
+        for model in (report.parent / "Models").glob(prefix + "*-model.joblib"):
+            base = str(model).removesuffix("-model.joblib")
+            artifacts = [model, Path(base + ".pkl")]
+            if evidence["settings"]["scale_data"]:
+                artifacts.append(Path(base + "-scaler.joblib"))
+            if all(path.is_file() and selection_evidence.matches(path, evidence) for path in artifacts):
+                break
+        else:
+            return False
+    return True
 
 
 def run_pca_analysis(
@@ -2597,68 +2735,85 @@ def run_pca_analysis(
     """
 
     try:
-
-        export_cfg_local = (
-            (globals().get('cfg') or {}).get("export", {}) if 'cfg' in globals() else None
-        )  # Retrieve export config from globals if available
-        results_dir_raw_local = None  # Initialize results dir to None before resolution
-        if export_cfg_local:  # Verify if export config was resolved from globals
-            results_dir_raw_local = export_cfg_local.get("results_dir")  # Read results directory from export config
-        if not results_dir_raw_local:  # Verify if results dir is still unresolved
-            results_dir_raw_local = os.path.join("Feature_Analysis", "PCA")  # Fall back to default results directory
-        if os.path.isabs(results_dir_raw_local):  # Verify if the path is absolute
-            resolved_models_base = os.path.abspath(os.path.expanduser(results_dir_raw_local))  # Resolve absolute path
-        else:  # Handle relative path
-            dataset_dir_local = os.path.dirname(csv_path) or "."  # Use dataset directory as relative base
-            resolved_models_base = os.path.abspath(
-                os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
-            )  # Resolve relative path
-        models_dir = os.path.join(resolved_models_base, "Models")  # Build the models directory path
-        base_name = Path(csv_path).stem  # Extract base filename stem from dataset path
-
-        if SKIP_TRAIN_IF_MODEL_EXISTS and os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0":
-            if should_skip_existing_models(
-                n_components_list, models_dir, base_name
-            ):  # Verify if any exported model already exists
-                return  # Skip all training when at least one model is found
-
         supervised = os.environ.get(SUPERVISED_ENV) == "1"
-        input_path = Path(csv_path).resolve() if supervised else None
-        before_stat = input_path.stat() if input_path is not None else None
-        input_digest = file_sha256(input_path) if input_path is not None else None
+        input_path = Path(csv_path).resolve()
+        before_stat = input_path.stat()
+        input_digest = file_sha256(input_path)
         result = load_and_prepare_pca_dataset(csv_path, remove_zero_variance)  # Load and preprocess the dataset
         if result is None:  # Verify if dataset loading failed
             return {}  # Return empty dictionary on load failure
-        if input_path is not None:
-            assert before_stat is not None
-            loaded_stat = input_path.stat()
-            if (
-                Path(csv_path).resolve() != input_path
-                or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
-                != (loaded_stat.st_size, loaded_stat.st_mtime_ns, loaded_stat.st_ctime_ns)
-                or file_sha256(input_path) != input_digest
-            ):
-                raise RuntimeError("PCA input changed while loading dataset")
+        loaded_stat = input_path.stat()
+        if (
+            Path(csv_path).resolve() != input_path
+            or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+            != (loaded_stat.st_size, loaded_stat.st_mtime_ns, loaded_stat.st_ctime_ns)
+            or file_sha256(input_path) != input_digest
+        ):
+            raise RuntimeError("PCA input changed while loading dataset")
 
-        X, y = result  # Unpack the feature matrix and target vector
+        X, y = result
+        random_state = 42 if random_state is None else random_state
+        # Send only untransformed training rows to the comparison workers.
+        X_train, X_test, y_train, y_test, scaler = scale_and_split(X, y, random_state=random_state, scale_data=False)
+        folds = CROSS_N_FOLDS if CROSS_N_FOLDS is not None else cfg.get("cross_validation", {}).get("n_folds", 10)
+        splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=random_state)
+        if y_train.nunique() < 2 or y_train.value_counts().min() < folds:
+            raise ValueError("PCA requires at least n_folds training rows in each of two or more classes")
+        limit = X.shape[1]
+        provenance.record_input(input_path)
+        provenance.record_features(X.columns)
+        provenance.record_split(y_train.index, y_test.index, seed=random_state)
+        for train, validation in splitter.split(X_train, y_train):
+            if provenance.enabled():
+                provenance.record_split(y_train.index[train], y_train.index[validation], seed=random_state, role="fold")
+            limit = min(limit, len(train), int(selection_training.varying(X_train[train], remove_zero_variance).sum()))
+        n_components_list = list(dict.fromkeys(validate_and_filter_components(n_components_list, limit)))
+        if not n_components_list:
+            raise ValueError(f"No valid component counts. Training folds allow at most {limit} components")
 
-        n_components_list = validate_and_filter_components(
-            n_components_list, X.shape[1]
-        )  # Filter and validate component counts
-
-        if not n_components_list:  # Verify if any valid component counts remain after filtering
-            print(
-                f"{BackgroundColors.RED}No valid component counts. Dataset has only {X.shape[1]}"
-                f" features.{Style.RESET_ALL}"
-            )  # Log the empty component list error
-            return  # Exit the function
+        evidence = selection_evidence.build(
+            "pca",
+            csv_path,
+            y.name,
+            list(X.columns),
+            y_train.index,
+            y_test.index,
+            random_state,
+            source_digest=input_digest,
+        )
+        evidence["settings"] = {
+            "components": n_components_list,
+            "scale_data": scale_data,
+            "remove_zero_variance": remove_zero_variance,
+            "folds": folds,
+            "seed": random_state,
+        }
+        export = dict(cfg["export"])
+        resolved_models_base = selection_evidence.training_directory(
+            Path(csv_path).parent / Path(export["results_dir"]).expanduser(), csv_path
+        ).resolve()
+        export["results_dir"] = str(resolved_models_base)
+        if Path(export["results_filename"]).name != export["results_filename"]:
+            raise ValueError("Use pca.export.results_dir to specify the PCA output directory")
+        scoped_config = dict(cfg, export=export, _training_evidence=evidence)
+        report = resolved_models_base / export["results_filename"]
+        selection_training.check_report(report, evidence)
+        # Retries outside supervision choose a new timestamp. Recover old
+        # model journals before testing whether a complete set can be reused.
+        suffix = ".selection.pending"
+        for marker in (report.parent / "Models").glob(f"PCA-{glob.escape(Path(csv_path).stem)}-*{suffix}"):
+            artifact = marker.with_name(marker.name.removesuffix(suffix))
+            selection_evidence.recover_publication(artifact, evidence)
+        if SKIP_TRAIN_IF_MODEL_EXISTS and os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0":
+            if _verified_outputs(report, csv_path, evidence):
+                provenance.record_cache_hit(complete=True)
+                return
 
         global PCA_RECOVERY_IDENTITY, PCA_RECOVERY_DIR, PCA_RECOVERY_INPUT, PCA_RECOVERY_INPUT_SHA
         global PCA_RECOVERY_INPUT_STAT, PCA_RECOVERY_CSV_PATH, PCA_RECOVERY_RUN_FILE, PCA_RECOVERY_RUN_TAG
         requested_components = list(n_components_list)
         completed = {}
         if supervised:
-            assert input_path is not None and before_stat is not None and input_digest is not None
             PCA_RECOVERY_IDENTITY = _pca_recovery_identity(
                 csv_path,
                 requested_components,
@@ -2699,28 +2854,41 @@ def run_pca_analysis(
 
         print_pca_configuration(requested_components)  # Print PCA configuration summary to terminal
 
-        X_train, X_test, y_train, y_test, scaler = scale_and_split(
-            X, y, random_state=random_state, scale_data=scale_data
-        )  # Scale and split the data
-
         all_results = []  # List to store all results
         executed_parallel = False  # Flag to track if parallel execution was successful
 
         if parallel and len(requested_components) > 1 and n_components_list:
             original_workers = max_workers or min(len(requested_components), os.cpu_count() or 1)
             parallel_results, executed_parallel = execute_pca_parallel(
-                X_train, y_train, X_test, y_test, n_components_list, scaler, original_workers, random_state
+                X_train,
+                y_train,
+                None,
+                None,
+                n_components_list,
+                scaler,
+                original_workers,
+                random_state,
+                scale_data=scale_data,
+                remove_zero_variance=remove_zero_variance,
             )  # Run parallel execution
             all_results.extend(parallel_results)  # Collect parallel results
 
         if not executed_parallel:  # Verify if parallel was not executed or failed
             all_results = execute_pca_sequential(
-                X_train, y_train, X_test, y_test, n_components_list, scaler, random_state
+                X_train,
+                y_train,
+                None,
+                None,
+                n_components_list,
+                scaler,
+                random_state,
+                scale_data=scale_data,
+                remove_zero_variance=remove_zero_variance,
             )  # Fall back to sequential execution
 
         results_by_component = {result["n_components"]: result for result in [*completed.values(), *all_results]}
         all_results = [results_by_component[n] for n in requested_components if n in results_by_component]
-        if os.environ.get(SUPERVISED_ENV) == "1" and len(all_results) != len(requested_components):
+        if len(all_results) != len(requested_components):
             raise RuntimeError("PCA execution did not complete every requested component")
 
         if not all_results:  # Verify if no results were collected
@@ -2731,14 +2899,12 @@ def run_pca_analysis(
             return  # Return without saving
 
         # Do not require a DataFrame solely for optional dashboard metadata.
-        columns = getattr(X, "columns", None)
-        if columns is not None:
-            for result in all_results:
-                result["dashboard_feature_names"] = [str(name) for name in columns]
-        if PCA_RECOVERY_INPUT is not None and file_sha256(Path(PCA_RECOVERY_INPUT)) != PCA_RECOVERY_INPUT_SHA:
+        for result in all_results:
+            result["dashboard_feature_names"] = list(X.columns[result["feature_mask"]])
+        _evaluate_selected(_cv_winner(all_results), X_test, y_test)
+        if file_sha256(input_path) != input_digest:
             raise RuntimeError("PCA input changed before result export")
-        save_pca_results(csv_path, all_results, cfg)  # Save all results to files (header from config)
-
+        save_pca_results(csv_path, all_results, scoped_config)
         print_best_pca_configuration(all_results)  # Print the best configuration found
     except Exception as e:
         print(str(e))

@@ -1561,7 +1561,8 @@ def load_config_file(config_path=None):
             return {}  # Return empty dict
 
         try:  # Try to load YAML file
-            config = configuration.read_yaml(config_path, load_yaml, empty_mapping=False)
+            with open(config_path, encoding="utf-8") as stream:
+                config = load_yaml(stream)
             return config or {}  # Return loaded config or empty dict
         except RunSelectionError:
             raise
@@ -8795,11 +8796,15 @@ def locate_and_verify_artifacts(file_path, config=None):
             config=config,
         )  # Inform which file we're verifying
 
+        from utils.selection_evidence import SelectionConflict
+
         artifacts = {}  # Prepare return mapping
 
         ga_features = None  # Placeholder for GA features
         try:
             ga_features = extract_genetic_algorithm_features(file_path, config=config)  # Try extracting GA features
+        except SelectionConflict:
+            raise
         except Exception as e:  # Guard extraction to avoid raising
             print(
                 f"{BackgroundColors.YELLOW}Warning: GA extraction failed for {file_path}: {e}{Style.RESET_ALL}"
@@ -8812,6 +8817,8 @@ def locate_and_verify_artifacts(file_path, config=None):
             pca_n = extract_principal_component_analysis_features(
                 file_path, config=config
             )  # Try extracting PCA n_components
+        except SelectionConflict:
+            raise
         except Exception as e:  # Guard extraction
             print(
                 f"{BackgroundColors.YELLOW}Warning: PCA extraction failed for {file_path}: {e}{Style.RESET_ALL}"
@@ -8824,6 +8831,8 @@ def locate_and_verify_artifacts(file_path, config=None):
             rfe_sel = extract_recursive_feature_elimination_features(
                 file_path, config=config
             )  # Try extracting RFE features
+        except SelectionConflict:
+            raise
         except Exception as e:  # Guard extraction
             print(
                 f"{BackgroundColors.YELLOW}Warning: RFE extraction failed for {file_path}: {e}{Style.RESET_ALL}"
@@ -8836,6 +8845,8 @@ def locate_and_verify_artifacts(file_path, config=None):
             extra_trees_sel = extract_extra_trees_features(
                 file_path, config=config
             )  # Try extracting Extra Trees features
+        except SelectionConflict:
+            raise
         except Exception as e:  # Handle Extra Trees extraction failures according to enablement
             if (
                 config.get("stacking", {}).get("feature_sets_config", {}).get("use_extra_trees", True)

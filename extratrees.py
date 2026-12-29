@@ -25,10 +25,13 @@ if __name__ == "__main__":
     maybe_supervise(__file__, "extra_trees", default_config_paths=("config.yaml", "config.yaml.example"))
 
 
+from contextlib import nullcontext
 from utils import notification_context
 from utils import feature_names
 from utils import runtime_logging
-from utils import configuration
+from utils import configuration, provenance, selection_evidence, selection_training
+from utils.provenance_store import stable_digest
+from utils.stacking.target_resolution import resolve_target, validate_header
 from utils import run_metadata
 from utils.oom_artifact import (
     RecoveryDigest,
@@ -245,6 +248,7 @@ def parse_cli_args() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(description="Extra Trees feature selection for DDoS-Detector")  # Build CLI parser
     parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")  # Add config override
+    parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
     add_oom_recovery_arguments(parser)
     parser.add_argument(
         "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
@@ -291,6 +295,7 @@ def parse_cli_args() -> argparse.Namespace:
     )  # Add CV-disable override
     parser.add_argument(
         "--results-dir",
+        "--results_dir",
         dest="results_dir",
         type=str,
         default=None,
@@ -410,6 +415,7 @@ def get_config(cli_args: argparse.Namespace) -> dict:
             merged.get("dataset", {}), scoped_extra_trees_config.get("dataset", {})
         )  # Merge scoped dataset settings into effective script split configuration
     merged = deep_merge_dicts(merged, build_cli_overrides(cli_args))  # Apply explicit CLI over YAML
+    selection_training.configure(merged, getattr(cli_args, "target_column", None))
     validate_config(merged)  # Validate resolved settings
     return merged  # Return effective config
 
@@ -627,6 +633,24 @@ def resolve_output_paths(config: dict, csv_path: str) -> tuple[Path, Path]:
     return output_dir.resolve(), (output_dir / results_filename).resolve()  # Return resolved paths
 
 
+def resolve_training_paths(config: dict, csv_path: str) -> tuple[Path, Path]:
+    """Isolate training-only rankings without changing the legacy lookup path."""
+    base, legacy = resolve_output_paths(config, csv_path)
+    if legacy.parent != base:
+        raise ValueError("Set --results-dir separately from --results-filename")
+    directory = selection_evidence.training_directory(base, csv_path)
+    if directory.resolve() != directory:
+        raise ValueError("Invalid Extra Trees training directory")
+    return directory, directory / legacy.name
+
+
+def _ordered_sources(path: Path, config: dict) -> list[Path]:
+    """Match combined stacking's descending-size order with stable path ties."""
+    if not config.get("execution", {}).get("combined_files", False):
+        return [path]
+    return sorted(list_combined_dataset_files(path), key=lambda file: (-file.stat().st_size, str(file.absolute())))
+
+
 def list_combined_dataset_files(dataset_dir: Path) -> list[Path]:
     """
     List CSV files for in-memory combined-files Extra Trees mode.
@@ -643,6 +667,16 @@ def list_combined_dataset_files(dataset_dir: Path) -> list[Path]:
             f"No CSV files found in dataset directory: {dataset_dir}"
         )  # Raise explicit combined-files error
     return files  # Return ordered CSV files
+
+
+def _source_snapshot(csv_path, combined):
+    """Detect transient changes during loading and replacements while staging the CSV."""
+    source = Path(csv_path).expanduser().resolve()
+    snapshot = []
+    for path in list_combined_dataset_files(source) if combined else [source]:
+        info = path.stat()
+        snapshot.append((path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return snapshot
 
 
 def recovery_identity(config: dict, csv_path: str, *, lookup: list[str] | None = None) -> str:
@@ -696,7 +730,13 @@ def load_combined_dataset(dataset_dir: Path, config: dict) -> pd.DataFrame:
     """
 
     low_memory = bool(config.get("execution", {}).get("low_memory", False))  # Resolve pandas low-memory mode
-    csv_files = list_combined_dataset_files(dataset_dir)  # Resolve source CSV files
+    csv_files = _ordered_sources(dataset_dir, config)
+    targets = set()
+    for source in csv_files:
+        validate_header(str(source), ",")
+        targets.add(resolve_target(pd.read_csv(source, nrows=0), config).column)
+    if len(targets) != 1:
+        raise ValueError("Combined Extra Trees inputs must agree on the target column")
     common_columns = resolve_common_columns(csv_files, low_memory)  # Align files to common schema
     print(
         f"{BackgroundColors.GREEN}[LOAD] Combining {BackgroundColors.CYAN}{len(csv_files)}{BackgroundColors.GREEN} CSV"
@@ -754,14 +794,15 @@ def load_dataset(csv_path: str, config: dict) -> pd.DataFrame:
         print(
             f"{BackgroundColors.GREEN}[LOAD] Reading dataset from {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
         )  # Log dataset load start
+        validate_header(str(path), ",")
         dataframe = pd.read_csv(path, low_memory=low_memory)  # Load dataset CSV
         print(
             f"{BackgroundColors.GREEN}[LOAD] Loaded raw dataset shape: {BackgroundColors.CYAN}{dataframe.shape[0]} rows"
             f" x {dataframe.shape[1]} columns{Style.RESET_ALL}"
         )  # Log raw dataset shape
-    dataframe = preprocess_dataframe(
-        dataframe, remove_zero_variance=bool(config.get("dataset", {}).get("remove_zero_variance", True))
-    )  # Apply GA-aligned dataframe sanitation
+    dataframe = selection_training.clean_frame(
+        dataframe, config, lambda frame: preprocess_dataframe(frame, remove_zero_variance=False)
+    )
     if dataframe.shape[1] < 2:  # Validate predictor plus target columns
         raise ValueError(
             "Dataset must contain at least one feature column and one target column"
@@ -787,7 +828,11 @@ def prepare_training_data(
     print(
         f"{BackgroundColors.GREEN}[SPLIT] Preparing train/test data and eligible feature list.{Style.RESET_ALL}"
     )  # Log split preparation start
-    target_column = resolve_target_column(list(dataframe.columns))  # Resolve target column
+    target_column = (
+        dataframe.columns[-1] if "selection_target" in dataframe.attrs else resolve_target(dataframe, config).column
+    )
+    if not dataframe.index.is_unique or not dataframe.columns.is_unique:
+        raise ValueError("Extra Trees requires unique source row and column identifiers")  # Resolve target column
     excluded = {column for column in dataframe.columns if reserved_predictor(column)}
     excluded_present = [
         column for column in dataframe.columns if column != target_column and column in excluded
@@ -1113,8 +1158,17 @@ def evaluate_cross_validation_metrics(
     ):  # Iterate training-only CV folds
         fold_selector = build_extra_trees_selector(config)  # Build an isolated selector for this fold
         fold_start = time.perf_counter()  # Start fold timing
-        fold_selector.fit(X_values[train_index], y_train[train_index])  # Fit fold selector on fold-training rows only
-        fold_pred = fold_selector.predict(X_values[validation_index])  # Predict fold-validation rows only
+        fold_train = X_values[train_index]
+        mask = selection_training.varying(fold_train, config.get("dataset", {}).get("remove_zero_variance", True))
+        if provenance.enabled():
+            provenance.record_split(
+                X_train.index[train_index],
+                X_train.index[validation_index],
+                seed=config.get("dataset", {}).get("random_state", 42),
+                role="fold",
+            )
+        fold_selector.fit(fold_train[:, mask], y_train[train_index])  # Fit fold selector on fold-training rows only
+        fold_pred = fold_selector.predict(X_values[validation_index][:, mask])  # Predict fold-validation rows only
         fold_metric = calculate_classification_metrics(
             y_train[validation_index], fold_pred
         )  # Calculate fold validation metrics
@@ -1303,15 +1357,23 @@ def save_results(results: pd.DataFrame, csv_output: Path, identity: str | None =
         f"{BackgroundColors.GREEN}[EXPORT] Writing ranked Extra Trees CSV to"
         f" {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
     )  # Log export start
-    with tempfile.NamedTemporaryFile(
-        dir=csv_output.parent, prefix=csv_output.name + ".", delete=False
-    ) as temporary_csv:
-        temporary_path = Path(temporary_csv.name)
-    try:
-        results.to_csv(temporary_path, index=False)
-        os.replace(temporary_path, csv_output)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    evidence = results.attrs.get("training_evidence")
+    with selection_evidence.publication(csv_output, evidence) if evidence is not None else nullcontext():
+        with tempfile.NamedTemporaryFile(
+            dir=csv_output.parent, prefix=csv_output.name + ".", delete=False
+        ) as temporary_csv:
+            temporary_path = Path(temporary_csv.name)
+        try:
+            results.to_csv(temporary_path, index=False)
+            if "_source_guard" in results.attrs:
+                source, combined, expected = results.attrs["_source_guard"]
+                if _source_snapshot(source, combined) != expected:
+                    raise RuntimeError("Extra Trees source data changed during execution")
+            os.replace(temporary_path, csv_output)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        if evidence is not None:
+            selection_evidence.publish(csv_output, evidence)
     if identity is not None:
         publish_completion(csv_output, identity)
     else:
@@ -1537,9 +1599,18 @@ def initialize_logger(config: dict) -> Any:
     return logger_instance  # Return active logger
 
 
+def _recover_completed(csv_output: Path) -> Path:
+    """Reuse a matching completion without attributing legacy results to the new protocol."""
+    provenance.record_cache_hit()
+    record_validated_recovery(str(csv_output), "Validated completed Extra Trees selection")
+    print(f"[OOM RECOVERY] Reusing completed Extra Trees result: {csv_output}")
+    send_telegram_notice(TELEGRAM_BOT, f"Recovered completed Extra Trees result: {csv_output}")
+    return csv_output
+
+
 def run_extra_trees_feature_selection(config: dict, csv_path: str) -> Path:
     """Run one selection while owning its result path across retry decisions."""
-    _, csv_output = resolve_output_paths(config, csv_path)
+    _, csv_output = resolve_training_paths(config, csv_path)
     with result_output_lock(csv_output):
         return _run_extra_trees_feature_selection_unlocked(config, csv_path)
 
@@ -1554,21 +1625,26 @@ def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> 
     """
 
     started_at = datetime.datetime.now(datetime.timezone.utc)  # Record start timestamp
-    output_dir, csv_output = resolve_output_paths(config, csv_path)  # Resolve output locations
+    output_dir, csv_output = resolve_training_paths(config, csv_path)
     lookup: list[str] = []
-    identity = recovery_identity(config, csv_path, lookup=lookup) if os.environ.get(SUPERVISED_ENV) == "1" else None
+    combined = config.get("execution", {}).get("combined_files", False)
+    snapshot = _source_snapshot(csv_path, combined)
+    baseline = recovery_identity(config, csv_path, lookup=lookup)
+    identity = stable_digest(["training-v1", baseline]) if os.environ.get(SUPERVISED_ENV) == "1" else None
+    pending = selection_evidence.receipt(csv_output).with_suffix(".pending")
     if (
         identity
         and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
-        and any(completed_result_matches(csv_output, candidate) for candidate in lookup)
+        and not (pending.exists() or pending.is_symlink())
     ):
-        from utils.provenance import record_cache_hit
-
-        record_cache_hit()
-        record_validated_recovery(str(csv_output), "Validated completed Extra Trees selection")
-        print(f"[OOM RECOVERY] Reusing completed Extra Trees result: {csv_output}")
-        send_telegram_notice(TELEGRAM_BOT, f"Recovered completed Extra Trees result: {csv_output}")
-        return csv_output
+        if csv_output.exists():
+            if any(completed_result_matches(csv_output, stable_digest(["training-v1", item])) for item in lookup):
+                selection_evidence.read(csv_output)
+                return _recover_completed(csv_output)
+        elif config.get("dataset", {}).get("target_column") is None:
+            _, legacy = resolve_output_paths(config, csv_path)
+            if any(completed_result_matches(legacy, candidate) for candidate in lookup):
+                return _recover_completed(legacy)
     print(
         f"{BackgroundColors.GREEN}Starting Extra Trees feature selection for"
         f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
@@ -1585,10 +1661,38 @@ def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> 
     print(
         f"{BackgroundColors.GREEN}[MEMORY] Releasing raw cleaned DataFrame before CV and fitting.{Style.RESET_ALL}"
     )  # Log dataframe release
-    del dataframe  # Release full dataframe before fitting selector
-    cv_metrics, cv_method = evaluate_cross_validation_metrics(
-        X_train, y_train, config
-    )  # Evaluate selector CV diagnostics on training partition only
+    target = split_metadata["target_column"]
+    predictors = dataframe.iloc[:0, :-1].select_dtypes(include="number").columns.tolist()
+    source = Path(csv_path).expanduser().resolve()
+    dataset = config.get("dataset", {})
+    seed = dataset.get("random_state", 42)
+    evidence = selection_evidence.build(
+        "extra_trees",
+        _ordered_sources(source, config),
+        dataframe.attrs["selection_target"],
+        predictors,
+        X_train.index,
+        X_test.index,
+        seed,
+    )
+    evidence["combined_predictors"] = stable_digest(sorted(predictors))
+    evidence["combined_target"] = stable_digest(str(target))
+    settings = config.get("extra_trees", {})
+    remove_constant = dataset.get("remove_zero_variance", True)
+    evidence["settings"] = stable_digest(
+        [settings.get("selection"), settings.get("cross_validation"), settings.get("model"), remove_constant]
+    )
+    selection_training.check_report(csv_output, evidence)
+    del dataframe
+    provenance.record_split(X_train.index, X_test.index, seed=seed)
+    cv_metrics, cv_method = evaluate_cross_validation_metrics(X_train, y_train, config)
+    mask = selection_training.varying(X_train.to_numpy(copy=False), remove_constant)
+    if not mask.all():
+        split_metadata["excluded_columns"].extend(X_train.columns[~mask].tolist())
+        X_train, X_test = X_train.iloc[:, mask], X_test.iloc[:, mask]
+        feature_names = X_train.columns.tolist()
+        split_metadata["eligible_feature_count"] = len(feature_names)
+    provenance.record_features(feature_names)
     ranked, selector_elapsed, selector_params, selector = fit_extra_trees_rankings(
         X_train, y_train, feature_names, config
     )  # Fit selector and rank features
@@ -1618,7 +1722,9 @@ def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> 
         started_at,
         finished_at,
     )  # Build output rows
-    if identity is not None and recovery_identity(config, csv_path) != identity:
+    results.attrs["training_evidence"] = evidence
+    results.attrs["_source_guard"] = (csv_path, combined, snapshot)
+    if recovery_identity(config, csv_path) != baseline:
         raise RuntimeError("Extra Trees source data changed during execution")
     save_results(results, csv_output, identity)  # Persist ranked results
     print_extra_trees_summary(

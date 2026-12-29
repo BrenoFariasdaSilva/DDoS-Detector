@@ -9,6 +9,7 @@ from sklearn.ensemble import StackingClassifier
 from sklearn.model_selection import StratifiedKFold
 from training_progress import interactive_terminal_attached
 from typing import Any
+from utils.selection_evidence import SelectionConflict
 from utils.stacking import feature_sets
 import pandas as pd
 import re
@@ -78,6 +79,8 @@ def sanitize_and_verify_feature_selections(
                 ga_selected_features = verify_selected_features_exist(
                     ga_selected_features, feature_names, "GA"
                 )  # Verify GA features exist
+        except SelectionConflict:
+            raise
         except ValueError as e:  # All GA features missing from dataset
             verbose_output(str(e), config=config)  # Log warning about missing GA features
             ga_selected_features = []  # Reset GA features to empty list
@@ -87,6 +90,8 @@ def sanitize_and_verify_feature_selections(
                 rfe_selected_features = verify_selected_features_exist(
                     rfe_selected_features, feature_names, "RFE"
                 )  # Verify RFE features exist
+        except SelectionConflict:
+            raise
         except ValueError as e:  # All RFE features missing from dataset
             verbose_output(str(e), config=config)  # Log warning about missing RFE features
             rfe_selected_features = []  # Reset RFE features to empty list
@@ -124,8 +129,10 @@ def build_evaluation_stacking_model(base_models, config=None, *, CONFIG: dict, s
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
+        from utils.stacking.fold_preprocessing import fold_estimator
+
         estimators = [
-            (name, model) for name, model in base_models.items() if name != "SVM"
+            (name, fold_estimator(model)) for name, model in base_models.items() if name != "SVM"
         ]  # Define estimators list excluding SVM which is incompatible with stacking
         random_state = config.get("evaluation", {}).get(
             "random_state", 42

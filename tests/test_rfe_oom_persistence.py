@@ -333,7 +333,7 @@ def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path
     with pytest.raises(MemoryError, match="simulated RFE fold"):
         rfe.run_rfe(str(source))
 
-    report = tmp_path / "RFE_Results.csv"
+    report = rfe.selection_evidence.training_directory(tmp_path, source) / "RFE_Results.csv"
     assert not report.exists()
     if boot_recovery:
         monkeypatch.setattr(rfe.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: 1234567890.0))

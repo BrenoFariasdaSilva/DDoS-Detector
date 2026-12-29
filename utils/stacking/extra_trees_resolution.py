@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path
 
+from utils.selection_evidence import training_directory, receipt, SelectionConflict
+from utils.stacking.selection_validation import Imports, inspect_import
 from utils.extra_trees_artifact import _single, selected_rows
 from utils.stacking.run_artifacts import read_artifact
 
@@ -13,9 +15,9 @@ _scope: ContextVar[tuple | None] = ContextVar("ranking_scope", default=None)
 
 
 @contextmanager
-def ranking_scope(mode, inputs=None):
+def ranking_scope(mode, inputs=None, *, forecast=False):
     """Bind the actual evaluation, including each half of --both, only while reading selectors."""
-    provenance: dict = {}
+    provenance = Imports(forecast)
     token = _scope.set((mode == "combined_files", inputs, provenance))
     try:
         yield provenance
@@ -23,7 +25,7 @@ def ranking_scope(mode, inputs=None):
         _scope.reset(token)
 
 
-def _locations(root, export):
+def _locations(root, export, requested, inputs, settings):
     """Only producer locations and canonical ancestors up to the dataset, never recursive archives."""
     filename = export.get("results_filename", "Extra_Trees_Results.csv")
     if not filename or Path(filename).name != filename or filename == "..":
@@ -40,12 +42,23 @@ def _locations(root, export):
             break
         locations.add(parent / canonical)
     for directory in sorted(locations):
-        path = directory / filename
+        path = training_directory(directory, requested) / filename
+        if not path.exists() and not receipt(path).exists() and not path.is_symlink():
+            path = directory / filename
+            if not path.exists() and not path.is_symlink() and (directory / "Training-v1").is_dir():
+                for member in sorted(root.glob("*.csv")):
+                    if member != requested and _member(member, root, inputs, settings):
+                        alternative = training_directory(directory, member) / filename
+                        if alternative.is_file() or receipt(alternative).exists():
+                            path = alternative
+                            break
         if path.resolve() != Path(os.path.abspath(path)):
             raise ValueError(f"Unsafe Extra Trees artifact path: {path}")
         try:
             path.stat()
         except FileNotFoundError:
+            if receipt(path).exists():
+                raise SelectionConflict("Missing Extra Trees ranking for existing evidence")
             continue
         if not path.is_file():
             raise ValueError(f"Expected a regular Extra Trees export at {path}")
@@ -112,11 +125,13 @@ def resolve_ranking(reference, config, reader):
             member = _input_path(path)
             if member.parent != root:
                 raise ValueError("Extra Trees combined inputs must share one partition")
+            if member in inputs:
+                raise SelectionConflict("Duplicate combined input")
             inputs.add(member)
 
     candidates: dict = {}
     found = False
-    for path in _locations(root, export):
+    for path in _locations(root, export, requested, inputs, settings):
         found = True
         frame = read_artifact(reader, path, low_memory=config.get("execution", {}).get("low_memory", False), dtype=str)
         frame.columns = frame.columns.str.strip()
@@ -137,6 +152,8 @@ def resolve_ranking(reference, config, reader):
             owner = _owner(stored, root)
             if dataset and dataset not in {owner.name, owner.stem}:
                 raise ValueError(f"Inconsistent Extra Trees dataset and dataset_path at {path}")
+            if "Training-v1" in path.parts and path.parent != training_directory(path.parents[2], owner):
+                raise SelectionConflict("Extra Trees ranking owner differs from scoped location")
             if owner == requested:
                 key = (0, owner.name)
             elif (directory or active.is_file()) and _member(owner, root, inputs, settings):
@@ -154,6 +171,10 @@ def resolve_ranking(reference, config, reader):
     path, frame = matches[0]
     if any(not frame.equals(other) for _, other in matches[1:]):
         raise ValueError(f"Conflicting Extra Trees rankings for {source} in {root}")
+    for candidate, _ in matches:
+        inspect_import(
+            candidate, "extra_trees", reference, config, _scope.get(), sibling=root / source if tier == 2 else None
+        )
     selected = selected_rows(frame, legacy_flags=True)
     resolution = ("exact", "legacy", "individual-to-combined" if combined else "sibling")[tier]
     provenance.update(

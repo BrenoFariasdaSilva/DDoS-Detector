@@ -22,7 +22,15 @@ class ReportingTests(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(ga, "CONFIG", {"execution": {"verbose": True}}),
-            patch.object(ga, "save_results") as save,
+            patch.object(ga, "GA_SELECTION", None),
+            patch.object(ga, "save_results", wraps=ga.save_results) as save,
+            patch.object(ga, "prepare_output_paths_and_base", return_value=(None,) * 12),
+            patch.object(
+                ga, "run_model_training_and_evaluation", return_value=(None, None, 0, None, (0.87,) * 6, 0, None, 0)
+            ) as evaluate,
+            patch.object(ga, "build_and_write_run_results") as write,
+            patch.object(ga, "build_save_results_metadata"),
+            patch.object(ga, "send_exception_via_telegram"),
             patch.object(ga, "analyze_results"),
             redirect_stdout(output),
         ):
@@ -30,10 +38,14 @@ class ReportingTests(unittest.TestCase):
                 (20, runs, set()), ["a", "b", "c"], None, None, None, None, "data.csv", 200, 0.5, 0.01, 42
             )
         self.assertEqual(save.call_args.args[0], runs[1]["best_ind"])
-        self.assertEqual(save.call_args.kwargs["metrics"], runs[1]["metrics"])
+        self.assertEqual(save.call_args.kwargs["metrics"], (0.91,) * 6 + (None,) * 6)
+        evaluate.assert_called_once()
+        self.assertEqual(evaluate.call_args.args[0], ["b", "c"])
+        self.assertEqual(write.call_args.args[5], (0.91,) * 6 + (0.87,) * 6)
         self.assertEqual(output.getvalue().count("(2 features)"), 2)
         self.assertIn("0.91", output.getvalue())
-        self.assertIn("0.89", output.getvalue())
+        self.assertIn("0.87", output.getvalue())
+        self.assertNotIn("0.89", output.getvalue())
         self.assertNotIn("130481", output.getvalue())
 
     def test_summary_keeps_string_targets_in_csv_and_rendered_html(self):
@@ -47,7 +59,7 @@ class ReportingTests(unittest.TestCase):
                 patch.object(ga.run_metadata, "current_hardware", return_value="test"),
             ):
                 ga.analyze_top_features(pd.DataFrame({"seq": [3, 5, 1, 1]}), ["z", "z", "a", "a"], ["seq"], "x.csv")
-            csv = Path(folder) / "x_feature_summary.csv"
+            csv = ga.selection_evidence.training_directory(Path(folder), "x.csv") / "x_feature_summary.csv"
             frame = pd.read_csv(csv)
             self.assertEqual(frame["Target"].tolist(), ["a", "z"])
             self.assertEqual(frame["seq_mean"].tolist(), [1, 4])

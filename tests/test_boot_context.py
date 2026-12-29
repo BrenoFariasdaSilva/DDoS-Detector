@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from utils import boot_context
+from utils.selection_evidence import receipt, training_directory
 
 
 @pytest.fixture
@@ -777,3 +778,94 @@ def test_hpo_replay_preserves_scheduler_ceilings(checkout, monkeypatch):
     boot_context.validate_context(context, checkout)
     assert context['argv'][-3:] == arguments
     assert all(boot_context.replay_environment(context)[key] == '2' for key in keys)
+
+
+@pytest.mark.parametrize(
+    'method,folder,filename',
+    [
+        ('pca', 'PCA', 'PCA_Results.csv'),
+        ('rfe', 'RFE', 'RFE_Run_Results.csv'),
+        ('ga', 'Genetic_Algorithm', 'Genetic_Algorithm_Results.csv'),
+        ('extra_trees', 'Extra_Trees', 'Extra_Trees_Results.csv'),
+    ],
+)
+def test_scoped_selector_and_evidence_are_bound_across_replay(checkout, method, folder, filename):
+    source = checkout / 'data/input.csv'
+    base = source.parent / 'Feature_Analysis' / folder
+    scoped = training_directory(base, source) / ('RFE_Results.csv' if method == 'rfe' else filename)
+    scoped.parent.mkdir(parents=True)
+    legacy = base / filename
+    legacy.write_text('legacy')
+    args = ['--dataset-path', str(source), '--feature-sets', 'full, ' + method.upper()]
+    context = capture(checkout, 'stacking', {}, args)
+    assert context['provider_manifest'][str(receipt(legacy))] is None
+    assert context['provider_manifest'][str(scoped)] is None
+    boot_context.validate_context(context, checkout)
+    receipt(scoped).write_text('orphan')
+    with pytest.raises(boot_context.ContextError, match='provider changed'):
+        boot_context.validate_context(context, checkout)
+    scoped.write_text('train')
+    context = capture(checkout, 'stacking', {}, args)
+    boot_context.validate_context(context, checkout)
+    receipt(scoped).write_text('replaced')
+    with pytest.raises(boot_context.ContextError, match='provider changed'):
+        boot_context.validate_context(context, checkout)
+    receipt(scoped).write_text('orphan')
+    scoped.unlink()
+    with pytest.raises(boot_context.ContextError, match='provider changed'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_combined_and_emerging_sibling_rankings_are_bound(checkout):
+    partition = checkout / 'data'
+    export = checkout / 'rankings'
+    config = {'extra_trees': {'export': {'results_dir': str(export), 'results_filename': 'rank.csv'}}}
+    args = ['--dataset-path', 'data/input.csv', '--feature-sets', 'extra_trees']
+    combined = training_directory(export, partition) / 'rank.csv'
+    combined.parent.mkdir(parents=True)
+    combined.write_text('combined')
+    context = capture(checkout, 'stacking', config, args)
+    assert context['provider_manifest'][str(combined)]
+    assert context['provider_manifest'][str(receipt(combined))] is None
+    boot_context.validate_context(context, checkout)
+    sibling = partition / 'new.csv'
+    sibling.write_text('feature,label\n1,0')
+    ranked = training_directory(export, sibling) / 'rank.csv'
+    ranked.parent.mkdir(parents=True)
+    ranked.write_text('new ranking')
+    with pytest.raises(boot_context.ContextError, match='discovered input'):
+        boot_context.validate_context(context, checkout)
+    context = capture(checkout, 'stacking', config, args)
+    sibling.unlink()
+    with pytest.raises(boot_context.ContextError, match='discovered input'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_selector_inputs_cannot_collide_with_owned_output(checkout):
+    config = {'extra_trees': {'export': {'results_dir': 'Stacking/custom'}}}
+    with pytest.raises(boot_context.ContextError, match='overlaps a mutable output claim'):
+        capture(checkout, 'stacking', config, ['--dataset-path', 'data/input.csv'])
+
+
+def test_extra_trees_owns_scoped_outputs_under_legacy_base(checkout):
+    config = {'execution': {'dataset_path': 'data'}, 'extra_trees': {'export': {'results_dir': 'custom'}}}
+    context = capture(checkout, 'extra_trees', config)
+    base = checkout / 'data/custom'
+    assert context['output_claims'] == [str(base)]
+    ranking = training_directory(base, checkout / 'data') / 'Extra_Trees_Results.csv'
+    ranking.parent.mkdir(parents=True)
+    ranking.write_text('new output')
+    receipt(ranking).write_text('companion')
+    boot_context.validate_context(context, checkout)
+
+
+@pytest.mark.parametrize('method,section', [('ga', 'genetic_algorithm'), ('pca', 'pca'), ('rfe', 'rfe')])
+def test_configured_selector_overrides_bind_corrected_export(checkout, method, section):
+    config = {section: {'export': {'results_dir': 'Custom', 'results_filename': 'custom.csv'}}}
+    context = capture(checkout, 'stacking', config, ['--dataset-path', 'data/input.csv', '--feature-sets', method])
+    scoped = training_directory(checkout / 'data/Custom', 'input.csv') / 'custom.csv'
+    assert context['provider_manifest'][str(scoped)] is None
+    scoped.parent.mkdir(parents=True)
+    scoped.write_text('selected')
+    with pytest.raises(boot_context.ContextError, match='provider changed'):
+        boot_context.validate_context(context, checkout)

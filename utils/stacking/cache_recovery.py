@@ -383,7 +383,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     run_index = runtime.get_current_experiment_run(config)
     names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime, config)
     population_known = count is not None or split_evidence is not None
-    with ranking_scope(mode, paths[0]) as provenance:
+    with ranking_scope(mode, paths[0], forecast=True) as provenance:
         modes, metadata, basis = _features(paths[0][0] if paths[0] else reference, config, names, runtime)
     methods = config.get("stacking", {}).get("methods", {})
     reader = _quiet_runtime(runtime)
@@ -504,6 +504,8 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
     for task in tasks:
         if task["hyperparameters_enabled"] and task["classifier_name"] in deferred.get(task["feature_set"], ()):
             task["forecast_unresolved"] = "current_hpo_selection_requires_cleaned_split"
+        if task["feature_set"] in provenance.unresolved:
+            task["forecast_unresolved"] = "selector_requires_training_population"
         if not rows and not cache.conflicts:
             summary["pending"] += 1
             details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", "no_saved_results"))
@@ -514,7 +516,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
             continue
         if task.get("forecast_unresolved"):
             summary["unresolved"] += 1
-            details.append(_row_detail(task, "unresolved", "current_hpo_selection_requires_cleaned_split"))
+            details.append(_row_detail(task, "unresolved", task["forecast_unresolved"]))
             continue
         match = runtime.feature_process_cache_result(task, cache, attacks)
         if match is not None:
@@ -553,7 +555,9 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, rerun=
             summary["historical_variants"] += 1
             summary["recovered"] += 1
             details.append(_row_detail(row, "recovered", "saved_effective_parameters"))
-    summary["plan_complete"] = bool(names and population_known) and not any(deferred.values())
+    summary["plan_complete"] = (
+        bool(names and population_known) and not any(deferred.values()) and not provenance.unresolved
+    )
     summary["configured_grid_upper_bound"] = not summary["plan_complete"]
     summary["sources"] = cache.artifact_summaries
     if provenance:

@@ -296,7 +296,7 @@ def process_combined_files_evaluation(
             if _data_session is not None
             else combined_files_df.attrs.get("combined_inputs", original_files_list)
         )
-        with ranking_scope("combined_files", ranking_inputs):
+        with ranking_scope("combined_files", ranking_inputs) as imports:
             ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features = (
                 _runtime.load_feature_selection_results(reference_file, config=config)
             )  # Load feature selection results
@@ -309,6 +309,8 @@ def process_combined_files_evaluation(
             rfe_selected_features = None  # Suppress RFE features when feature selection is disabled
             extra_trees_selected_features = None  # Suppress Extra Trees features when feature selection is disabled
 
+        if imports.pending:
+            imports.validate(_data_session.load_original() if _data_session is not None else combined_files_df, config)
         original_columns = _data_session.columns if _data_session is not None else combined_files_df.columns
         feature_names = _runtime.feature_columns_without_lstm_metadata(
             [column for column in original_columns if column != "attack_type"]

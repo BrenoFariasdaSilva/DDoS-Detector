@@ -104,10 +104,15 @@ def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch, boot_re
     monkeypatch.setattr(pca, "CPU_PROCESSES", 1)
     monkeypatch.setattr(pca, "N_JOBS", 1)
     monkeypatch.setattr(
-        pca, "load_and_prepare_pca_dataset", lambda *_: (pd.DataFrame({"a": [1], "b": [2], "c": [3]}), [0])
+        pca,
+        "load_and_prepare_pca_dataset",
+        lambda *_: (
+            pd.DataFrame({"a": range(40), "b": range(40), "c": range(40)}),
+            pd.Series([0, 1] * 20, name="label"),
+        ),
     )
     monkeypatch.setattr(pca, "validate_and_filter_components", lambda values, count: values)
-    monkeypatch.setattr(pca, "scale_and_split", lambda *args, **kwargs: (None, None, None, None, SimpleNamespace()))
+    monkeypatch.setattr(pca, "_evaluate_selected", lambda *_: None)
     monkeypatch.setattr(pca, "print_pca_configuration", lambda *_: None)
     monkeypatch.setattr(pca, "print_best_pca_configuration", lambda *_: None)
     saved = []
@@ -119,13 +124,15 @@ def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch, boot_re
     monkeypatch.setenv(SUPERVISED_ENV, "1")
     calls = []
 
-    def evaluate(_train, _labels, _test, _test_labels, components, _scaler, _seed):
+    def evaluate(_train, _labels, _test, _test_labels, components, _scaler, _seed, **options):
+        assert _test is None and _test_labels is None
+        assert options == {"scale_data": True, "remove_zero_variance": True}
         calls.append(list(components))
         for component in components:
             if component == 3 and len(calls) == 1:
                 raise MemoryError("simulated second component failure")
-            pca._pca_save_checkpoint({"n_components": component, "cv_f1_score": 0.8})
-        return [{"n_components": component, "cv_f1_score": 0.8} for component in components]
+            pca._pca_save_checkpoint({"n_components": component, "cv_f1_score": 0.8, "feature_mask": [True] * 3})
+        return [{"n_components": component, "cv_f1_score": 0.8, "feature_mask": [True] * 3} for component in components]
 
     monkeypatch.setattr(pca, "execute_pca_sequential", evaluate)
     monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "0")

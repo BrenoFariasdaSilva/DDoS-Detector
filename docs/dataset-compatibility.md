@@ -39,7 +39,7 @@ Mixed columns may be stringified during normalization. Keep the unconverted sour
 
 | Component | Reusable behavior | Boundary |
 |---|---|---|
-| [Single-table Stacking](../utils/stacking/preprocessing_pipeline.py) | Stratified split, training-fitted label encoder and scaler | Put the target **last**. Use at least one numeric predictor excluding sequence metadata and at least two classes. Supply enough examples for both partitions and every requested fold |
+| [Single-table Stacking](../utils/stacking/preprocessing_pipeline.py) | Stratified split, training-fitted label encoder and scaler | Choose the target with `--target-column` or `dataset.target_column`, or put an unambiguous target **last**. Use at least one numeric predictor excluding sequence metadata and at least two classes. Supply enough examples for both partitions and every requested fold |
 | [Combined files](../utils/stacking/dataset_combination.py) | Detect target names with a last-column fallback, align common predictors and concatenate | Matching names need matching units and label definitions. Check for dropped features, collisions and file-derived attack scope |
 | [Separate baseline](../main.py) | Configured train/test files, named label handling and dummy encoding | The dataset map includes traffic examples. The baseline drops Flow ID, source and destination IP, Timestamp and Unnamed: 0. Its split policy differs from Stacking |
 | [Selectors and tuning](../utils/hpo_features.py) | Ordered feature representations and parameter search | Validate target choice, training rows, split, input order and selector provenance for each artifact |

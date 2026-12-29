@@ -58,6 +58,10 @@ def verify_selected_features_exist(
     # Identify features absent even after sanitized comparison
     missing = [f for f in selected_features if sanitize_feature_name(f) not in sanitized_col_map]
 
+    if mn in ("ga", "rfe") and (missing or len(valid_features) != len(selected_features)):
+        from utils.selection_evidence import SelectionConflict
+
+        raise SelectionConflict(f"Missing or duplicate {method_name} predictors: {missing or selected_features}")
     if mn == "extra trees":
         if missing or len(valid_features) != len(selected_features):
             raise ValueError(f"Missing or duplicate Extra Trees predictors: {missing or selected_features}")

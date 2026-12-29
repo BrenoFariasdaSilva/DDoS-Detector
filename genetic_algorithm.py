@@ -81,6 +81,10 @@ if __name__ == "__main__":
 
 from utils import notification_context
 from utils.oom_artifact import record_validated_recovery
+from contextlib import ExitStack, nullcontext
+from utils.provenance_store import stable_digest
+from utils import selection_training, selection_evidence
+from utils.stacking.target_resolution import validate_header
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import file_discovery
@@ -131,8 +135,6 @@ from utils.ga_execution import (
     run_state_id,
     verified_v2_sources,
     verified_hybrid_sources,
-    read_hybrid_manifest,
-    verify_snapshot_file,
     semantic_sources,
     legacy_raw_v3_sources,
     RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS,
@@ -218,6 +220,7 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 # Logger Setup:
 logger = None  # Global logger instance (initialized in initialize_logger)
 
+GA_SELECTION: dict | None = None
 GA_FITNESS_ID = None
 GA_RUN_ID = None
 GA_STORE = None
@@ -277,6 +280,7 @@ def parse_cli_args():
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )  # Create argument parser
 
+        parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
         parser.add_argument("--csv-path", type=str, help="Path to CSV dataset file or directory")  # CSV path argument
         parser.add_argument("--files-to-ignore", type=str, nargs="*", help="List of files to ignore")  # Files to ignore
         parser.add_argument("--test-size", type=float, help="Test set size (0.0-1.0)")  # Test size argument
@@ -761,7 +765,8 @@ def merge_configs(defaults, file_config, cli_args):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        config = deep_merge_dicts(defaults, file_config)  # Start with defaults, merge file config
+        config = deep_merge_dicts(defaults, file_config)
+        selection_training.configure(config, getattr(cli_args, "target_column", None))
 
         apply_cli_execution_overrides(
             config, cli_args
@@ -988,14 +993,7 @@ def load_exported_artifacts(csv_path):
             f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
-        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")
-        if os.path.isabs(ga_results_dir_raw):
-            ga_results_dir_resolved = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
-        else:
-            ga_results_dir_resolved = os.path.abspath(
-                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
-            )
+        ga_results_dir_resolved = resolve_ga_output_dir(csv_path)
         models_dir = os.path.join(ga_results_dir_resolved, "Models")  # Construct path to models directory
         if not os.path.isdir(models_dir):  # Verify if models directory exists
             return None  # Return None if directory doesn't exist
@@ -1012,10 +1010,21 @@ def load_exported_artifacts(csv_path):
             "-model.joblib", "-features.json"
         )  # Derive features file path from model path
         params_path = latest_model.replace("-model.joblib", "-params.json")  # Derive params file path from model path
+        if GA_SELECTION is not None:
+            params_path = latest_model.replace("-model.joblib", "-params.json")
+            for artifact in (latest_model, scaler_path, features_path, params_path):
+                selection_evidence.recover_publication(Path(artifact), GA_SELECTION)
+            if not Path(latest_model).is_file():
+                return None
         if not (
             verify_filepath_exists(scaler_path) and verify_filepath_exists(features_path)
         ):  # Verify both scaler and features files exist
             return None  # Return None if required files are missing
+        if GA_SELECTION is None:
+            raise ValueError("A verified training partition is required before loading a GA model")
+        for artifact in (latest_model, scaler_path, features_path, params_path):
+            if not selection_evidence.matches(Path(artifact), GA_SELECTION):
+                raise ValueError("GA model does not match the current training split and predictor order")
         try:  # Attempt to load all model artifacts
             model = load(latest_model)  # Load trained model from joblib file
             scaler = load(scaler_path)  # Load fitted scaler from joblib file
@@ -1608,6 +1617,7 @@ def load_dataset(csv_path):
             print(f"{BackgroundColors.RED}CSV file not found: {csv_path}{Style.RESET_ALL}")
             return None  # Return None
 
+        validate_header(csv_path, ",")
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
         df = dataset_readers.validate_tabular_columns(
@@ -1659,55 +1669,13 @@ def print_loaded_artifacts_info(csv_path, features, params):
         raise  # Re-raise to preserve original failure semantics
 
 
-def prepare_test_data_for_loaded_model(csv_path, features):
-    """
-    Execute the full dataset pipeline and select features for evaluation.
-
-    :param csv_path: Path to the CSV dataset file
-    :param features: List of feature names to select from the dataset
-    :return: Tuple of (X_test_selected, y_test) or None on any failure
-    """
-
-    try:  # Wrap full function logic to ensure production-safe execution
-        source_digest = file_digest(csv_path)
-        df = load_dataset(csv_path)  # Load raw dataset from CSV
-        if df is None:  # Verify if loading failed
-            return None  # Exit early on load failure
-
-        cleaned_df = preprocess_dataframe(
-            df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"]
-        )  # Clean and preprocess the dataframe
-        if cleaned_df is None or cleaned_df.empty:  # Verify if preprocessing failed or resulted in empty data
-            return None  # Exit early on preprocessing failure
-
-        split_data = split_dataset(
-            cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest
-        )  # Split into train/test sets
-        if split_data is None or split_data[0] is None:  # Verify if splitting failed
-            return None  # Exit early on split failure
-
-        if isinstance(split_data, (list, tuple)) and len(split_data) == 6:
-            X_train, X_test, y_train, y_test, feature_names, _scaling_time = split_data
-        else:
-            print(
-                f"{BackgroundColors.RED}Unexpected split_dataset output format. Expected 6 elements but got"
-                f" {len(split_data) if isinstance(split_data, (list, tuple)) else 'non-list/tuple'}{Style.RESET_ALL}"
-            )
-            return None  # Exit early on unexpected split format
-
-        sel_indices = [
-            i for i, f in enumerate(feature_names) if f in features
-        ]  # Map loaded feature names to column indices
-        if not sel_indices:  # Verify if no matching features were found
-            return None  # Exit early if feature mapping failed
-
-        X_test_sel = X_test[:, sel_indices]  # Select only the relevant feature columns from test data
-
-        return (X_test_sel, y_test)  # Return selected test data and labels
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+def prepare_test_data_for_loaded_model(split_data, features, scaler):
+    """Apply the exact saved training transform before selecting model inputs."""
+    _, X_test, _, y_test, names = split_data
+    indices = [i for i, name in enumerate(names) if name in features]
+    if not indices or [names[i] for i in indices] != list(features):
+        raise ValueError("GA model features differ from the verified ordered predictors")
+    return scaler.transform(X_test)[:, indices], y_test
 
 
 def evaluate_and_display_loaded_model(model, X_test_sel, y_test):
@@ -1766,21 +1734,21 @@ def handle_skip_train_if_model_exists(csv_path):
     """
 
     try:  # Wrap full function logic to ensure production-safe execution
-        loaded = load_exported_artifacts(csv_path)  # Attempt to load exported model artifacts
-        if loaded is None:  # Verify if artifacts were not found or loading failed
-            return False  # Signal that normal GA training should proceed
-
-        model, scaler, features, params = loaded  # Unpack loaded artifacts
-
-        print_loaded_artifacts_info(csv_path, features, params)  # Display loaded model information
-
-        test_data = prepare_test_data_for_loaded_model(
-            csv_path, features
-        )  # Execute dataset pipeline and select features
-        if test_data is not None:  # Verify if dataset preparation succeeded
-            X_test_sel, y_test = test_data  # Unpack test data
-            evaluate_and_display_loaded_model(model, X_test_sel, y_test)  # Evaluate and display metrics
-
+        global GA_SELECTION
+        GA_SELECTION = None
+        try:
+            data = prepare_sweep_data(csv_path, Path(csv_path).stem, 0, 0, 0, 0)
+            if data is None:
+                raise ValueError("Unable to verify GA model training population")
+            loaded = load_exported_artifacts(csv_path)
+            if loaded is None:
+                return False
+            model, scaler, features, params = loaded
+            print_loaded_artifacts_info(csv_path, features, params)
+            X_test_sel, y_test = prepare_test_data_for_loaded_model(data, features, scaler)
+            evaluate_and_display_loaded_model(model, X_test_sel, y_test)
+        finally:
+            GA_SELECTION = None
         return True  # Signal that artifacts were loaded and caller should return early
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1805,7 +1773,7 @@ def sanitize_feature_names(columns):
         raise  # Re-raise to preserve original failure semantics
 
 
-def preprocess_dataframe(df, remove_zero_variance=True):
+def preprocess_dataframe(df, remove_zero_variance=False):
     """
     Preprocess a DataFrame by removing rows with NaN or infinite values and
     dropping zero-variance numeric features.
@@ -1845,12 +1813,12 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         raise  # Re-raise to preserve original failure semantics
 
 
-def cache_preprocessed_data(result, cache_file, csv_path):
+def cache_preprocessed_data(result, cache_file, csv_path, *, evidence=None):
     """
     Cache the preprocessed data to a pickle file, verifying disk space first.
     Also, compare and display size reduction compared to the original CSV.
 
-    :param result: The tuple to cache (X_train_scaled, X_test_scaled, y_train_np, y_test_np, X.columns)
+    :param result: The tuple to cache (X_train_raw, X_test_raw, y_train_np, y_test_np, X.columns)
     :param cache_file: Path to the cache file.
     :param csv_path: Path to the original CSV file for size comparison.
     :return: None
@@ -1868,25 +1836,17 @@ def cache_preprocessed_data(result, cache_file, csv_path):
             )  # Raise with clear message
 
         safe_result = result[:6]  # Include scaling duration when present
-        X_train_scaled, X_test_scaled, y_train_np, y_test_np, X_columns = safe_result[:5]  # Unpack arrays and names
+        X_train_raw, X_test_raw, y_train_np, y_test_np, X_columns = safe_result[:5]  # Unpack arrays and names
 
         if (
-            X_train_scaled is None
-            or X_test_scaled is None
-            or y_train_np is None
-            or y_test_np is None
-            or X_columns is None
+            X_train_raw is None or X_test_raw is None or y_train_np is None or y_test_np is None or X_columns is None
         ):  # Verify none of the 5 required elements are None
             raise ValueError(
                 "One or more preprocessed elements are None; cache data cannot be safely written"
             )  # Fail before dereferencing missing arrays
 
         estimated_size = (
-            X_train_scaled.nbytes
-            + X_test_scaled.nbytes
-            + y_train_np.nbytes
-            + y_test_np.nbytes
-            + len(pickle.dumps(X_columns))
+            X_train_raw.nbytes + X_test_raw.nbytes + y_train_np.nbytes + y_test_np.nbytes + len(pickle.dumps(X_columns))
         )  # Estimate the size of the data to cache
         cache_dir = os.path.dirname(cache_file)  # Get the directory of the cache file
         total, used, free = shutil.disk_usage(cache_dir)  # Get disk usage information
@@ -1898,7 +1858,10 @@ def cache_preprocessed_data(result, cache_file, csv_path):
             )  # Output warning message
             return  # Return without saving
         else:  # If there is enough space
-            atomic_pickle(cache_file, safe_result)
+            with selection_evidence.publication(Path(cache_file), evidence) if evidence is not None else nullcontext():
+                atomic_pickle(cache_file, safe_result)
+                if evidence is not None:
+                    selection_evidence.publish(Path(cache_file), evidence)
             verbose_output(
                 f"{BackgroundColors.GREEN}Saved preprocessed data to cache {cache_file}.{Style.RESET_ALL}"
             )  # Output the verbose message
@@ -1921,7 +1884,16 @@ def cache_preprocessed_data(result, cache_file, csv_path):
         raise  # Re-raise to preserve original failure semantics
 
 
-def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
+def _ga_validation_method(y_train, folds):
+    """Fix the validation protocol before any candidate is evaluated."""
+    if type(folds) is not int or folds < 2:
+        raise ValueError("GA cross_validation.n_folds must be an integer of at least two")
+    if np.unique(y_train, return_counts=True)[1].min() < folds:
+        return "train_test_split"
+    return f"StratifiedKFold(n_splits={folds})"
+
+
+def split_dataset(df, csv_path, test_size=0.2, source_digest=None, *, sweep=None):
     """
     Split dataset into training and testing sets.
 
@@ -1950,109 +1922,72 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
         source_digest = source_digest or file_digest(csv_path)
         if file_digest(csv_path) != source_digest:
             raise RuntimeError("Source CSV changed during preprocessing")
-        from utils.oom_artifact import observe_digest, recovery_configs
+        from utils.oom_artifact import observe_digest
         from utils.provenance import record_cache_hit
 
+        global GA_SELECTION
         observe_digest(Path(csv_path), "input", source_digest)
+        reject_legacy_migration()
+        if "selection_target" not in df.attrs:
+            df = selection_training.clean_frame(df, CONFIG, preprocess_dataframe)
+        X_train, X_test, y_train, y_test, GA_SELECTION = selection_training.freeze(
+            df, csv_path, "ga", 42, test_size, source_digest
+        )
+        population = GA_SELECTION
+        options = CONFIG["genetic_algorithm"]
+        validation_method = _ga_validation_method(y_train, options["cross_validation"]["n_folds"])
+        GA_SELECTION = dict(
+            population,
+            validation_method=validation_method,
+            selector_settings=stable_digest(
+                {
+                    "sweep": sweep or extract_ga_run_parameters(csv_path)[:6],
+                    "validation_method": validation_method,
+                    "cross_validation": options["cross_validation"],
+                    "early_stop": options["early_stop"],
+                    "performance_candidate": options["multiprocessing"].get("performance_candidate", False),
+                    "remove_zero_variance": CONFIG["dataset"].get("remove_zero_variance", True),
+                }
+            ),
+        )
+        split_id = identity(source_digest, CONFIG["dataset"], test_size, ga_software_identity(), population)
+        directory = Path(resolve_ga_output_dir(csv_path))
+        filename = CONFIG["genetic_algorithm"]["export"]["results_filename"]
+        if Path(filename).name != filename:
+            raise ValueError("GA results_filename must stay inside the configured output directory")
+        selection_training.check_report(directory / filename, GA_SELECTION)
+        cache = directory / (Path(csv_path).stem + f"_cache_test{test_size}_{split_id}.pkl")
+        split_evidence = dict(population, split_id=split_id)
+        selection_evidence.recover_publication(cache, split_evidence)
+        if cache.is_file():
+            if not selection_evidence.matches(cache, split_evidence):
+                raise ValueError("Prepared GA split is incompatible with the frozen training population")
+            with cache.open("rb") as stream:
+                result = pickle.load(stream)
+            record_cache_hit()
+            return result
 
-        # Only the unused, unset stacking target has two historical spellings.
-        # Keep the exact requested configuration first and publish only to that path.
-        def split_paths(software):
-            prefix = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_"
-            return [
-                prefix + identity(source_digest, candidate["dataset"], test_size, software) + ".pkl"
-                for candidate in recovery_configs(CONFIG)
-            ]
-
-        candidates = split_paths(ga_software_identity())
-        cache_file = candidates[0]
-        for candidate in candidates:
-            if os.path.isfile(candidate):
-                verbose_output(
-                    f"{BackgroundColors.GREEN}Loading cached preprocessed data from {candidate}.{Style.RESET_ALL}"
-                )
-                with open(candidate, "rb") as f:
-                    result = pickle.load(f)
-                record_cache_hit()
-                return result
-
-        migration, old_software, migration_kind = ga_recovery_source()
-        if migration:
-            old_paths = split_paths(old_software)
-            if migration_kind == "hybrid":
-                manifest = read_hybrid_manifest(migration)
-                if manifest["source_sha256"] != source_digest or manifest["software"] != old_software:
-                    raise RuntimeError("Hybrid preprocessing identity differs")
-                names = ["preprocessed/" + Path(path).name for path in old_paths]
-                relative = next((name for name in names if name in manifest["files"]), None)
-                if relative is None:
-                    raise RuntimeError("Hybrid snapshot lacks the requested preprocessing identity")
-                old_cache = str(verify_snapshot_file(migration, relative, manifest))
-            else:
-                old_cache = next(
-                    (
-                        str(path)
-                        for candidate in old_paths
-                        for path in (Path(candidate), Path(migration) / "preprocessed" / Path(candidate).name)
-                        if path.is_file()
-                    ),
-                    "",
-                )
-            if os.path.isfile(old_cache):
-                with open(old_cache, "rb") as stream:
-                    result = pickle.load(stream)
-                if migration_kind == "hybrid":
-                    old_fit, old_run_base = ga_sweep_identity(result[:5], csv_path, old_software)
-                    if (old_fit, old_run_base) != (manifest["fitness_id"], manifest["run_base"]):
-                        raise RuntimeError("Hybrid prepared arrays do not match snapshot identities")
-                cache_preprocessed_data(result, cache_file, csv_path)
-                record_cache_hit()
-                print(f"[GA] Reused exact {migration_kind} preprocessing snapshot: {old_cache}", flush=True)
-                return result
-
-        X = df.iloc[:, :-1].select_dtypes(include=["number"])  # Select only numeric features
-        y = df.iloc[:, -1]  # Target variable
-        if y.dtype == object or y.dtype == "category":  # If the target variable is categorical
-            y, _ = pd.factorize(y)  # Factorize the target variable
-
-        X = X.replace([np.inf, -np.inf], np.nan).dropna()  # Remove rows with NaN or infinite values
-        y = (
-            y.loc[X.index] if isinstance(y, pd.Series) else pd.Series(y, index=df.index).loc[X.index]
-        )  # Align y with cleaned X
-
-        if X.empty:  # If no numeric features remain after cleaning
-            print(f"{BackgroundColors.RED}No valid numeric features remain after cleaning.{Style.RESET_ALL}")
-            return None, None, None, None, None  # Return None values
-
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=test_size, random_state=42, stratify=y
-        )  # Split the dataset (stratified to preserve class proportions)
-
-        scaler = StandardScaler()  # Initialize the scaler
-        start_scale = time.perf_counter()  # High-resolution start for scaling
-        X_train_scaled = scaler.fit_transform(X_train)  # Fit scaler on training set and transform
-        X_test_scaled = scaler.transform(X_test)  # Transform test set with the same scaler
-        scaling_time = time.perf_counter() - start_scale  # Calculate scaling duration
-        try:  # Try to attach scaling time to scaler instance using setattr to avoid static attribute access warnings
-            setattr(scaler, "_scaling_time", round(float(scaling_time), 6))  # Set dynamic attribute safely
-        except Exception:  # On any error, silently ignore to preserve original behavior
-            pass  # No-op on failure
-
-        y_train_np = np.array(y_train)  # Convert y_train and y_test to numpy arrays for fast indexing
-        y_test_np = np.array(y_test)  # Convert y_train and y_test to numpy arrays for fast indexing
-
+        # A mask constant across the entire training set is constant in every fold.
+        # Fold-specific eligibility and scaling are fitted later, never on validation rows.
+        start = time.perf_counter()
+        mask = selection_training.varying(X_train.to_numpy(), CONFIG["dataset"].get("remove_zero_variance", True))
+        labels, classes = pd.factorize(y_train, sort=True)
+        test_labels = pd.Index(classes).get_indexer(y_test)
+        if (test_labels < 0).any():
+            raise ValueError("GA held-out labels contain a class absent from training")
         result = (
-            X_train_scaled,
-            X_test_scaled,
-            y_train_np,
-            y_test_np,
-            X.columns,
-            round(float(scaling_time), 6),
-        )  # Prepare result tuple (include scaling time)
+            X_train.to_numpy()[:, mask],
+            X_test.to_numpy()[:, mask],
+            labels,
+            test_labels,
+            X_train.columns[mask],
+            round(time.perf_counter() - start, 6),
+        )
         if file_digest(csv_path) != source_digest:
             raise RuntimeError("Source CSV changed during preprocessing")
-        cache_preprocessed_data(result, cache_file, csv_path)  # Cache the preprocessed data with size comparison
-        return result  # Return the splits and feature names
+        directory.mkdir(parents=True, exist_ok=True)
+        cache_preprocessed_data(result, str(cache), csv_path, evidence=split_evidence)
+        return result
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2112,7 +2047,7 @@ def print_ga_parameters(min_pop, max_pop, n_generations, feature_count, runs):
         raise  # Re-raise to preserve original failure semantics
 
 
-def prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, runs):
+def prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, runs, *, sweep=None):
     """
     Load and preprocess dataset for GA sweep.
 
@@ -2135,16 +2070,13 @@ def prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, 
         if df is None:  # If loading failed
             return None  # Exit early
 
-        cleaned_df = preprocess_dataframe(
-            df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"]
-        )  # Preprocess dataset
-
+        cleaned_df = selection_training.clean_frame(df, CONFIG, preprocess_dataframe)
         if cleaned_df is None or cleaned_df.empty:  # If preprocessing failed or dataset is empty
             print(f"{BackgroundColors.RED}Dataset empty after preprocessing. Exiting.{Style.RESET_ALL}")
             return None  # Exit early
 
         split_res = split_dataset(
-            cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest
+            cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest, sweep=sweep
         )  # Split dataset (may include scaling time)
         if split_res is None or split_res[0] is None:  # If splitting failed
             return None  # Exit early
@@ -2235,12 +2167,15 @@ def ga_identity_for_sources(sources):
 @lru_cache(maxsize=1)
 def ga_software_identity():
     return ga_identity_for_sources(
-        semantic_sources(
-            (
-                Path(__file__).read_text(encoding="utf-8"),
-                Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
-                Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8"),
-            )
+        (
+            file_digest(selection_training.__file__),
+            *semantic_sources(
+                (
+                    Path(__file__).read_text(encoding="utf-8"),
+                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
+                    Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8"),
+                )
+            ),
         )
     )
 
@@ -2249,7 +2184,15 @@ def ga_v2_software_identity(backup):
     return ga_identity_for_sources(verified_v2_sources(backup))
 
 
+def reject_legacy_migration():
+    """Old fitness and prepared arrays use a different preprocessing protocol."""
+    options = CONFIG["genetic_algorithm"]["multiprocessing"]
+    if options.get("migrate_v2_from") or options.get("migrate_hybrid_from"):
+        raise ValueError("Training-v1 cannot import legacy GA preprocessing, fitness or checkpoints")
+
+
 def ga_recovery_source():
+    reject_legacy_migration()
     options = CONFIG["genetic_algorithm"]["multiprocessing"]
     v2, hybrid = options.get("migrate_v2_from"), options.get("migrate_hybrid_from")
     if v2 and hybrid:
@@ -2322,8 +2265,9 @@ def ga_sweep_identity(data, csv_path, software=None):
     X_train, X_test, y_train, y_test, features = data
     ga = CONFIG["genetic_algorithm"]
     # Exclude scheduling/logging options: same fixed estimator seed and CV calculation.
+    population = None if GA_SELECTION is None else {k: v for k, v in GA_SELECTION.items() if k != "selector_settings"}
     fitness_id = identity(
-        software or ga_software_identity(),
+        software or identity(ga_software_identity(), population, CONFIG["dataset"].get("remove_zero_variance", True)),
         file_digest(csv_path),
         list(features),
         array_digest(X_train),
@@ -2675,9 +2619,16 @@ def run_cv_fold_loop(X_train_sel, y_train_np, splits, estimator_cls, n_cv_folds)
             model = instantiate_estimator(estimator_cls)  # Instantiate the model
             y_train_fold = y_train_np[train_idx]  # Get training fold labels
             y_val_fold = y_train_np[val_idx]  # Get validation fold labels
-            model.fit(X_train_sel[train_idx], y_train_fold)  # Fit the model on the training fold
+            from utils.selection_training import scaled, varying
+
+            fit_rows = X_train_sel[train_idx]
+            if not np.any(np.min(fit_rows, axis=0) != np.max(fit_rows, axis=0)):
+                return metrics, fold_count, True
+            mask = varying(fit_rows, CONFIG.get("dataset", {}).get("remove_zero_variance", True))
+            fit_X, validation_X = scaled(fit_rows, X_train_sel[val_idx], mask)
+            model.fit(fit_X, y_train_fold)  # Fit the model on the training fold
             y_pred = safe_cv_predict(
-                model, X_train_sel[val_idx], y_train_np
+                model, validation_X, y_train_fold
             )  # Predict on the validation fold using class-aligned safe prediction
             acc, prec, rec, f1, fpr, fnr = compute_fold_metrics(
                 y_val_fold, y_pred
@@ -2723,6 +2674,12 @@ def evaluate_feature_mask_holdout(X_train_sel, y_train, estimator_cls, mask_tupl
             X_train_sel, y_train, test_size=0.2, random_state=42, stratify=y_train
         )  # Split training data into train/validation folds avoiding test-set leakage
         model = instantiate_estimator(estimator_cls)  # Instantiate the model for holdout evaluation
+        from utils.selection_training import scaled, varying
+
+        if not np.any(np.min(X_train_fold, axis=0) != np.max(X_train_fold, axis=0)):
+            return (0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, num_features_selected)
+        mask = varying(X_train_fold, CONFIG.get("dataset", {}).get("remove_zero_variance", True))
+        X_train_fold, X_val_fold = scaled(X_train_fold, X_val_fold, mask)
         model.fit(X_train_fold, y_train_fold)  # Fit on train fold
         if hasattr(model, "n_jobs"):
             model.n_jobs = 1  # Keep probability accumulation in original serial order.
@@ -2811,26 +2768,19 @@ def evaluate_feature_mask(
             CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)
         )  # Use configurable constant
 
-        try:  # Try to create StratifiedKFold splits
-            skf = StratifiedKFold(n_splits=n_cv_folds, shuffle=True, random_state=42)  # n_cv_folds-fold Stratified CV
-            global GA_CV_SPLITS
-            if GA_FITNESS_ID is not None or GA_WORKER_DATA is not None:
-                if GA_CV_SPLITS is None:
-                    splits = list(skf.split(X_train_sel, y_train))
-                    if sum(train.nbytes + val.nbytes for train, val in splits) <= 512 * 1024**2:
-                        GA_CV_SPLITS = splits
-                else:
-                    splits = GA_CV_SPLITS
-            else:
-                splits = list(skf.split(X_train_sel, y_train))
-        except Exception as e:  # If StratifiedKFold fails (e.g., too few samples per class)
-            print(
-                f"{BackgroundColors.YELLOW}Warning: StratifiedKFold failed ({type(e).__name__}: {str(e)}), using simple"
-                f" holdout validation on training data only.{Style.RESET_ALL}"
-            )  # Output warning message
-            return evaluate_feature_mask_holdout(
-                X_train_sel, y_train, estimator_cls, mask_tuple, num_features_selected
-            )  # Delegate to holdout fallback evaluation
+        global GA_CV_SPLITS
+        reusable = GA_FITNESS_ID is not None or GA_WORKER_DATA is not None
+        if reusable and GA_CV_SPLITS is not None:
+            splits = GA_CV_SPLITS
+        else:
+            if _ga_validation_method(y_train, n_cv_folds) == "train_test_split":
+                return evaluate_feature_mask_holdout(
+                    X_train_sel, y_train, estimator_cls, mask_tuple, num_features_selected
+                )
+            skf = StratifiedKFold(n_splits=n_cv_folds, shuffle=True, random_state=42)
+            splits = list(skf.split(X_train_sel, y_train))
+            if reusable and sum(train.nbytes + val.nbytes for train, val in splits) <= 512 * 1024**2:
+                GA_CV_SPLITS = splits
 
         y_train_np = np.array(y_train)  # Convert y_train to numpy array for fast indexing
 
@@ -2961,7 +2911,9 @@ def evaluate_feature_mask_with_test(feature_mask, X_train, y_train, X_test, y_te
 
         mask = np.array(feature_mask, dtype=bool)  # Create boolean mask from feature mask
         X_train_sel = X_train[:, mask]  # Select training features
-        X_test_sel = X_test[:, mask]  # Select test features
+        scaler = StandardScaler()
+        X_train_sel = scaler.fit_transform(X_train_sel)
+        X_test_sel = scaler.transform(X_test[:, mask])
 
         model = instantiate_estimator(estimator_cls)  # Instantiate model
         fit_final_rf(model, X_train_sel, y_train)  # Train on full training set
@@ -3207,7 +3159,7 @@ def update_generation_histories(
         raise  # Re-raise to preserve original failure semantics
 
 
-def resolve_ga_output_dir(csv_path):
+def resolve_ga_output_dir(csv_path, *, training=True):
     """
     Resolve the canonical GA output directory from configuration.
 
@@ -3220,18 +3172,16 @@ def resolve_ga_output_dir(csv_path):
     """
 
     try:
-        ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})  # Read GA export configuration section
+        ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
         ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
             "Feature_Analysis", "Genetic_Algorithm"
         )  # Use configured dir or default subdirectory
-        if os.path.isabs(ga_results_dir_raw):  # If results dir is an absolute path
-            return os.path.abspath(os.path.expanduser(ga_results_dir_raw))  # Normalize and return the absolute path
-        base_dir = (
-            os.path.dirname(csv_path) if csv_path else "."
-        )  # Use dataset directory as base for relative path resolution
-        return os.path.abspath(
-            os.path.expanduser(os.path.join(base_dir, ga_results_dir_raw))
-        )  # Resolve relative path against dataset directory
+        directory = Path(ga_results_dir_raw).expanduser()
+        if not directory.is_absolute():
+            directory = Path(csv_path).parent / directory
+        if training:
+            directory = selection_evidence.training_directory(directory, csv_path)
+        return str(directory.absolute())
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -4512,14 +4462,7 @@ def plot_ga_convergence(
     """
 
     try:
-        ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
-        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")
-        if os.path.isabs(ga_results_dir_raw):
-            output_dir = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
-        else:
-            output_dir = os.path.abspath(
-                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
-            )
+        output_dir = resolve_ga_output_dir(csv_path)
         os.makedirs(output_dir, exist_ok=True)  # Ensure base output directory exists
         convergence_dir = os.path.join(
             output_dir, "Convergence"
@@ -5269,7 +5212,7 @@ def finalize_and_cache_iteration_result(
 
     :param best_ind: Best DEAP individual from the completed GA loop.
     :param feature_names: List of feature names corresponding to individual gene indices.
-    :param metrics: Tuple of evaluation metrics produced by evaluate_feature_mask_with_test.
+    :param metrics: Tuple of training-internal validation metrics.
     :param iteration_start_time: perf_counter timestamp recorded at the start of the iteration.
     :param history_data: Consolidated generation history dictionary produced by build_ga_history_data_dict.
     :param gens_ran: Number of generations actually executed before stopping.
@@ -5396,9 +5339,14 @@ def run_single_ga_iteration(
         if best_ind is None:  # If GA failed
             return None  # Exit early
 
-        metrics = evaluate_feature_mask_with_test(
-            best_ind, X_train, y_train, X_test, y_test
-        )  # Evaluate best feature mask with full test metrics
+        # Evaluate only training-internal fitness until the sweep winner is frozen.
+        key = tuple(best_ind)
+        cv = GA_STORE.get(key) if GA_STORE is not None else None
+        if cv is None:
+            cv = evaluate_feature_mask(best_ind, X_train, y_train)
+            if GA_STORE is not None:
+                GA_STORE.put(key, cv)
+        metrics = tuple(cv[:6])
 
         finalize_iteration_progress(
             progress_state,
@@ -5552,7 +5500,7 @@ def aggregate_run_metrics(run_result):
             history_data = run_result.get("history_data", {})  # Get history data dict
             gens_ran = run_result.get("gens_ran", 0)  # Get generations executed
 
-            best_f1_final = metrics[3] if len(metrics) > 3 else 0.0  # Final F1 score from test evaluation
+            best_f1_final = metrics[3] if len(metrics) > 3 else 0.0  # Internal validation F1
             n_features = len(run_result.get("best_features", []))  # Number of selected features in best individual
             best_features_list = list(
                 run_result.get("best_features", [])
@@ -5804,16 +5752,7 @@ def generate_run_comparison_table(results_dict, csv_path, dataset_name, min_pop,
         )  # Log generation start
 
         try:  # Attempt to generate comparison table
-            ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
-            ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
-                "Feature_Analysis", "Genetic_Algorithm"
-            )
-            if os.path.isabs(ga_results_dir_raw):
-                output_dir = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
-            else:
-                output_dir = os.path.abspath(
-                    os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
-                )
+            output_dir = resolve_ga_output_dir(csv_path)
             comparison_dir = os.path.join(output_dir, "ga_run_comparisons")  # Subdirectory for comparison tables
             os.makedirs(comparison_dir, exist_ok=True)  # Ensure directory exists
 
@@ -7575,7 +7514,11 @@ def write_consolidated_csv(rows, output_dir):
                     )
                 if not results_filename.lower().endswith('.csv'):
                     raise ValueError("genetic_algorithm.export.results_filename must end with .csv")
-                csv_out = os.path.join(output_dir, results_filename)  # Build path for consolidated CSV
+                if Path(results_filename).name != results_filename:
+                    raise ValueError("GA results_filename must stay inside the configured output directory")
+                csv_out = os.path.join(output_dir, results_filename)
+                if GA_SELECTION is not None:
+                    selection_training.check_report(csv_out, GA_SELECTION)  # Build path for consolidated CSV
 
                 results_cols, hardware_column = run_metadata.result_hardware_header(
                     results_cols or list(df_new.columns),
@@ -7604,9 +7547,16 @@ def write_consolidated_csv(rows, output_dir):
                     ):  # Verify if column holds a classification metric that must preserve full precision
                         continue  # Preserve full-precision classification metric column without truncation
 
-                generate_csv_and_image(
-                    cast(pd.DataFrame, df_out), csv_out, is_visualizable=True
-                )  # Persist consolidated CSV and generate PNG image
+                with (
+                    selection_evidence.publication(Path(csv_out), GA_SELECTION)
+                    if GA_SELECTION is not None
+                    else nullcontext()
+                ):
+                    generate_csv_and_image(
+                        cast(pd.DataFrame, df_out), csv_out, is_visualizable=True
+                    )  # Persist consolidated CSV and generate PNG image
+                    if GA_SELECTION is not None:
+                        selection_evidence.publish(Path(csv_out), GA_SELECTION)
                 print(
                     f"\n{BackgroundColors.GREEN}Genetic Algorithm consolidated results saved to"
                     f" {BackgroundColors.CYAN}{csv_out}{Style.RESET_ALL}"
@@ -7615,6 +7565,7 @@ def write_consolidated_csv(rows, output_dir):
                 print(
                     f"{BackgroundColors.RED}Failed to write consolidated GA CSV: {str(e)}{Style.RESET_ALL}"
                 )  # Print failure message with exception
+                raise
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -7637,7 +7588,8 @@ def determine_best_features_and_ranking(best_ind, feature_names, csv_path):
         best_feats = [
             f for f, bit in zip(feature_names if feature_names is not None else [], best_ind) if bit == 1
         ]  # Build list of features selected by the binary mask
-        ranking = extract_rfe_ranking(csv_path)  # Try to extract an existing RFE ranking for additional metadata
+        # The GA has no validated external RFE ranking for this split.
+        ranking: dict[str, float] = {}
         print(
             f"\n{BackgroundColors.GREEN}Best features subset found:"
             f" {BackgroundColors.CYAN}{best_feats}{Style.RESET_ALL}"
@@ -7674,8 +7626,7 @@ def determine_rf_metrics(metrics_in):
 
 def maybe_evaluate_on_test(rf_m, best_ind_local, X, y, X_test, y_test):
     """
-    If RF metrics are not provided, optionally evaluate the best individual on
-    the provided test set to produce test metrics.
+    Recover internal validation metrics only. The saved winner supplies test metrics later.
 
     :param rf_m: Existing RF metrics (may be None).
     :param best_ind_local: GA individual (binary mask) to evaluate.
@@ -7690,9 +7641,7 @@ def maybe_evaluate_on_test(rf_m, best_ind_local, X, y, X_test, y_test):
         if (
             rf_m is None and X_test is not None and y_test is not None
         ):  # Only perform evaluation if metrics are missing and a test set is available
-            return evaluate_feature_mask(
-                best_ind_local, X, y, X_test
-            )  # Evaluate feature mask on test set to generate metrics
+            return tuple(evaluate_feature_mask(best_ind_local, X, y)[:6]) + (None,) * 6
         return rf_m  # Return existing metrics if already available
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -7874,12 +7823,10 @@ def train_and_save_final_model(
         sel_indices_local = [
             i for i, f in enumerate(feature_names) if f in best_feats_local
         ]  # Get indices of selected features
-        X_final_local = (
-            X_scaled_local[:, sel_indices_local] if sel_indices_local else X_scaled_local
-        )  # Select only chosen feature columns from scaled data
-        X_test_selected_local = (
-            X_test[:, sel_indices_local] if sel_indices_local and X_test is not None else X_test
-        )  # Select same feature columns from test data
+        if not sel_indices_local or [feature_names[i] for i in sel_indices_local] != list(best_feats_local):
+            raise ValueError("GA requires a nonempty subset in predictor order")
+        X_final_local = X_scaled_local[:, sel_indices_local]
+        X_test_selected_local = scaler_local.transform(X_test)[:, sel_indices_local] if X_test is not None else None
         model_local = RandomForestClassifier(
             n_estimators=100, random_state=42, n_jobs=resolve_n_jobs(log=False)
         )  # Instantiate Random Forest classifier with 100 trees (silent resolver)
@@ -7887,14 +7834,22 @@ def train_and_save_final_model(
         fit_final_rf(model_local, X_final_local, y)  # Train model on selected features
         training_time_local = time.perf_counter() - start_train_local  # Calculate training duration
 
-        dump(model_local, model_path_local)  # Serialize and save trained model to disk
-        dump(scaler_local, scaler_path_local)  # Serialize and save fitted scaler to disk
-        with open(features_path_local, "w", encoding="utf-8") as fh:  # Open features file for writing
-            json.dump(best_feats_local, fh)  # Write selected features list as JSON
-        model_params_local = model_local.get_params()  # Extract model hyperparameters
-        with open(params_path_local, "w", encoding="utf-8") as ph:  # Open params file for writing
-            json.dump(model_params_local, ph, default=str)  # Write model parameters as JSON with string fallback
+        with ExitStack() as publications:
+            if GA_SELECTION is not None:
+                for artifact in (model_path_local, scaler_path_local, features_path_local, params_path_local):
+                    publications.enter_context(selection_evidence.publication(Path(artifact), GA_SELECTION))
+            dump(model_local, model_path_local)  # Serialize and save trained model to disk
+            dump(scaler_local, scaler_path_local)  # Serialize and save fitted scaler to disk
+            with open(features_path_local, "w", encoding="utf-8") as fh:  # Open features file for writing
+                json.dump(best_feats_local, fh)  # Write selected features list as JSON
+            model_params_local = model_local.get_params()  # Extract model hyperparameters
+            with open(params_path_local, "w", encoding="utf-8") as ph:  # Open params file for writing
+                json.dump(model_params_local, ph, default=str)  # Write model parameters as JSON with string fallback
 
+            if GA_SELECTION is not None:
+                # The discoverable model is valid only after every companion has a receipt.
+                for artifact in (scaler_path_local, features_path_local, params_path_local, model_path_local):
+                    selection_evidence.publish(Path(artifact), GA_SELECTION)
         print(
             f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path_local}{Style.RESET_ALL}"
         )  # Notify user of saved model path
@@ -8055,11 +8010,7 @@ def build_and_write_run_results(
     """
 
     try:
-        cv_method_local = (
-            "StratifiedKFold(n_splits=10)"
-            if n_generations is not None or best_pop_size is not None
-            else "train_test_split"
-        )  # Determine CV method used based on GA execution
+        cv_method_local = GA_SELECTION["validation_method"] if GA_SELECTION is not None else None
 
         run_row = {  # Build consolidated run row dictionary
             "timestamp": ts,  # Timestamp of model training
@@ -8239,7 +8190,7 @@ def build_save_results_metadata(
 
 def resolve_ga_best_metrics(best_ind, feature_names, csv_path, metrics, X, y, X_test, y_test):
     """
-    Extract selected features, normalize metrics, and optionally re-evaluate the best individual on a test set.
+    Extract selected features and normalize training-internal validation metrics.
 
     :param best_ind: Best DEAP individual (binary mask) from the completed GA run.
     :param feature_names: List of feature names corresponding to individual gene indices.
@@ -8258,7 +8209,7 @@ def resolve_ga_best_metrics(best_ind, feature_names, csv_path, metrics, X, y, X_
     rf_metrics = determine_rf_metrics(metrics)  # Normalize the provided metrics to the expected 12-element slice
     rf_metrics = maybe_evaluate_on_test(
         rf_metrics, best_ind, X, y, X_test, y_test
-    )  # Re-evaluate best individual on the test set when precomputed metrics are absent
+    )  # Recompute missing internal validation scores only
     return best_features, rfe_ranking, rf_metrics  # Return extracted features, ranking, and final metrics as a tuple
 
 
@@ -8417,6 +8368,13 @@ def save_results(
             csv_path,
         )  # Train final model on selected features, evaluate on test set, and prepare output directory
 
+        if eval_metrics is None or any(v is None for v in eval_metrics[:6]):
+            raise ValueError("GA winner could not be evaluated on the frozen test partition")
+        if GA_SELECTION is not None and file_digest(csv_path) != GA_SELECTION["sources"][0]:
+            raise RuntimeError("GA input changed during selection")
+        rf_metrics = tuple(rf_metrics[:6]) + tuple(eval_metrics[:6])
+        if CONFIG.get("execution", {}).get("verbose", False):
+            print_metrics(rf_metrics, num_features=len(best_features))
         build_and_write_run_results(
             ts,
             model_local,
@@ -8506,19 +8464,7 @@ def analyze_top_features(df, y, top_features, csv_path="."):
 
         base_dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Base name of the dataset
 
-        ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})  # Read GA export configuration
-        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
-            "Feature_Analysis", "Genetic_Algorithm", "Classes_Distribution", base_dataset_name
-        )  # Resolve output dir from config or use default
-
-        if os.path.isabs(ga_results_dir_raw):  # If results dir is absolute, use it directly
-            output_dir = os.path.abspath(
-                os.path.expanduser(ga_results_dir_raw)
-            )  # Normalize absolute output directory path
-        else:  # If results dir is relative, resolve it relative to csv_path
-            output_dir = os.path.abspath(
-                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
-            )  # Resolve to absolute path relative to dataset
+        output_dir = resolve_ga_output_dir(csv_path)
         os.makedirs(output_dir, exist_ok=True)  # Create the directory if it doesn't exist
 
         summary = df_analysis.groupby("Target")[top_features].agg(
@@ -8640,8 +8586,8 @@ def finalize_sweep_best_result(
         best_run = max(runs_list, key=lambda r: r["metrics"][3])  # Select the run with the best F1-Score
         best_ind = best_run["best_ind"]  # Get the best individual from the best run
         best_metrics = best_run["metrics"]
-        if CONFIG.get("execution", {}).get("verbose", False):
-            print_metrics(best_metrics, num_features=sum(best_ind))
+        # Test values are unavailable until this one selected model is fitted.
+        best_metrics = tuple(best_metrics[:6]) + (None,) * 6
 
         union_feats = compute_union_features_across_runs(
             runs_list
@@ -8745,7 +8691,11 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     np.save(x_path, data[0], allow_pickle=False)
     np.save(y_path, data[2], allow_pickle=False)
     shared_splits = None
-    if candidate:
+    if (
+        candidate
+        and _ga_validation_method(data[2], CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"])
+        != "train_test_split"
+    ):
         # Private directory per executor, including repeated benchmark invocations.
         split_folder = Path(tempfile.mkdtemp(prefix="cv-", dir=scratch)) / "indices"
         try:
@@ -9012,7 +8962,8 @@ def acquire_sweep_lock(csv_path, sweep_lock=None):
     from filelock import FileLock, Timeout, UnixFileLock
 
     try:
-        output_dir = Path(resolve_ga_output_dir(csv_path)).resolve()
+        # Keep admission on the historical lock paths to exclude existing sweep owners.
+        output_dir = Path(resolve_ga_output_dir(csv_path, training=False)).resolve()
         canonical = (output_dir / "ga_progress" / "ga-sweep.lock").resolve()
         configured = (
             output_dir / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"] / "ga-sweep.lock"
@@ -9076,7 +9027,13 @@ def run_population_sweep(
     :return: Dictionary mapping population sizes to their results including runs and divergence.
     """
 
-    state_dir = Path(resolve_ga_output_dir(csv_path)) / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
+    global GA_SELECTION
+    GA_SELECTION = None
+    reject_legacy_migration()
+    state_name = Path(CONFIG["genetic_algorithm"]["progress"]["state_dir_name"])
+    if state_name.is_absolute() or ".." in state_name.parts:
+        raise ValueError("GA progress directory must stay within the training output directory")
+    state_dir = Path(resolve_ga_output_dir(csv_path)) / state_name
     sweep_lock = acquire_sweep_lock(csv_path, sweep_lock)
 
     try:
@@ -9085,7 +9042,15 @@ def run_population_sweep(
         )  # Resolve run count, log start, clear cache, send Telegram start notification
 
         source_digest = file_digest(csv_path)
-        data = prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, runs)  # Prepare dataset
+        data = prepare_sweep_data(
+            csv_path,
+            dataset_name,
+            min_pop,
+            max_pop,
+            n_generations,
+            runs,
+            sweep=(n_generations, min_pop, max_pop, cxpb, mutpb, runs),
+        )
         if data is None:  # If preparation failed
             return {}  # Exit early
 
@@ -9109,6 +9074,7 @@ def run_population_sweep(
         # Use an exclusive sweep lock: prevent concurrent coordinators overwriting the same checkpoints.
         try:
             with sweep_lock:
+                state_dir.mkdir(parents=True, exist_ok=True)
                 migration, old_software, migration_kind = ga_recovery_source()
                 if migration_kind == "raw-v3":
                     old_fitness, old_run_base = ga_sweep_identity(data, csv_path, old_software)
@@ -9249,6 +9215,7 @@ def run_population_sweep(
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
     finally:
+        GA_SELECTION = None
         sweep_lock.release()
 
 
