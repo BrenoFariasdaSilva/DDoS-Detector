@@ -211,3 +211,17 @@ the difference between an incomplete attempt and a verified replay.
 | Runner with optional capture | [Light](provenance-runner-desktop.png) | [Dark](provenance-runner-mobile.png) |
 | Evidence recorded by workers | [Light](provenance-after-desktop.png) | [Dark](provenance-after-mobile.png) |
 | Independent verifier | [Light](verify-desktop.png) | [Dark](verify-mobile.png) |
+
+## Trace feature selection
+
+Open **Feature artifacts** to inspect how Stacking checks a training receipt
+against the input and its split. Follow **Model training** to see which
+transformations are refitted within each fold. A fixed ranking imported from
+the outer training population can still depend on inner validation rows.
+Strict mode rejects that use for a new ensemble.
+
+| Inspector | Desktop | Mobile |
+| --- | --- | --- |
+| Earlier import rules | [Light](selection-before-desktop.png) | [Dark](selection-before-mobile.png) |
+| Selection receipts and legacy imports | [Light](selection-after-desktop.png) | [Dark](selection-after-mobile.png) |
+| Ensemble folds | [Light](selection-folds-desktop.png) | [Dark](selection-folds-mobile.png) |

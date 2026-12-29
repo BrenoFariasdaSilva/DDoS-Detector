@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "5b2afc7fdfc913428715fb54a18c7b75c716ab45"
+      "revision": "63161c1a231726688c99ae9389cccd05383987cb"
     }
   },
   "layout": {
@@ -23,8 +23,8 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11923,
-          "end_line": 11929
+          "line": 11934,
+          "end_line": 11940
         },
         {
           "path": "utils/stacking/cli_config.py",
@@ -60,8 +60,8 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11763,
-          "end_line": 11773
+          "line": 11774,
+          "end_line": 11784
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -75,19 +75,22 @@
       "type": "backend",
       "label": "Feature analysis CLIs",
       "sublabel": "GA · PCA · RFE · Extra Trees",
-      "detail": "Independent feature analysis entry points produce artifacts that stacking may load when configured and present.",
+      "detail": "Independent selectors freeze the original holdout before fitting. Fold transforms use training observations. PCA evaluates the CV winner on the outer holdout once. GA and RFE bind validation settings to the selected population.",
       "sources": [
         {
           "path": "genetic_algorithm.py",
-          "line": 9667
+          "line": 1930,
+          "end_line": 1958
         },
         {
           "path": "pca.py",
-          "line": 2823
+          "line": 2899,
+          "end_line": 2909
         },
         {
           "path": "rfe.py",
-          "line": 3061
+          "line": 2907,
+          "end_line": 2942
         }
       ]
     },
@@ -95,25 +98,25 @@
       "id": "featurefiles",
       "type": "database",
       "label": "Feature artifacts",
-      "sublabel": "Exact or verified transfer",
+      "sublabel": "Training receipts · legacy imports",
       "sources": [
         {
-          "path": "utils/stacking/extra_trees_resolution.py",
-          "line": 117,
-          "end_line": 168
+          "path": "utils/selection_evidence.py",
+          "line": 79,
+          "end_line": 113
         },
         {
-          "path": "utils/extra_trees_artifact.py",
-          "line": 119,
-          "end_line": 153
+          "path": "utils/selection_publication.py",
+          "line": 60,
+          "end_line": 105
         },
         {
-          "path": "utils/hpo_features.py",
-          "line": 314,
-          "end_line": 327
+          "path": "utils/stacking/selection_validation.py",
+          "line": 18,
+          "end_line": 46
         }
       ],
-      "detail": "Stacking prefers the combined directory or requested CSV. A verified individual ranking can transfer within a partition when the exact export is absent. Invalid exact rankings, duplicate headers and conflicting ownership stop loading. HPO keeps strict validation. Saved ranks determine order and width."
+      "detail": "Corrected exports use Training-v1. Check output bytes, source order, target, predictors and split membership. Compatibility mode identifies unknown historical populations. Strict policy requires evidence. Interrupted writes recover under a separate lock."
     },
     {
       "id": "wgan",
@@ -146,8 +149,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 2860,
-          "end_line": 2870
+          "line": 2861,
+          "end_line": 2871
         }
       ]
     },
@@ -160,18 +163,18 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11910,
-          "end_line": 11949
+          "line": 11921,
+          "end_line": 11960
         },
         {
           "path": "stacking.py",
-          "line": 11459,
-          "end_line": 11502
+          "line": 11470,
+          "end_line": 11513
         },
         {
           "path": "stacking.py",
-          "line": 11699,
-          "end_line": 11703
+          "line": 11710,
+          "end_line": 11714
         }
       ]
     },
@@ -204,7 +207,7 @@
       "type": "backend",
       "label": "Preprocess and split",
       "sublabel": "Resolve target · split · scale",
-      "detail": "Resolve CLI then YAML before selecting numeric predictors. Conflicts require a named target. Without reliable evidence the last column is used. Split original rows before fitting the scaler. On wide, contiguous mapped splits, each fit uses up to eight columns and every training row in order. The complete scaler transforms both partitions before training augmentation.",
+      "detail": "An explicit target overrides detection and the last-column fallback. Align combined files before learning the constant mask on training rows. Fit the scaler on original training observations and transform both partitions before augmentation.",
       "sources": [
         {
           "path": "utils/stacking/target_resolution.py",
@@ -212,14 +215,14 @@
           "end_line": 95
         },
         {
-          "path": "utils/stacking/preprocessing_pipeline.py",
-          "line": 239,
-          "end_line": 255
+          "path": "utils/stacking/selection_validation.py",
+          "line": 54,
+          "end_line": 83
         },
         {
-          "path": "utils/stacking/split_storage.py",
-          "line": 122,
-          "end_line": 155
+          "path": "utils/stacking/preprocessing_pipeline.py",
+          "line": 198,
+          "end_line": 256
         }
       ]
     },
@@ -231,18 +234,18 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 771,
-          "end_line": 791
+          "line": 781,
+          "end_line": 801
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1211,
-          "end_line": 1213
+          "line": 1222,
+          "end_line": 1224
         },
         {
           "path": "utils/stacking/feature_sets.py",
-          "line": 61,
-          "end_line": 67
+          "line": 65,
+          "end_line": 71
         }
       ]
     },
@@ -255,8 +258,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1219,
-          "end_line": 1232
+          "line": 1230,
+          "end_line": 1243
         },
         {
           "path": "utils/stacking/dataset_training_data.py",
@@ -269,19 +272,25 @@
       "id": "train",
       "type": "backend",
       "label": "Model training",
-      "sublabel": "Classifiers and stacking",
+      "sublabel": "Individual fits · ensemble folds",
       "sources": [
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 829,
-          "end_line": 846
+          "path": "utils/stacking/classifier_execution.py",
+          "line": 381,
+          "end_line": 391
         },
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 677,
-          "end_line": 716
+          "path": "utils/stacking/fold_preprocessing.py",
+          "line": 89,
+          "end_line": 109
+        },
+        {
+          "path": "utils/stacking/selection_validation.py",
+          "line": 149,
+          "end_line": 156
         }
-      ]
+      ],
+      "detail": "Independent classifiers fit on training rows. Stacking refits scaling and any PCA basis inside each fold. Imported choices stay fixed. Strict mode prevents a new ensemble fit when that choice lacks independent inner-fold evidence."
     },
     {
       "id": "eval",
@@ -291,13 +300,13 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1238,
-          "end_line": 1258
+          "line": 1249,
+          "end_line": 1269
         },
         {
           "path": "stacking.py",
-          "line": 8126,
-          "end_line": 8152
+          "line": 8127,
+          "end_line": 8153
         }
       ]
     },
@@ -320,8 +329,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 11805,
-          "end_line": 11807
+          "line": 11816,
+          "end_line": 11818
         }
       ]
     },
@@ -381,8 +390,8 @@
       "sources": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1257,
-          "end_line": 1258
+          "line": 1268,
+          "end_line": 1269
         },
         {
           "path": "utils/stacking/reporting_pipeline.py",
@@ -422,18 +431,23 @@
       "id": "baseline",
       "type": "backend",
       "label": "Baseline main.py",
-      "sublabel": "Independent classifier CLI",
-      "detail": "Separate experimental entry point: reads configured datasets and optional feature files, trains/evaluates models and produces its own summary.",
+      "sublabel": "Separate split · optional lists",
+      "detail": "The baseline keeps its own 75/25 split or a separate test file. A configured target isolates the report path. Programmatic CV fits encoding and scaling inside each fold. Importing helpers leaves the experiment log untouched.",
       "sources": [
         {
           "path": "main.py",
-          "line": 2377,
-          "end_line": 2389
+          "line": 2338,
+          "end_line": 2359
         },
         {
           "path": "main.py",
-          "line": 2421,
-          "end_line": 2459
+          "line": 840,
+          "end_line": 879
+        },
+        {
+          "path": "main.py",
+          "line": 1496,
+          "end_line": 1518
         }
       ]
     },
@@ -729,23 +743,23 @@
       "id": "automl",
       "type": "backend",
       "label": "AutoML search",
-      "sublabel": "Own split · numeric inputs",
-      "detail": "The optional search excludes the resolved target and sequence metadata. It fits ordered numeric predictors and exports the same names. AutoML-only mode bypasses the classifier grid.",
+      "sublabel": "Cloned candidates · fold scaling",
+      "detail": "AutoML excludes the target and sequence metadata, snapshots original training values and fits fresh estimators inside validation folds. AutoML-only mode bypasses the grid.",
       "sources": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1590,
-          "end_line": 1640
+          "line": 189,
+          "end_line": 215
         },
         {
-          "path": "utils/stacking/run_dispatch.py",
-          "line": 883,
-          "end_line": 897
+          "path": "utils/stacking/fold_preprocessing.py",
+          "line": 17,
+          "end_line": 45
         },
         {
-          "path": "utils/stacking/run_dispatch.py",
-          "line": 920,
-          "end_line": 930
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1192,
+          "end_line": 1204
         }
       ]
     },
@@ -806,8 +820,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11923,
-          "end_line": 11929
+          "line": 11934,
+          "end_line": 11940
         },
         {
           "path": "utils/stacking/target_resolution.py",
@@ -908,8 +922,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11763,
-          "end_line": 11773
+          "line": 11774,
+          "end_line": 11784
         }
       ]
     },
@@ -921,8 +935,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11798,
-          "end_line": 11803
+          "line": 11809,
+          "end_line": 11814
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -932,7 +946,7 @@
         {
           "path": "utils/stacking/preprocessing_pipeline.py",
           "line": 64,
-          "end_line": 81
+          "end_line": 85
         }
       ]
     },
@@ -944,8 +958,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1195,
-          "end_line": 1213
+          "line": 1205,
+          "end_line": 1224
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
@@ -968,21 +982,21 @@
       "citations": [
         {
           "path": "extratrees.py",
-          "line": 791,
-          "end_line": 810
+          "line": 1667,
+          "end_line": 1694
         },
         {
-          "path": "extratrees.py",
-          "line": 1206,
-          "end_line": 1215
+          "path": "pca.py",
+          "line": 2648,
+          "end_line": 2661
         },
         {
-          "path": "extratrees.py",
-          "line": 1621,
-          "end_line": 1623
+          "path": "utils/selection_publication.py",
+          "line": 73,
+          "end_line": 105
         }
       ],
-      "detail": "Extra Trees ranks eligible numeric predictors on training data and caps the selection at the available width. An empty predictor set stops generation."
+      "detail": "The Extra Trees producer checks ordered inputs and caps the ranking at eligible width. PCA ranks training scores. A corrected report and its receipt share a recovery journal."
     },
     {
       "from": "featurefiles",
@@ -991,22 +1005,22 @@
       "variant": "dashed",
       "citations": [
         {
-          "path": "utils/stacking/combined_orchestration.py",
-          "line": 294,
-          "end_line": 320
-        },
-        {
-          "path": "utils/stacking/separate_orchestration.py",
-          "line": 238,
-          "end_line": 263
+          "path": "utils/stacking/feature_artifact_loading.py",
+          "line": 563,
+          "end_line": 589
         },
         {
           "path": "utils/stacking/extra_trees_resolution.py",
-          "line": 55,
-          "end_line": 115
+          "line": 143,
+          "end_line": 184
+        },
+        {
+          "path": "utils/stacking/selection_validation.py",
+          "line": 93,
+          "end_line": 137
         }
       ],
-      "detail": "Combined evaluation checks membership in the processed inputs, regardless of order. Separate evaluation verifies a sibling CSV against partition filters. The coordinator reports the source and transfer type. Missing or ambiguous predictors stop planning."
+      "detail": "Resolve the requested scope before using saved feature order. Check combined membership against the ordered inputs. An Extra Trees sibling transfer requires compatibility mode. PCA uses CV F1 and favors fewer components in a tie."
     },
     {
       "from": "plan",
@@ -1016,8 +1030,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1238,
-          "end_line": 1255
+          "line": 1249,
+          "end_line": 1266
         }
       ]
     },
@@ -1047,8 +1061,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 2860,
-          "end_line": 2870
+          "line": 2861,
+          "end_line": 2871
         }
       ]
     },
@@ -1060,13 +1074,13 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1219,
-          "end_line": 1232
+          "line": 1230,
+          "end_line": 1243
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1276,
-          "end_line": 1289
+          "line": 1287,
+          "end_line": 1300
         }
       ]
     },
@@ -1103,8 +1117,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1238,
-          "end_line": 1255
+          "line": 1249,
+          "end_line": 1266
         }
       ]
     },
@@ -1144,8 +1158,8 @@
       "citations": [
         {
           "path": "utils/stacking/cache_recovery.py",
-          "line": 556,
-          "end_line": 563
+          "line": 503,
+          "end_line": 521
         },
         {
           "path": "utils/stacking/cache_identity.py",
@@ -1158,7 +1172,7 @@
           "end_line": 697
         }
       ],
-      "detail": "Recovery resolves rankings in the same evaluation mode and checks ordered predictors and width. Combined diagnostics use discovery evidence without replaying preprocessing. After worker exit, reconcile pending identities in order and reject lost commit evidence."
+      "detail": "Forecasts check saved predictor order and width. New selection receipts that require the live split remain unresolved in a results-only forecast. Historical rows stay available."
     },
     {
       "from": "eval",
@@ -1168,8 +1182,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 8155,
-          "end_line": 8172
+          "line": 8156,
+          "end_line": 8173
         },
         {
           "path": "utils/stacking/explainability_pipeline.py",
@@ -1186,12 +1200,12 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1257,
-          "end_line": 1258
+          "line": 1268,
+          "end_line": 1269
         },
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1137
+          "line": 1147
         }
       ]
     },
@@ -1215,13 +1229,13 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11732,
-          "end_line": 11733
+          "line": 11743,
+          "end_line": 11744
         },
         {
           "path": "stacking.py",
-          "line": 11794,
-          "end_line": 11796
+          "line": 11805,
+          "end_line": 11807
         }
       ]
     },
@@ -1268,8 +1282,8 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 2409,
-          "end_line": 2429
+          "line": 2379,
+          "end_line": 2399
         }
       ]
     },
@@ -1281,10 +1295,21 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 2321,
-          "end_line": 2323
+          "line": 389,
+          "end_line": 419
+        },
+        {
+          "path": "main.py",
+          "line": 2096,
+          "end_line": 2104
+        },
+        {
+          "path": "main.py",
+          "line": 2282,
+          "end_line": 2298
         }
-      ]
+      ],
+      "detail": "The baseline reads legacy text lists independently. Strict policy rejects unknown training evidence. Check each selected predictor and exclude the resolved target before fitting."
     },
     {
       "from": "baseline",
@@ -1294,8 +1319,8 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 2453,
-          "end_line": 2461
+          "line": 2423,
+          "end_line": 2433
         }
       ]
     },
@@ -1427,13 +1452,13 @@
         },
         {
           "path": "utils/boot_context.py",
-          "line": 793,
-          "end_line": 813
+          "line": 849,
+          "end_line": 869
         },
         {
           "path": "utils/boot_context.py",
-          "line": 596,
-          "end_line": 643
+          "line": 639,
+          "end_line": 699
         }
       ],
       "detail": "Recovery records missing roots and fingerprints available CSVs using the same exclusions as discovery. Changes to source files or the appearance of an absent root block replay."
@@ -1703,8 +1728,8 @@
       "citations": [
         {
           "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1258,
-          "end_line": 1269
+          "line": 1269,
+          "end_line": 1280
         },
         {
           "path": "utils/stacking/run_dispatch.py",
@@ -1713,8 +1738,8 @@
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1699,
-          "end_line": 1740
+          "line": 1706,
+          "end_line": 1747
         }
       ]
     },
@@ -1722,22 +1747,22 @@
       "from": "automl",
       "to": "reports",
       "label": "Versioned exports",
-      "detail": "Each source, run, resolved target and ordered feature list selects a Predictors-v2 directory below the stacking output root. Historical AutoML exports remain separate. The search does not write grid resume rows.",
+      "detail": "Each source, run, target and ordered feature list selects a Predictors-v3-fold-scaling directory. Previous AutoML results remain separate from the current search and classifier grid.",
       "citations": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1303,
-          "end_line": 1312
+          "line": 1309,
+          "end_line": 1326
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1699,
+          "line": 1683,
           "end_line": 1705
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
           "line": 1744,
-          "end_line": 1782
+          "end_line": 1784
         }
       ]
     },
@@ -1793,8 +1818,8 @@
       "citations": [
         {
           "path": "utils/stacking/preprocessing_pipeline.py",
-          "line": 198,
-          "end_line": 206
+          "line": 201,
+          "end_line": 209
         },
         {
           "path": "utils/provenance.py",
@@ -1855,22 +1880,17 @@
       "to": "manifests",
       "label": "Observe split reuse",
       "variant": "dashed",
-      "detail": "GA looks for the exact split first, then the alternate unset target spelling. Hybrid recovery still verifies source, software, checksum and prepared arrays. Only accepted reuse counts as a hit.",
+      "detail": "GA checks the corrected split identity and receipt before recording reuse. Cached values must agree with the frozen training population. Legacy fitness from another protocol stays separate.",
       "citations": [
         {
           "path": "genetic_algorithm.py",
-          "line": 1950,
-          "end_line": 1977
+          "line": 1930,
+          "end_line": 1974
         },
         {
-          "path": "genetic_algorithm.py",
-          "line": 1979,
-          "end_line": 2011
-        },
-        {
-          "path": "utils/oom_artifact.py",
-          "line": 20,
-          "end_line": 30
+          "path": "utils/selection_evidence.py",
+          "line": 117,
+          "end_line": 157
         }
       ],
       "from": "featurescripts"
