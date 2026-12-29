@@ -39,6 +39,8 @@ def inputs(options: Namespace) -> Inventory:
     if not roots and not options.archives:
         roots = [options.dataset_root]
     excluded = [Path(p) for p in options.exclude_datasets]
+    if getattr(options, "excluded_output", None) is not None:
+        excluded.append(options.excluded_output)
     if options.directory != "ablation":
         excluded.append(Path(options.directory))
     with stage("discovery"):

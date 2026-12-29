@@ -28,6 +28,10 @@ def execute(options: Namespace) -> int:
         return inspect(options)
     if not options.enabled or (options.after_workflow and not options.config["after_workflow"]):
         return 0
+    if options.mode == "benchmark":
+        from utils.ablation.benchmark import run
+
+        return run(options)
     if options.mode == "list-studies":
         print(*STUDIES, sep="\n")
         return 0
@@ -88,6 +92,34 @@ def make_main() -> int:
         print(f"ablation: {error}", file=sys.stderr)
         return 2
     return main([*sys.argv[1:], *args])
+
+
+def make_pytest() -> int:
+    """Restrict Make test arguments to selection and presentation within the fixed suite."""
+    from argparse import ArgumentParser
+    from pathlib import Path
+    import subprocess
+
+    parser = ArgumentParser(prog="make ablation-test", allow_abbrev=False)
+    parser.add_argument("-k", metavar="EXPRESSION")
+    parser.add_argument("-q", action="store_true")
+    parser.add_argument("-x", action="store_true")
+    try:
+        flags = shlex.split(os.environ.get("ARGS", ""))
+    except ValueError as error:
+        parser.error(str(error))
+    args = parser.parse_args(flags)
+    selected = [f"-k={args.k}"] if args.k is not None else []
+    if args.q:
+        selected.append("-q")
+    if args.x:
+        selected.append("-x")
+    tests = sorted(Path("tests").glob("test_ablation_*.py"))
+    if not tests:
+        parser.error("No ablation tests found")
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-ra", "-W", "error", *selected, *tests], check=False
+    ).returncode
 
 
 if __name__ == "__main__":

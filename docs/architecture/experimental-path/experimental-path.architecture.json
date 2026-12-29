@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "24c1fe47644b90d5d9a78fec31d51ab50ce12280"
+      "revision": "0570695f8837e5812db37f7bcaeba4f62295a0dd"
     }
   },
   "layout": {
@@ -571,22 +571,22 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use make ablation on saved evidence. Verify fingerprints and prior exports. Reuse eligible local matches, refresh shared dependencies, or restage complete JSON tables for format changes.",
+      "detail": "Use make ablation to analyze saved evidence. Run make ablation-benchmark for repeated fresh measurements. Only the benchmark uses disposable publications and verifies deterministic tables between runs.",
       "sources": [
         {
           "path": "ablation.py",
           "line": 13,
-          "end_line": 68
+          "end_line": 94
         },
         {
           "path": "Makefile",
-          "line": 445,
-          "end_line": 470
+          "line": 453,
+          "end_line": 474
         },
         {
-          "path": "utils/ablation/dependencies.py",
-          "line": 22,
-          "end_line": 116
+          "path": "utils/ablation/benchmark.py",
+          "line": 20,
+          "end_line": 100
         }
       ]
     },
@@ -1376,8 +1376,8 @@
         },
         {
           "path": "utils/ablation/runner.py",
-          "line": 78,
-          "end_line": 166
+          "line": 80,
+          "end_line": 168
         },
         {
           "path": "utils/ablation/indexed.py",
@@ -1393,22 +1393,22 @@
       "label": "Gate post-processing",
       "citations": [
         {
-          "path": "ablation.py",
-          "line": 13,
-          "end_line": 39
+          "path": "Makefile",
+          "line": 1,
+          "end_line": 15
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 146,
-          "end_line": 240
+          "line": 147,
+          "end_line": 261
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 274,
-          "end_line": 422
+          "line": 285,
+          "end_line": 435
         }
       ],
-      "detail": "Direct analysis never starts the baseline. Workflow calls require after_workflow. Resolve independent source units before analysis and reject ambiguous path aliases."
+      "detail": "Use Make with literal ARGS. An explicit configuration replaces the default file. CLI settings take precedence. The optional post-workflow gate and standalone benchmark do not launch training."
     },
     {
       "from": "ablation",
@@ -1431,7 +1431,7 @@
           "end_line": 133
         }
       ],
-      "detail": "Reuse verified generations across operational changes. Recompute dependent statistics on new evidence. Stage exports and check sources before promotion. Apply retention only after fresh publication."
+      "detail": "Verify inputs and stage eligible publications before promotion. Reuse verified results when possible. Benchmarks force fresh isolated outputs and remove them after validation."
     },
     {
       "from": "ablationreports",

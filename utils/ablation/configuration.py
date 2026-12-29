@@ -86,6 +86,7 @@ DEFAULTS: dict[str, Any] = {
     "source_units": {},
     "matching": dict(strict=False, comparison_limit=500000),
     "execution": dict(
+        benchmark_repetitions=3,
         mode="memory",
         incremental=True,
         workers=1,
@@ -146,7 +147,8 @@ DEFAULTS: dict[str, Any] = {
 def parser() -> argparse.ArgumentParser:
     """Expose repeated paths, comma-separated numeric lists and literal classifier names."""
     p = argparse.ArgumentParser(
-        description="Analyze persisted experimental results without training.",
+        prog="ablation.py",
+        description="Analyze persisted experimental results without training. Use make ablation with ARGS.",
         argument_default=argparse.SUPPRESS,
         allow_abbrev=False,
     )
@@ -191,6 +193,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--" + option, type=int)
     p.add_argument("--confidence-level", type=float)
     p.add_argument("--output-dir", dest="directory")
+    p.add_argument("--benchmark-repetitions", type=int, help="Fresh benchmark publications (1 to 100)")
+    p.add_argument("--plot-format", dest="plot_formats", action="append", choices=("svg", "png"))
     p.add_argument("--execution-strategy", choices=("memory", "streaming", "disk", "auto"))
     for option in (
         "chunk-size",
@@ -218,6 +222,12 @@ def parser() -> argparse.ArgumentParser:
         ("incremental", "incremental"),
         ("plots", "generate_plots"),
         ("latex", "export_latex"),
+        ("markdown", "export_markdown"),
+        ("csv", "export_csv"),
+        ("json", "export_json"),
+        ("progress", "progress"),
+        ("include-legacy-results", "include_legacy_results"),
+        ("prefer-cache-results", "prefer_cache_results"),
         ("strict-matching", "strict"),
     ):
         p.add_argument("--" + flag, dest=dest, action=argparse.BooleanOptionalAction)
@@ -230,6 +240,7 @@ def parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group()
     for option in (
         *retention.ACTIONS,
+        "benchmark",
         "resources",
         "resource-history",
         "snapshots",
@@ -339,6 +350,8 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     settings = {key: value for section in sections for key, value in section.items() if not isinstance(value, dict)}
     if settings["combined_report_mode"] not in ("compact", "standard", "full", "index"):
         raise ValueError("Unsupported combined report mode")
+    if not 1 <= settings["benchmark_repetitions"] <= 100:
+        raise ValueError("Benchmark repetitions must be between 1 and 100")
     settings["execution_strategy"] = execution["mode"]
     settings["compatibility"] = config["cross_dataset"]["compatibility"]
     resources = settings["resources"] = config.pop("resources")
