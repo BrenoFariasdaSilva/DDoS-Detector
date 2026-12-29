@@ -8,12 +8,11 @@ from utils.stacking.statistics_analysis import DIRECTIONS, metric_value
 from utils.stacking.statistics_identity import token
 
 from ..effects import Record
-from ..observations import Result
+from ..observations import Result, TIMING_CONTEXT
 
 COST = "CD11_Computational_Efficiency"
 FRONT = "CD12_Pareto_Frontier"
 TIMINGS = {"training_time_s": "n_samples_train", "inference_time_s": "n_samples_test"}
-ENVIRONMENT = ("Hardware", "operating_system", "thread_count", "accelerator", "timing_scope")
 
 
 def _cost(row: Record, observations: dict[str, Result], timing: str) -> Record:
@@ -40,11 +39,13 @@ def _cost(row: Record, observations: dict[str, Result], timing: str) -> Record:
             endpoints = []
             for role in ("reference", "candidate"):
                 item = observations[pair[role]].row
-                if any(not str(item.get(key) or "").strip() for key in ENVIRONMENT):
+                if timing in item.get("_incompatible_timings", ()):
+                    return dict(result, status="conflicting timing provenance")
+                if any(not str(item.get(key) or "").strip() for key in TIMING_CONTEXT):
                     return result
                 if not str(item["thread_count"]).isdecimal() or not str(item["thread_count"]).strip("0"):
                     return result
-                controls.add(token([item[k] for k in ENVIRONMENT] + [item.get("concurrent_workload")]))
+                controls.add(token([item[k] for k in TIMING_CONTEXT] + [item.get("concurrent_workload")]))
                 seconds = metric_value(item, timing)
                 count = item.get(TIMINGS[timing])
                 score = metric_value(item, metric)

@@ -41,7 +41,7 @@ PANELS = {
 def _panels(tables: dict[str, list[Record]]) -> Iterator[tuple[str, list[tuple[int, Record]]]]:
     """Select one homogeneous preview per kind without aggregating omitted designs."""
     for kind, (name, _) in PANELS.items():
-        if kind == 'interaction' and 'Scientific_Eligibility' not in tables:
+        if kind == "interaction" and "Scientific_Eligibility" not in tables:
             continue
         groups: dict[tuple, list[tuple[int, Record]]] = defaultdict(list)
         for i, row in enumerate(tables.get(name, [])):
@@ -133,11 +133,14 @@ def _draw(ax: Any, kind: str, rows: list[Record]) -> str:
             " neutrality."
         )
     if kind == "correlations":
-        sites = sorted({r[k] for r in rows for k in ("first", "second")})[:8]
+        sites = sorted({r[k] for r in rows for k in ("first", "second")})
         lookup = {frozenset((r["first"], r["second"])): r["spearman"] for r in rows}
         matrix = np.array([[lookup.get(frozenset((a, b))) for b in sites] for a in sites], dtype=float)
         _heat(ax, matrix.tolist(), list(map(_site, sites)), list(map(_site, sites)))
-        return "Spearman rank correlation. Diagonal and undefined or unavailable pairs are marked n/a."
+        return (
+            f"Spearman rank correlation for {len(sites)} of {len(first['datasets'])} datasets. Diagonal and unavailable"
+            " pairs are marked n/a."
+        )
     if kind == "interaction":
         _heat(
             ax,
@@ -202,12 +205,26 @@ def _draw(ax: Any, kind: str, rows: list[Record]) -> str:
     return "Diamonds are Pareto efficient within this matched cohort. Circles are dominated."
 
 
+def _correlations(series: list[tuple[int, Record]]) -> list[tuple[int, Record]]:
+    """Select endpoints together and cite only the pairs actually displayed."""
+    selected: set[str] = set()
+    for _, row in sorted(series, key=lambda pair: pair[1]["spearman"] is None):
+        endpoints = {row["first"], row["second"]}
+        if len(selected | endpoints) <= 8:
+            selected.update(endpoints)
+        if len(selected) == 8:
+            break
+    return [(i, r) for i, r in series if {r["first"], r["second"]} <= selected]
+
+
 def render(folder: Path, tables: dict[str, list[Record]], formats: list[str]) -> list[Record]:
     """Write deterministic PNG and SVG previews with source indices."""
     catalog = []
     for kind, series in _panels(tables):
         table, title = PANELS[kind]
-        selected = series if kind in ("correlations", "eligibility") else series[:12]
+        selected = series if kind == "eligibility" else series[:12]
+        if kind == "correlations":
+            selected = _correlations(series)
         rows = [r for _, r in selected]
         first = rows[0]
         figure = Figure(figsize=(12, max(6.6, len(rows) * 0.48) if kind == "eligibility" else 6.6), dpi=180)

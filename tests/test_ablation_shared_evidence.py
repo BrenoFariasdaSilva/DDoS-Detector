@@ -7,7 +7,7 @@ import pytest
 
 from utils.ablation.configuration import resolve
 from utils.ablation.cross_dataset import associations, efficiency, plots
-from utils.ablation.observations import Result
+from utils.ablation.observations import Result, reconcile
 from utils.ablation.readers import Artifact
 from utils.ablation.render import render
 from utils.ablation.reporting import _eligibility
@@ -185,3 +185,42 @@ def test_scientific_plots(tmp_path: Path):
         assert "Grade" in text and "No causal inference" in text and "rows" in text
     tables["Classifier_Ranking_Consistency"][0]["has_ties"] = True
     assert "critical" not in dict(plots._panels(tables))
+
+
+def test_duplicate_timing_context():
+    """Keep a local timing but reject a cross-study transfer from another thread environment."""
+    shared, obs, _, units = evidence(2)
+    original = obs["site-0a"]
+    row = dict(original.row, model_name="custom", experiment_run=1, accuracy=0.8)
+    cache = Artifact("site-0", "cache.csv", "cache", "abc", ((1, dict(row, training_time_s=None)),))
+    export = Artifact("site-0", "export.csv", "consolidated", "def", ((2, dict(row, thread_count=4)),))
+    results, _ = reconcile([cache, export])
+    (entry,) = results
+    assert entry.row["training_time_s"] == 10 and entry.row["fpr"] == 0.5
+    obs["site-0a"] = entry
+    studies = resolve([]).config["cross_dataset"]["studies"]
+    tables = efficiency.tables(shared, obs, studies, list(units))
+    assert tables[efficiency.COST][0]["status"] == "conflicting timing provenance"
+    assert "efficient" not in tables[efficiency.FRONT][0]
+
+
+def test_bounded_pair_provenance(tmp_path):
+    """A ninth focal site must stay visible with correct incident-pair references."""
+    sites = [str(i) for i in range(9)]
+    pairs = [
+        dict(
+            metric="accuracy",
+            grade="A",
+            compatibility="exact",
+            design="D",
+            datasets=sites,
+            first=s,
+            second="8",
+            spearman=None if s == "0" else 0.8,
+        )
+        for s in sites[:-1]
+    ]
+    (panel,) = render(tmp_path, {"Classifier_Rank_Correlations": pairs}, ["svg"])
+    assert panel["rows"] == list(range(2, 9)) and panel["available"] == 8
+    text = "".join(ElementTree.parse(tmp_path / panel["files"][0]).getroot().itertext())
+    assert "8 of 9 datasets" in text and "7 of 8 rows" in text
