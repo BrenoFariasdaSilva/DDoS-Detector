@@ -1,11 +1,21 @@
 """Resolve a classification target before selecting or filtering predictors."""
 
+import argparse
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from utils.label_detection import DEFAULT_LABEL_CANDIDATES
+
+
+class TargetColumn(argparse.Action):
+    """Allow identical repeats but reject conflicting target selections."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) not in (None, values):
+            raise argparse.ArgumentError(self, "conflicting --target-column values")
+        setattr(namespace, self.dest, values)
 
 
 @dataclass(frozen=True)

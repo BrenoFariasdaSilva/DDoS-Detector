@@ -185,7 +185,7 @@ def test_make_passes_quoted_classifier_names(tmp_path):
     )
     launcher.chmod(0o700)
     args = (
-        '--classifier-workers 4 --classifier-cpu-budget=-2 --classifier-threads -1 '
+        '--target-column "Observed class" --classifier-workers 4 --classifier-cpu-budget=-2 --classifier-threads -1 '
         '--classifier-threads-by-model "Random Forest=3" --classifier-threads-by-model "XGBoost=3"'
     )
     subprocess.run(

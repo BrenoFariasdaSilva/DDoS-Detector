@@ -583,6 +583,7 @@ def _selector_sources(
             sources.setdefault(source.parent, set()).add(source)
     selectors: set[Path] = set()
     rankings: list[dict] = []
+    tuning_tables: set[Path] = set()
     candidates: set[Path] = set()
     if name == 'stacking':
         candidates.update(_selected_stacking_inputs(config, options, manifest, parents, relative, cwd))
@@ -616,9 +617,20 @@ def _selector_sources(
             filename = stack.get('hyperparameters_filename', 'Hyperparameter_Optimization_Results.csv')
             selected = stack.get('hpo_results_path') or str(
                 Path(export.get('results_dir', 'Hyperparameter_Optimization'))
-                / export.get('results_filename', filename)
+                / export.get('results_filename', 'Hyperparameter_Optimization_Results.csv')
             )
-            candidates.update({_path(selected, parent), parent / 'Classifiers_Hyperparameters' / filename})
+            current = _path(selected, parent)
+            historical = parent / 'Classifiers_Hyperparameters' / filename
+            candidates.update({current, historical})
+            if _enabled(
+                options,
+                '--enable-hyperparameters',
+                '--disable-hyperparameters',
+                stack.get('methods', {}).get('hyperparameter_optimization', True),
+            ):
+                tuning_tables.add(current)
+                if not stack.get('hpo_results_path'):
+                    tuning_tables.add(historical)
     candidates.update(selectors)
     candidates.update(receipt(path) for path in selectors)
     providers = {str(path): _sha256(path) if path.exists() else None for path in candidates}
@@ -633,12 +645,17 @@ def _selector_sources(
         }
         for root in search_roots
     ]
+    for table in sorted(tuning_tables):
+        if table.is_file():
+            specifications.append({'path': str(table), 'kind': 'hpo-receipts'})
     return providers, specifications + rankings
 
 
-def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, str]:
+def _input_manifest(
+    specifications: list[dict], claims: list[str], known: dict[str, str] | None = None
+) -> dict[str, str]:
     output_paths = [Path(value) for value in claims]
-    result = {}
+    result = dict(known or {})
     for specification in specifications:
         root = Path(specification['path'])
         if specification['kind'] == 'descriptor-absent':
@@ -653,6 +670,19 @@ def _input_manifest(specifications: list[dict], claims: list[str]) -> dict[str, 
             candidates = [Path(name) for name in iter_csv_files(root, specification)]
         elif specification['kind'] == 'file':
             candidates = [root]
+        elif specification['kind'] == 'hpo-receipts':
+            # Missing legacy evidence is admissible. Changes in evidence alter the
+            # import decision even when the tuning table itself has not changed.
+            receipts = root.with_name(root.name + '.selection')
+            if receipts.is_symlink() or (receipts.exists() and not receipts.is_dir()):
+                raise ContextError('unsafe HPO selection receipt directory')
+            candidates = []
+            if receipts.is_dir():
+                for path in receipts.iterdir():
+                    if re.fullmatch(r'[0-9a-f]{64}\.json', path.name):
+                        if path.is_symlink() or not path.is_file():
+                            raise ContextError('unsafe HPO selection receipt')
+                        candidates.append(path)
         elif specification['kind'] == 'ranking-search':
             # Rediscover sibling exports on replay, including files for inputs
             # that did not yet exist at enrollment. Never walk model archives.
@@ -894,7 +924,7 @@ def capture_context(
             raise ContextError('an immutable selector or auxiliary input overlaps a mutable output claim')
     specifications.extend(auxiliary_specifications)
     if auxiliary_specifications:
-        input_manifest = _input_manifest(specifications, output_claims)
+        input_manifest = _input_manifest(auxiliary_specifications, output_claims, input_manifest)
     providers = {
         _path('.env', cwd),
         repo / '.env',
@@ -1015,7 +1045,7 @@ def validate_context(context: dict, repo: Path) -> None:
             raise ContextError('malformed data discovery specification')
         kinds = {'file', 'directory', 'selector-search'}
         if context['script_name'] == 'stacking':
-            kinds.add('ranking-search')
+            kinds.update({'ranking-search', 'hpo-receipts'})
         if context['script_name'] == 'dataset_descriptor':
             kinds.update({'descriptor-absent', 'descriptor-input'})
         filters = (
@@ -1025,6 +1055,8 @@ def validate_context(context: dict, repo: Path) -> None:
         )
         if specification['kind'] == 'ranking-search':
             filters = {'locations'}
+        elif specification['kind'] == 'hpo-receipts':
+            filters = set()
         if set(specification) != {'path', 'kind', *filters}:
             raise ContextError('malformed data discovery specification')
         if (

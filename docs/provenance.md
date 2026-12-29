@@ -77,7 +77,7 @@ invocation and does not certify that every planned configuration ran.
 | --- | --- |
 | Input and output | SHA-256 of the file observed at the stated boundary. A declared input is the requested file, not proof of consumption. For some producers the observed output is a published digest receipt or metadata companion. |
 | Stacking | File snapshots, ordered predictor digest, train/test index counts and ordered digests, observed seed, accepted cache hits and available result snapshots. Indices refer to the local frame. |
-| HPO | Existing source, row, fold and experiment digests plus ordered representation and result evidence. A validated replay of all studies can be cached. Partial replay records recovered trials and retains a completed outcome on success. |
+| HPO | Source, row, fold, experiment and parameter digests plus the trial budget, recovered count and refit decision. See [selection records](tuning.md#reuse-and-evidence). A validated replay of all studies can be cached. Partial replay records recovered trials and retains a completed outcome on success. |
 | Generation and selection | Selected numeric settings and available source or publication receipts. Mandatory WGAN-GP quality and source checks remain independent. |
 
 Membership hashes use length-prefixed values in order. Rows, raw feature names,

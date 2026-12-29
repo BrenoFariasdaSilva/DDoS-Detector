@@ -225,3 +225,16 @@ Strict mode rejects that use for both new and cached ensemble evaluations.
 | Earlier import rules | [Light](selection-before-desktop.png) | [Dark](selection-before-mobile.png) |
 | Selection receipts and legacy imports | [Light](selection-after-desktop.png) | [Dark](selection-after-mobile.png) |
 | Ensemble folds | [Light](selection-folds-desktop.png) | [Dark](selection-folds-mobile.png) |
+
+## Follow a tuning decision
+
+Open **HPO artifacts** to see how validation scores support the winner.
+Follow **Selected parameters** for the destination holdout check. **AutoML
+search** has a separate path that freezes model and stack choices before
+final evaluation. The [tuning guide](../tuning.md) explains the split roles.
+
+| Inspector | Desktop | Mobile |
+| --- | --- | --- |
+| Earlier trial storage | [Light](tuning-before-desktop.png) | [Dark](tuning-before-mobile.png) |
+| Scores and winner receipt | [Light](tuning-after-desktop.png) | [Dark](tuning-after-mobile.png) |
+| AutoML evaluation order | [Light](tuning-automl-desktop.png) | [Dark](tuning-automl-mobile.png) |

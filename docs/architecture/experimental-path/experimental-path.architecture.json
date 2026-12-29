@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "cf1915a5a892595a4d9d3010ba782468e0c946c5"
+      "revision": "b11dafbbedc53e4109e0d22e674bf5fb2a746457"
     }
   },
   "layout": {
@@ -23,18 +23,18 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11934,
-          "end_line": 11940
+          "line": 11948,
+          "end_line": 11954
         },
         {
           "path": "utils/stacking/cli_config.py",
-          "line": 63,
-          "end_line": 67
+          "line": 53,
+          "end_line": 57
         },
         {
           "path": "utils/stacking/target_resolution.py",
-          "line": 32,
-          "end_line": 50
+          "line": 42,
+          "end_line": 60
         }
       ]
     },
@@ -60,8 +60,8 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11774,
-          "end_line": 11784
+          "line": 11788,
+          "end_line": 11798
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -163,18 +163,18 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11921,
-          "end_line": 11960
+          "line": 11935,
+          "end_line": 11974
         },
         {
           "path": "stacking.py",
-          "line": 11470,
-          "end_line": 11513
+          "line": 11484,
+          "end_line": 11527
         },
         {
           "path": "stacking.py",
-          "line": 11710,
-          "end_line": 11714
+          "line": 11724,
+          "end_line": 11728
         }
       ]
     },
@@ -211,8 +211,8 @@
       "sources": [
         {
           "path": "utils/stacking/target_resolution.py",
-          "line": 53,
-          "end_line": 95
+          "line": 63,
+          "end_line": 105
         },
         {
           "path": "utils/stacking/selection_validation.py",
@@ -222,7 +222,7 @@
         {
           "path": "utils/stacking/preprocessing_pipeline.py",
           "line": 198,
-          "end_line": 256
+          "end_line": 263
         }
       ]
     },
@@ -277,7 +277,7 @@
         {
           "path": "utils/stacking/grid_planning.py",
           "line": 98,
-          "end_line": 105
+          "end_line": 107
         },
         {
           "path": "utils/stacking/fold_preprocessing.py",
@@ -285,12 +285,12 @@
           "end_line": 109
         },
         {
-          "path": "utils/stacking/selection_validation.py",
-          "line": 149,
-          "end_line": 156
+          "path": "utils/stacking/hpo_destination.py",
+          "line": 82,
+          "end_line": 91
         }
       ],
-      "detail": "Independent classifiers fit on training rows. Stacking refits scaling and any PCA basis inside each fold. Imported choices stay fixed. Strict mode checks those choices before cache reuse and fitting."
+      "detail": "Refit scaling and PCA inside ensemble folds. Imported choices stay fixed. Strict mode checks feature choices and tuned parameters before cache reuse or fitting."
     },
     {
       "id": "eval",
@@ -305,8 +305,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 8127,
-          "end_line": 8153
+          "line": 8141,
+          "end_line": 8167
         }
       ]
     },
@@ -329,8 +329,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 11816,
-          "end_line": 11818
+          "line": 11830,
+          "end_line": 11832
         }
       ]
     },
@@ -647,23 +647,23 @@
       "id": "hpo",
       "type": "backend",
       "label": "Manual HPO",
-      "sublabel": "Independent CLI",
-      "detail": "Prepare one file and representation at a time. Without classifier controls the existing sequential study loop owns trial parallelism.",
+      "sublabel": "Training split · ten folds",
+      "detail": "Resolve the target, reserve the holdout and optionally sample training rows. Fit scaling and any PCA basis inside each validation fold. Validation scores choose parameters.",
       "sources": [
         {
-          "path": "hyperparameters_optimization.py",
-          "line": 3974,
-          "end_line": 3981
+          "path": "utils/hpo_features.py",
+          "line": 160,
+          "end_line": 194
         },
         {
-          "path": "utils/hpo_orchestration.py",
-          "line": 144,
-          "end_line": 173
+          "path": "utils/hpo_protocol.py",
+          "line": 30,
+          "end_line": 59
         },
         {
-          "path": "utils/hpo_orchestration.py",
-          "line": 179,
-          "end_line": 206
+          "path": "utils/hpo_search.py",
+          "line": 257,
+          "end_line": 286
         }
       ]
     },
@@ -681,13 +681,13 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 396,
-          "end_line": 421
+          "line": 399,
+          "end_line": 424
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 479,
-          "end_line": 508
+          "line": 485,
+          "end_line": 514
         }
       ]
     },
@@ -710,8 +710,8 @@
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 259,
-          "end_line": 293
+          "line": 260,
+          "end_line": 294
         }
       ]
     },
@@ -719,23 +719,23 @@
       "id": "hpostore",
       "type": "database",
       "label": "HPO artifacts",
-      "sublabel": "Trials, models and CSV",
-      "detail": "Each experiment has a writer lock. Workers publish trials atomically and update a common CSV under a separate lock. Verified complete exports can bypass worker startup.",
+      "sublabel": "Trial scores · winner receipt",
+      "detail": "Lock each experiment and check recovered trials. Record validation scores and fold digests beside the table. A verified export can skip refitting. The CSV has its own writer lock.",
       "sources": [
         {
           "path": "utils/hpo_search.py",
-          "line": 433,
-          "end_line": 470
+          "line": 441,
+          "end_line": 469
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 646,
-          "end_line": 658
+          "line": 599,
+          "end_line": 628
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 710,
-          "end_line": 737
+          "line": 722,
+          "end_line": 753
         }
       ]
     },
@@ -743,23 +743,23 @@
       "id": "automl",
       "type": "backend",
       "label": "AutoML search",
-      "sublabel": "Cloned candidates · fold scaling",
-      "detail": "AutoML excludes the target and sequence metadata, snapshots original training values and fits fresh estimators inside validation folds. AutoML-only mode bypasses the grid.",
+      "sublabel": "Freeze searches before scoring",
+      "detail": "Study individual models and any stack on training folds. Exclude failed trials. Fix both choices before scoring the holdout. Export each attempt separately.",
       "sources": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 189,
-          "end_line": 215
+          "line": 194,
+          "end_line": 218
         },
         {
-          "path": "utils/stacking/fold_preprocessing.py",
-          "line": 17,
-          "end_line": 45
+          "path": "utils/stacking/automl_pipeline.py",
+          "line": 1784,
+          "end_line": 1812
         },
         {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1192,
-          "end_line": 1204
+          "path": "utils/stacking/automl_pipeline.py",
+          "line": 1814,
+          "end_line": 1840
         }
       ]
     },
@@ -806,8 +806,8 @@
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 298,
-          "end_line": 325
+          "line": 311,
+          "end_line": 338
         }
       ]
     }
@@ -820,13 +820,13 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11934,
-          "end_line": 11940
+          "line": 11948,
+          "end_line": 11954
         },
         {
           "path": "utils/stacking/target_resolution.py",
-          "line": 32,
-          "end_line": 50
+          "line": 42,
+          "end_line": 60
         }
       ]
     },
@@ -922,8 +922,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11774,
-          "end_line": 11784
+          "line": 11788,
+          "end_line": 11798
         }
       ]
     },
@@ -935,8 +935,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11809,
-          "end_line": 11814
+          "line": 11823,
+          "end_line": 11828
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -1182,8 +1182,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 8156,
-          "end_line": 8173
+          "line": 8170,
+          "end_line": 8187
         },
         {
           "path": "utils/stacking/explainability_pipeline.py",
@@ -1229,13 +1229,13 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11743,
-          "end_line": 11744
+          "line": 11757,
+          "end_line": 11758
         },
         {
           "path": "stacking.py",
-          "line": 11805,
-          "end_line": 11807
+          "line": 11819,
+          "end_line": 11821
         }
       ]
     },
@@ -1452,13 +1452,13 @@
         },
         {
           "path": "utils/boot_context.py",
-          "line": 849,
-          "end_line": 869
+          "line": 879,
+          "end_line": 899
         },
         {
           "path": "utils/boot_context.py",
-          "line": 639,
-          "end_line": 699
+          "line": 654,
+          "end_line": 729
         }
       ],
       "detail": "Recovery records missing roots and fingerprints available CSVs using the same exclusions as discovery. Changes to source files or the appearance of an absent root block replay."
@@ -1591,8 +1591,8 @@
         },
         {
           "path": "hyperparameters_optimization.py",
-          "line": 3967,
-          "end_line": 3981
+          "line": 3978,
+          "end_line": 3992
         }
       ]
     },
@@ -1603,15 +1603,16 @@
       "citations": [
         {
           "path": "utils/hpo_orchestration.py",
-          "line": 98,
-          "end_line": 115
+          "line": 99,
+          "end_line": 118
         },
         {
           "path": "utils/hpo_features.py",
-          "line": 189,
-          "end_line": 208
+          "line": 180,
+          "end_line": 216
         }
-      ]
+      ],
+      "detail": "Resolve each input before scheduling. A frozen sample and its folds belong to the outer training partition."
     },
     {
       "from": "hpo",
@@ -1620,8 +1621,8 @@
       "citations": [
         {
           "path": "utils/hpo_orchestration.py",
-          "line": 144,
-          "end_line": 172
+          "line": 145,
+          "end_line": 173
         }
       ]
     },
@@ -1632,8 +1633,8 @@
       "citations": [
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 398,
-          "end_line": 416
+          "line": 401,
+          "end_line": 419
         },
         {
           "path": "utils/hpo_worker.py",
@@ -1654,8 +1655,8 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 446,
-          "end_line": 470
+          "line": 449,
+          "end_line": 476
         }
       ]
     },
@@ -1671,13 +1672,13 @@
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 543,
-          "end_line": 554
+          "line": 545,
+          "end_line": 556
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 702,
-          "end_line": 715
+          "line": 713,
+          "end_line": 727
         }
       ]
     },
@@ -1688,18 +1689,18 @@
       "citations": [
         {
           "path": "utils/hpo_orchestration.py",
-          "line": 179,
-          "end_line": 206
+          "line": 180,
+          "end_line": 207
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 277,
-          "end_line": 306
+          "line": 279,
+          "end_line": 308
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 445,
-          "end_line": 461
+          "line": 447,
+          "end_line": 463
         }
       ]
     },
@@ -1710,15 +1711,21 @@
       "citations": [
         {
           "path": "utils/hpo_stacking.py",
-          "line": 53,
-          "end_line": 75
+          "line": 395,
+          "end_line": 416
         },
         {
-          "path": "utils/hpo_stacking.py",
-          "line": 241,
-          "end_line": 266
+          "path": "utils/hpo_protocol.py",
+          "line": 131,
+          "end_line": 166
+        },
+        {
+          "path": "utils/stacking/hpo_destination.py",
+          "line": 55,
+          "end_line": 80
         }
-      ]
+      ],
+      "detail": "Check membership, winning parameters and destination overlap. A constituent split alone cannot establish independence from a combined holdout. Strict policy requires verifiable evidence."
     },
     {
       "from": "preprocess",
@@ -1738,31 +1745,32 @@
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1706,
-          "end_line": 1747
+          "line": 1754,
+          "end_line": 1787
         }
-      ]
+      ],
+      "detail": "AutoML uses a fresh study. The runner prepares a raw original-data split before searching. AutoML-only mode bypasses the grid."
     },
     {
       "from": "automl",
       "to": "reports",
       "label": "Versioned exports",
-      "detail": "Each source, run, target and ordered feature list selects a Predictors-v3-fold-scaling directory. Previous AutoML results remain separate from the current search and classifier grid.",
+      "detail": "Each search receives a separate attempt directory. Export the scored models with the matching transform and record study outcomes and seeds.",
       "citations": [
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1309,
-          "end_line": 1326
+          "line": 1348,
+          "end_line": 1363
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1683,
-          "end_line": 1705
+          "line": 1510,
+          "end_line": 1565
         },
         {
           "path": "utils/stacking/automl_pipeline.py",
-          "line": 1744,
-          "end_line": 1784
+          "line": 1816,
+          "end_line": 1854
         }
       ]
     },
@@ -1780,8 +1788,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 355,
-          "end_line": 381
+          "line": 370,
+          "end_line": 396
         }
       ]
     },
@@ -1804,8 +1812,8 @@
         },
         {
           "path": "utils/provenance.py",
-          "line": 331,
-          "end_line": 352
+          "line": 346,
+          "end_line": 367
         }
       ]
     },
@@ -1819,7 +1827,7 @@
         {
           "path": "utils/stacking/preprocessing_pipeline.py",
           "line": 201,
-          "end_line": 209
+          "end_line": 213
         },
         {
           "path": "utils/provenance.py",
@@ -1833,22 +1841,22 @@
       "to": "manifests",
       "variant": "dashed",
       "label": "Report study reuse",
-      "detail": "Only fully verified replay can count as a cached invocation. The coordinator aggregates child study evidence and distinguishes mixed work.",
+      "detail": "Capture verified trial reuse and the winning parameter digest when provenance is enabled. A mixed replay still involves training.",
       "citations": [
         {
           "path": "utils/hpo_search.py",
-          "line": 449,
-          "end_line": 469
+          "line": 711,
+          "end_line": 719
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 355,
-          "end_line": 368
+          "line": 357,
+          "end_line": 371
         },
         {
           "path": "utils/provenance.py",
           "line": 314,
-          "end_line": 319
+          "end_line": 334
         }
       ]
     },
@@ -1866,13 +1874,13 @@
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 246,
-          "end_line": 276
+          "line": 259,
+          "end_line": 289
         },
         {
           "path": "utils/provenance_store.py",
-          "line": 298,
-          "end_line": 325
+          "line": 311,
+          "end_line": 338
         }
       ]
     },

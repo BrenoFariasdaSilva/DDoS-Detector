@@ -302,6 +302,21 @@ def record_hpo(identity: dict, experiment: str) -> None:
     _active.add(role="tuning", **safe)
 
 
+def record_selection(row: dict, recovered: int, reused: bool) -> None:
+    """Bind the winning parameters and actual reuse to the verified tuning population."""
+    if _active and enabled():
+        _active.add(
+            role="tuning",
+            experiment=row["experiment_id"],
+            source_sha256=row["source_sha256"],
+            parameters_sha256=store.stable_digest(row["best_params"]),
+            budget=int(row["n_trials"]),
+            recovered=recovered,
+            refit=not reused,
+            held_out_test_used=False,
+        )
+
+
 def record_cache_hit(*, count: int = 1, complete: bool = False) -> None:
     """Count validated reuse. Only an entirely replayed invocation can be called cached."""
     if _active and enabled():

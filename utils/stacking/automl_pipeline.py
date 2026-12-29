@@ -7,7 +7,8 @@ mutable process state, and tests retain their existing semantics.
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
-from utils.stacking.fold_preprocessing import fold_estimator, search_input, training_scope
+from utils.stacking.fold_preprocessing import fold_estimator, search_input
+from utils.stacking import automl_protocol as protocol
 from typing import Any, Protocol
 
 
@@ -199,6 +200,7 @@ def automl_cross_validate_model(
         f1_scores = []  # Initialize list for F1 scores
 
         for fold_idx, (train_idx, val_idx) in enumerate(skf.split(X_train, y_train)):  # Iterate over folds
+            protocol.check_fold(train_idx, val_idx, len(y_train), automl_random_state, cv_folds, fold_idx)
             X_fold_train = X_train[train_idx]  # Get fold training features
             y_fold_train = y_train[train_idx]  # Get fold training target
             X_fold_val = X_train[val_idx]  # Get fold validation features
@@ -209,6 +211,8 @@ def automl_cross_validate_model(
             if not isinstance(candidate, _runtime.StackingClassifier):
                 candidate = fold_estimator(candidate)
             candidate.fit(X_fold_train, y_fold_train)
+            if isinstance(candidate, _runtime.StackingClassifier):
+                protocol.record_oof(candidate.cv, y_fold_train, train_idx, key=(cv_folds, fold_idx))
             y_pred = candidate.predict(X_fold_val)  # Predict on fold validation data
             fold_f1 = _runtime.f1_score(
                 y_fold_val, y_pred, average="weighted", zero_division=_runtime.cast(_runtime.Any, 0)
@@ -221,6 +225,8 @@ def automl_cross_validate_model(
                     raise _runtime.optuna.exceptions.TrialPruned()  # Prune this trial
 
         return float(_runtime.np.mean(f1_scores))  # Return mean F1 score across folds as Python float
+    except _runtime.optuna.exceptions.TrialPruned:
+        raise
     except Exception as e:
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -276,7 +282,9 @@ def automl_objective(
                 f" {e}{_runtime.Style.RESET_ALL}",
                 config=config,
             )  # Log the trial failure
-            return 0.0  # Return zero score for failed trials
+            return None  # Optuna marks the trial FAIL and cannot rank it as a valid zero.
+    except _runtime.optuna.exceptions.TrialPruned:
+        raise
     except Exception as e:
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))
@@ -295,7 +303,7 @@ def run_automl_model_search(
     """
     Runs Optuna-based AutoML model search to find optimal classifier and hyperparameters.
 
-    :param X_train: Scaled training features (numpy array)
+    :param X_train: Training predictors before fold-local scaling (numpy array)
     :param y_train: Training target labels (numpy array)
     :param file_path: Path to the dataset file for logging
     :param config: Configuration dictionary (uses global CONFIG if None)
@@ -365,6 +373,16 @@ def run_automl_model_search(
                 n_jobs=1,
                 callbacks=[report_completed_trial],
             )  # Run unchanged optimization with one public reporting callback.
+        print(
+            "AutoML model training CV",
+            "seed",
+            automl_random_state,
+            "trial budget",
+            automl_n_trials,
+            "timeout per study",
+            config.get("automl", {}).get("timeout", 3600),
+            protocol.counts(study),
+        )
         _runtime.log_training_phase(
             "AutoML", "AutoML Model Search", "Training", "Completed"
         )  # Mark search completion without implying later evaluation or export completion.
@@ -382,9 +400,7 @@ def run_automl_model_search(
 
         best_trial = study.best_trial  # Get the best trial
         best_model_name = best_trial.params.get("model_name", "Unknown")  # Extract best model name
-        best_params = {
-            k: v for k, v in best_trial.params.items() if k != "model_name" and not k.endswith("_none")
-        }  # Extract best params excluding model_name and _none flags
+        best_params = protocol.parameters(best_trial)
 
         pruned_count = len(
             [t for t in study.trials if t.state == _runtime.optuna.trial.TrialState.PRUNED]
@@ -454,13 +470,15 @@ def automl_stacking_objective(
             if include:  # If model is selected for inclusion
                 selected_models.append(name)  # Add to selected list
 
-        if len(selected_models) < 2:  # Need at least 2 base learners for stacking
-            return 0.0  # Return zero score if insufficient base learners
+        if len(selected_models) < 2:
+            raise _runtime.optuna.exceptions.TrialPruned("A stack requires at least two base learners")
 
         meta_learner_name = trial.suggest_categorical(
             "meta_learner", ["Logistic Regression", "Random Forest", "Gradient Boosting"]
         )  # Select meta-learner type
-        n_cv_splits = trial.suggest_int("stacking_cv_splits", 3, min(cv_folds, 10))  # Select CV splits for stacking
+        n_cv_splits = trial.suggest_int(
+            "stacking_cv_splits", min(3, cv_folds), min(cv_folds, 10)
+        )  # Select CV splits for stacking
 
         try:  # Try to build and evaluate stacking ensemble
             estimators = []  # Initialize base estimators list
@@ -502,7 +520,9 @@ def automl_stacking_objective(
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}AutoML stacking trial failed: {e}{_runtime.Style.RESET_ALL}"
             )  # Log the failure
-            return 0.0  # Return zero for failed trials
+            return None  # Failed estimators are ineligible for selection.
+    except _runtime.optuna.exceptions.TrialPruned:
+        raise
     except Exception as e:
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))
@@ -535,9 +555,7 @@ def extract_top_automl_models(
         for trial in sorted_trials:  # Iterate through sorted trials
             model_name = trial.params.get("model_name", "Unknown")  # Get model name from trial
             if model_name not in top_models:  # If this model type hasn't been added yet
-                params = {
-                    k: v for k, v in trial.params.items() if k != "model_name" and not k.endswith("_none")
-                }  # Extract parameters
+                params = protocol.parameters(trial)
                 top_models[model_name] = params  # Store best params for this model type
             if len(top_models) >= top_n:  # If we've collected enough models
                 break  # Stop collecting
@@ -600,7 +618,7 @@ def run_automl_stacking_search(
         _runtime.optuna.logging.set_verbosity(_runtime.optuna.logging.WARNING)  # Suppress verbose Optuna logging
 
         sampler = _runtime.optuna.samplers.TPESampler(
-            seed=config.get("automl", {}).get("random_state", 42) + 1
+            seed=(config.get("automl", {}).get("random_state", 42) + 1) % (2**32)
         )  # Create sampler with different seed
         pruner = _runtime.optuna.pruners.MedianPruner(n_startup_trials=3, n_warmup_steps=1)  # Create pruner
 
@@ -610,7 +628,7 @@ def run_automl_stacking_search(
 
         def objective_fn(trial):
             return _runtime.automl_stacking_objective(
-                trial, X_train, y_train, config.get("automl", {}).get("cv_folds", 5), candidate_models
+                trial, X_train, y_train, config.get("automl", {}).get("cv_folds", 5), candidate_models, config=config
             )  # Create stacking objective wrapper
 
         stacking_trials = int(
@@ -646,6 +664,16 @@ def run_automl_stacking_search(
                 n_jobs=1,
                 callbacks=[report_completed_stacking_trial],
             )  # Run unchanged stacking optimization with one public reporting callback.
+        print(
+            "AutoML stacking training CV",
+            "seed",
+            (config.get("automl", {}).get("random_state", 42) + 1) % (2**32),
+            "trial budget",
+            stacking_trials,
+            "timeout per study",
+            config.get("automl", {}).get("timeout", 3600),
+            protocol.counts(stacking_study),
+        )
         _runtime.log_training_phase(
             "AutoML", "AutoML Stacking Search", "Training", "Completed"
         )  # Mark stacking search completion before held-out evaluation.
@@ -659,7 +687,7 @@ def run_automl_stacking_search(
                 f"{_runtime.BackgroundColors.YELLOW}AutoML stacking search: no successful"
                 f" trials.{_runtime.Style.RESET_ALL}"
             )  # Output warning
-            return (None, None)  # Return None tuple
+            return (None, stacking_study)  # Preserve failed and pruned trial evidence.
 
         best_trial = stacking_study.best_trial  # Get best stacking trial
         best_config = {
@@ -724,7 +752,7 @@ def build_automl_stacking_model(
 
         for name in best_config["base_learners"]:  # Iterate over selected base learners
             params = best_config["base_learner_params"].get(name, {})  # Get model parameters
-            model = _runtime.create_model_from_params(name, params)  # Create model instance
+            model = _runtime.create_model_from_params(name, params, config=config)  # Create model instance
             safe_name = name.replace(" ", "_").replace("(", "").replace(")", "")  # Sanitize estimator name
             estimators.append((safe_name, fold_estimator(model)))  # Add to estimators list
 
@@ -895,6 +923,7 @@ def export_automl_search_history(
     dataset_file,
     *,
     _runtime: AutomlPipelineRuntime,
+    config=None,
 ):
     """
     Exports the Optuna study trial history to a CSV file.
@@ -906,8 +935,10 @@ def export_automl_search_history(
     """
 
     try:
+        if config is None:
+            config = _runtime.CONFIG
         if dataset_file is not None:
-            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, _runtime.CONFIG)
+            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, config)
         else:
             fa_parent = None
             for p in _runtime.Path(output_dir).parents:
@@ -917,7 +948,7 @@ def export_automl_search_history(
             if fa_parent is None:
                 raise RuntimeError("Cannot derive Feature_Analysis root from output_dir for safe write")
             stacking_output_dir = str(
-                (_runtime.Path(fa_parent).parent / _runtime.CONFIG.get("stacking", {}).get("results_dir")).resolve()
+                (_runtime.Path(fa_parent).parent / config.get("stacking", {}).get("results_dir")).resolve()
             )
         _runtime.validate_output_path(stacking_output_dir, str(_runtime.Path(output_dir)))
         _runtime.os.makedirs(output_dir, exist_ok=True)  # Ensure output directory exists
@@ -968,6 +999,8 @@ def export_automl_best_config(
     dataset_file,
     *,
     _runtime: AutomlPipelineRuntime,
+    config=None,
+    search_summary=None,
 ):
     """
     Exports the best AutoML configuration and metrics to a JSON file.
@@ -982,8 +1015,10 @@ def export_automl_best_config(
     """
 
     try:
+        if config is None:
+            config = _runtime.CONFIG
         if dataset_file is not None:
-            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, _runtime.CONFIG)
+            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, config)
         else:
             fa_parent = None
             for p in _runtime.Path(output_dir).parents:
@@ -993,7 +1028,7 @@ def export_automl_best_config(
             if fa_parent is None:
                 raise RuntimeError("Cannot derive Feature_Analysis root from output_dir for safe write")
             stacking_output_dir = str(
-                (_runtime.Path(fa_parent).parent / _runtime.CONFIG.get("stacking", {}).get("results_dir")).resolve()
+                (_runtime.Path(fa_parent).parent / config.get("stacking", {}).get("results_dir")).resolve()
             )
         _runtime.validate_output_path(stacking_output_dir, str(_runtime.Path(output_dir)))
         _runtime.os.makedirs(output_dir, exist_ok=True)  # Ensure output directory exists
@@ -1007,14 +1042,15 @@ def export_automl_best_config(
                 },  # Test metrics preserved with raw numeric precision
             },
             "best_stacking_config": stacking_config,  # Stacking configuration (may be None)
+            "search_summary": search_summary,
             "automl_settings": {  # AutoML settings used
-                "n_trials": _runtime.CONFIG.get("automl", {}).get("n_trials", 50),  # Number of model search trials
+                "n_trials": config.get("automl", {}).get("n_trials", 50),  # Number of model search trials
                 "stacking_trials": (
-                    _runtime.CONFIG.get("automl", {}).get("stacking_trials", 20)
+                    config.get("automl", {}).get("stacking_trials", 20)
                 ),  # Number of stacking search trials
-                "cv_folds": _runtime.CONFIG.get("automl", {}).get("cv_folds", 5),  # Cross-validation folds
-                "timeout_s": _runtime.CONFIG.get("automl", {}).get("timeout", 3600),  # Timeout in seconds
-                "random_state": _runtime.CONFIG.get("automl", {}).get("random_state", 42),  # Random seed used
+                "cv_folds": config.get("automl", {}).get("cv_folds", 5),  # Cross-validation folds
+                "timeout_s": config.get("automl", {}).get("timeout", 3600),  # Timeout in seconds
+                "random_state": config.get("automl", {}).get("random_state", 42),  # Random seed used
             },
             "feature_names": feature_names,  # Features used in training
             "n_features": len(feature_names),  # Number of features
@@ -1022,11 +1058,11 @@ def export_automl_best_config(
 
         output_path = _runtime.os.path.join(
             output_dir,
-            _runtime.Path(_results_filename(_runtime.CONFIG)).stem + "_best_config.json",
+            _runtime.Path(_results_filename(config)).stem + "_best_config.json",
         )  # Build output path
 
         if dataset_file is not None:
-            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, _runtime.CONFIG)
+            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, config)
         else:
             fa_parent = None
             for p in _runtime.Path(output_path).parents:
@@ -1036,7 +1072,7 @@ def export_automl_best_config(
             if fa_parent is None:
                 raise RuntimeError("Cannot derive Feature_Analysis root from output_path for safe write")
             stacking_output_dir = str(
-                (_runtime.Path(fa_parent).parent / _runtime.CONFIG.get("stacking", {}).get("results_dir")).resolve()
+                (_runtime.Path(fa_parent).parent / config.get("stacking", {}).get("results_dir")).resolve()
             )
         _runtime.validate_output_path(stacking_output_dir, output_path)
 
@@ -1064,6 +1100,7 @@ def export_automl_best_model(
     dataset_file,
     *,
     _runtime: AutomlPipelineRuntime,
+    config=None,
 ):
     """
     Exports the best AutoML model and scaler to disk using joblib.
@@ -1077,6 +1114,8 @@ def export_automl_best_model(
     """
 
     try:
+        if config is None:
+            config = _runtime.CONFIG
         _runtime.os.makedirs(output_dir, exist_ok=True)  # Ensure output directory exists
 
         safe_name = _runtime.re.sub(r'[\\/*?:"<>|() ]', "_", str(model_name))  # Sanitize model name for filename
@@ -1086,7 +1125,7 @@ def export_automl_best_model(
         )  # Build scaler file path
 
         if dataset_file is not None:
-            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, _runtime.CONFIG)
+            stacking_output_dir = _runtime.get_stacking_output_dir(dataset_file, config)
         else:
             fa_parent = None
             for p in _runtime.Path(output_dir).parents:
@@ -1096,7 +1135,7 @@ def export_automl_best_model(
             if fa_parent is None:
                 raise RuntimeError("Cannot derive Feature_Analysis root from output_dir for safe write")
             stacking_output_dir = str(
-                (_runtime.Path(fa_parent).parent / _runtime.CONFIG.get("stacking", {}).get("results_dir")).resolve()
+                (_runtime.Path(fa_parent).parent / config.get("stacking", {}).get("results_dir")).resolve()
             )
         _runtime.validate_output_path(stacking_output_dir, model_path)
         _runtime.dump(model, model_path)  # Export model to disk
@@ -1311,9 +1350,15 @@ def _artifact_directory(file, target, names, config, runtime):
     from hashlib import sha256
 
     run = config.get("stacking", {}).get("experiment_run", 1)
-    identity = runtime.json.dumps([str(file), run, target, names], default=str).encode()
+    settings = [
+        config.get("automl", {}),
+        config.get("evaluation", {}).get("random_state", 42),
+        config.get("stacking", {}).get("enabled_classifiers"),
+        config.get("models", {}),
+    ]
+    identity = runtime.json.dumps([str(file), run, target, names, settings], default=str, sort_keys=True).encode()
     root = runtime.Path(runtime.get_stacking_output_dir(file, config))
-    directory = root / "AutoML" / ("Predictors-v3-fold-scaling-" + sha256(identity).hexdigest()[:24])
+    directory = root / "AutoML" / ("Predictors-v4-training-search-" + sha256(identity).hexdigest()[:24])
     directory.resolve().relative_to(root.resolve())
     return directory
 
@@ -1439,6 +1484,7 @@ def export_automl_pipeline_artifacts(
     config,
     *,
     _runtime: AutomlPipelineRuntime,
+    fitted_stacking=None,
 ):
     """
     Export all AutoML pipeline artifacts including search history, configs, and models.
@@ -1466,12 +1512,12 @@ def export_automl_pipeline_artifacts(
             config = _runtime.CONFIG  # Use global CONFIG
 
         _runtime.export_automl_search_history(
-            model_study, automl_output_dir, "model_search", dataset_file=file
+            model_study, automl_output_dir, "model_search", dataset_file=file, config=config
         )  # Export model search history
 
         if stacking_study is not None:  # If stacking study exists
             _runtime.export_automl_search_history(
-                stacking_study, automl_output_dir, "stacking_search", dataset_file=file
+                stacking_study, automl_output_dir, "stacking_search", dataset_file=file, config=config
             )  # Export stacking search history
 
         _runtime.export_automl_best_config(
@@ -1482,48 +1528,51 @@ def export_automl_pipeline_artifacts(
             automl_output_dir,
             feature_names,
             dataset_file=file,
+            config=config,
+            search_summary=protocol.summary(config, model_study, stacking_study),
         )  # Export best configuration to file
 
         _runtime.log_training_phase(
             "AutoML", best_model_name, "Model export", "Started"
         )  # Mark best individual model export separately from training and metrics.
         _runtime.export_automl_best_model(
-            best_individual_model, scaler, automl_output_dir, best_model_name, feature_names, dataset_file=file
+            best_individual_model,
+            scaler,
+            automl_output_dir,
+            best_model_name,
+            feature_names,
+            dataset_file=file,
+            config=config,
         )  # Export best individual model to file
         _runtime.log_training_phase(
             "AutoML", best_model_name, "Model export", "Completed"
         )  # Mark best individual model export completion.
 
         if stacking_config is not None and stacking_metrics is not None:  # If stacking was successful
-            _runtime.log_training_phase(
-                "AutoML", "AutoML_Stacking", "Model preparation", "Started"
-            )  # Mark final stacking artifact reconstruction separately.
-            best_stacking_model_final = _runtime.build_automl_stacking_model(
-                stacking_config, config=config
-            )  # Rebuild stacking model for export
-            _runtime.log_training_phase(
-                "AutoML", "AutoML_Stacking", "Model preparation", "Completed"
-            )  # Mark final stacking artifact preparation before its required fit.
-            _runtime.log_training_phase(
-                "AutoML", "AutoML_Stacking", "Training", "Started"
-            )  # Mark the existing full-data export fit separately.
-            _runtime.sys.stdout.flush()  # Flush stdout before stacking training to ensure logs are visible under nohup
-            _runtime.fit_classifier_with_progress(
-                best_stacking_model_final, X_train_scaled, y_train_arr, "AutoML", "AutoML_Stacking", config=config
-            )  # Preserve the existing single full-data stacking fit with heartbeat reporting.
-            _runtime.log_training_phase(
-                "AutoML", "AutoML_Stacking", "Training", "Completed"
-            )  # Mark export fit completion before model persistence.
+            if fitted_stacking is None:
+                # Compatibility for direct callers that supplied only the historical configuration.
+                best_stacking_model_final = _runtime.build_automl_stacking_model(stacking_config, config=config)
+                _runtime.fit_classifier_with_progress(
+                    best_stacking_model_final, X_train_scaled, y_train_arr, "AutoML", "AutoML_Stacking", config=config
+                )
+                stack_scaler = scaler
+            else:
+                from sklearn.preprocessing import StandardScaler
+
+                best_stacking_model_final = fitted_stacking
+                # Each base pipeline owns its scaler. Preserve the external scaler interface.
+                stack_scaler = StandardScaler(with_mean=False, with_std=False).fit(X_train_scaled)
             _runtime.log_training_phase(
                 "AutoML", "AutoML_Stacking", "Model export", "Started"
             )  # Mark final stacking model export separately.
             _runtime.export_automl_best_model(
                 best_stacking_model_final,
-                scaler,
+                stack_scaler,
                 automl_output_dir,
                 "AutoML_Stacking",
                 feature_names,
                 dataset_file=file,
+                config=config,
             )  # Export best stacking model to file
             _runtime.log_training_phase(
                 "AutoML", "AutoML_Stacking", "Model export", "Completed"
@@ -1679,7 +1728,7 @@ def print_automl_pipeline_header(
         raise
 
 
-@training_scope()
+@protocol.fold_scope()
 def run_automl_pipeline(
     file,
     df,
@@ -1705,10 +1754,8 @@ def run_automl_pipeline(
             config = _runtime.CONFIG  # Use global CONFIG
 
         target, feature_names = _automl_columns(df, config, _runtime)
-        automl_output_dir = str(_artifact_directory(file, target, feature_names, config, _runtime))
+        parent = _artifact_directory(file, target, feature_names, config, _runtime)
         filename = _results_filename(config)
-        output = _runtime.Path(automl_output_dir) / filename
-        output.resolve().relative_to(_runtime.Path(automl_output_dir).resolve())
 
         _runtime.print_automl_pipeline_header(file)  # Print AutoML pipeline header with dataset filename
 
@@ -1717,18 +1764,15 @@ def run_automl_pipeline(
         _runtime.log_training_phase(
             "AutoML", "AutoML", "Model preparation", "Started"
         )  # Mark AutoML split and scaling preparation separately from trials.
-        training_data = _runtime.prepare_automl_training_data(
-            df, config=config
-        )  # Prepare scaled training and test splits, returns None for single-class targets
+        with protocol.raw_split():
+            training_data = _runtime.prepare_automl_training_data(df, config=config)
         if training_data is None:  # If preparation failed due to insufficient classes
             _runtime.log_training_phase(
                 "AutoML", "AutoML", "Model preparation", "Skipped (insufficient classes)"
             )  # Close the preparation phase truthfully before early return.
             return None  # Abort pipeline early
 
-        X_train_scaled, X_test_scaled, y_train_arr, y_test_arr, scaler = (
-            training_data  # Unpack prepared training data tuple
-        )
+        X_train_raw, X_test_raw, y_train_arr, y_test_arr, scaler = training_data
         _runtime.log_training_phase(
             "AutoML", "AutoML", "Model preparation", "Completed"
         )  # Mark AutoML preparation completion before trial execution.
@@ -1737,20 +1781,44 @@ def run_automl_pipeline(
             _runtime.TELEGRAM_BOT, f"Starting AutoML pipeline for {_runtime.os.path.basename(file)}"
         )  # Notify via Telegram
 
-        search_result = _runtime.run_automl_model_search_and_eval(
-            X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, file
-        )  # Run model search and evaluate the best individual model
-        if search_result is None:  # If model search or evaluation failed
-            return None  # Abort pipeline
-
-        best_model_name, best_params, model_study, best_individual_model, individual_metrics = (
-            search_result  # Unpack search and evaluation results
+        # Neither study receives holdout arrays, predictions or metrics.
+        best_model_name, best_params, model_study = _runtime.run_automl_model_search(
+            X_train_raw, y_train_arr, file, config
         )
+        if best_model_name is None:
+            return None
+        stacking_config = stacking_study = stacking_metrics = fitted_stacking = None
+        if config.get("automl", {}).get("stacking_trials", 20) > 0 and model_study is not None:
+            stacking_config, stacking_study = _runtime.run_automl_stacking_search(
+                X_train_raw, y_train_arr, model_study, file, config=config
+            )
+        best_individual_model = _runtime.create_model_from_params(best_model_name, best_params, config)
+        if stacking_config is not None:
+            fitted_stacking = _runtime.build_automl_stacking_model(stacking_config, config=config)
+        print("AutoML choices frozen. Starting final holdout evaluation.")
+        individual_metrics = _runtime.evaluate_automl_model_on_test(
+            best_individual_model,
+            best_model_name,
+            scaler.transform(X_train_raw),
+            y_train_arr,
+            scaler.transform(X_test_raw),
+            y_test_arr,
+            config=config,
+        )
+        if fitted_stacking is not None:
+            stacking_metrics = _runtime.evaluate_automl_model_on_test(
+                fitted_stacking, "AutoML_Stacking", X_train_raw, y_train_arr, X_test_raw, y_test_arr, config=config
+            )
+            protocol.record_oof(fitted_stacking.cv, y_train_arr)
 
-        stacking_config, stacking_metrics, stacking_study = _runtime.run_automl_stacking_phase(
-            X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config=config
-        )  # Phase 2: Run stacking search and evaluation if enabled
+        # Even an identical search budget can yield different completed trials at timeout.
+        # Reserve an empty directory so a failed export cannot inherit another attempt's stack.
+        from tempfile import mkdtemp
 
+        parent.mkdir(parents=True, exist_ok=True)
+        automl_output_dir = mkdtemp(prefix="attempt-", dir=parent)
+        output = _runtime.Path(automl_output_dir) / filename
+        print(f"AutoML export directory: {automl_output_dir}")
         _runtime.export_automl_pipeline_artifacts(
             model_study,
             stacking_study,
@@ -1763,10 +1831,11 @@ def run_automl_pipeline(
             scaler,
             file,
             feature_names,
-            X_train_scaled,
+            X_train_raw,
             y_train_arr,
             automl_output_dir,
             config=config,
+            fitted_stacking=fitted_stacking,
         )  # Export all AutoML artifacts (search history, config, models)
 
         results_list = _runtime.build_automl_results_list(

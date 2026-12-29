@@ -28,9 +28,9 @@ DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification
 # Target resolution, header validation and AutoML exports change the scientific AST.
 # Retain the exact allocation escape counts and every fallback check.
 ALLOCATION_GUARDS = {
-    'stacking.py': ('8502ee8b0c9c6b8b027e46182d2e9705c9342ee2d7b3cad5437a18dffc421394', 5),
+    'stacking.py': ('46251fc991598cc2c897259e537d8202c19b7a4086f5089d084335018bc88616', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
-    'utils/stacking/automl_pipeline.py': ('63fa0a4766797a0f4da2427747bd81c09a94b4cc39819add93fc763c6a5867c8', 6),
+    'utils/stacking/automl_pipeline.py': ('74f14dcb8c07950be245c20f8948b7c81b41a7b25860fa82ade18f7181b88df2', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Cache order reporting preserves all three allocation guards.
     'utils/stacking/cache_storage.py': ('f3c95b8627d214f175692259e58b7533d0fe6837fca2e90132e41169dd6e8723', 3),
@@ -39,7 +39,7 @@ ALLOCATION_GUARDS = {
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('c0b308c9de936b03314b5395eac782078a6b7bef0fbdb0b4b11a85473f92e9d2', 7),
+    'utils/stacking/classifier_execution.py': ('2ebbee6f7ec347e8b4607ce73f14227c75154a986414a1a133cd6b12e89ca1a3', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
@@ -71,7 +71,7 @@ ALLOCATION_GUARDS = {
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('392f3585633ba8f55be4d90b7f5c589cadac18b363d587e1e0598bbcb8318afd', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('591d72075abb46f50e2df6bf85caf5d2f11dcee3359b3b5e302aa8c8918bf0cb', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('087b675ebc3bd2fec1db71348a02f1ded53564ac490e2a1986851b503068ae63', 2),
     'utils/stacking/reporting_pipeline.py': ('2c2ed4f1a8cbdb0c767bb732508dde209b13e6a20aec95f2a79c581c3eacf9f5', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),
@@ -583,7 +583,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '86b5983270cc6a6d5af23be7604e4c4d104f2070da9717ca150348fad301ffa8'
     if name == 'utils/stacking/classifier_execution.py':
         # Preserve the single fit grant while routing inner projections by training position.
-        expected = '5768e6f6058791e4c3b7b4c7d60c21cbe255d0c22ab0178f1fa42058a433b53b'
+        expected = 'b106fd62cb3ba1e696f770fad803b79b492eb76bc664863d6b20c8f5aa48c05f'
     if name == 'dataset_descriptor.py':
         # Pin filtered discovery and verified projection reuse separately from whole reports.
         expected = '81a25d7fd8a27b3f31fea91c4c5373ff365418ba76fff3ced032836a9641d6be'

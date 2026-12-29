@@ -38,7 +38,6 @@ EXCLUDED = {
     'label',
     'class',
     'target',
-    'y',
     'category',
     'attacktype',
     'attacklabel',
@@ -148,7 +147,7 @@ def logical_source(path: Path) -> str:
     return '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
 
 
-def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_metadata=False):
+def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_metadata=False, config=None):
     path = Path(path)
     content = file_digest(path)
     with path.open(encoding='utf-8-sig', newline='') as stream:
@@ -159,20 +158,11 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
     df = pd.read_csv(path, low_memory=low_memory)
     if file_digest(path) != content:
         raise ValueError(f'{path}: dataset changed while loading')
-    df.columns = names
-    target = names[-1]  # Established HPO input contract.
-    if column_key(target) not in {
-        'label',
-        'class',
-        'target',
-        'y',
-        'category',
-        'attacktype',
-        'attacklabel',
-        'attack',
-        'binarylabel',
-    }:
-        raise ValueError(f'{path}: last column {target!r} is not a recognized target; verify CSV schema')
+    from utils.stacking.target_resolution import target_last
+
+    df = target_last(df, config or {})
+    df.columns = [sanitize(v) for v in df.columns]
+    target = df.columns[-1]
     sequence_metadata = sequence_mode = None
     if include_sequence_metadata:
         from classifiers.lstm_hpo import metadata_from_frame

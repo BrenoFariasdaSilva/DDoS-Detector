@@ -869,3 +869,40 @@ def test_configured_selector_overrides_bind_corrected_export(checkout, method, s
     scoped.write_text('selected')
     with pytest.raises(boot_context.ContextError, match='provider changed'):
         boot_context.validate_context(context, checkout)
+
+
+@pytest.mark.parametrize('custom', [True, False])
+def test_stacking_boot_tracks_hpo_winner_receipts_without_rereading_inputs(tmp_path, monkeypatch, custom):
+    source = tmp_path / 'data.csv'
+    source.write_text('x,label\n1,a\n')
+    stack = {'hpo_results_path': 'choice.csv'} if custom else {}
+    table = tmp_path / stack.get(
+        'hpo_results_path', 'Hyperparameter_Optimization/Hyperparameter_Optimization_Results.csv'
+    )
+    table.parent.mkdir(exist_ok=True)
+    table.write_text('experiment_id\n' + 'a' * 64 + '\n')
+    config = {'stacking': stack}
+    enrolled = {str(source): boot_context._sha256(source)}
+    fingerprint = boot_context._sha256
+
+    def only_auxiliary(path):
+        assert path != source
+        return fingerprint(path)
+
+    monkeypatch.setattr(boot_context, '_sha256', only_auxiliary)
+    _, specs = boot_context._selector_sources('stacking', config, [source], enrolled, {}, tmp_path)
+    assert boot_context._input_manifest(specs, [], enrolled) == enrolled
+    directory = table.with_name(table.name + '.selection')
+    directory.mkdir()
+    (directory / 'model.joblib').write_bytes(b'never load a model')
+    receipt_path = directory / ('a' * 64 + '.json')
+    receipt_path.write_text('winner')
+    captured = boot_context._input_manifest(specs, [], enrolled)
+    assert captured == {**enrolled, str(receipt_path): fingerprint(receipt_path)}
+    receipt_path.write_text('changed')
+    assert captured != boot_context._input_manifest(specs, [], enrolled)
+    receipt_path.unlink()
+    assert boot_context._input_manifest(specs, [], enrolled) == enrolled
+    receipt_path.symlink_to(source)
+    with pytest.raises(boot_context.ContextError, match='unsafe HPO'):
+        boot_context._input_manifest(specs, [], enrolled)

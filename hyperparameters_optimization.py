@@ -70,7 +70,12 @@ import argparse
 
 
 def build_cli_parser():
+    from utils.stacking.target_resolution import TargetColumn
+
     parser = argparse.ArgumentParser(description="Hyperparameters optimization runner")  # Create CLI argument parser
+    parser.add_argument(
+        "--target-column", action=TargetColumn, default=argparse.SUPPRESS, help="Override dataset.target_column for HPO"
+    )
     parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")  # Config path override
     parser.add_argument(
         "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
@@ -829,6 +834,12 @@ def apply_cli_overrides_to_cfg(cfg: Dict[str, Any], args: argparse.Namespace) ->
     :return: The updated configuration dictionary with CLI overrides applied
     """
 
+    from utils.stacking.target_resolution import configure_target
+
+    target = {"dataset": cfg.get("dataset", {}).copy()}
+    configure_target(target, args)
+    if target["dataset"]:
+        cfg["dataset"] = target["dataset"]
     hp = cfg.setdefault("hyperparameters_optimization", {})
     execution = configuration.require_mapping(
         hp.setdefault("execution", {}), "hyperparameters_optimization.execution must be a mapping"
