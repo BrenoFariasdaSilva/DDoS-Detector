@@ -138,7 +138,7 @@ def _parse(value: Any) -> Any:
 
 
 def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Origin) -> Result:
-    row = dict(raw)
+    row = {k: v for k, v in raw.items() if k not in {'_run_status', '_run_reason'}}
     stage = artifact.kind == "evaluation"
     filename = Path(artifact.source).name
     parsed = parse_logical_run_filename(filename) if not stage else None
@@ -215,6 +215,11 @@ def _normalize(artifact: Artifact, number: int, raw: dict[str, Any], origin: Ori
     context = {name: row.get(name) for name in CONTEXT}
     context.update({k: row[k] for k in OUTCOME_FIELDS if k in row})
     context.update({k: v for k, v in row.items() if k.endswith(("_sha256", "_hash"))})
+    for field in ("random_seed", "split_seed", "n_samples_train"):
+        if text(row.get(field)):
+            context[field] = row[field]
+    if text(row.get("provenance_attempt_id")):
+        context["attempt"] = text(row["provenance_attempt_id"])
     if stage:
         context.update(tool=row.get("tool"), timestamp=row.get("timestamp"), source=filename)
     if row["experiment_run"] is None:

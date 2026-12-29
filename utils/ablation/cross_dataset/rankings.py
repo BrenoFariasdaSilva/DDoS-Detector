@@ -12,7 +12,7 @@ from utils.augmentation_ablation import holm
 from utils.stacking.statistics_analysis import DIRECTIONS, metric_value
 from utils.stacking.statistics_identity import token
 
-from ..matching import controls, exclusion, level, _verified
+from ..matching import classifier_signature, controls, exclusion, level, _verified
 from ..observations import SCORES, Result
 from .compatibility import PROTOCOL, Record, endpoint, level as compatibility_level
 
@@ -139,6 +139,12 @@ def tables(sites: dict[str, list[Result]], options: Namespace, units: Record) ->
             reason = "ambiguous classifier variants"
         elif not all(complete.values()):
             reason = "no complete matched block in at least one dataset"
+        elif grade == "A" and any(
+            len({classifier_signature(observations[block[method][0][1]]) for method in common}) != len(common)
+            for runs in complete.values()
+            for block in runs
+        ):
+            reason = "duplicate scientific classifier under different names"
         coverage.append(
             dict(
                 base,

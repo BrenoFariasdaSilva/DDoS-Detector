@@ -16,7 +16,7 @@ from filelock import FileLock
 
 from utils.stacking.statistics_identity import token
 
-from . import runner
+from . import manifest_index, runner
 from .dependencies import Snapshot, fingerprints
 from .effects import Record
 from .readers import Artifact
@@ -35,6 +35,7 @@ class Changed(OSError):
 def _stamp(options: Namespace) -> dict[Path, tuple[int, ...]]:
     files = [root / path for root, paths in inputs(options).datasets.items() for path in paths]
     files.extend(Path(path).resolve() for path in options.archives)
+    files.extend(manifest_index.paths(options.provenance, options.bounds))
     result: dict[Path, tuple[int, ...]] = {}
     for path in files:
         stat = path.stat()
@@ -59,6 +60,9 @@ def _analysis() -> str:
     dashboard = repo / "Dashboards"
     files = [
         *here.glob("*.py"),
+        here.parent / "provenance_store.py",
+        here.parent / "provenance_options.py",
+        here.parent / "provenance.py",
         *(here / "cross_dataset").glob("*.py"),
         *stacking.glob("statistics*.py"),
         stacking / "cache_schema.py",
@@ -129,7 +133,7 @@ def _note(options: Namespace, message: str) -> None:
 
 
 def _signature(artifacts: list[Artifact]) -> str:
-    return token([(a.source, a.kind, a.digest, a.errors) for a in artifacts])
+    return token([(a.source, a.kind, a.digest, a.errors, a.run_evidence) for a in artifacts])
 
 
 def _refresh(options: Namespace) -> list[Record]:

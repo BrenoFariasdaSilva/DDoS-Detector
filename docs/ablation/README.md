@@ -321,7 +321,10 @@ individual class correspondence.
 
 Start with `Classifier_Ranking_Coverage`. Within a compatible block, the
 analysis intersects available methods and excludes incomplete or ambiguous
-runs. It ranks the mean observed score per method per dataset, giving rank
+runs. A verified ranking also excludes blocks where different names
+refer to the same recorded model, classifier type, architecture, ensemble
+members and scientific parameters. Aliases cannot fill a missing method.
+It ranks the mean observed score per method per dataset, giving rank
 one to the best score and midranks to ties. Spearman correlation and
 Kendall tau-b are undefined for a constant ranking. Kendall W accounts for
 ties. These measures describe agreement. Individual subsets keep local ranks,
@@ -820,6 +823,53 @@ accuracy changing from 0.80 to 0.82 gives +0.02, or two percentage points.
 Relative change is +2.5% in this example. Zero baselines are omitted from
 relative means. A negative time delta can indicate improvement. Inspect the
 metric-specific sample count, spread, win and tie counts and provenance.
+
+### Check a saved comparison against run records
+
+Use the same local [provenance store](../provenance.md) as the producer.
+Ablation reads saved results, including ZIP members, and local manifest
+records. It never opens the original training CSV or loads estimators.
+An explicit CLI value overrides the corresponding top-level YAML key.
+
+| Make argument in `ARGS` | YAML key | Default and effect |
+| --- | --- | --- |
+| `--enable-provenance` / `--disable-provenance` | `provenance.enabled` | True. Disabling skips optional store reads. Inline checks remain active. |
+| `--provenance-dir PATH` | `provenance.directory` | Null selects `~/.local/state/ddos-detector/provenance`. Use a dedicated directory on a system supporting descriptor-relative, no-follow reads. |
+| `--provenance-policy compatibility` / `--provenance-policy strict` | `provenance.policy` | Compatibility keeps historical rows readable. Strict requires enabled reading, a complete store and verifiable classification outputs. |
+| `--strict-matching` / `--no-strict-matching` | `ablation.matching.strict` | False. Enable to publish only grade A pairs. This controls pair eligibility independently of store validation. |
+
+```sh
+make ablation ARGS='--dataset-path "saved results" --provenance-dir "run records" --strict-matching --no-plots'
+```
+
+1. Inspect `Source_Files` and `Observation_Audit`. A fingerprint identifies
+   the evidence checked for an output. A matching recorded SHA-256 binds
+   the saved bytes. The verifier checks the linked start, attempt state,
+   cache use, event completeness, unique source, evaluation split and
+   run-specific seed. A changed store is checked again before publication.
+   Existing size, count, row and cell limits also bound manifest scans.
+2. A file can contain results from earlier runs. Only a row explicitly
+   carrying the matching `provenance_attempt_id` (32 lowercase hexadecimal
+   characters) can obtain missing source, split digests or seed from that
+   attempt. This field is optional. Never retrofit it from a lookup.
+   Ordinary exports without a row link need their own evidence. Matching
+   counts, labels, timestamps or filenames alone cannot verify membership.
+3. Check the reason on each comparison and in `Excluded_Comparisons` or
+   `Missing_Experiments`. A missing store leaves independent historical
+   evidence eligible under compatibility. An unresolved explicit link,
+   ambiguous output, partial record or cache lookup caps support at B.
+   A known conflict excludes the comparison. The run audit covers the
+   evidence link. Grade A additionally requires the task, classes, feature
+   list, scientific settings and a distinct observed factor change.
+   Augmentation requires growth within the requested training allocation.
+   Two positive doses must admit at least one common original training
+   count. A limited pool can supply fewer rows than requested, so the
+   realized increase need not equal the requested quota. Recorded counts
+   and hashes cannot prove the absence of leakage.
+4. Compare the report generation and input fingerprint after a refresh.
+   A changed matching record invalidates the affected analysis. Unrelated
+   valid outputs do not change its fingerprint. Historical and pinned
+   reports retain their original grades and remain readable.
 
 ### Study selection
 

@@ -40,6 +40,7 @@ class Artifact:
     digest: str = ""
     records: Sequence[tuple[int, dict[str, Any]]] = ()
     errors: tuple[str, ...] = ()
+    run_evidence: dict | None = None
 
     @property
     def priority(self) -> int:
