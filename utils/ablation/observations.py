@@ -114,7 +114,9 @@ def verified_terms(row: dict[str, Any]) -> bool:
     present = False
     for key in LABELS:
         labels = persisted_value(row, key)
-        if labels is None:
+        if labels is None or (
+            key == "attack_types_combined" and labels == [] and row.get("execution_mode") == "separate_files"
+        ):
             continue
         if isinstance(labels, dict):
             if not distinct(list(labels), 2) or not distinct(list(labels.values()), 2):

@@ -107,3 +107,25 @@ def test_strict_mode_requires_consistent_sources_labels_and_model_seeds() -> Non
         context = proof | missing
         contrast = compare(observation(0.0, **context), observation(0.25, **context), "augmentation", strict=True)
         assert contrast.grade == "B" and not contrast.deltas
+
+
+@pytest.mark.parametrize(
+    "mode,labels,grade",
+    [("separate_files", '["a","b"]', "A"), ("separate_files", None, "B"), ("combined_files", '["a","b"]', "B")],
+)
+def test_optional_separate_scope(mode, labels, grade):
+    """Only an optional empty attack scope may coexist with independent class evidence."""
+    proof = dict(
+        task="binary",
+        dataset_sha256="a" * 64,
+        train_indices_sha256="b" * 64,
+        test_indices_sha256="c" * 64,
+        execution_mode=mode,
+        classes=labels,
+        attack_types_combined="[]",
+    )
+    combined = mode == "combined_files"
+    left = observation(0, data_source="Original Combined Files" if combined else "Original", **proof)
+    right = observation(0.25, data_source="TrainingAugmented@25%" + ("_CombinedFiles" if combined else ""), **proof)
+    contrast = compare(left, right, "augmentation", strict=True)
+    assert contrast.grade == grade and bool(contrast.deltas) == (grade == "A")
