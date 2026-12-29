@@ -236,3 +236,42 @@ def test_strict_ensemble_requires_independent_feature_choice(method, capsys):
     with pytest.raises(SelectionConflict, match="disable-stacking"):
         check_ensemble_projection(method, strict)
     check_ensemble_projection("Full Features", strict)
+
+
+def test_strict_grid_checks_eligible_ensembles_before_dispatch():
+    from utils.stacking.grid_planning import select_configured_grid
+
+    def planned(skip):
+        return select_configured_grid(
+            [],
+            [],
+            [],
+            True,
+            {"provenance": {"policy": "strict"}},
+            build_plan=lambda *_: [("GA Features", False, None, "StackingClassifier")],
+            retain_ensemble=lambda plan, _: plan,
+            apply_only=lambda plan, *_: (plan, {}),
+            format_only_summary=str,
+            apply_skip=lambda plan, *_: ([] if skip else plan, {}),
+            get_run=lambda _: 1,
+            warn=pytest.fail,
+        )
+
+    assert not planned(True).plan
+    with pytest.raises(SelectionConflict, match="disable-stacking"):
+        planned(False)
+
+
+@pytest.mark.parametrize("warm", [True, False])
+def test_strict_direct_evaluation_refuses_fixed_choice_before_cache(warm):
+    from inspect import signature
+    from utils.stacking.classifier_execution import run_stacking_evaluation_for_feature_set as evaluate
+
+    args: dict[str, object] = {
+        name: None for name, param in signature(evaluate).parameters.items() if param.default is param.empty
+    }
+    args.update(
+        name="PCA Components", config={"provenance": {"policy": "strict"}}, cache_dict={"hit": 1} if warm else {}
+    )
+    with pytest.raises(SelectionConflict, match="disable-stacking"):
+        evaluate(**args)

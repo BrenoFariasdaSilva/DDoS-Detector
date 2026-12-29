@@ -91,7 +91,7 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
     # Explicit targets use isolated paths and corrected CV uses a distinct mode.
     (
         'main.py',
-        'e5357285274751303b257829e95d7ec6263a8f0a7ae0603ea3e8bee567850079',
+        'e56b0e9e7a7bc795ebbf8504eba87abf5f3ee1aa782c737072178753db4efc3e',
     ): 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
     (
         'main.py',

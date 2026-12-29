@@ -39,7 +39,7 @@ ALLOCATION_GUARDS = {
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('470ddcc51d786ce446ccd5459a4ccf308e744e083cd73037e1643059702e767d', 7),
+    'utils/stacking/classifier_execution.py': ('c0b308c9de936b03314b5395eac782078a6b7bef0fbdb0b4b11a85473f92e9d2', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
@@ -87,7 +87,7 @@ ALLOCATION_GUARDS = {
 SOURCE_BASELINES = {
     'main.py': {
         'raw': 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
-        'ast': 'd67666f80814d7af315bc15987d82a524bb46a2168cb9eef4841716b45a96099',
+        'ast': '8dc74dec2addafa8a3f4099b1b4eda948de0263a934fbb9d3ab6cd38fe16dec2',
     },
     'dataset_converter.py': {
         'raw': '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
@@ -573,7 +573,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
     if name == 'main.py':
-        expected = 'b779b8b39a2e46a38a58f983182a1ccd72707d227802fea2add6d890e5a8feb6'
+        expected = '9038de1a270687c06330d02b662c72425ab2fe6f49e2b8a725bbb3e48792a3d1'
     if name == 'pca.py':
         expected = '6fb39503227849e577e4ca4b612ba54a861385a76aa2d9b6fb64cb3f13f700e5'
     if name == 'rfe.py':
@@ -583,7 +583,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '86b5983270cc6a6d5af23be7604e4c4d104f2070da9717ca150348fad301ffa8'
     if name == 'utils/stacking/classifier_execution.py':
         # Preserve the single fit grant while routing inner projections by training position.
-        expected = '1602b963d43ec309c804da9ed2d142da812cdb315f93ba82db6ab888ef164c20'
+        expected = '5768e6f6058791e4c3b7b4c7d60c21cbe255d0c22ab0178f1fa42058a433b53b'
     if name == 'dataset_descriptor.py':
         # Pin filtered discovery and verified projection reuse separately from whole reports.
         expected = '81a25d7fd8a27b3f31fea91c4c5373ff365418ba76fff3ced032836a9641d6be'

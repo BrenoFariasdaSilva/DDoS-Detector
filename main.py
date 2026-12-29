@@ -183,6 +183,7 @@ MAIN_INPUT_IDENTITY: str | None = None
 MAIN_LABEL_COLUMN: str | None = None
 MAIN_CONFIG: dict = {}
 MAIN_POLICY = "compatibility"
+MAIN_CORRECTED_SUMMARY = False
 
 # Constants
 SOUND_COMMANDS = {
@@ -365,14 +366,15 @@ def configure_baseline(argv):
     return args
 
 
-def _baseline_output(directory):
-    """Keep explicit-target results separate from historical baseline reports."""
+def _baseline_output(directory, *, corrected=False):
+    """Isolate changed scientific identities, preserving unaffected recovery paths."""
     name = MAIN_CONFIG.get("dataset", {}).get("target_column")
-    if name is None:
+    if name is None and not corrected:
         return directory
-    return os.path.join(
-        OUTPUT_DIR if directory == "." else directory, "Target-v1-" + hashlib.sha256(name.encode()).hexdigest()[:24]
-    )
+    root = OUTPUT_DIR if directory == "." else directory
+    if name is not None:
+        root = os.path.join(root, "Target-v1-" + hashlib.sha256(name.encode()).hexdigest()[:24])
+    return os.path.join(root, "Training-v1") if corrected else root
 
 
 def get_features_from_file(file_path, start_line_keyword="Best Feature Subset using"):
@@ -553,9 +555,12 @@ def load_and_prepare_data(training_data_path=None, testing_data_path=None):
                 f" provided.{Style.RESET_ALL}"
             )
 
-        split_required = os.path.abspath(training_data_path) == os.path.abspath(
-            testing_data_path
-        )  # Normalize to absolute paths and determine if the same file is used for both training and testing
+        split_required = os.path.samefile(training_data_path, testing_data_path)
+        if not split_required and os.path.getsize(training_data_path) == os.path.getsize(testing_data_path):
+            if file_sha256(Path(training_data_path).resolve()) == file_sha256(Path(testing_data_path).resolve()):
+                raise ValueError(
+                    "Training and testing files have identical contents. Supply one path for a shared split."
+                )
 
         if split_required:  # If the same file is used for both training and testing
             verbose_output(
@@ -565,6 +570,8 @@ def load_and_prepare_data(training_data_path=None, testing_data_path=None):
             )
 
         train_df = load_file(training_data_path)  # Load training file
+        historical_split = os.path.abspath(training_data_path) == os.path.abspath(testing_data_path)
+        train_df.attrs["corrected_split"] = split_required != historical_split
         test_df = None if split_required else load_file(testing_data_path)  # Load testing file only if different
 
         if (
@@ -802,6 +809,14 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
 
         X, y = clean_invalid_feature_values(X, y)  # Replace inf values and drop NaN rows from features and labels
 
+        reduced_vocabulary = False
+        if ref_columns is None:
+            # A sliced pandas Categorical retains levels seen only in the outer holdout.
+            for name in X.select_dtypes(include="category"):
+                observed = X[name].cat.remove_unused_categories()
+                if len(observed.cat.categories) != len(X[name].cat.categories):
+                    X[name] = observed
+                    reduced_vocabulary = True
         X_encoded = pd.get_dummies(X)  # One-hot encode categorical features
         X_encoded = X_encoded.dropna()  # Drop any rows with NaN values after encoding
         y = y.loc[X_encoded.index]  # Align y with encoded X
@@ -814,6 +829,7 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
 
         X_scaled, scaler = fit_or_transform_scaler(X_encoded, scaler)  # Fit new scaler or transform using existing one
 
+        X_scaled.attrs["reduced_vocabulary"] = reduced_vocabulary
         y, label_encoder = fit_or_transform_label_encoder(
             y, label_encoder
         )  # Encode labels using new or existing encoder
@@ -859,6 +875,7 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
             raw = drop_non_feature_columns(complete.drop(columns=label_col))
             raw = apply_selected_features_filter(raw, selected_features)
             X_train, y_train = clean_invalid_feature_values(raw, complete[label_col])
+            X_train.attrs["corrected_training"] = train_df.attrs.get("corrected_split", False)
             return X_train, None, y_train, None, X_train.columns
 
         X_train, y_train, feature_names, _, scaler, label_encoder = preprocess_features(
@@ -874,6 +891,9 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
         )
         if list(feature_names) != list(feature_names_test):
             raise ValueError("Mismatch in feature columns between training and testing partitions")
+        X_train.attrs["corrected_training"] = (
+            train_df.attrs.get("corrected_split", False) or X_train.attrs["reduced_vocabulary"]
+        )
         return X_train, X_test, y_train, y_test, feature_names  # Return split data and feature names
     except Exception as e:
         print(str(e))
@@ -1715,7 +1735,10 @@ def train_and_evaluate_models(
 
         models = get_models()  # Get the dictionary of models to train
         model_metrics_list = []  # List to store metrics for each model
-        results_dir = _baseline_output(os.path.join(dataset_dir, "Results"))  # Directory to save results
+        global MAIN_CORRECTED_SUMMARY
+        corrected = getattr(X_train, "attrs", {}).get("corrected_training", False)
+        MAIN_CORRECTED_SUMMARY |= corrected
+        results_dir = _baseline_output(os.path.join(dataset_dir, "Results"), corrected=corrected)
 
         feat_extraction_method = determine_feature_extraction_method_suffix(
             selected_features, features_file
@@ -2127,7 +2150,7 @@ def run_feature_selection_comparison_if_needed(
         generate_feature_selection_comparison(
             baseline_metrics,
             feature_selected_metrics,
-            output_path=_baseline_output(comparison_output_path),
+            output_path=_baseline_output(comparison_output_path, corrected=MAIN_CORRECTED_SUMMARY),
             feat_extraction_method=feat_extraction_method,
         )  # Produce and persist the feature selection vs baseline comparison report
     except Exception as e:
@@ -2376,6 +2399,8 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
             ],
         )  # Notify Telegram about program start
 
+        global MAIN_CORRECTED_SUMMARY
+        MAIN_CORRECTED_SUMMARY = False
         sorted_datasets = sorted(DATASETS.items())  # Sort datasets alphabetically by keys
 
         features_to_use = None  # Initialize selected features holder
@@ -2422,7 +2447,9 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
 
         (
             generate_overall_performance_summary(
-                all_model_scores, output_path=_baseline_output("."), feat_extraction_method=feat_extraction_method
+                all_model_scores,
+                output_path=_baseline_output(".", corrected=MAIN_CORRECTED_SUMMARY),
+                feat_extraction_method=feat_extraction_method,
             )
             if all_model_scores
             else None

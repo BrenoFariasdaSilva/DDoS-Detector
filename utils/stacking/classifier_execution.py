@@ -1649,6 +1649,9 @@ def run_stacking_evaluation_for_feature_set(
         result dict
     """
 
+    from utils.stacking.selection_validation import check_ensemble_projection
+
+    check_ensemble_projection(name, _runtime.CONFIG if config is None else config)
     reservation = None
     experiment = ExitStack()
     stacking_ram_stats: EvaluationState | None = None

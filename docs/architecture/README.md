@@ -218,7 +218,7 @@ Open **Feature artifacts** to inspect how Stacking checks a training receipt
 against the input and its split. Follow **Model training** to see which
 transformations are refitted within each fold. A fixed ranking imported from
 the outer training population can still depend on inner validation rows.
-Strict mode rejects that use for a new ensemble.
+Strict mode rejects that use for both new and cached ensemble evaluations.
 
 | Inspector | Desktop | Mobile |
 | --- | --- | --- |

@@ -123,3 +123,52 @@ def test_cv_fits_each_fold_without_outer_scaling_or_unused_categories(baseline, 
     args = (tmp_path, 1, "Toy", "", model, None)
     assert baseline._main_model_recovery(*args, True, False)[0].name == "01-Toy-cv-training-v1-oom-metrics.json"
     assert baseline._main_model_recovery(*args, False, False)[0].name == "01-Toy-evaluation-oom-metrics.json"
+
+
+@pytest.mark.parametrize("link", ["hardlink_to", "symlink_to"])
+def test_alias_requires_shared_holdout_and_new_recovery_scope(baseline, tmp_path, monkeypatch, link):
+    source, alias = tmp_path / "input.csv", tmp_path / "alias.csv"
+    pd.DataFrame({"x": range(40), "Label": [0, 1] * 20}).to_csv(source, index=False)
+    getattr(alias, link)(source)
+    original = baseline.split_data(*baseline.load_and_prepare_data(str(source), str(source)))
+    partition = baseline.load_and_prepare_data(str(source), str(alias))
+    assert partition[1] is None and partition[2]
+    corrected = baseline.split_data(*partition)
+    assert corrected[0].index.equals(original[0].index)
+    assert not set(corrected[0].index).intersection(corrected[1].index)
+
+    outputs = []
+    monkeypatch.setattr(baseline, "MAIN_CORRECTED_SUMMARY", False)
+    monkeypatch.setattr(baseline, "get_models", lambda: {})
+    monkeypatch.setattr(
+        baseline, "generate_overall_performance_summary", lambda *_args, **kw: outputs.append(Path(kw["output_path"]))
+    )
+    for data in (original, corrected, original):
+        baseline.train_and_evaluate_models(*data[:4], tmp_path, "fixture", use_cv=False)
+    legacy = tmp_path / "Results"
+    assert outputs == [legacy, legacy / "Training-v1", legacy]
+    assert baseline.MAIN_CORRECTED_SUMMARY
+
+
+def test_independent_files_reject_identical_bytes_before_splitting(baseline, tmp_path):
+    source, copy = tmp_path / "input.csv", tmp_path / "copy.csv"
+    source.write_text("x,Label\n1,0\n2,1\n")
+    copy.write_bytes(source.read_bytes())
+    with pytest.raises(ValueError, match="identical contents"):
+        baseline.load_and_prepare_data(str(source), str(copy))
+    copy.write_text("x,Label\n3,0\n4,1\n")
+    train, test, split = baseline.load_and_prepare_data(str(source), str(copy))
+    assert not split and list(test.x) == [3, 4] and not train.attrs["corrected_split"]
+
+
+def test_holdout_categories_never_expand_training_vocabulary(baseline):
+    frame = pd.DataFrame({"kind": pd.Categorical([str(i) for i in range(40)]), "Label": [0, 1] * 20})
+    X, holdout, _, _, columns = baseline.split_data(frame, None, True)
+    assert len(columns) == 30
+    assert set(columns) == {f"kind_{i}" for i in X.index}
+    assert holdout.columns.equals(columns)
+    assert X.attrs["corrected_training"]
+    assert Path(baseline._baseline_output(".", corrected=X.attrs["corrected_training"])) == Path("Results/Training-v1")
+    frame["kind"] = pd.Categorical(frame.Label)
+    unchanged = baseline.split_data(frame, None, True)[0]
+    assert not unchanged.attrs["corrected_training"]
