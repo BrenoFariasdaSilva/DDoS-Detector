@@ -429,11 +429,23 @@ Compare the configured ratio with the actual ratio of synthetic to original trai
 
 ## Ablation Studies
 
-Run [results-only analysis](docs/ablation/README.md) separately, then refresh
-the result inventory. Start with **All datasets** to find combined reports.
-Choose **Effects** to inspect measured differences. Check the evidence grade
-and pair count before interpreting the sign. See the [page guide](docs/ablation/dashboard.md)
-for filters, downloads and diagnostics.
+Run `make ablation` separately and refresh the result inventory. Start with
+**All datasets** to find individual and combined reports. Select **Explore**
+to switch between these views.
+
+- Use **Dataset Analysis** for paired effects. Check the matching grade,
+  metric direction and pair count. Large tables use a temporary verified
+  index. Search the full table, then export the displayed page.
+- In the combined report, open **Cross-Dataset Analysis** and **Scientific
+  Eligibility** to distinguish missing designs from measured effects.
+  Filtering a design preserves all source contributions to that estimate.
+- **Resource Consumption** shows execution history and optional samples.
+  **Snapshot History** compares generations. **Storage and Retention** is
+  read-only. Use `make ablation-cleanup-dry-run` to preview maintenance.
+
+See the [page guide](docs/ablation/dashboard.md) for screenshots, limits
+and downloads, and the [analysis guide](docs/ablation/README.md) for
+configuration and report selection.
 
 ## Methodology Comparison
 

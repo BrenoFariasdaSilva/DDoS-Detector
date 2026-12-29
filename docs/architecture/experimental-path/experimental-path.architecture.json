@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "533820e636910dbcb81825e068c021a7966b3fea"
+      "revision": "338a150f4db5f0cc51302b8df17cf788a4e7b4ec"
     }
   },
   "layout": {
@@ -576,7 +576,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use make ablation on saved results. The default auto mode checks inventory size and available memory before analysis. Use make ablation-benchmark for repeated isolated publications and table verification.",
+      "detail": "Run make ablation to analyze saved results. Auto selects storage from the input inventory and memory budget. Run make ablation-verify to check publications or make ablation-benchmark for isolated trials.",
       "sources": [
         {
           "path": "ablation.py",
@@ -589,9 +589,9 @@
           "end_line": 474
         },
         {
-          "path": "utils/ablation/benchmark.py",
-          "line": 20,
-          "end_line": 100
+          "path": "utils/ablation/storage.py",
+          "line": 98,
+          "end_line": 155
         }
       ]
     },
@@ -600,22 +600,22 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Verify staged CSV and JSON against their write-time digests. Preserve immutable snapshots, source references and dependency chains. Render eligible scientific panels one at a time.",
+      "detail": "Follow current.json to the scientific manifest. Combined reports reference individual generations. Verify retention protections after publication. Execution history uses a separate pointer under resources, including on verified reuse.",
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
-          "line": 187,
-          "end_line": 243
-        },
-        {
-          "path": "utils/ablation/cross_dataset/plots.py",
-          "line": 201,
-          "end_line": 269
+          "line": 238,
+          "end_line": 334
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
-          "line": 106,
-          "end_line": 202
+          "line": 205,
+          "end_line": 281
+        },
+        {
+          "path": "utils/ablation/resources/history.py",
+          "line": 146,
+          "end_line": 242
         }
       ]
     },

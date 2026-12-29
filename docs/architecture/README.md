@@ -102,9 +102,9 @@ compatible work in the experiment planner. In the
 [analysis view](analysis-after.png), select **Results-only ablation** to see
 the additional route from saved scores. This route never loads fitted models.
 The second incoming arrow shows the configuration gate. A successful workflow
-can invoke `python ablation.py --after-workflow` as a separate step. It runs
+can invoke `make ablation ARGS='--after-workflow'` as a separate step. It runs
 only if `ablation.after_workflow` is enabled in YAML. Run
-`python ablation.py --dry-run` independently to check discovery.
+`make ablation-dry-run` independently to check discovery.
 
 In the [mobile inspector](analysis-mobile.png), select a source line range
 to open the revision used for the diagram. The inspector scrolls separately
@@ -123,6 +123,24 @@ Use `make ablation-coverage` for run coverage, `make ablation-missing` for
 missing experiments and `make ablation-force` to request a fresh analysis.
 `make ablation-test` runs the results-only tests with warnings treated as errors.
 None of these targets installs packages or starts a training service.
+
+### Choose storage and reporting
+
+The [integrated diagram](experimental-path/index.html) traces the saved
+result inventory through automatic storage selection and publication.
+Analysis uses memory for smaller inventories and private SQLite storage
+for larger inventories and archives when streaming and spill are enabled.
+The [storage guide](../ablation/README.md#select-intermediate-storage)
+explains the decision rule, soft memory target and free-space checks.
+
+Shared studies and combined reporting have separate gates. A compact
+combined generation links individual reports and contains eligible shared
+evidence. Operational measurements have a separate execution identifier
+under `ablation/resources/`, including on an incremental hit. Look under
+the combined destination when it exists. Otherwise, the individual roots
+share an execution identifier. The
+[dashboard](../ablation/dashboard.md) can inspect both histories without
+changing retention. Oversized tables use a separate temporary read index.
 
 ### Locate a complete report
 
@@ -158,5 +176,5 @@ during the read interval and cannot certify that an experiment is finished.
 Publication is atomic per pointer. For a consistent joint view, resolve the
 dataset snapshots recorded in the combined report. An interruption between
 pointer replacements can leave different generations current. Rerun to repair
-them. Prior generations remain available to readers. Use `--force` for a
+them. Retention protects current, pinned and required recovery generations. Use `--force` for a
 one-time rebuild or `--no-incremental` to disable reuse for this invocation.
