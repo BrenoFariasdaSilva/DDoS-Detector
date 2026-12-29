@@ -77,12 +77,15 @@ def _ingest(
     source = store.batch()
     count = 0
     kind = ""
+    mismatch = None
     with store.db:
         for position, (number, row) in enumerate(rows):
             if position == 0:
                 kind = _kind(actual, set(row))
-            elif suffix != ".csv" and _kind(actual, set(row)) != kind:
-                raise ValueError(f"Mixed evidence roles at record {number}")
+            elif mismatch is None and suffix != ".csv" and _kind(actual, set(row)) != kind:
+                mismatch = number
+            if mismatch is not None:
+                continue
             if not store.scan_only and kind != "unsupported":
                 store.db.execute(
                     "INSERT INTO records VALUES(?,?,?,?)", (source, position, number, json.dumps(row, allow_nan=False))
@@ -90,6 +93,8 @@ def _ingest(
                 if (position + 1) % store.chunk == 0:
                     store.check(length)
             count += 1
+        if mismatch is not None:
+            raise ValueError(f"Mixed evidence roles at record {mismatch}")
         if not count:
             if errors or suffix != ".csv":
                 raise ValueError("No complete records")
@@ -122,9 +127,10 @@ def decode_stream(
     length = 0
     binary = False
     decoder = codecs.getincrementaldecoder("utf-8-sig")()
+    prefix = b""
     invalid = None
     try:
-        temp = TemporaryFile(dir=store.root)
+        temp = TemporaryFile(dir=store.root, buffering=0)
     except OSError as error:
         raise CapacityError("Cannot create private member buffer") from error
     with temp:
@@ -133,6 +139,9 @@ def decode_stream(
                 chunk = stream.read(min(65536, limits.member_bytes + 1 - length))
                 if invalid is None:
                     offset = length - len(decoder.getstate()[0])
+                    prefix += chunk[: 3 - len(prefix)]
+                    if prefix == codecs.BOM_UTF8 and offset:
+                        offset -= len(prefix)
                     try:
                         decoder.decode(chunk, final=not chunk)
                     except UnicodeDecodeError as exc:
@@ -154,8 +163,9 @@ def decode_stream(
                 binary = binary or b"\x00" in chunk
                 digest.update(chunk)
                 try:
-                    store.check(length)
-                    temp.write(chunk)
+                    store.check(length, pending=len(chunk))
+                    if temp.write(chunk) != len(chunk):
+                        raise CapacityError("Incomplete private member write")
                 except OSError as error:
                     raise CapacityError("Cannot spool bounded member") from error
         if expected is not None and length != expected:

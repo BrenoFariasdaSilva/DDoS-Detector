@@ -34,6 +34,8 @@ class SmallReads(io.BytesIO):
     "name,data",
     [
         (PATH, CSV),
+        (PATH, b"\xef\xbb\xbf" + CSV + b"\xff"),
+        (Path("Stacking/events.jsonl"), b'{"event_kind":"a"}\n{"plan_kind":"p","records":[]}\n{'),
         (PATH, CSV + b'bad,record\n"partial'),
         (PATH, CSV + b"\x00"),
         (PATH, HEADER),
@@ -178,3 +180,31 @@ def test_disk_bound_and_retention(tmp_path, monkeypatch, capsys):
         workspace(resolve([*ARGS, "--dataset-path", str(tmp_path), "--temporary-directory", str(scratch)])),
     ):
         pytest.fail("A production input path was used for scratch storage")
+
+
+def test_pending_write_reserve(monkeypatch):
+    """Withhold enough free space for the next member chunk before it is written."""
+    import shutil
+
+    with pytest.raises(ValueError, match="free disk reserve"), workspace(resolve(ARGS)) as store:
+        assert store
+        store.scan_only = True
+        usage = shutil.disk_usage(store.root)
+        free = store.reserve + (store.root / "work.sqlite3").stat().st_size + 32768
+        monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=free))
+        store.check()
+        decode_stream(store, "site", PATH, io.BytesIO(CSV * 1000), Limits())
+
+
+def test_optional_nonfinite_scores():
+    """Keep usable accuracy available before optional per-class filtering."""
+    import math
+
+    data = HEADER.rstrip() + b",per_class_f1_scores\nA,Full Features,separate_files,0.75,[NaN]\n"
+    artifact = decode("site", PATH, data, Limits())
+    expected = reconcile([artifact])[0]
+    with workspace(resolve(ARGS)):
+        actual = reconcile([artifact])[0]
+    assert len(actual) == len(expected) == 1
+    assert actual[0].row["accuracy"] == expected[0].row["accuracy"] == 0.75
+    assert math.isnan(actual[0].row["per_class_f1_scores"][0])

@@ -58,7 +58,7 @@ class Store:
         self.serial += 1
         return self.serial
 
-    def check(self, extra: int = 0) -> None:
+    def check(self, extra: int = 0, *, pending: int = 0) -> None:
         """Budget the database, current journal and any member being decoded."""
         try:
             free = shutil.disk_usage(self.root).free - self.reserve
@@ -67,9 +67,12 @@ class Store:
         except OSError as error:
             raise CapacityError("Temporary storage check failed") from error
         self.peak = max(self.peak, used + extra)
-        available = min(self.budget - used - extra, free)
+        available = min(self.budget - used - extra, free - pending)
         pages = self.db.execute("PRAGMA page_count").fetchone()[0]
-        cap = (size + available) // self.page
+        # Leave room for a rollback journal including page numbers, checksums and headers.
+        # Recheck during long transactions since other processes can consume free space.
+        headroom = 2 * self.page + max(size, pages * self.page) + pages * 16
+        cap = (size + available - headroom) // self.page
         if available < self.page or cap < pages:
             raise CapacityError("Insufficient temporary storage or free disk reserve")
         self.db.execute(f"PRAGMA max_page_count={cap}")

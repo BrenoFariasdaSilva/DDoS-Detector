@@ -9,7 +9,8 @@ from .storage import Store
 
 
 def _encode(item: Result) -> str:
-    return json.dumps([item.row, [vars(origin) for origin in item.origins]], allow_nan=False)
+    # Private round trip only. CSV score arrays can carry NaN before metric selection.
+    return json.dumps([item.row, [vars(origin) for origin in item.origins]], allow_nan=True)
 
 
 def _decode(key: str, payload: str) -> Result:
@@ -51,16 +52,23 @@ class Candidates:
     def finish(self, items: list[Result], audit: list[Audit]) -> None:
         """Keep independent provenance and conflict records for this execution."""
         with self.store.db:
-            self.store.db.executemany(
-                "INSERT INTO observations VALUES(?,?,?)", ((self.batch, r.identity, _encode(r)) for r in items)
-            )
-            self.store.db.executemany(
-                "INSERT INTO conflicts VALUES(?,?,?)",
-                (
-                    (self.batch, a.identity, json.dumps([a.status, a.reason, [vars(o) for o in a.origins]]))
-                    for a in audit
-                ),
-            )
+            for index, item in enumerate(items, 1):
+                self.store.db.execute(
+                    "INSERT INTO observations VALUES(?,?,?)", (self.batch, item.identity, _encode(item))
+                )
+                if index % self.store.chunk == 0:
+                    self.store.check()
+            for index, entry in enumerate(audit, 1):
+                self.store.db.execute(
+                    "INSERT INTO conflicts VALUES(?,?,?)",
+                    (
+                        self.batch,
+                        entry.identity,
+                        json.dumps([entry.status, entry.reason, [vars(o) for o in entry.origins]]),
+                    ),
+                )
+                if index % self.store.chunk == 0:
+                    self.store.check()
             self.store.check()
 
 
@@ -87,6 +95,8 @@ def blocks(
             key = controls(row, frozenset({factor}))
             db.execute("INSERT OR IGNORE INTO blocks VALUES(?,?,?)", (batch, key, position))
             db.execute("INSERT INTO memberships VALUES(?,?,?)", (batch, key, identity))
+            if (position + 1) % store.chunk == 0:
+                store.check()
         store.check()
     try:
         for (key,) in db.execute("SELECT block FROM blocks WHERE batch=? ORDER BY position", (batch,)):
