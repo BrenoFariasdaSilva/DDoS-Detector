@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from utils.stacking.statistics_identity import token
 
-from .combined import Tables, annotate, combined_tables
+from .combined import RowView, Tables, annotate, combined_tables
 from .cross_dataset import associations, contributions, efficiency, rankings, sensitivity
 from .cross_dataset.groups import COVERAGE
 from .coverage import DIMENSIONS
@@ -39,9 +39,9 @@ def destination(dataset: str | None, options: Namespace) -> Path:
     return Path(dataset) / "ablation"
 
 
-def _data(report: DatasetReport, options: Namespace) -> dict[str, list[Record]]:
+def _data(report: DatasetReport, options: Namespace) -> Tables:
     """Limit observation exports to relevant fields and preserve original record identities."""
-    tables = dict(report.coverage)
+    tables: Tables = dict(report.coverage)
     for table, flag in (
         ("Run_Coverage", "coverage"),
         ("Experiment_Coverage", "coverage"),
@@ -51,16 +51,21 @@ def _data(report: DatasetReport, options: Namespace) -> dict[str, list[Record]]:
         if not getattr(options, flag):
             tables.pop(table, None)
     if not options.conflicting_observations:
-        tables["Observation_Audit"] = [row for row in tables["Observation_Audit"] if row["status"] != "conflict"]
-    fields = (*DIMENSIONS, *SCORES, "per_class_f1_scores", "cache_family", "cv_method")
-    tables["Observations"] = [
-        dict(
-            identity=item.identity,
-            origins=[vars(origin) for origin in item.origins],
-            **{name: item.row.get(name) for name in fields},
+        tables["Observation_Audit"] = RowView(
+            lambda: (row for row in report.coverage["Observation_Audit"] if row["status"] != "conflict")
         )
-        for item in report.results
-    ]
+    fields = (*DIMENSIONS, *SCORES, "per_class_f1_scores", "cache_family", "cv_method")
+    tables["Observations"] = RowView(
+        lambda: (
+            dict(
+                identity=item.identity,
+                origins=[vars(origin) for origin in item.origins],
+                **{name: item.row.get(name) for name in fields},
+            )
+            for item in report.results
+        ),
+        len(report.results),
+    )
     tables.update(report.analysis.tables)
     if not options.publish_individual_subsets:
         tables.pop("cross_dataset", None)

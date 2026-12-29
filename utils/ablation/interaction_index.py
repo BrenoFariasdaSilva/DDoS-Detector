@@ -21,6 +21,7 @@ class InteractionIndex:
             CREATE INDEX IF NOT EXISTS edge_key ON edges(batch,source,label);
             CREATE INDEX IF NOT EXISTS edge_order ON edges(batch,source);
             CREATE TABLE IF NOT EXISTS vertices(batch INTEGER, source TEXT, UNIQUE(batch,source));
+            CREATE INDEX IF NOT EXISTS vertex_batch ON vertices(batch);
         """)
         store.check()
         self.count = 0

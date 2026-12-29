@@ -158,3 +158,65 @@ def test_indexed_interactions():
         assert list(interactions(graph, 1)) == expected
         with pytest.raises(ValueError, match="Interaction budget"):
             list(interactions(graph, 0))
+
+
+def test_ordering_indexes():
+    """Avoid an in-memory sort when replaying every payload in a batch."""
+    from utils.ablation.interaction_index import InteractionIndex
+    from utils.ablation.partitions import Partitions
+
+    with workspace(resolve(ARGS)) as store:
+        assert store
+        InteractionIndex(store)
+        Partitions(store)
+        for sql in (
+            "SELECT payload FROM estimates WHERE batch=1 ORDER BY rowid",
+            "SELECT payload FROM estimates WHERE batch=1 AND site='x' ORDER BY rowid",
+            "SELECT source FROM vertices WHERE batch=1 ORDER BY rowid",
+            "SELECT identity,payload FROM measurements WHERE batch=1 ORDER BY identity,rowid",
+        ):
+            plan = list(store.db.execute("EXPLAIN QUERY PLAN " + sql))
+            assert not any("TEMP B-TREE" in r[-1] for r in plan), plan
+
+
+@pytest.mark.parametrize("mode", ["full", "standard"])
+def test_combined_replay(mode, tmp_path):
+    """Keep original site order and override embedded dataset fields without mutating them."""
+    from utils.ablation.runner import DatasetReport
+    from utils.ablation.studies import Analysis
+    from utils.ablation.effects import Record
+
+    from utils.ablation.combined import RowView, combined_tables
+
+    sites = ["b", "empty", "a"]
+    expected: list[Record] = []
+    reports = []
+    for site in sites:
+        rows = [] if site == "empty" else [dict(dataset="old", value=v) for v in (3, 1)]
+        expected.extend(dict(row, dataset=site) for row in rows)
+        reports.append(
+            DatasetReport(
+                dataset=site,
+                results=[],
+                analysis=Analysis({}, []),
+                components=[],
+                coverage={
+                    "Study_Availability": [],
+                    "Source_Files": rows,
+                    "Experimental_Dimensions": [],
+                    "Run_Coverage": [],
+                    "Missing_Experiments": [],
+                },
+            )
+        )
+    settings = dict(export_json=True, export_csv=True)
+    options = resolve([*ARGS, "--combined-report-mode", mode])
+    with workspace(options):
+        tables = combined_tables(reports, {}, options, lambda r, _: dict(r.coverage))
+        view = tables["Source_Files"]
+        assert isinstance(view, RowView)
+        assert list(view) == expected and view[-1] == expected[-1] and view[::2] == expected[::2]
+        assert write_table(tmp_path, "view", view, settings) == write_table(tmp_path, "expected", expected, settings)
+        for ext in ("csv", "json"):
+            assert (tmp_path / f"view.{ext}").read_bytes() == (tmp_path / f"expected.{ext}").read_bytes()
+        assert reports[0].coverage["Source_Files"][0]["dataset"] == "old"

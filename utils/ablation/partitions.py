@@ -16,6 +16,7 @@ CREATE INDEX IF NOT EXISTS metric_order ON measurements(batch,identity);
 CREATE INDEX IF NOT EXISTS source_order ON measurements(batch,design,source);
 CREATE TABLE IF NOT EXISTS seen_pairs(batch INTEGER, pair TEXT, PRIMARY KEY(batch,pair)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS estimates(batch INTEGER, site TEXT, payload TEXT);
+CREATE INDEX IF NOT EXISTS estimate_batch ON estimates(batch);
 CREATE INDEX IF NOT EXISTS estimate_order ON estimates(batch,site);
 """
 
