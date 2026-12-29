@@ -445,8 +445,55 @@ independent sources. An empty shared table can indicate incompatible designs.
 In the architecture viewer, select **Results-only ablation**. The earlier
 [desktop](publication-previous-1440.webp) and [mobile](publication-previous-430.webp)
 views link to maintenance commands. The current view links to
-shared-study selection in `reporting.py` on
+private execution storage in `storage.py` on
 [desktop](publication-after-1440.webp) and [mobile](publication-after-430.webp).
+
+## Select intermediate storage
+
+```bash
+make ablation ARGS="--execution-strategy memory"
+make ablation ARGS="--execution-strategy streaming --chunk-size 500 --fetch-size 250 --memory-budget-mb 512"
+make ablation ARGS='--execution-strategy disk --temporary-directory "/path/to/private scratch" --temporary-storage-budget-mb 2048'
+```
+
+Choose storage with `ablation.execution.mode` or `--execution-strategy`.
+The existing `--execution-mode` still selects a historical experiment
+mode. The default `memory` uses the original reader. During validation
+`auto` also selects memory. Both `streaming` and `disk` use a private SQLite
+database per analysis attempt. Inventory-only commands retain their
+existing behavior.
+
+CSV and JSONL input passes through a bounded member buffer. Decoding
+preserves logical record numbers, source digests and malformed-tail
+diagnostics. ZIP files use the same inventory and decoded byte limits.
+JSON documents still use the bounded whole-document parser. Candidate
+records, origins, conflicts and factor memberships are indexed on disk.
+One comparison group is retrieved at a time. The scientific comparison
+limit remains in force. Selected observations, analysis and reporting
+can still allocate memory above the soft target.
+
+Configure `ablation.execution.streaming` with the following keys.
+CLI options replace underscores with hyphens and begin with `--`, except
+that `enabled` uses `--streaming-enabled`. Boolean flags accept `--no-`.
+
+| Key | Initial value | Meaning |
+| --- | --- | --- |
+| `enabled`, `spill_to_disk` | true | Required by explicit streaming and disk modes |
+| `chunk_size` | 1000 | Maximum record interval between ingestion capacity checks |
+| `fetch_size` | 1000 | Maximum records per replay batch |
+| `memory_budget_mb` | 1024 | Soft memory target in MiB for batches and serialized groups |
+| `temporary_storage_budget_mb` | 4096 | Scratch budget in MiB |
+| `minimum_free_disk_mb` | 2048 | Free disk reserve in MiB |
+| `temporary_directory` | null | Existing private scratch parent outside the selected datasets, or system temporary storage |
+| `cleanup_temporary_files` | true | Remove this attempt's workspace after closing the database |
+
+Capacity failures abort the refresh and preserve the previous publication.
+SQLite journals, file allocation and concurrent processes can affect
+observed space. If diagnostics require retention, explicitly use
+`--no-cleanup-temporary-files`. The reported directory can contain
+sensitive experimental measurements. Protect it and remove it after
+investigation. A forced process termination can leave private scratch
+files. A retry always creates a new directory.
 
 ## Measure resource use
 
