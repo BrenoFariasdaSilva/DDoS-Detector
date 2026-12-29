@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "b9b6c2c1178e3c913955f7170554c746f4e67869"
+      "revision": "10d3f5cd8d51dbe4b492fbca698dcf002a0d6ab5"
     }
   },
   "layout": {
@@ -571,7 +571,7 @@
       "type": "backend",
       "label": "Results-only ablation",
       "sublabel": "Independent analysis CLI",
-      "detail": "Use make ablation on saved evidence. Memory remains the baseline. Streaming and disk modes stage bounded records in a private SQLite workspace and match one indexed group at a time.",
+      "detail": "Use make ablation on saved evidence. In streaming and disk modes, index comparison groups and directed interactions in private SQLite storage. Replay one exact effect group at a time.",
       "sources": [
         {
           "path": "ablation.py",
@@ -584,9 +584,9 @@
           "end_line": 470
         },
         {
-          "path": "utils/ablation/storage.py",
-          "line": 36,
-          "end_line": 124
+          "path": "utils/ablation/partitions.py",
+          "line": 23,
+          "end_line": 143
         }
       ]
     },
@@ -595,17 +595,17 @@
       "type": "database",
       "label": "Ablation snapshots",
       "sublabel": "Tables and source manifests",
-      "detail": "Preserve immutable publications and dependency chains. Optional scientific panels show evidence grades and eligibility. Shared report modes never change historical training costs.",
+      "detail": "Verify staged CSV and JSON against their write-time digests. Preserve immutable snapshots, source references and dependency chains. Render eligible scientific panels one at a time.",
       "sources": [
         {
           "path": "utils/ablation/reporting.py",
-          "line": 115,
-          "end_line": 159
+          "line": 186,
+          "end_line": 247
         },
         {
           "path": "utils/ablation/cross_dataset/plots.py",
-          "line": 200,
-          "end_line": 268
+          "line": 201,
+          "end_line": 269
         },
         {
           "path": "utils/ablation/snapshots/cleanup.py",
@@ -1416,22 +1416,22 @@
       "label": "Select publications",
       "citations": [
         {
-          "path": "utils/ablation/incremental.py",
-          "line": 119,
-          "end_line": 273
+          "path": "utils/ablation/statistics.py",
+          "line": 156,
+          "end_line": 274
         },
         {
           "path": "utils/ablation/reporting.py",
-          "line": 257,
-          "end_line": 312
+          "line": 271,
+          "end_line": 331
         },
         {
-          "path": "utils/ablation/resources/history.py",
-          "line": 134,
-          "end_line": 240
+          "path": "utils/ablation/publication.py",
+          "line": 45,
+          "end_line": 88
         }
       ],
-      "detail": "Recheck the source inventory before publication. Retry unstable input in a fresh private workspace. Close intermediate storage on exit. Preserve previous valid snapshots on capacity failure."
+      "detail": "Preserve complete test families and exact quartiles. Write machine tables in order and verify staged digests. Recheck the source inventory before advancing publication pointers."
     },
     {
       "from": "ablationreports",

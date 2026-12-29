@@ -1,5 +1,6 @@
 """Prepare bounded previews of measured results with traceable source rows."""
 
+from collections.abc import Mapping, Sequence
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,7 +26,7 @@ def measure(metric: str) -> str:
     return f"{metric.replace('_', ' ')} ({unit}, {DIRECTIONS.get(metric, 'higher')} is better)"
 
 
-def _effects(rows: list[Record]) -> Iterator[Record]:
+def _effects(rows: Sequence[Record]) -> Iterator[Record]:
     intervals = set()
     for i, row in enumerate(rows):
         metric = row["metric"]
@@ -72,7 +73,7 @@ def _effects(rows: list[Record]) -> Iterator[Record]:
             )
 
 
-def points(tables: dict[str, list[Record]]) -> Iterator[Record]:
+def points(tables: Mapping[str, Sequence[Record]]) -> Iterator[Record]:
     """Read only already eligible rows. Never compute uncertainty or pool populations here."""
     for point in _effects(tables.get("Effects", [])):
         yield dict(point, table="Effects")
@@ -159,17 +160,30 @@ def points(tables: dict[str, list[Record]]) -> Iterator[Record]:
                 )
 
 
-def previews(tables: dict[str, list[Record]]) -> Iterator[list[Record]]:
+def previews(tables: Mapping[str, Sequence[Record]]) -> Iterator[list[Record]]:
+    """Yield all points in each selected panel for callers inspecting evidence."""
+    for rows, _ in selected_panels(tables):
+        yield rows
+
+
+def selected_panels(
+    tables: Mapping[str, Sequence[Record]], *, bounded: bool = False
+) -> Iterator[tuple[list[Record], int]]:
     """Select a single comparable panel per study and metric, retaining its population key."""
     panels: dict[tuple, list[Record]] = defaultdict(list)
+    counts: dict[tuple, int] = defaultdict(int)
     for point in points(tables):
-        panels[point["kind"], point["metric"], point.get("group")].append(point)
-    chosen: dict[tuple, list[Record]] = {}
+        key = point["kind"], point["metric"], point.get("group")
+        counts[key] += 1
+        if not bounded or "x" in point or counts[key] <= MAX_LABELS:
+            panels[key].append(point)
+    chosen: dict[tuple, tuple[list[Record], int]] = {}
     for (kind, metric, group), rows in panels.items():
         if (kind.endswith("convergence") or kind == "sensitivity") and len({row["x"] for row in rows}) < 2:
             continue
-        key = (kind, metric)
-        if len(rows) > len(chosen.get(key, [])):
-            chosen[key] = rows
-    for key in sorted(chosen):
-        yield chosen[key]
+        chosen_key = (kind, metric)
+        size = counts[kind, metric, group]
+        if chosen_key not in chosen or size > chosen[chosen_key][1]:
+            chosen[chosen_key] = rows, size
+    for selected in sorted(chosen):
+        yield chosen[selected]

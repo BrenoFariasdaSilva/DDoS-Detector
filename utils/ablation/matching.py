@@ -3,7 +3,7 @@
 import math
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
@@ -181,6 +181,18 @@ def match(
     limit: int = 100_000,
 ) -> list[Contrast]:
     """Compare unique observed levels within exact groups, bounding output before enumeration."""
+    return list(iter_matches(observations, factor, reference=reference, strict=strict, limit=limit))
+
+
+def iter_matches(
+    observations: Iterable[Result],
+    factor: str,
+    *,
+    reference: str | None = None,
+    strict: bool = False,
+    limit: int = 100_000,
+) -> Iterator[Contrast]:
+    """Compare unique observed levels within exact groups, bounding output before enumeration."""
     if factor not in FACTORS or limit < 1:
         raise ValueError("Invalid factor or comparison limit")
     from .indexed import blocks
@@ -203,14 +215,17 @@ def match(
         grouped = groups.values()
     count = 0
     for levels in grouped:
+        if output:
+            yield from output
+            output.clear()
         unique = {}
         for label, members in levels.items():
             if len(members) == 1:
                 unique[label] = members[0]
             else:
-                output.extend(Contrast(factor, m.identity, None, "D", "Ambiguous level", {}) for m in members)
+                yield from (Contrast(factor, m.identity, None, "D", "Ambiguous level", {}) for m in members)
         if len(unique) < 2 or (reference is not None and reference not in unique):
-            output.extend(Contrast(factor, m.identity, None, "E", "Missing counterpart", {}) for m in unique.values())
+            yield from (Contrast(factor, m.identity, None, "E", "Missing counterpart", {}) for m in unique.values())
             continue
         count += len(unique) - 1 if reference is not None else math.comb(len(unique), 2)
         if count > limit:
@@ -220,5 +235,5 @@ def match(
         for first, second in combinations(labels, 2):
             if reference is not None and first != reference:
                 break
-            output.append(compare(unique[first], unique[second], factor, strict=strict))
-    return output
+            yield compare(unique[first], unique[second], factor, strict=strict)
+    yield from output

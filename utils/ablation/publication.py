@@ -1,6 +1,9 @@
 """Serialize machine tables and human-readable publication summaries."""
 
+from collections.abc import Iterator, Mapping, Sequence
 import csv
+from hashlib import sha256
+from itertools import chain
 import html
 import json
 from pathlib import Path
@@ -39,17 +42,48 @@ def cell(value: Any) -> Any:
     return value
 
 
-def write_table(folder: Path, name: str, rows: list[Record], settings: Record) -> Record:
+def write_table(
+    folder: Path, name: str, rows: Sequence[Record], settings: Record, *, digests: dict[str, str] | None = None
+) -> Record:
     """Export one table with a deterministic union of fields and explicit row count."""
     columns = sorted({key for row in rows for key in row})
+
+    def write(suffix: str, chunks: Iterator[str]) -> None:
+        path = folder / f"{name}.{suffix}"
+        digest = sha256()
+        with path.open("wb") as stream:
+            for chunk in chunks:
+                data = chunk.encode("utf-8")
+                stream.write(data)
+                digest.update(data)
+        if digests is not None:
+            digests[path.name] = digest.hexdigest()
+
+    def array() -> Iterator[str]:
+        yield "["
+        for i, row in enumerate(rows):
+            if i:
+                yield ","
+            yield encode(row)
+        yield "]\n"
+
+    def records() -> Iterator[str]:
+        from io import StringIO
+
+        buffer = StringIO(newline="")
+        writer = csv.writer(buffer)
+        writer.writerow(columns)
+        yield buffer.getvalue()
+        for row in rows:
+            buffer.seek(0)
+            buffer.truncate()
+            writer.writerow([cell(row.get(k)) for k in columns])
+            yield buffer.getvalue()
+
     if settings["export_json"]:
-        (folder / f"{name}.json").write_text(encode(rows) + "\n", encoding="utf-8")
+        write("json", array())
     if settings["export_csv"]:
-        with (folder / f"{name}.csv").open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(columns)
-            for row in rows:
-                writer.writerow([cell(row.get(k)) for k in columns])
+        write("csv", records())
     return dict(rows=len(rows), columns=columns)
 
 
@@ -63,7 +97,7 @@ def escape(value: Any, latex: bool) -> str:
     return "".join("&#" + str(ord(c)) + ";" if c in r"\|`*_[]!$~" else html.escape(c) for c in text)
 
 
-def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
+def _rows(tables: Mapping[str, Sequence[Record]]) -> dict[str, Iterator[tuple[str, str]]]:
     """Use compact source identifiers that resolve to the full inventory and source hashes."""
     codes = {row["dataset"]: f"D{i}" for i, row in enumerate(tables["Datasets"], 1)}
     datasets = [
@@ -77,22 +111,24 @@ def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
         (codes.get(row.get("dataset"), "D1") + " " + row["study"], row["status"])
         for row in tables["Study_Availability"]
     ]
-    effects = []
-    for row in tables.get("Effects", []):
-        label = f' / {row["label"]}' if row.get("label") is not None else ""
-        key = f'{codes[row["dataset"]]} / {row["model_name"]} / {row["metric"]}{label}'
-        detail = (
-            f'{row["factor"]} from {row["before"]} to {row["after"]}. '
-            f'Grade {row["grade"]}, n = {row["Sample Count"]}. '
-            f'Mean {row["Mean"]:.6g} {row["unit"]}, median {row["median"]:.6g}, IQR {row["iqr"]:.6g}. '
-            f'Design {row["design"][:12]}.'
-        )
-        effects.append((key, detail))
-    sections = {"Datasets": datasets, "Study availability": studies}
+
+    def effects() -> Iterator[tuple[str, str]]:
+        for row in tables.get("Effects", []):
+            label = f' / {row["label"]}' if row.get("label") is not None else ""
+            key = f'{codes[row["dataset"]]} / {row["model_name"]} / {row["metric"]}{label}'
+            detail = (
+                f'{row["factor"]} from {row["before"]} to {row["after"]}. '
+                f'Grade {row["grade"]}, n = {row["Sample Count"]}. '
+                f'Mean {row["Mean"]:.6g} {row["unit"]}, median {row["median"]:.6g}, IQR {row["iqr"]:.6g}. '
+                f'Design {row["design"][:12]}.'
+            )
+            yield key, detail
+
+    sections: dict[str, Iterator[tuple[str, str]]] = {"Datasets": iter(datasets), "Study availability": iter(studies)}
     if "Effects" in tables:
-        sections["Paired effects"] = effects
+        sections["Paired effects"] = effects()
     if "Cross_Dataset_Summary" in tables:
-        sections["Shared effects"] = [
+        sections["Shared effects"] = (
             (
                 f"{row['factor']} / {row['metric']} / {row['design'][:12]}",
                 (
@@ -101,7 +137,7 @@ def _rows(tables: dict[str, list[Record]]) -> dict[str, list[tuple[str, str]]]:
                 ),
             )
             for row in tables["Cross_Dataset_Summary"]
-        ]
+        )
     return sections
 
 
@@ -117,7 +153,7 @@ def _wrap(value: str) -> str:
     )
 
 
-def publication(folder: Path, tables: dict[str, list[Record]], latex: bool) -> None:
+def publication(folder: Path, tables: Mapping[str, Sequence[Record]], latex: bool) -> None:
     """Print traceable study availability and effects, retaining empty evidence explicitly."""
     path = folder / ("Summary.tex" if latex else "Summary.md")
     heading = r"\subsection*{Results-only ablation}" if latex else "# Results-only ablation"
@@ -125,14 +161,15 @@ def publication(folder: Path, tables: dict[str, list[Record]], latex: bool) -> N
         print(heading, "", LIMITATIONS, "", sep="\n", file=stream)
         for name, rows in _rows(tables).items():
             print((r"\paragraph{" + name + "}" if latex else "## " + name), file=stream)
-            if not rows:
+            first = next(rows, None)
+            if first is None:
                 print("\nInsufficient evidence.\n", file=stream)
                 continue
             if latex:
                 print(r"\begin{longtable}{@{}p{0.32\linewidth}p{0.60\linewidth}@{}}", file=stream)
             else:
                 print("\n| Evidence | Result |\n| --- | --- |", file=stream)
-            for key, value in rows:
+            for key, value in chain((first,), rows):
                 if latex:
                     print(
                         r"\raggedright " + _wrap(key) + r" & \raggedright " + _wrap(value) + r" \tabularnewline",

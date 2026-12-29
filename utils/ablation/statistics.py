@@ -1,7 +1,7 @@
 """Separate repeated-run descriptions from verified independent-source inference."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from statistics import mean
 
@@ -16,6 +16,8 @@ from utils.stacking.statistics_summary import calculate_metric_statistics
 from .cross_dataset.compatibility import protocol
 from .effects import Record, class_scores
 from .observations import Result, verified_terms
+from .partitions import Partitions
+from .storage import CURRENT
 
 
 @dataclass(frozen=True)
@@ -64,10 +66,15 @@ def describe(values: list[tuple[int, float]], metric: str) -> Record:
 
 def infer(groups: Mapping[str, Mapping[str, list[float]]], policy: Policy) -> dict[str, Record]:
     """Weight each declared independent source equally and correct the tested family."""
+    return _infer(sorted(groups.items()), policy)
+
+
+def _infer(groups: Iterable[tuple[str, Mapping[str, list[float]]]], policy: Policy) -> dict[str, Record]:
+    """Consume source groups in design order and correct the entire family once."""
     output: dict[str, Record] = {}
     tests: list[tuple[Record, str, float]] = []
     rng = np.random.default_rng(policy.seed)
-    for design, units in sorted(groups.items()):
+    for design, units in groups:
         values = np.array([mean(repeats) for _, repeats in sorted(units.items()) if repeats], dtype=float)
         if not np.isfinite(values).all():
             raise ValueError("Nonfinite paired differences")
@@ -75,6 +82,8 @@ def infer(groups: Mapping[str, Mapping[str, list[float]]], policy: Policy) -> di
         output[design] = result
         if len(values) < policy.minimum_sources:
             continue
+        if (store := CURRENT.get()) is not None:
+            store.group_limit(16 * policy.iterations + 16 * min(64, policy.iterations) * len(values))
         result.update(
             status="interval only",
             source_mean=float(values.mean()),
@@ -139,11 +148,24 @@ def summarize(
     inference_enabled: bool = True,
 ) -> list[Record]:
     """Keep metric-specific support and isolate unverified or undeclared source populations."""
-    samples: dict[str, list[tuple[int, float]]] = defaultdict(list)
-    relative: dict[str, list[float]] = defaultdict(list)
+    return list(
+        summary_rows(edges, observations, source_units=source_units, policy=policy, inference_enabled=inference_enabled)
+    )
+
+
+def summary_rows(
+    edges: Iterable[Record],
+    observations: Mapping[str, Result],
+    *,
+    source_units: Mapping[str, str] | None = None,
+    policy: Policy = Policy(),
+    inference_enabled: bool = True,
+) -> Sequence[Record]:
+    """Keep metric-specific support and isolate unverified or undeclared source populations."""
+    store = CURRENT.get()
+    disk = Partitions(store) if store else None
+    samples: dict[str, list[Record]] = defaultdict(list)
     units: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-    metadata: dict[str, Record] = {}
-    pairs: dict[str, list[Record]] = defaultdict(list)
     owners: dict[tuple[str, str], str] = {}
     conflicts: set[str] = set()
     seen = set()
@@ -166,9 +188,13 @@ def summarize(
         designs = {}
         for name, value in edge["deltas"].items():
             pair = (edge["reference"], edge["candidate"], edge["factor"], edge.get("label"), name)
-            if pair in seen:
+            if disk:
+                if not disk.first(pair):
+                    continue
+            elif pair in seen:
                 continue
-            seen.add(pair)
+            else:
+                seen.add(pair)
             timing = name.endswith("_s")
             if timing not in designs:
                 designs[timing] = [_design(r, timing) for r in (left, right)]
@@ -186,11 +212,7 @@ def summarize(
                 ]
             )
             baseline = class_scores(left).get(edge["label"]) if "label" in edge else left.get(name)
-            if baseline:
-                relative[key].append(100 * value / baseline)
-            pairs[key].append(dict(reference=edge["reference"], candidate=edge["candidate"], run=edge["run"]))
-            metadata[key] = dict(
-                pairs=pairs[key],
+            info = dict(
                 model_name=left["model_name"],
                 unit="seconds" if timing else "native score",
                 dataset=dataset,
@@ -201,34 +223,52 @@ def summarize(
                 grade=edge["grade"],
                 metric=name,
                 label=edge.get("label"),
-                relative_count=len(relative[key]),
-                mean_relative_percent=mean(relative[key]) if relative[key] else None,
                 source_unit=source,
             )
-            samples[key].append((edge["run"], value))
+            sample = dict(
+                info=info,
+                value=value,
+                relative=100 * value / baseline if baseline else None,
+                pair=dict(reference=edge["reference"], candidate=edge["candidate"], run=edge["run"]),
+            )
+            if disk:
+                disk.add(key, sample, bool(eligible))
+            else:
+                if samples[key]:
+                    samples[key][-1].pop("info")
+                samples[key].append(sample)
             if eligible and source:
                 fingerprint = str(left.get("dataset_sha256") or "").lower()
                 if not fingerprint or owners.setdefault((design, fingerprint), source) != source:
                     conflicts.add(design)
-                units[design][source].append(value)
+                if not disk:
+                    units[design][source].append(value)
     for design in conflicts:
         units.pop(design, None)
-    inference = infer(units, policy) if inference_enabled else {}
+    inference = _infer(disk.units(conflicts), policy) if disk else infer(units, policy) if inference_enabled else {}
     for design in conflicts:
         inference[design] = {"status": "unverified independent source fingerprints"}
-    return [
-        {
-            **metadata[k],
-            **describe(samples[k], metadata[k]["metric"]),
-            "inference": (
-                {"status": "cross-dataset inference disabled"}
-                if not inference_enabled
-                else (
-                    inference.get(metadata[k]["design"], {"status": "no verified independent validation evidence"})
-                    if metadata[k]["source_unit"]
-                    else {"status": "undeclared source"}
-                )
-            ),
-        }
-        for k in sorted(metadata)
-    ]
+
+    def estimates() -> Iterator[Record]:
+        groups = disk.groups() if disk else (samples.pop(k) for k in sorted(samples))
+        for group in groups:
+            info = group[-1]["info"]
+            relative = [r["relative"] for r in group if r["relative"] is not None]
+            pairs = [r["pair"] for r in group]
+            values = [(r["pair"]["run"], r["value"]) for r in group]
+            if not inference_enabled:
+                result = {"status": "cross-dataset inference disabled"}
+            elif not info["source_unit"]:
+                result = {"status": "undeclared source"}
+            else:
+                result = inference.get(info["design"], {"status": "no verified independent validation evidence"})
+            yield dict(
+                **info,
+                pairs=pairs,
+                relative_count=len(relative),
+                mean_relative_percent=mean(relative) if relative else None,
+                **describe(values, info["metric"]),
+                inference=result,
+            )
+
+    return disk.save(estimates()) if disk else list(estimates())
