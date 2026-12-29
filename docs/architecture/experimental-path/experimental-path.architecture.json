@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "63161c1a231726688c99ae9389cccd05383987cb"
+      "revision": "cf1915a5a892595a4d9d3010ba782468e0c946c5"
     }
   },
   "layout": {
@@ -275,9 +275,9 @@
       "sublabel": "Individual fits · ensemble folds",
       "sources": [
         {
-          "path": "utils/stacking/classifier_execution.py",
-          "line": 381,
-          "end_line": 391
+          "path": "utils/stacking/grid_planning.py",
+          "line": 98,
+          "end_line": 105
         },
         {
           "path": "utils/stacking/fold_preprocessing.py",
@@ -290,7 +290,7 @@
           "end_line": 156
         }
       ],
-      "detail": "Independent classifiers fit on training rows. Stacking refits scaling and any PCA basis inside each fold. Imported choices stay fixed. Strict mode prevents a new ensemble fit when that choice lacks independent inner-fold evidence."
+      "detail": "Independent classifiers fit on training rows. Stacking refits scaling and any PCA basis inside each fold. Imported choices stay fixed. Strict mode checks those choices before cache reuse and fitting."
     },
     {
       "id": "eval",
@@ -432,22 +432,22 @@
       "type": "backend",
       "label": "Baseline main.py",
       "sublabel": "Separate split · optional lists",
-      "detail": "The baseline keeps its own 75/25 split or a separate test file. A configured target isolates the report path. Programmatic CV fits encoding and scaling inside each fold. Importing helpers leaves the experiment log untouched.",
+      "detail": "The baseline uses a 75/25 split for shared inputs including aliases. Separate files with identical bytes are rejected. Encoding uses training levels. Programmatic CV fits transforms within folds.",
       "sources": [
         {
           "path": "main.py",
-          "line": 2338,
-          "end_line": 2359
+          "line": 558,
+          "end_line": 575
         },
         {
           "path": "main.py",
-          "line": 840,
-          "end_line": 879
+          "line": 858,
+          "end_line": 896
         },
         {
           "path": "main.py",
-          "line": 1496,
-          "end_line": 1518
+          "line": 1516,
+          "end_line": 1538
         }
       ]
     },
@@ -1282,8 +1282,8 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 2379,
-          "end_line": 2399
+          "line": 2404,
+          "end_line": 2424
         }
       ]
     },
@@ -1295,18 +1295,18 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 389,
-          "end_line": 419
+          "line": 391,
+          "end_line": 421
         },
         {
           "path": "main.py",
-          "line": 2096,
-          "end_line": 2104
+          "line": 2119,
+          "end_line": 2126
         },
         {
           "path": "main.py",
-          "line": 2282,
-          "end_line": 2298
+          "line": 2305,
+          "end_line": 2321
         }
       ],
       "detail": "The baseline reads legacy text lists independently. Strict policy rejects unknown training evidence. Check each selected predictor and exclude the resolved target before fitting."
@@ -1319,8 +1319,8 @@
       "citations": [
         {
           "path": "main.py",
-          "line": 2423,
-          "end_line": 2433
+          "line": 2448,
+          "end_line": 2460
         }
       ]
     },
