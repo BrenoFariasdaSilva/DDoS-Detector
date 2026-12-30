@@ -19,6 +19,7 @@ import joblib
 import psutil
 
 from classifiers.hpo_catalog import NEURAL_NAMES
+from utils import hpo_titles
 from utils.hpo_progress import SearchProgress, emit_progress
 from utils.hpo_reporting import Execution, Fold, Unit, label
 from utils.hpo_resources import Request, limits, plan
@@ -117,6 +118,7 @@ class StudyState:
     options: dict
     observer: Any
     context: str
+    process_name: str | None = field(default=None, kw_only=True)
     seen: set[int] = field(default_factory=set)
     failed: set[int] = field(default_factory=set)
     samples: deque[float] = field(default_factory=lambda: deque(maxlen=31))
@@ -142,6 +144,8 @@ class StudyState:
     def launch(self, descriptor, study, events):
         """Use exec with private environment limits, never fork an initialized runtime."""
         env = dict(os.environ, **dict.fromkeys(_NATIVE, "1"))
+        env["DDOS_HPO_CLASSIFIER"] = study.name
+        env["DDOS_HPO_PROCESS_NAME"] = self.process_name or ""
         env["OMP_DYNAMIC"] = "FALSE"
         env["OMP_MAX_ACTIVE_LEVELS"] = "1"
         root = str(Path(__file__).resolve().parents[1])
@@ -167,6 +171,7 @@ class StudyState:
                 except Full:
                     continue
 
+        @hpo_titles.thread(self.process_name, "Events", study.name)
         def read():
             try:
                 for line in output:
@@ -176,7 +181,7 @@ class StudyState:
             finally:
                 publish(["exit"])
 
-        self.reader = Thread(target=read, name="hpo-events")
+        self.reader = Thread(target=read, name=f"HPO events: {study.name}")
         self.reader.start()
         process.stdin.write((json.dumps(str(job)) + "\n").encode())
         process.stdin.flush()
@@ -283,7 +288,13 @@ def run_scope(
                 "hyperparameters_optimization": {"classifier_performance": hpo.get("classifier_performance", {})},
             },
         )
-        states[name] = StudyState(offset + i, options, observer if runtime.TELEGRAM_BOT is not None else None, context)
+        states[name] = StudyState(
+            offset + i,
+            options,
+            observer if runtime.TELEGRAM_BOT is not None else None,
+            context,
+            process_name=getattr(runtime, "CURRENT_RUNTIME_PROCESS_NAME", None),
+        )
     if skip_existing:
         from utils.hpo_reporting import current_study
         from utils.hpo_search import NeedsWorker, cache_only, run_search

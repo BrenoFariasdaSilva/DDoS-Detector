@@ -314,3 +314,55 @@ def test_cli_only_tolerates_missing_extension(monkeypatch, capsys):
     monkeypatch.setattr(stacking, "set_runtime_process_name", broken)
     with pytest.raises(RuntimeError, match="invalid title"):
         stacking._initial_title(BASE, "stacking.py")
+
+
+def test_hpo_roles_and_classifier_names():
+    """Keep the custom prefix, distinct kernel names and original invocation across roles."""
+    from classifiers.catalog import MODULES
+    from utils import hpo_titles
+
+    requested = "DDoSDetector-Hyperparameters-LATAM"
+    prefix = requested + " [hyperparameters_optimization.py]"
+    config = {"hyperparameters_optimization": {"process_name": "Configured"}}
+    assert hpo_titles.prefix(None) == "DDoSDetector-hyperparameters_optimization.py"
+    assert hpo_titles.prefix(prefix) == prefix
+    pid = os.getpid()
+    before = list(sys.argv), list(sys.orig_argv), titles._thread_name()
+    with titles.supervisor_title("hyperparameters_optimization", "Boot Supervisor", config, requested):
+        _inspect(pid, prefix + " [Boot Supervisor]", "DDOS-HPO-BOOT")
+    with titles.supervisor_title("hyperparameters_optimization", "OOM Supervisor", config, None):
+        _inspect(pid, "Configured [DDoSDetector] [hyperparameters_optimization.py] [OOM Supervisor]", "DDOS-HPO-OOM")
+    names = set()
+    with hpo_titles.process(requested, "Coordinator"):
+        for model in MODULES:
+            with hpo_titles.process(requested, "Classifier", model):
+                name = titles._thread_name()
+                assert name and name.startswith(b"DDOS-HPO-W-") and len(name) <= 15
+                assert not name.endswith(b"UNKN")
+                names.add(name)
+        _inspect(pid, prefix + " [Coordinator]", "DDOS-HPO-COORD")
+    assert len(names) == len(MODULES)
+    assert before == (sys.argv, sys.orig_argv, titles._thread_name())
+
+
+def test_hpo_trial_thread_restores_name_on_exception():
+    """A reused executor thread must never keep the previous classifier's label."""
+    from concurrent.futures import ThreadPoolExecutor
+    from utils import hpo_titles
+
+    def snapshot():
+        return threading.current_thread().name, titles._thread_name()
+
+    def fail():
+        with hpo_titles.thread(None, "Trial", "LightGBM"):
+            assert snapshot() == (
+                "DDoSDetector-hyperparameters_optimization.py [Trial: LightGBM]",
+                b"DDOS-HPO-T-LGBM",
+            )
+            raise RuntimeError("fixture")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        original = pool.submit(snapshot).result()
+        with pytest.raises(RuntimeError, match="fixture"):
+            pool.submit(fail).result()
+        assert pool.submit(snapshot).result() == original
