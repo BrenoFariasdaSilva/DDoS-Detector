@@ -22,6 +22,18 @@
 # ================================================================================
 
 
+# Local CPU benchmarks. Installation profiles require offline demo_setup.assets.
+benchmark:
+  profile: local # --benchmark-profile local, pipeline, scaling, installation or complete
+  output: ~/.local/state/ddos-detector/benchmarks # --benchmark-output outside the checkout
+  sizes: [512, 2048] # --benchmark-sizes 512,2048 (128 to 50000 rows)
+  workers: [1] # --benchmark-workers 1,2 (include 1, maximum 8 within CPU budget)
+  trees: 16 # --benchmark-trees 1 to 128
+  warmups: 0 # --benchmark-warmups 0 to 3
+  repetitions: 3 # --benchmark-repetitions 1 to 10
+  seconds: 900 # --benchmark-seconds 1 to 7200, checked between stages
+  sample_ms: 50 # --benchmark-sample-ms 10 to 1000
+
 # Isolated recovery exercise. Each invocation uses a new private directory.
 demo_recovery:
   output: ~/.local/state/ddos-detector/recovery-demo # --recovery-output outside the checkout

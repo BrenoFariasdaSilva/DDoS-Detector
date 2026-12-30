@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "e271ffefff40cac306f182545a34c1e8567fb769"
+      "revision": "6c2000b63d5c1d145c8f89b18a5913316c75bf5e"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 485,
-          "end_line": 487
+          "line": 489,
+          "end_line": 491
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 489,
-          "end_line": 508
+          "line": 493,
+          "end_line": 512
         },
         {
           "path": "ablation.py",
@@ -855,24 +855,24 @@
     {
       "id": "demoenv",
       "type": "backend",
-      "label": "Clean demo setup",
-      "sublabel": "Verify locked CPU dependencies",
-      "detail": "Prepare wheels and Chromium online with make demo-assets. Offline installs require local wheels matching the dependency lock and a verified browser archive. Verify imports, CLI and dashboard fixtures. Only a successful bootstrap keeps the new environment.",
+      "label": "Demo setup and benchmarks",
+      "sublabel": "Verify or time CPU tasks",
+      "detail": "Prepare locked wheels and Chromium online or install from verified assets offline. Only bootstrap retains the new environment. Separately run make benchmark-pipeline for bounded CPU timings, optional offline installation and forest scaling. Reject output drift and exclude warmups.",
       "sources": [
         {
           "path": "Makefile",
-          "line": 312,
-          "end_line": 319
+          "line": 300,
+          "end_line": 322
         },
         {
           "path": "Scripts/demo_setup.py",
           "line": 140,
-          "end_line": 255
+          "end_line": 295
         },
         {
-          "path": "Scripts/demo_assets.py",
-          "line": 63,
-          "end_line": 145
+          "path": "Scripts/benchmark_pipeline.py",
+          "line": 219,
+          "end_line": 307
         }
       ]
     },
@@ -909,8 +909,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 306,
-          "end_line": 307
+          "line": 309,
+          "end_line": 310
         },
         {
           "path": "utils/demo_results.py",
@@ -933,8 +933,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 303,
-          "end_line": 304
+          "line": 306,
+          "end_line": 307
         },
         {
           "path": "demo_recovery.py",
@@ -957,8 +957,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 300,
-          "end_line": 301
+          "line": 303,
+          "end_line": 304
         },
         {
           "path": "Scripts/demo_dashboard_check.py",
@@ -2171,22 +2171,22 @@
       "to": "demoenv",
       "label": "Choose online or local assets",
       "variant": "dashed",
-      "detail": "Explicit CLI options override the setup parent, asset directory and offline mode in YAML. Operational settings stay outside scientific identities.",
+      "detail": "Explicit CLI options override setup paths, offline mode, workload and resource budgets. Benchmark controls remain outside training identities. Stop at stage boundaries on budget exhaustion.",
       "citations": [
         {
           "path": "Scripts/demo_setup.py",
-          "line": 70,
-          "end_line": 112
+          "line": 140,
+          "end_line": 225
         },
         {
-          "path": "Scripts/demo_setup.py",
-          "line": 152,
-          "end_line": 225
+          "path": "utils/benchmark_options.py",
+          "line": 66,
+          "end_line": 159
         },
         {
           "path": "utils/configuration.py",
           "line": 21,
-          "end_line": 29
+          "end_line": 31
         }
       ]
     },
@@ -2195,22 +2195,22 @@
       "to": "cpucontrol",
       "label": "Select the verified interpreter",
       "variant": "dashed",
-      "detail": "Run make demo separately with the retained interpreter. CLI overrides YAML. Wine selects 13 predictors and uses the shared estimator interface on 133 training and 45 held-out rows. Fresh runs use new directories. Optional provenance records cache hits.",
+      "detail": "Run make demo separately or time a fresh fit, warm cache and interrupted resume using the benchmark entry point. Require matching artifacts. Record CPU, sampled process memory and storage. Analysis uses a separate results fixture. Export verifies the dashboard ZIP.",
       "citations": [
         {
-          "path": "Makefile",
-          "line": 309,
-          "end_line": 310
+          "path": "Scripts/benchmark_pipeline.py",
+          "line": 171,
+          "end_line": 218
         },
         {
-          "path": "demo.py",
-          "line": 21,
-          "end_line": 65
+          "path": "utils/benchmark_measure.py",
+          "line": 42,
+          "end_line": 96
         },
         {
-          "path": "classifiers/execution.py",
-          "line": 50,
-          "end_line": 95
+          "path": "Scripts/benchmark_worker.py",
+          "line": 14,
+          "end_line": 106
         }
       ]
     },
