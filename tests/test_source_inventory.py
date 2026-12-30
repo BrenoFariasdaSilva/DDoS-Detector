@@ -16,8 +16,12 @@ def git(root: Path, *args: str) -> None:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Create an empty index with one untracked, ignored script."""
+    # Hooks may export absolute paths into the caller's repository.
+    local_names = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True)
+    for name in local_names.splitlines():
+        monkeypatch.delenv(name, raising=False)
     git(tmp_path, "init", "-q", "--initial-branch=fixture")
     (tmp_path / ".gitignore").write_text("ignored.py\n")
     (tmp_path / "ignored.py").touch()
