@@ -22,6 +22,11 @@
 # ================================================================================
 
 
+# Local reviewer ZIP outside this checkout. Verification never extracts by default.
+reproduction:
+  archive: ~/.local/state/ddos-detector/reviewer-v1.zip # --reproduction-archive
+  extract: null # --reproduction-extract new directory for reproduction-verify only
+
 # Local CPU benchmarks. Installation profiles require offline demo_setup.assets.
 benchmark:
   profile: local # --benchmark-profile local, pipeline, scaling, installation or complete
