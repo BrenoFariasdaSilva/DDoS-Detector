@@ -52,11 +52,17 @@ def _expressions(text: str, where: str) -> list[tuple[int, int]]:
     return sorted(spans)
 
 
+def _blank_prefix(match: re.Match[str]) -> str:
+    """Hide all Make recipe modifiers without shifting shell token positions."""
+    return " " * len(match[0].encode())
+
+
 def _programs(path: str, text: str, line: int, spans: list[tuple[int, int]]) -> list[ShellSite]:
     """Mask Make syntax by byte width before shell parsing and restore original literals."""
     if "<<" in text:
         raise ValueError(f"{path}:{line}: unsupported Make heredoc")
-    if not re.search(r"""\s["']?-(?:[A-Za-z]*[cep]|-eval|-print)""", text):
+    switch = re.compile(r"""\s["']?-(?:[A-Za-z]*[cep]|-eval|-print)""")
+    if not switch.search(text):
         return []
     aliases: dict[str, str] = {}
     chunks = []
@@ -71,10 +77,12 @@ def _programs(path: str, text: str, line: int, spans: list[tuple[int, int]]) -> 
             raise ValueError(f"{path}:{line}: ambiguous interpreter expansion")
         name = token[2:-1]
         aliases[marker] = "python" if name in {"PYTHON", "PYTHON_CMD", "DASHBOARD_PYTHON"} else "$" + name
+        if aliases[marker].startswith("$") and switch.search(re.split(r"[;&|]", text[end:], maxsplit=1)[0]):
+            raise ValueError(f"{path}:{line}: unresolved interpreter options")
         chunks.extend([text[cursor:start], marker])
         cursor = end
     masked = "".join(chunks) + text[cursor:]
-    masked = re.sub(r"(?m)^(\s*)[@+-]", r"\1 ", masked)
+    masked = re.sub(r"(?m)^[ \t]*[@+-]+", _blank_prefix, masked)
     originals = text.encode().split(b"\n")
     results = []
     for site in shell_sites(f"{path}:{line}", masked, aliases=aliases):

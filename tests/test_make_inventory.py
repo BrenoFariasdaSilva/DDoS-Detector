@@ -126,3 +126,11 @@ def test_unsupported_context(text: str) -> None:
     """Reject unresolved conditionals and unsupported multi-recipe program text."""
     with pytest.raises(ValueError, match="M:"):
         make_sites("M", text)
+
+
+def test_recipe_prefixes_and_options() -> None:
+    """Preserve offsets through stacked command prefixes and reject ambiguous flags."""
+    (site,) = make_sites("M", "run:\n\t-@python -c 'pass'")
+    assert (site.source, site.column) == ("pass", 13)
+    with pytest.raises(ValueError, match="M:2"):
+        make_sites("M", "run:\n\tpython $(FLAGS) -c 'def example(): pass'")
