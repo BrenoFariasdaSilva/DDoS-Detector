@@ -91,3 +91,24 @@ def test_unsupported_inputs(path: str, source: str) -> None:
     """Require deterministic path diagnostics for unsafe or unrecognized inputs."""
     with pytest.raises(ValueError, match=path):
         javascript_sites(path, source)
+
+
+def test_assignment_bindings() -> None:
+    """Separate event handlers and class fields from nested anonymous callbacks."""
+    source = """/** Redraw. */
+search.oninput = () => rows.map(row => row.value);
+search.oninput = (() => reset());
+/** Update. */ const update = (() => reset());
+class Grid { /** Render. */ render = () => 1; }
+const handlers = { /** Read. */ get: x => x };
+"""
+    sites = javascript_sites("bindings.js", source)
+    assert [(s.name, s.ordinal, s.jsdoc) for s in sites] == [
+        ("search.oninput", 1, "/** Redraw. */"),
+        ("search.oninput.<anonymous>", 1, None),
+        ("search.oninput", 2, None),
+        ("update", 1, "/** Update. */"),
+        ("Grid", 1, None),
+        ("Grid.render", 1, "/** Render. */"),
+        ("get", 1, "/** Read. */"),
+    ]

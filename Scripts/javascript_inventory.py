@@ -33,20 +33,38 @@ class JavaScriptSite(NamedTuple):
     jsdoc: str | None
 
 
-def _jsdoc(node: Node, data: bytes) -> str | None:
-    """Extract adjacent JSDoc evidence without judging its semantic adequacy.
-
-    A declaration comment can describe a single binding or export. Reject
-    ambiguous groups, detached blocks and comments with no readable body.
-    """
+def _binding(node: Node) -> tuple[Node | None, Node]:
+    """Return the nearest explicit binding and its unambiguous documentation anchor."""
     anchor = node
-    parent = node.parent
+    while anchor.parent and anchor.parent.type == "parenthesized_expression":
+        anchor = anchor.parent
+    parent = anchor.parent
+    name = node.child_by_field_name("name")
     if parent and parent.type == "variable_declarator" and parent.parent:
+        binding = parent.child_by_field_name("name")
+        if binding and binding.type == "identifier":
+            name = name or binding
         group = parent.parent
         if sum(child.type == "variable_declarator" for child in group.named_children) == 1:
             anchor = group
+    elif parent and parent.type == "assignment_expression" and parent.child_by_field_name("right") == anchor:
+        left = parent.child_by_field_name("left")
+        if left and left.type in {"identifier", "member_expression"}:
+            name = name or left
+        if parent.parent and parent.parent.type == "expression_statement":
+            anchor = parent.parent
+    elif parent and parent.type in {"field_definition", "pair"} and parent.child_by_field_name("value") == anchor:
+        key = parent.child_by_field_name("property" if parent.type == "field_definition" else "key")
+        if key and key.type != "computed_property_name":
+            name = name or key
+        anchor = parent
     if anchor.parent and anchor.parent.type == "export_statement":
         anchor = anchor.parent
+    return name, anchor
+
+
+def _jsdoc(node: Node, anchor: Node, data: bytes) -> str | None:
+    """Extract adjacent nonempty JSDoc evidence without judging semantic adequacy."""
     for target in (node, anchor):
         comment = target.prev_named_sibling
         if not comment or comment.type != "comment":
@@ -60,16 +78,12 @@ def _jsdoc(node: Node, data: bytes) -> str | None:
     return None
 
 
-def _bindings(node: Node, data: bytes, prefix: str = "") -> Iterator[tuple[Node, str]]:
+def _bindings(node: Node, data: bytes, prefix: str = "") -> Iterator[tuple[Node, str, str | None]]:
     """Visit every nested site in source order, retaining direct variable bindings."""
     if node.type in _CALLABLES:
-        name = node.child_by_field_name("name")
-        if name is None and node.parent and node.parent.type == "variable_declarator":
-            binding = node.parent.child_by_field_name("name")
-            if binding and binding.type == "identifier":
-                name = binding
+        name, anchor = _binding(node)
         qualified = prefix + (data[name.start_byte : name.end_byte].decode() if name else "<anonymous>")
-        yield node, qualified
+        yield node, qualified, _jsdoc(node, anchor, data)
         prefix = qualified + "."
     for child in node.named_children:
         yield from _bindings(child, data, prefix)
@@ -161,9 +175,9 @@ def javascript_sites(path: str, source: str) -> list[JavaScriptSite]:
         root = parser.parse(data).root_node
         if root.has_error:
             raise ValueError(f"{path}: malformed JavaScript")
-        for node, name in _bindings(root, data):
+        for node, name, jsdoc in _bindings(root, data):
             key = name, node.type
             counts[key] += 1
             row, column = node.start_point
-            sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column, _jsdoc(node, data)))
+            sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column, jsdoc))
     return sites
