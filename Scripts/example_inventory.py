@@ -40,9 +40,12 @@ def example_sites(
     of each nested program within the outer block, in order from outermost to innermost.
     """
     found: list[ExampleSite] = []
-    if not isinstance(example, Fence):
+    if isinstance(example, WorkflowProgram):
+        where = f"{example.path}:{example.job}:{example.step}"
+    elif isinstance(example, Fence):
+        where = f"{example.path}:fence:{example.ordinal}"
+    else:
         raise ValueError(f"{example.path}: unsupported example")
-    where = f"{example.path}:fence:{example.ordinal}"
 
     def read(language: str, source: str, offsets: tuple[int, ...]) -> None:
         """Dispatch a complete program and project each reader position to the outer source."""
@@ -65,10 +68,18 @@ def example_sites(
             if isinstance(site, ShellSite) and site.source is not None:
                 if not source.encode().startswith(site.source.encode(), local):
                     offset += 1  # Inline literals start at the opening quote.
+                if isinstance(example, WorkflowProgram) and any(
+                    offset < end and start < offset + len(site.source.encode()) for start, end in example.expressions
+                ):
+                    raise ValueError(f"{path}: unresolved embedded expression")
                 read(site.kind, site.source, (*offsets, offset))
             else:
+                if isinstance(example, WorkflowProgram) and site.kind == "Module" and not offset:
+                    offset = example.spans[0].start
                 found.append(ExampleSite(example, offsets, site, *example.position(offset)))
 
-    if example.language not in {"text", "yaml", "yml", "bibtex", "json", "dotenv"}:
+    if isinstance(example, WorkflowProgram):
+        read(example.shell, example.analysis_source(), (0,))
+    elif example.language not in {"text", "yaml", "yml", "bibtex", "json", "dotenv"}:
         read(example.language, example.source, (0,))
     return found

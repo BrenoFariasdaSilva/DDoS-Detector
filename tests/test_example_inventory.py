@@ -4,6 +4,7 @@ import pytest
 
 from Scripts.example_inventory import example_sites
 from Scripts.markdown_inventory import markdown_fences
+from Scripts.workflow_inventory import workflow_programs
 
 
 def test_nested() -> None:
@@ -35,3 +36,44 @@ def test_unresolved(label: str) -> None:
     (block,) = markdown_fences("guide.md", f'```{label}\npython -c "$input"\n```')
     with pytest.raises(ValueError, match="guide.md:fence:1"):
         example_sites(block, "rev")
+
+
+def test_workflow() -> None:
+    """Preserve repeated steps, interpreter choice and expression boundaries."""
+    source = """jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: python
+        run: |
+
+          def check(): pass
+      - run: |
+          echo /${{ github.repository }}
+          check() { true; }
+      - run: check() { true; }
+"""
+    programs = workflow_programs("ci.yml", source)
+    sites = [s for program in programs for s in example_sites(program, "rev")]
+    assert [(s.site.name, s.line, s.column) for s in sites] == [
+        ("<module>", 8, 10),
+        ("check", 8, 10),
+        ("check", 11, 10),
+        ("check", 12, 13),
+    ]
+    assert sites[2].example == programs[1] and programs[1].expressions
+    assert sites[2].site.path != sites[3].site.path
+
+
+def test_dynamic_program() -> None:
+    """Do not treat masked workflow expressions as Python syntax."""
+    source = """jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python -c 'print("/${{ github.repository }}")'
+"""
+    (program,) = workflow_programs("ci.yml", source)
+    with pytest.raises(ValueError, match="ci.yml:test:1.*embedded expression"):
+        example_sites(program, "rev")
