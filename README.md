@@ -363,6 +363,8 @@ venv/bin/python -m pytest -ra -W error
 
 `check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, mypy and `pip check`. The separate `make fix-style` command **edits tracked Python files** with Black and Ruff whitespace fixes (W291, W292 and W293). Review the diff before committing. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
 
+To reuse a virtual environment outside the checkout, pass its directory as one quoted argument, for example `make check-build VENV="/path/to/My Project/venv"`. Use the same override for dependency installation. The default is `venv`. **`make clean` deletes the selected environment**, so omit a shared environment from cleanup commands.
+
 The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`. Run `make dashboards` to prepare its runtime requirements and launch Streamlit. See the [illustrated dashboard guide](DASHBOARDS.md#find-a-dashboard) for setup, controls and worked examples.
 
 The local dashboard starts at `http://127.0.0.1:8517/DDoS-Detector/`. If that port is occupied, it tries the next port in sequence and prints the selected URL. The server binds only to `127.0.0.1`. Use `DASHBOARD_PORT`, `DASHBOARD_BASE_URL_PATH`, `DASHBOARD_AUTO_PORT=false`, and `DASHBOARD_MAX_PORT_ATTEMPTS` to configure launch behavior. For example:
