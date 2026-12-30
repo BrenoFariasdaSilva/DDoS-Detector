@@ -238,3 +238,24 @@ final evaluation. The [tuning guide](../tuning.md) explains the split roles.
 | Earlier trial storage | [Light](tuning-before-desktop.png) | [Dark](tuning-before-mobile.png) |
 | Scores and winner receipt | [Light](tuning-after-desktop.png) | [Dark](tuning-after-mobile.png) |
 | AutoML evaluation order | [Light](tuning-automl-desktop.png) | [Dark](tuning-automl-mobile.png) |
+
+## Trace the reviewer exercise
+
+In the [interactive viewer](experimental-path/index.html), open **CPU setup
+and packaging**. Follow the CLI and YAML controls into either a clean
+interpreter or a fixed reviewer ZIP. The packaging path checks pinned
+inputs, constructs the synthetic subset and verifies the complete byte
+stream. Extraction writes only trusted copies into a fresh directory and
+checks its inventory. No upload follows verification.
+
+From there the reviewer can choose **Verified results replay** directly.
+The nested ZIP goes through the same manifest and CSV checks as a local
+result. The two analysis reports use separate private roots. The
+[parity test](../../tests/test_ablation_reviewer_parity.py) resolves each
+pair to file digests and physical rows before comparing observed scores,
+metric availability and effect direction. Snapshot IDs can differ.
+
+**CPU classification demo** is a separate optional path. Only that exercise
+fits a classifier and creates a reusable prediction cache. The dashboard
+browser exercise generates its own fixtures before opening the read-only UI.
+See the [reviewer quickstart](../reviewer-quickstart.md) for expected outputs.
