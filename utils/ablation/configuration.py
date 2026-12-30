@@ -269,7 +269,9 @@ def parser() -> argparse.ArgumentParser:
     ):
         mode.add_argument("--" + option, dest="mode", action="store_const", const=option)
     verbosity = p.add_mutually_exclusive_group()
-    verbosity.add_argument("--verbose", action=argparse.BooleanOptionalAction, help="Print dataset JSON and diagnostics")
+    verbosity.add_argument(
+        "--verbose", action=argparse.BooleanOptionalAction, help="Print dataset JSON and diagnostics"
+    )
     verbosity.add_argument("--quiet", action="store_true", help="Suppress analysis progress and summaries")
     return p
 

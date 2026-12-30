@@ -273,9 +273,16 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]], 
                 return summaries
         elif options.verbose:
             _note(options, "Rebuilding reports by request")
-        reports = []
+        reports: list[runner.DatasetReport] = []
+        # Reading the next source may take longer than analyzing it.
+        names = iter(dependencies)
+
+        def show_next() -> None:
+            if name := next(names, None):
+                progress.dataset(name, len(reports), len(dependencies))
+
+        show_next()
         for dataset, artifacts in runner.sources(options):
-            progress.dataset(dataset, len(reports), len(dependencies))
             if dependencies.get(dataset) != _signature(artifacts):
                 raise Changed("Source content changed between reads")
             snapshot = prior.get(destination(dataset, options))
@@ -294,11 +301,13 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]], 
                         decisions[token(dataset)] = "verified local studies"
                         if options.verbose:
                             _note(options, f"Reusing verified local studies for {dataset}")
+                        show_next()
                         continue
                 if options.verbose:
                     _note(options, f"Analyzing {dataset} ({reason})")
                 decisions[token(dataset)] = "recomputed"
                 reports.append(process(dataset, artifacts, options))
+            show_next()
         verify()
         if [r.dataset for r in reports] != list(dependencies):
             raise Changed("Dataset selection changed between reads")
