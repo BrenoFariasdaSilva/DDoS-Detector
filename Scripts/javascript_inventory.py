@@ -2,7 +2,9 @@
 
 from collections import Counter
 from collections.abc import Iterator
+from html.parser import HTMLParser
 from typing import NamedTuple
+from xml.etree import ElementTree
 
 from tree_sitter import Language, Node, Parser
 import tree_sitter_javascript
@@ -73,6 +75,77 @@ def _bindings(node: Node, data: bytes, prefix: str = "") -> Iterator[tuple[Node,
         yield from _bindings(child, data, prefix)
 
 
+def _check_attributes(path: str, attributes: list[tuple[str, str | None]]) -> None:
+    """Reject inline event handlers, nested documents and script URLs."""
+    for key, value in attributes:
+        name = key.rsplit("}", 1)[-1].lower()
+        compact = "".join((value or "").lower().split())
+        if name.startswith("on") or name == "srcdoc" or compact.startswith("javascript:"):
+            raise ValueError(f"{path}: unsupported executable attribute {key}")
+
+
+class _Scripts(HTMLParser):
+    """Extract inline JavaScript blocks at their original UTF-8 offsets."""
+
+    def __init__(self, path: str, source: str) -> None:
+        """Keep unmodified input lines for non-ASCII column conversion."""
+        super().__init__(convert_charrefs=False)
+        self.path = path
+        self.lines = source.split("\n")
+        self.blocks: list[str] = []
+        self.active = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Accept only inline script elements with known JavaScript types."""
+        _check_attributes(self.path, attrs)
+        if tag == "script":
+            allowed = ("", "module", "text/javascript", "application/javascript")
+            for key, value in attrs:
+                if key in ("src", "href", "xlink:href") or (
+                    key == "type" and (value or "").strip().lower() not in allowed
+                ):
+                    raise ValueError(f"{self.path}: unsupported script attribute {key}")
+            if (self.get_starttag_text() or "").endswith("/>"):
+                raise ValueError(f"{self.path}: self-closing script")
+            self.active = True
+
+    def handle_data(self, data: str) -> None:
+        """Pad the script with whitespace to preserve the original coordinates."""
+        if self.active:
+            line, column = self.getpos()
+            width = len(self.lines[line - 1][:column].encode())
+            self.blocks.append("\n" * (line - 1) + " " * width + data)
+
+    def handle_endtag(self, tag: str) -> None:
+        """End a script without mixing its syntax tree with later blocks."""
+        if tag == "script":
+            self.active = False
+
+
+def _blocks(path: str, source: str) -> list[str]:
+    """Reject active SVG content and unsupported formats instead of omitting sites."""
+    if path.endswith(".js"):
+        return [source]
+    if path.endswith(".html"):
+        reader = _Scripts(path, source)
+        reader.feed(source)
+        reader.close()
+        if reader.active:
+            raise ValueError(f"{path}: unterminated script")
+        return reader.blocks
+    if path.endswith(".svg"):
+        try:
+            root = ElementTree.fromstring(source)
+        except ElementTree.ParseError as error:
+            raise ValueError(f"{path}: malformed SVG") from error
+        for element in root.iter():
+            if element.tag.rsplit("}", 1)[-1].lower() in {"script", "foreignobject"}:
+                raise ValueError(f"{path}: unsupported SVG element {element.tag}")
+            _check_attributes(path, list(element.items()))
+        return []
+    raise ValueError(f"{path}: unsupported format")
+
+
 def javascript_sites(path: str, source: str) -> list[JavaScriptSite]:
     """Return one-based lines and zero-based UTF-8 columns, rejecting partial parses."""
     if not source.strip():
@@ -80,13 +153,14 @@ def javascript_sites(path: str, source: str) -> list[JavaScriptSite]:
     parser = Parser(Language(tree_sitter_javascript.language()))
     counts: Counter[tuple[str, str]] = Counter()
     sites = []
-    data = source.encode()
-    root = parser.parse(data).root_node
-    if root.has_error:
-        raise ValueError(f"{path}: malformed JavaScript")
-    for node, name in _bindings(root, data):
-        key = name, node.type
-        counts[key] += 1
-        row, column = node.start_point
-        sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column, _jsdoc(node, data)))
+    for block in _blocks(path, source):
+        data = block.encode()
+        root = parser.parse(data).root_node
+        if root.has_error:
+            raise ValueError(f"{path}: malformed JavaScript")
+        for node, name in _bindings(root, data):
+            key = name, node.type
+            counts[key] += 1
+            row, column = node.start_point
+            sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column, _jsdoc(node, data)))
     return sites

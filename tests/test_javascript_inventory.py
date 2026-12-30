@@ -61,3 +61,31 @@ class Model {
         None,
         "/** Read the score. */",
     ]
+
+
+def test_script_locations() -> None:
+    """Use file coordinates and shared occurrence counts across script blocks."""
+    source = "ñ<script>function f(){}</script>\n<script type=module>\nfunction f(){}</script>"
+    first, second = javascript_sites("sample.html", source)
+    assert (first.line, first.column, first.ordinal) == (1, len("ñ<script>".encode()), 1)
+    assert (second.line, second.column, second.ordinal) == (3, 0, 2)
+
+
+@pytest.mark.parametrize(
+    "path, source",
+    [
+        ("empty.js", " "),
+        ("unknown.ts", "let x = 2"),
+        ("external.html", "<script src='file.js'></script>"),
+        ("inline.html", "<a onclick='handler()'>"),
+        ("type.html", "<script type='custom'>f()</script>"),
+        ("broken.html", "<script>function f() {}"),
+        ("broken.svg", "<svg>"),
+        ("active.svg", "<svg><script>f()</script></svg>"),
+        ("url.svg", "<svg><a href='java&#10;script:f()'/></svg>"),
+    ],
+)
+def test_unsupported_inputs(path: str, source: str) -> None:
+    """Require deterministic path diagnostics for unsafe or unrecognized inputs."""
+    with pytest.raises(ValueError, match=path):
+        javascript_sites(path, source)
