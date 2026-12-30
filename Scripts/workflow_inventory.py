@@ -30,7 +30,7 @@ class WorkflowProgram(NamedTuple):
         """Mask known context tokens with inert bytes of the same length for static readers."""
         data = bytearray(self.source.encode())
         for start, end in self.expressions:
-            data[start:end] = b"X" * (end - start)
+            data[start:end] = b"X/" + b"X" * (end - start - 2)
         return data.decode()
 
     def position(self, offset: int) -> tuple[int, int]:
@@ -41,14 +41,20 @@ class WorkflowProgram(NamedTuple):
         raise ValueError(f"{self.path}:{self.job}:{self.step}: unmapped byte offset {offset}")
 
 
-def _expressions(text: str, where: str) -> tuple[tuple[int, int], ...]:
+def _expressions(text: str, where: str, shell: str) -> tuple[tuple[int, int], ...]:
     """Bound repository expressions without evaluating contexts or reading secrets."""
     data = text.encode()
     cursor = 0
     ranges = []
     while (start := data.find(b"${{", cursor)) >= 0:
         end = data.find(b"}}", start + 3)
-        if end < 0 or data[start + 3 : end].strip() != b"github.repository":
+        # Only the repository path fragment in shell commands has a reviewed shape.
+        if (
+            end < 0
+            or data[start + 3 : end].strip(b" \t") != b"github.repository"
+            or shell == "python"
+            or not data[:start].endswith(b"/")
+        ):
             raise ValueError(f"{where}: unresolved workflow expression")
         cursor = end + 2
         ranges.append((start, cursor))
@@ -162,6 +168,6 @@ def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
                 raise ValueError(f"{location}: invalid run block")
             shell = _shell(fields.get("shell", inherited), job, location)
             spans = _spans(source, run, location)
-            expressions = _expressions(run.value, location)
+            expressions = _expressions(run.value, location, shell)
             programs.append(WorkflowProgram(path, name, index, shell, run.value, spans, expressions))
     return programs

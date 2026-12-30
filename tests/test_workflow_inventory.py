@@ -123,3 +123,25 @@ jobs:
 """
     (program,) = workflow_programs("ci.yml", source)
     assert program.shell == "sh"
+
+
+@pytest.mark.parametrize(
+    "shell, body",
+    [
+        ("bash", 'echo "/${{\n          github.repository }}"\n          fn() { :; }'),
+        ("python", "def ${{ github.repository }}(): pass"),
+        ("bash", "${{ github.repository }}() { :; }"),
+    ],
+)
+def test_unsafe_expression_boundaries(shell: str, body: str) -> None:
+    """Masking must never remove a newline or manufacture an executable binding."""
+    source = f"""jobs:
+  x:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: {shell}
+        run: |
+          {body}
+"""
+    with pytest.raises(ValueError, match="ci.yml"):
+        workflow_programs("ci.yml", source)
