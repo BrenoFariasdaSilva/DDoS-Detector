@@ -104,3 +104,21 @@ def test_chained_calls() -> None:
     assert inner.column == code.encode().index(b"evaluate_handle")
     assert outer.column == code.encode().index(b".evaluate(") + 1
     assert (inner.ordinal, outer.ordinal) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'page.add_script_tag("x => x")',
+        'page.eval_on_selector(expression="x => x")',
+        'page.evaluate("x => x", 1, 2)',
+        'page.evaluate("x => x", unknown=True)',
+        'page.wait_for_function("x => x", 1)',
+        'page.evaluate("x => x", 1, arg=2)',
+        'page.eval_on_selector_all("a", "x => x", strict=True)',
+    ],
+)
+def test_invalid_signature(call: str) -> None:
+    """Reject invalid call shapes even when the expression itself is valid."""
+    with pytest.raises(ValueError, match="host.py:1:5"):
+        browser_programs("host.py", call)

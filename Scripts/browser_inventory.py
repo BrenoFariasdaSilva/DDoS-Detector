@@ -79,18 +79,37 @@ class BrowserProgram(NamedTuple):
     callbacks: tuple[Callback, ...]
 
 
+# Supported positional names and keyword-only options across browser receivers.
+_EVALUATE = ("expression", "arg")
+_SELECTOR = ("selector", *_EVALUATE)
+_SHAPES = {
+    "evaluate": (_EVALUATE, {"timeout"}),
+    "evaluate_handle": (_EVALUATE, {"timeout"}),
+    "evaluate_all": (_EVALUATE, set()),
+    "eval_on_selector": (_SELECTOR, {"strict"}),
+    "eval_on_selector_all": (_SELECTOR, set()),
+    "wait_for_function": (("expression",), {"arg", "timeout", "polling"}),
+    "add_init_script": (("script",), set()),
+    "add_script_tag": ((), {"content", "type"}),
+}
+
+
 def _argument(call: ast.Call, method: str, where: str) -> ast.expr:
-    """Select exactly one script argument from a reviewed browser call shape."""
-    index = int(method in {"eval_on_selector", "eval_on_selector_all"})
+    """Bind the supported subset without importing the browser or resolving receiver types."""
+    positional, options = _SHAPES[method]
+    if len(call.args) > len(positional) or any(isinstance(arg, ast.Starred) for arg in call.args):
+        raise ValueError(f"{where}: unsupported positional arguments")
+    bound = dict(zip(positional, call.args))
+    for key in call.keywords:
+        if key.arg is None or key.arg in bound or (key.arg not in positional and key.arg not in options):
+            raise ValueError(f"{where}: unsupported keyword argument {key.arg!r}")
+        bound[key.arg] = key.value
+    if "selector" in positional and "selector" not in bound:
+        raise ValueError(f"{where}: missing selector")
     label = {"add_init_script": "script", "add_script_tag": "content"}.get(method, "expression")
-    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(
-        key.arg in {None, "path", "url"} for key in call.keywords
-    ):
-        raise ValueError(f"{where}: indirect browser input")
-    candidates = call.args[index : index + 1] + [key.value for key in call.keywords if key.arg == label]
-    if len(candidates) != 1:
-        raise ValueError(f"{where}: expected one browser expression")
-    return candidates[0]
+    if label not in bound:
+        raise ValueError(f"{where}: missing {label}")
+    return bound[label]
 
 
 def browser_programs(path: str, source: str) -> list[BrowserProgram]:
@@ -107,16 +126,7 @@ def browser_programs(path: str, source: str) -> list[BrowserProgram]:
         if not isinstance(call.func, ast.Attribute):
             continue
         method = call.func.attr
-        if method not in {
-            "evaluate",
-            "evaluate_all",
-            "evaluate_handle",
-            "wait_for_function",
-            "eval_on_selector",
-            "eval_on_selector_all",
-            "add_init_script",
-            "add_script_tag",
-        }:
+        if method not in _SHAPES:
             continue
         if (
             method == "evaluate"
