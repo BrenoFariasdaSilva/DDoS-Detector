@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "93e8a84ee0fd988e8a72b65ca9e8a93b7b9b4add"
+      "revision": "e271ffefff40cac306f182545a34c1e8567fb769"
     }
   },
   "layout": {
@@ -881,22 +881,22 @@
       "type": "backend",
       "label": "CPU classification demo",
       "sublabel": "Fit once or verify predictions",
-      "detail": "Run make demo on a synthetic stratified split. Fit one CPU tree if predictions are absent. Check predictions and all scores against reference counts. Stop on conflicting evidence. Restore missing CSV, backup and report from validated predictions.",
+      "detail": "Run make demo on a stratified split. Fit one tree on synthetic data or Gaussian naive Bayes on Wine only when predictions are absent. Verify predictions and scores against reference counts. Restore missing exports. Reject conflicting evidence.",
       "sources": [
         {
-          "path": "Makefile",
-          "line": 309,
-          "end_line": 310
+          "path": "utils/demo_wine.py",
+          "line": 16,
+          "end_line": 74
         },
         {
           "path": "utils/demo_control.py",
-          "line": 51,
-          "end_line": 115
+          "line": 60,
+          "end_line": 131
         },
         {
           "path": "demo.py",
-          "line": 99,
-          "end_line": 153
+          "line": 101,
+          "end_line": 155
         }
       ]
     },
@@ -953,7 +953,7 @@
       "type": "backend",
       "label": "Browser verification",
       "sublabel": "Check demo exports",
-      "detail": "Run make demo-dashboard-test with a locked demo interpreter. Generate CPU, recovery and replay evidence before starting a private loopback server. Compare rendered metrics and downloads, then verify that source files and catalog copies are unchanged.",
+      "detail": "Run make demo-dashboard-test with the locked interpreter. Prepare CPU, Wine, recovery and replay evidence before launching the private dashboard. Compare downloaded scores and verify unchanged source and catalog files.",
       "sources": [
         {
           "path": "Makefile",
@@ -963,12 +963,12 @@
         {
           "path": "Scripts/demo_dashboard_check.py",
           "line": 52,
-          "end_line": 127
+          "end_line": 84
         },
         {
           "path": "Scripts/demo_dashboard_check.py",
-          "line": 286,
-          "end_line": 329
+          "line": 305,
+          "end_line": 343
         }
       ]
     },
@@ -977,22 +977,22 @@
       "type": "backend",
       "label": "Local CPU container",
       "sublabel": "Run without networking",
-      "detail": "Build the allowlisted Linux image online. Require its matching local ID before running the public CPU demo, analysis, recovery or verification. Run as an unprivileged user with read-only root and a validated named output volume.",
+      "detail": "Build the public Linux image online. Verify the Wine digest before packaging. Require its matching image ID for offline runs. Use a read-only root, unprivileged user and named output volume.",
       "sources": [
         {
-          "path": "Makefile",
-          "line": 315,
-          "end_line": 316
+          "path": "Scripts/demo_container.py",
+          "line": 28,
+          "end_line": 102
         },
         {
           "path": "Scripts/demo_container.py",
-          "line": 26,
-          "end_line": 99
+          "line": 134,
+          "end_line": 194
         },
         {
-          "path": "Scripts/demo_container.py",
-          "line": 132,
-          "end_line": 192
+          "path": "utils/wine_source.py",
+          "line": 7,
+          "end_line": 18
         }
       ]
     }
@@ -2195,22 +2195,22 @@
       "to": "cpucontrol",
       "label": "Select the verified interpreter",
       "variant": "dashed",
-      "detail": "Run separately with the retained interpreter. Bootstrap and disposable smoke do not launch training. CLI overrides the selected YAML. Fresh runs use new directories. Optional provenance records the current attempt, including cache hits.",
+      "detail": "Run make demo separately with the retained interpreter. CLI overrides YAML. Wine selects 13 predictors and uses the shared estimator interface on 133 training and 45 held-out rows. Fresh runs use new directories. Optional provenance records cache hits.",
       "citations": [
         {
-          "path": "Scripts/demo_setup.py",
-          "line": 257,
-          "end_line": 296
+          "path": "Makefile",
+          "line": 309,
+          "end_line": 310
         },
         {
           "path": "demo.py",
           "line": 21,
-          "end_line": 63
+          "end_line": 65
         },
         {
-          "path": "demo.py",
-          "line": 156,
-          "end_line": 186
+          "path": "classifiers/execution.py",
+          "line": 50,
+          "end_line": 95
         }
       ]
     },
@@ -2243,7 +2243,7 @@
       "to": "cpucontrol",
       "label": "Resume verified profiles",
       "variant": "dashed",
-      "detail": "After the first durable checkpoint, simulate a memory failure in an owned worker. The supervisor checks the saved receipt before retrying. Cancellation after worker exit prevents a second launch.",
+      "detail": "Only the two synthetic profiles participate. After the first durable checkpoint, simulate a memory failure in an owned worker. The supervisor checks the saved receipt before retrying. Cancellation after worker exit prevents a second launch.",
       "citations": [
         {
           "path": "demo_recovery.py",
@@ -2267,12 +2267,12 @@
       "to": "dashboard",
       "label": "Check isolated copies",
       "variant": "dashed",
-      "detail": "Chromium checks run identity, recovery, paired differences and export scope. A separate numbered inventory exercises two levels of pagination and compares selected report rows with the original file.",
+      "detail": "Download synthetic and Wine scores from isolated copies. Check the model, holdout size, feature count and scores. Compare recovery and paired differences. Check the selected page against the complete source.",
       "citations": [
         {
           "path": "Scripts/demo_dashboard_check.py",
-          "line": 129,
-          "end_line": 283
+          "line": 191,
+          "end_line": 295
         },
         {
           "path": "Dashboards/research/ablation_page.py",

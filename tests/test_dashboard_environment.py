@@ -151,6 +151,7 @@ def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
             capture_output=True,
         )
         assert browser.returncode == 0, browser.stderr[-2000:]
+        assert "Verified CPU, Wine, recovery, replay" in browser.stdout
         assert "100 selected source rows and 50,001 original records" in browser.stdout
     assert not list(parent.iterdir())
 

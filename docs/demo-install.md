@@ -8,7 +8,7 @@ Windows, Intel macOS, Linux arm64, musl and other Python versions are
 outside this matrix. System libraries such as those required by Chromium
 must already be present. Native setup leaves system packages and services alone.
 
-The demo covers synthetic CPU classification, saved-result analysis with NumPy, pandas, SciPy,
+The demo covers synthetic and Wine CPU classification, saved-result analysis with NumPy, pandas, SciPy,
 scikit-learn and matplotlib, the Streamlit dashboard and headless
 Chromium automation. Keep using the [regular setup](../README.md#setup)
 for production experiments, training, CUDA, native estimators and optional
@@ -50,8 +50,8 @@ CLI help, runs JavaScript in a real offline Chromium page and navigates
 the dashboard against generated fixtures. The browser smoke check uses
 Playwright's headless shell. It does not certify a full browser installation
 for unrelated export tools. Any failed stage returns a nonzero exit code.
-A fresh install requires network access, including for the hash-checked
-YAML parser used before selecting the parent.
+Online setup downloads the locked YAML parser before selecting the parent.
+For a fresh local install without network access see [disconnected use](#disconnected-use).
 
 ## Run the CPU experiment
 
@@ -67,7 +67,7 @@ make demo PYTHON_CMD="$DEMO/bin/python" ARGS='--demo-profile small --fresh'
 ```
 
 Read the final JSON line. The first run in an empty profile fits **one**
-depth-two decision tree. The second verifies the same files and reports
+depth-two decision tree for synthetic data or Gaussian naive Bayes for Wine. The second verifies the same files and reports
 `fits=0` and `pending=0`. A fresh run uses a unique child of the selected
 output parent. To replay that run, pass the **parent** of its reported
 `directory` as `--demo-output` with the same profile and `--resume`.
@@ -83,7 +83,7 @@ Old profiles and missing default files retain these defaults.
 
 | CLI | YAML | Default and constraints |
 | --- | --- | --- |
-| `--demo-profile` | `demo.profile` | `tiny` (64 rows) or `small` (128 rows) |
+| `--demo-profile` | `demo.profile` | `tiny` (64 rows), `small` (128 rows) or [`wine`](../examples/wine/README.md) (178 real rows) |
 | `--demo-output` | `demo.output` | `~/.local/state/ddos-detector/demo` or a private directory outside the checkout, without symlinks or parent traversal |
 | `--fresh`, `--resume` | `demo.fresh` | Boolean, false reuses validated predictions |
 | `--enable-provenance`, `--disable-provenance` | `provenance.enabled` | Boolean, true records the current attempt |
@@ -112,7 +112,7 @@ relative tolerance 1e-12 for floating-point rounding. Attack is positive.
 Each locked profile directory contains ordered rows and split positions in
 `fixture.json`, held-out `predictions.json` in test order, a canonical
 40-column `cache.csv`, identical `cache.bak.csv` and a `report.json` summary.
-The namespace is reserved for this synthetic experiment. Keep it separate
+The namespace is reserved for these demo profiles. Keep it separate
 from production resume directories. Timings are unmeasured in the CSV.
 The prediction file is the recovery point. Missing exports are rebuilt from
 verified predictions. Earlier interruption can require one fit. Conflicting
@@ -262,8 +262,9 @@ PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers" make demo-dashboard-test PYTHON_CMD="$
 ```
 
 The test generates fresh synthetic CPU, replay and recovery results under
-a temporary home. It uses an empty fixture configuration with default
-provenance. It copies the CPU cache and recovery summary into the dashboard's
+a temporary home. It also fits and replays the Wine profile and checks the
+downloaded model, feature count, holdout size and scores. Both configurations
+keep provenance enabled. It copies the CPU caches and recovery summary into the dashboard's
 Stacking layout and the published replay into an ablation directory. It
 launches a private loopback Streamlit server and verifies read-only access
 with Chromium. It also checks an invalid pointer and an empty selection.
@@ -388,10 +389,11 @@ isolates new results. Retain volumes containing results you need.
 
 `--container-task` selects `demo_container.task` (default `demo`).
 Only the four targets shown above run. The training profile accepts
-`tiny` or `small` through `demo.profile` or `--demo-profile`.
+`tiny`, `small` or `wine` through `demo.profile` or `--demo-profile`.
 Experiment tasks honor `provenance.enabled` and its CLI switches.
 The wrapper forwards only these controls. Host configuration files,
-credentials, datasets and arbitrary output paths stay outside the image.
+credentials, private datasets and arbitrary output paths stay outside the image.
+The image includes the verified public Wine data and attribution.
 Review the base digest, archive date and both browser hashes when upgrading.
 
 ## Regenerate the lock
