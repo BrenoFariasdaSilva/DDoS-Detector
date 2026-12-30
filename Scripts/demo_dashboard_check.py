@@ -17,8 +17,6 @@ from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
-from playwright.sync_api import expect, sync_playwright
-
 from Dashboards.launcher import dashboard_url, healthy, streamlit_command
 from Dashboards.preferences_check import _scope_count, _select, _wait_storage
 
@@ -161,6 +159,8 @@ def choose(page, label: str, value: str) -> None:
 
 def bundle(page):
     """Verify both real downloads within the publication archive."""
+    from playwright.sync_api import expect
+
     title = page.get_by_text("Publication exports", exact=True)
     title.wait_for()
     if not page.get_by_role("button", name="Prepare filtered bundle").is_visible():
@@ -178,6 +178,8 @@ def bundle(page):
 
 def demos(page, cpu, replay, recovery):
     """Compare browser-visible values against newly generated evidence."""
+    from playwright.sync_api import expect
+
     _select(page, 0, "Data Explorer")
     _select(page, 1, "CPU")
     assert _scope_count(page, "CPU") == 1
@@ -221,6 +223,8 @@ def demos(page, cpu, replay, recovery):
 
 def pagination(page, payload: bytes):
     """Keep the selected report page, grid projection and source inventory distinct."""
+    from playwright.sync_api import expect
+
     page.get_by_text("50,001 matching rows", exact=False).wait_for()
     number = page.get_by_role("spinbutton", name="Page", exact=True)
     number.fill("2")
@@ -280,6 +284,8 @@ def inventory(root: Path):
 
 def main():
     """Run the isolated integration test with the locked demo interpreter."""
+    from playwright.sync_api import sync_playwright
+
     if not __debug__:
         raise RuntimeError("Enable assertions for browser tests")
     with tempfile.TemporaryDirectory() as scratch:
