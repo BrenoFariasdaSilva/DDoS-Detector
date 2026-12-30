@@ -1,5 +1,7 @@
 """Discover first-party source candidates without importing project code."""
 
+import argparse
+import json
 from pathlib import Path
 import subprocess
 import unicodedata
@@ -93,6 +95,8 @@ NON_SOURCE = {
 def classify(name: str) -> str:
     """Assign a Git-relative path to a maintained language or an explicit exclusion reason."""
     path = Path(name)
+    if {"vendor", "vendored", "third_party", "node_modules"} & {part.casefold() for part in path.parts[:-1]}:
+        raise ValueError(f"Review third-party ownership of {name!r}")
     if name in SPECIAL_SOURCES:
         return SPECIAL_SOURCES[name]
     if name.startswith(".github/workflows/") and path.suffix in {".yml", ".yaml"}:
@@ -115,3 +119,37 @@ def classify(name: str) -> str:
         if path.suffix in LANGUAGES:
             return LANGUAGES[path.suffix]
     raise ValueError(f"Unclassified tracked path {name!r}")
+
+
+def inventory(root: Path) -> dict[str, object]:
+    """Group all tracked paths once, rejecting unknown or source-free inventories."""
+    sources: dict[str, list[str]] = {}
+    exclusions: dict[str, list[str]] = {}
+    paths = tracked_paths(root)
+    for name in paths:
+        category = classify(name)
+        bucket = exclusions if category in NON_SOURCE or category == "media" else sources
+        bucket.setdefault(category, []).append(name)
+    if not sources:
+        raise ValueError("Index contains no source files")
+    return {
+        "sources": sources,
+        "exclusions": exclusions,
+        "counts": {key: len(names) for key, names in (sources | exclusions).items()},
+        "total": len(paths),
+    }
+
+
+def main() -> None:
+    """Print deterministic JSON on success, or report discovery failures on stderr."""
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Run from the repository root. Output is JSON.")
+    parser.parse_args()
+    try:
+        report = inventory(Path.cwd())
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,9 @@
 """Exercise repository discovery using disposable indexes without production inputs."""
 
+import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -75,8 +77,50 @@ def test_ownership(name: str, expected: str) -> None:
     assert source_inventory.classify(name) == expected
 
 
-@pytest.mark.parametrize("name", ["tests/example.rb", "vendor/library.py", "unknown", "src/unknown.json"])
+@pytest.mark.parametrize(
+    "name", ["tests/example.rb", "vendor/library.py", "utils/vendor/copy.py", "unknown", "src/unknown.json"]
+)
 def test_unknown_ownership(name: str) -> None:
     """New languages and unreviewed source roots require classification."""
     with pytest.raises(ValueError, match=name):
         source_inventory.classify(name)
+
+
+def run_inventory(root: Path) -> subprocess.CompletedProcess[str]:
+    """Invoke the standalone report without project imports or site packages."""
+    return subprocess.run(
+        [sys.executable, "-ISB", "-W", "error", str(Path(source_inventory.__file__).resolve())],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_report(repo: Path) -> None:
+    """Every indexed path appears once, including exclusions, without executing source."""
+    (repo / "tool.py").write_text("raise RuntimeError()")
+    (repo / "LICENSE").touch()
+    git(repo, "add", "tool.py", "LICENSE")
+    before = sorted(repo.rglob("*"))
+    result = run_inventory(repo)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == run_inventory(repo).stdout
+    assert sorted(repo.rglob("*")) == before
+    assert json.loads(result.stdout) == {
+        "sources": {"Python": ["tool.py"]},
+        "exclusions": {"reference material": ["LICENSE"]},
+        "counts": {"Python": 1, "reference material": 1},
+        "total": 2,
+    }
+
+
+def test_incomplete_report(repo: Path) -> None:
+    """An unknown language or source-free checkout cannot yield a partial report."""
+    (repo / "LICENSE").touch()
+    git(repo, "add", "LICENSE")
+    result = run_inventory(repo)
+    assert result.returncode and not result.stdout and "no source" in result.stderr
+    (repo / "example.rs").touch()
+    git(repo, "add", "example.rs")
+    result = run_inventory(repo)
+    assert result.returncode and not result.stdout and "example.rs" in result.stderr
