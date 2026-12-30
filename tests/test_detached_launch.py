@@ -297,7 +297,7 @@ def _options(script):
 
 
 def _fixture(root, target, index, *, viewer=False):
-    name = f"fixture-{target}-{index}"
+    name = f"fixture-{target}-{index}-{os.getpid()}"
     script = target.removesuffix("-full") + ".py"
     (root / script).write_text(WORKER + (VIEWER_WORKER if viewer else ""))
     (root / "test config.yaml").write_text("provenance: {enabled: true}")
@@ -334,13 +334,13 @@ def _fixture(root, target, index, *, viewer=False):
         "PYTHONDONTWRITEBYTECODE": "1",
         "FIXTURE_VIEWER": "1" if viewer else "0",
     }
-    # Parse both levels independently. The synthetic guard is never executed.
-    guard = (
+    # Parse both levels independently. Only the controlled worker uses the Make recipe.
+    preflight = (
         'owner=$(id -u) || exit 2\n'
         f'pgrep -u "$owner" -fx -- {name} >/dev/null\n'
         'case $? in 1) ;; 0) exit 1 ;; *) exit 2 ;; esac\n'
-        + shlex.join(command)
     )
+    guard = preflight + shlex.join(command)
     monitor = ["tail", "-F", str(log)]
     wrapper = shlex.join(["bash", "-c", guard]) + " && " + shlex.join(monitor)
     for snippet in (guard, wrapper):
@@ -358,6 +358,17 @@ def _fixture(root, target, index, *, viewer=False):
             ["pgrep", "-u", str(os.getuid()), "-fx", "--", name], capture_output=True, text=True, timeout=5
         )
         assert duplicate.returncode == 0 and str(pid) in duplicate.stdout.splitlines()
+        # Check the actual exit branch with a harmless sentinel in place of a second launch.
+        refused = subprocess.run(
+            ["bash", "-c", preflight + "printf unexpected"],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        assert refused.returncode == 1 and not refused.stdout
+        assert log.read_text().splitlines() == [previous, record]
     assert (buffering, stdin) == ("1", "")
     forwarded = _arguments(argv, root / script, root)
     assert forwarded[-len(args) :] == args

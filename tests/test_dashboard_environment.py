@@ -69,6 +69,45 @@ def test_environment_python_returns_path(tmp_path):
     assert isinstance(environment_python(tmp_path), Path)
 
 
+def _reviewer_exercise(root: Path, interpreter: Path, home: Path) -> str:
+    """Validate the delivered subset with the locked interpreter and no checkout imports."""
+    from hashlib import sha256
+    import json
+    import os
+    import shlex
+    import subprocess
+
+    home.mkdir()
+    folder = home / "verified review"
+    archive = home / "candidate.zip"
+
+    def invoke(directory: Path, target: str, *flags: str) -> dict:
+        result = subprocess.run(
+            ["make", "--no-print-directory", target, f"PYTHON_CMD={interpreter}", "ARGS=" + shlex.join(flags)],
+            cwd=directory,
+            env={**os.environ, "HOME": str(home), "PYTHONPATH": "", "PYTHONNOUSERSITE": "1"},
+            text=True,
+            capture_output=True,
+        )
+        assert result.returncode == 0, result.stderr[-1500:]
+        return json.loads(result.stdout)
+
+    config = home / "review.yaml"
+    config.write_text("{}\n")
+    common = ["--config", str(config), "--reproduction-archive", str(archive)]
+    built = invoke(root, "reproduction-package", *common)
+    verified = invoke(root, "reproduction-verify", *common, "--reproduction-extract", str(folder))
+    digest = sha256(archive.read_bytes()).hexdigest()
+    assert verified["extracted"] and digest == verified["sha256"] == built["sha256"]
+    replay = invoke(folder, "demo-analysis")
+    assert replay["effects"] == replay["missing_weighted_f1"] == 1
+    assert replay["plan_coverage"] == "unknown" and replay["observations"] == 2
+    for count in (1, 0):
+        demo = invoke(folder, "demo")
+        assert demo["fits"] == count and demo["pending"] == 0 and demo["weighted_f1"] == 0.75
+    return digest
+
+
 def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
     """Verify the independent locked installation in the network-enabled dashboard CI job."""
     import json
@@ -116,6 +155,9 @@ def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
             check=True,
         )
         interpreter = Path(json.loads(bootstrap.stdout.splitlines()[-1])["environment"]) / "bin/python"
+        digest = _reviewer_exercise(root, interpreter, Path(scratch) / "reviewer")
+        with capsys.disabled():
+            print("Linux reviewer ZIP verified", digest)
         for fits in (1, 0):
             run = subprocess.run(
                 ["make", "demo", f"PYTHON_CMD={interpreter}"],

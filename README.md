@@ -314,6 +314,9 @@ Available via Cygwin, MSYS2, or WSL.
 ### Dependencies/Requirements
 
 For an isolated CPU analysis and dashboard check, see
+[Reviewer quickstart and evidence matrix](docs/reviewer-quickstart.md).
+Start with synthetic results or choose a separate CPU training exercise.
+
 [Clean demo installation](docs/demo-install.md). Run `make demo-smoke PYTHON_CMD=python3.12`
 for a disposable environment or `make demo-bootstrap PYTHON_CMD=python3.12` to keep it.
 For disconnected use, prepare wheels and Chromium with `make demo-assets` before
