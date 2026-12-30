@@ -68,7 +68,7 @@ class Callback(NamedTuple):
 
 
 class BrowserProgram(NamedTuple):
-    """Describe one expression by host, call position and source-order occurrence."""
+    """Describe one expression by host, method position and source-order occurrence."""
 
     path: str
     ordinal: int
@@ -103,7 +103,7 @@ def browser_programs(path: str, source: str) -> list[BrowserProgram]:
     tree = ast.parse(source, filename=path)
     programs: list[BrowserProgram] = []
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    for call in sorted(calls, key=attrgetter("lineno", "col_offset")):
+    for call in sorted(calls, key=attrgetter("func.end_lineno", "func.end_col_offset")):
         if not isinstance(call.func, ast.Attribute):
             continue
         method = call.func.attr
@@ -126,12 +126,17 @@ def browser_programs(path: str, source: str) -> list[BrowserProgram]:
         ):
             continue
         ordinal = len(programs) + 1
-        where = f"{path}:{call.lineno}:{call.col_offset}:{method}:{ordinal}"
+        line = call.func.end_lineno
+        end = call.func.end_col_offset
+        if line is None or end is None:
+            raise ValueError(f"{path}: missing method position")
+        column = end - len(method.encode())
+        where = f"{path}:{line}:{column}:{method}:{ordinal}"
         literal = _literal(path, source, _argument(call, method, where))
         callbacks = []
         lines = literal.source.encode().split(b"\n")
         for site in javascript_sites(where + ".js", literal.source):
             offset = sum(len(line) + 1 for line in lines[: site.line - 1]) + site.column
             callbacks.append(Callback(site, *literal.positions[offset]))
-        programs.append(BrowserProgram(path, ordinal, method, call.lineno, call.col_offset, literal, tuple(callbacks)))
+        programs.append(BrowserProgram(path, ordinal, method, line, column, literal, tuple(callbacks)))
     return programs

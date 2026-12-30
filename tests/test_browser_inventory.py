@@ -94,3 +94,13 @@ page.evaluate("[1].map(\ny => y)")'''
     assert callback.line == 3
     assert callback.column == code.splitlines()[2].index("y =>")
     assert not browser_programs("empty.py", "")
+
+
+def test_chained_calls() -> None:
+    """Order by the actual method token rather than the shared receiver start."""
+    code = 'café.evaluate_handle("a => a").evaluate("b => b")'
+    inner, outer = browser_programs("host.py", code)
+    assert [inner.literal.source, outer.literal.source] == ["a => a", "b => b"]
+    assert inner.column == code.encode().index(b"evaluate_handle")
+    assert outer.column == code.encode().index(b".evaluate(") + 1
+    assert (inner.ordinal, outer.ordinal) == (1, 2)
