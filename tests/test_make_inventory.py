@@ -30,3 +30,24 @@ def test_invalid_make(source: str) -> None:
     """Block incomplete structures and dynamic declaration names."""
     with pytest.raises(ValueError, match="review.mk"):
         make_sites("review.mk", source)
+
+
+def test_nested_calls() -> None:
+    """Check forward references and keep commands in shell expansions inert."""
+    source = """outer = $(call inner,$(shell printf ok))
+inner = echo $(1)
+run:
+\t$(call outer)
+"""
+    outer, program, inner = make_sites("build.mk", source)
+    assert (outer.name, inner.name) == ("outer", "inner")
+    assert (program.kind, program.line, program.column, program.source) == ("shell", 1, 21, "printf ok")
+
+
+@pytest.mark.parametrize(
+    "expression", ["$(call missing,x)", "$(call $(name),x)", "$(eval $(new_rule))", "$(call ok,$(value x)"]
+)
+def test_invalid_expansions(expression: str) -> None:
+    """A missing call target or unresolved definition must block discovery."""
+    with pytest.raises(ValueError, match="build.mk:2"):
+        make_sites("build.mk", "ok = echo ok\nouter = " + expression)
