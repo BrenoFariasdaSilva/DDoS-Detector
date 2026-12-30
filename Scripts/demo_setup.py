@@ -17,6 +17,12 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
+    from Scripts import demo_assets
+else:
+    from Scripts import demo_assets
+
 LOCK = ROOT / "requirements-demo.lock"
 PIP = [
     "-I",
@@ -46,6 +52,7 @@ def environment(folder: Path) -> dict[str, str]:
         OPENBLAS_NUM_THREADS="1",
         OMP_NUM_THREADS="1",
         CUDA_VISIBLE_DEVICES="",
+        DDOS_NOTIFICATIONS_DISABLED="1",
         STREAMLIT_BROWSER_GATHER_USAGE_STATS="false",
     )
 
@@ -60,8 +67,8 @@ def require_platform() -> None:
         raise ValueError("Use CPython 3.12 on macOS arm64 or Linux x86-64")
 
 
-def parent_setting(text: str, cli: list[str], default: Path) -> Path:
-    """Resolve the parent of a new private directory. Never adopt an existing environment."""
+def settings(text: str) -> dict:
+    """Validate all setup keys before applying explicit command-line settings."""
     import yaml
 
     try:
@@ -75,10 +82,11 @@ def parent_setting(text: str, cli: list[str], default: Path) -> Path:
             section = sections[0]
             if (
                 not isinstance(section, yaml.MappingNode)
-                or len(section.value) > 1
-                or any(key.value != "parent" for key, _ in section.value)
+                or len(section.value)
+                != len({key.value for key, _ in section.value if isinstance(key, yaml.ScalarNode)})
+                or any(key.value not in {"parent", "assets", "offline"} for key, _ in section.value)
             ):
-                raise ValueError("Expected only demo_setup.parent")
+                raise ValueError("Expected unique demo_setup.parent, assets or offline settings")
         if root and any(
             isinstance(k, yaml.ScalarNode)
             and k.value.startswith(("demo_setup", "demo-setup"))
@@ -90,14 +98,32 @@ def parent_setting(text: str, cli: list[str], default: Path) -> Path:
     except yaml.YAMLError:
         raise ValueError("Invalid demo configuration YAML") from None
     section_config = (shared or {}).get("demo_setup", {})
-    if not isinstance(section_config, dict) or set(section_config) - {"parent"} or (section_config and not sections):
+    if (
+        not isinstance(section_config, dict)
+        or set(section_config) - {"parent", "offline", "assets"}
+        or (section_config and not sections)
+    ):
         raise ValueError("Expected explicit demo_setup settings")
+    if "offline" in section_config and not isinstance(section_config["offline"], bool):
+        raise ValueError("Expected a boolean demo_setup.offline")
+    if "assets" in section_config and not isinstance(section_config["assets"], str):
+        raise ValueError("Expected a demo_setup.assets path")
+    return section_config
+
+
+def parent_setting(text: str, cli: list[str], default: Path) -> Path:
+    """Validate the installation parent independently of the asset directory."""
+    return parent_path(settings(text), cli, default)
+
+
+def parent_path(section_config: dict, cli: list[str], default: Path) -> Path:
+    """Resolve a validated setup profile, preserving the existing path contract."""
     if len(set(cli)) > 1:
         raise ValueError("Conflicting --demo-parent paths")
     value = cli[0] if cli else section_config.get("parent", str(default))
     if not isinstance(value, str) or not value.strip() or not value.isprintable():
         raise ValueError("Expected a nonempty demo parent directory")
-    parent = Path(value)
+    parent = Path(value).expanduser()
     if ".." in parent.parts or parent.is_symlink() or not parent.is_dir():
         raise ValueError("Choose an existing directory without traversal or symlinks")
     resolved = parent.resolve(strict=True)
@@ -111,10 +137,45 @@ def parent_setting(text: str, cli: list[str], default: Path) -> Path:
     return resolved
 
 
-def load_parent(config: Path | None, cli: list[str], default: Path, scratch: Path, snapshot: bytes) -> Path:
+def load_parent(
+    config: Path | None, cli_parent: list[str], default: Path, scratch: Path, snapshot: bytes, args: argparse.Namespace
+) -> Path:
     """Use the locked parser even on an interpreter without PyYAML."""
     path = config if config is not None else ROOT / "config.yaml"
     text = path.read_text(encoding="utf8") if config is not None or path.exists() else "{}"
+    demo_assets.validate_lock(snapshot)
+    if args.action == "demo-assets" and cli_parent:
+        raise ValueError("Use --demo-assets instead of --demo-parent for asset preparation")
+    # Before bootstrapping PyYAML, never assume ambiguous YAML authorizes network use.
+    cli = args.demo_assets
+    if len(set(cli)) > 1:
+        raise ValueError("Conflicting --demo-assets paths")
+    explicit = cli[0] if cli else None
+    local = args.offline
+    hint = None
+    if local is not False:
+        try:
+            hint = settings(text)
+        except ModuleNotFoundError as error:
+            if error.name != "yaml":
+                raise
+            # A literal, escaped or continued key may select offline mode. In that
+            # case parse only via local pinned wheels, even on stock CPython.
+            content = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            if local is None:
+                local = bool(re.search(r"offline|\\(?:[xuU]|\s*$)", content, re.MULTILINE | re.IGNORECASE))
+        else:
+            if local is None:
+                local = hint.get("offline", False)
+    source = demo_assets.directory(explicit if cli else (hint or {}).get("assets"), ROOT) if local else None
+    if local and args.action == "demo-assets" and (args.offline or hint):
+        raise ValueError("Asset preparation is online. Select --online to prepare assets.")
+    if local and source and not source.is_dir():
+        raise ValueError(
+            "Offline setup needs local wheels. Supply --demo-assets or use a Python with PyYAML "
+            "to locate a configured asset path. Use --online only to allow downloads."
+        )
+    packages = demo_assets.offline_args(source, snapshot) if source else []
     (pin,) = [block for block in re.split(r"\n(?=\S)", snapshot.decode("utf8")) if block.startswith("pyyaml==")]
     spec = scratch / "yaml.lock"
     spec.write_text(pin + "\n", encoding="utf8")
@@ -124,19 +185,47 @@ def load_parent(config: Path | None, cli: list[str], default: Path, scratch: Pat
     )
     target = scratch / "parser"
     subprocess.run(
-        [bootstrap / "bin/python", *PIP, "--target", target, "-r", spec],
+        [bootstrap / "bin/python", *PIP, *packages, "--target", target, "-r", spec],
         check=True,
         cwd=scratch,
         env=environment(scratch),
     )
-    sys.path.insert(0, str(target))
-    try:
-        return parent_setting(text, cli, default)
-    finally:
-        sys.path.pop(0)
+    # Keep the locked parser separate from any interpreter used for preflight.
+    section = json.loads(
+        subprocess.check_output(
+            [
+                bootstrap / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                (
+                    "import json,sys; sys.path[:0]=sys.argv[1:]; from Scripts.demo_setup import settings; "
+                    "print(json.dumps(settings(sys.stdin.buffer.read().decode('utf8'))))"
+                ),
+                target,
+                ROOT,
+            ],
+            input=text.encode("utf8"),
+            cwd=scratch,
+            env=environment(scratch),
+        )
+    )
+    offline = args.offline if args.offline is not None else section.get("offline", False)
+    if offline and not local:
+        raise ValueError("Offline setting changed during parser setup")
+    if args.action == "demo-assets":
+        if offline:
+            raise ValueError("Asset preparation is online. Select --online to prepare assets.")
+        assets = demo_assets.directory(explicit if cli else section.get("assets"), ROOT)
+        demo_assets.prepare(assets, snapshot, environment(scratch), bootstrap / "bin/python")
+        return assets
+    if not offline and cli:
+        raise ValueError("--demo-assets requires --offline or make demo-assets")
+    args.asset_source = demo_assets.directory(explicit if cli else section.get("assets"), ROOT) if offline else None
+    return parent_path(section, cli_parent, default)
 
 
-def install(folder: Path) -> dict[str, float]:
+def install(folder: Path, assets: Path | None = None) -> dict[str, float]:
     """Provision and test a new environment, with no system package installation."""
     python = folder / "bin/python"
     env = environment(folder)
@@ -147,10 +236,17 @@ def install(folder: Path) -> dict[str, float]:
         subprocess.run(command, check=True, cwd=folder, env=env)
         durations[name] = round(time.monotonic() - start, 3)
 
+    packages = []
+    if assets:
+        packages = demo_assets.offline_args(assets, (folder / LOCK.name).read_bytes())
+        start = time.monotonic()
+        demo_assets.browser(assets, folder / "browsers")
+        durations["browser_local"] = round(time.monotonic() - start, 3)
     run("venv", sys.executable, "-I", "-B", "-m", "venv", folder)
-    run("packages", python, *PIP, "-r", folder / LOCK.name)
+    run("packages", python, *PIP, *packages, "-r", folder / LOCK.name)
     run("dependencies", python, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check", "check")
-    run("browser_install", python, "-I", "-m", "playwright", "install", "--only-shell", "chromium")
+    if not assets:
+        run("browser_install", python, "-I", "-m", "playwright", "install", "--only-shell", "chromium")
     env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
     run("imports_and_browser", python, "-P", "-W", "error", "-m", "Scripts.demo_verify")
     run("cli", python, "-P", "-W", "error", "-m", "ablation", "--help")
@@ -166,7 +262,9 @@ def execute(args: argparse.Namespace) -> dict:
     keep = args.action == "demo-bootstrap"
     default = Path.home() if keep else Path(tempfile.gettempdir())
     with tempfile.TemporaryDirectory() as scratch:
-        parent = load_parent(args.config, args.demo_parent, default, Path(scratch), snapshot)
+        parent = load_parent(args.config, args.demo_parent, default, Path(scratch), snapshot, args)
+    if args.action == "demo-assets":
+        return dict(assets=str(parent), lock_sha256=hashlib.sha256(snapshot).hexdigest())
     folder = Path(tempfile.mkdtemp(prefix="ddos-demo-", dir=parent))
     owner = folder.stat()
     complete = False
@@ -174,10 +272,12 @@ def execute(args: argparse.Namespace) -> dict:
         private_lock = folder / LOCK.name
         with private_lock.open("xb") as stream:
             stream.write(snapshot)
-        timings = install(folder)
+        assets = getattr(args, "asset_source", None)
+        timings = install(folder, assets) if assets else install(folder)
         if private_lock.read_bytes() != snapshot or LOCK.read_bytes() != snapshot:
             raise ValueError("Dependency lock changed during setup")
         report = dict(
+            offline=bool(assets),
             platform=sys.platform,
             architecture=platform.machine(),
             python=platform.python_version(),
@@ -199,7 +299,11 @@ def execute(args: argparse.Namespace) -> dict:
 def main() -> None:
     """Parse literal Make arguments and return nonzero on incomplete verification."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=("demo-bootstrap", "demo-smoke"))
+    parser.add_argument("action", choices=("demo-bootstrap", "demo-smoke", "demo-assets"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offline", dest="offline", action="store_true", default=None, help="Use only local demo assets")
+    mode.add_argument("--online", dest="offline", action="store_false", help="Permit online preparation")
+    parser.add_argument("--demo-assets", action="append", default=[], help="New or existing local asset directory")
     parser.add_argument("--config", action="append", type=Path, help="Select YAML instead of config.yaml")
     parser.add_argument(
         "--demo-parent", action="append", default=[], help="Existing private parent outside the checkout"

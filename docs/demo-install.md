@@ -1,12 +1,12 @@
 # Clean CPU demo installation
 
 Use a checkout you trust, GNU Make, CPython 3.12 with ensurepip and venv,
-and an internet connection to PyPI and the Playwright download service.
+and either prepared local assets or internet access to PyPI and the browser download service.
 The lock targets macOS on Apple silicon and Linux x86-64 with glibc.
 The validation jobs use Ubuntu 24.04 and a Mac with arm64 Python.
 Windows, Intel macOS, Linux arm64, musl and other Python versions are
 outside this matrix. System libraries such as those required by Chromium
-must already be present. No command here installs OS packages or services.
+must already be present. Native setup leaves system packages and services alone.
 
 The demo covers synthetic CPU classification, saved-result analysis with NumPy, pandas, SciPy,
 scikit-learn and matplotlib, the Streamlit dashboard and headless
@@ -309,6 +309,90 @@ demo_setup:
 ```sh
 make demo-smoke PYTHON_CMD=python3.12 ARGS='--config "local demo.yaml" --demo-parent "/existing/private/test area"'
 ```
+
+## Disconnected use
+
+Prepare assets once while connected on the same platform and architecture.
+The destination must be new, outside the checkout and free of symlinks.
+Transfer the whole directory to the offline machine together with the
+matching public checkout. Keep the browser ZIP intact. Check redistribution
+terms before sharing third-party wheels or Chromium.
+
+```sh
+make demo-assets PYTHON_CMD=python3.12 ARGS='--online --demo-assets "/private/path/assets"'
+make demo-smoke PYTHON_CMD=python3.12 ARGS='--offline --demo-assets "/private/path/assets"'
+make demo-bootstrap PYTHON_CMD=python3.12 ARGS='--offline --demo-assets "/private/path/assets"'
+```
+
+Both installation targets use pip with local wheels only in offline mode.
+The copied lock must match exactly. pip verifies wheel hashes and setup
+checks the browser SHA-256 before extraction. A missing wheel, changed lock
+or damaged archive fails the install. Prepare a new directory online.
+The host still needs Python, venv and Chromium system libraries. For strict
+isolation deny outbound traffic at the OS boundary as well. The switch
+controls demo setup only. Run the installed demo locally with the retained
+interpreter. Use this check again after moving assets or changing machines.
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers" make demo-verify PYTHON_CMD="$DEMO/bin/python"
+```
+
+Explicit CLI settings take precedence over the selected YAML. The default
+is online preparation. `--offline` and `--online` select `demo_setup.offline`.
+`--demo-assets` selects `demo_setup.assets`, defaulting to
+`~/.local/share/ddos-detector/assets-<sys.platform>-<platform.machine>`.
+Without host PyYAML, a possible offline setting requires local parser
+wheels at the default or CLI location before YAML can be read. Supply
+`--online` only when downloads are intended. Installation always uses
+the pinned parser to read the final settings.
+
+```yaml
+demo_setup:
+  offline: true
+  assets: "/private/path/assets"
+demo_container:
+  volume: ddos-demo-review
+  task: demo
+demo:
+  profile: tiny
+provenance:
+  enabled: true
+```
+
+### Local CPU container
+
+Use a local Docker Unix socket, Buildx and Linux amd64 support (emulation
+can be slow on ARM). The host wrapper needs Python 3.12 with PyYAML.
+Substitute a suitable interpreter for `$DEMO/bin/python`. Online preparation
+uses a digest-pinned Python base, dated signed Debian indexes and the
+locked wheels and browser. Only the public paths in the Dockerfile
+allowlist enter the build. Review those files for local edits first.
+Use Make from the same checkout for both actions. No registry push is needed.
+
+```sh
+make demo-container-build PYTHON_CMD="$DEMO/bin/python" ARGS='--online'
+make demo-container-run PYTHON_CMD="$DEMO/bin/python" ARGS='--offline --container-task demo-verify'
+make demo-container-run PYTHON_CMD="$DEMO/bin/python" ARGS='--container-task demo --demo-profile tiny'
+make demo-container-run PYTHON_CMD="$DEMO/bin/python" ARGS='--container-task demo-analysis'
+make demo-container-run PYTHON_CMD="$DEMO/bin/python" ARGS='--container-task demo-recovery'
+```
+
+Run always disables networking and pulling. A changed context needs a new
+online build. The image runs as UID and GID 10001 with dropped capabilities,
+a read-only root, temporary scratch space and a named volume at `/results`.
+`--container-volume` selects `demo_container.volume` (default `ddos-demo-results`).
+Use the prefix `ddos-demo-` and 1 to 48 lowercase letters, digits or hyphens.
+Only local demo-labelled volumes with no driver options can be reused.
+Repeat training on the same volume to check cache reuse. A fresh name
+isolates new results. Retain volumes containing results you need.
+
+`--container-task` selects `demo_container.task` (default `demo`).
+Only the four targets shown above run. The training profile accepts
+`tiny` or `small` through `demo.profile` or `--demo-profile`.
+Experiment tasks honor `provenance.enabled` and its CLI switches.
+The wrapper forwards only these controls. Host configuration files,
+credentials, datasets and arbitrary output paths stay outside the image.
+Review the base digest, archive date and both browser hashes when upgrading.
 
 ## Regenerate the lock
 
