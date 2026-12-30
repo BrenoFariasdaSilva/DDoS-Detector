@@ -27,3 +27,27 @@ def test_invalid_shell(source: str) -> None:
     """Reject whitespace and incomplete syntax with a path diagnostic."""
     with pytest.raises(ValueError, match="broken.sh"):
         shell_sites("broken.sh", source)
+
+
+def test_interpreter_arguments() -> None:
+    """Separate interpreter literals from downloader switches and pip constraints."""
+    source = """wget -c "$URL"
+python -m pip install -c requirements.txt
+run() { env X=y /bin/bash -ec 'inner() { :; }'; }
+"$py" -c "import example"
+exec node -e 'function draw() {}'
+"""
+    sites = shell_sites("example.sh", source, aliases={"$py": "python"})
+    assert [(s.name, s.kind, s.source) for s in sites] == [
+        ("run", "function", None),
+        ("run.<shell>", "shell", "inner() { :; }"),
+        ("<python>", "python", "import example"),
+        ("<javascript>", "javascript", "function draw() {}"),
+    ]
+
+
+@pytest.mark.parametrize("source", ['bash -c "$code"', "python -c", 'eval "$command"', '"$tool" -c code'])
+def test_unknown_programs(source: str) -> None:
+    """Prevent silently accepting computed script arguments."""
+    with pytest.raises(ValueError, match="example.sh:1"):
+        shell_sites("example.sh", source)
