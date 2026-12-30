@@ -66,6 +66,8 @@ def test_default_and_explicit_roots(tmp_path: Path, monkeypatch, capsys) -> None
     assert ablation.main(["--dry-run"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 2
     assert ablation.main(["--dataset-path", "Datasets/second site", "--output-dir", "exports"]) == 0
+    assert capsys.readouterr().out.startswith("Ablation completed")
+    assert ablation.main(["--dataset-path", "Datasets/second site", "--output-dir", "exports", "--verbose"]) == 0
     assert json.loads(capsys.readouterr().out)["observations"] == 1
     assert not list((tmp_path / "Datasets").rglob("ablation"))
     assert len(list((tmp_path / "exports").rglob("manifest.json"))) == 1
@@ -181,3 +183,13 @@ def test_benchmark_requires_machine_output(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert ablation.main(["--benchmark", "--no-json", "--no-csv"]) == 2
     assert "CSV or JSON" in capsys.readouterr().err
+
+
+def test_verbose_precedence(tmp_path, monkeypatch):
+    """Only explicit opt-in enables detailed analysis output."""
+    monkeypatch.chdir(tmp_path)
+    assert not resolve([]).verbose
+    Path("config.yaml").write_text("ablation: {execution: {verbose: true}}")
+    assert resolve([]).verbose and not resolve(["--no-verbose"]).verbose
+    assert not resolve(["--quiet"]).verbose
+    assert "verbose" not in resolve([]).config["execution"]

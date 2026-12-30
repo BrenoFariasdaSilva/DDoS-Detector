@@ -1287,6 +1287,7 @@ ablation:
     incremental: true
     workers: 1
     progress: true
+    verbose: false # Print per-dataset JSON and detailed diagnostics when enabled
     mode: auto
     streaming:
       enabled: true

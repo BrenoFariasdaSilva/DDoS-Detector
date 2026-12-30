@@ -93,6 +93,7 @@ DEFAULTS: dict[str, Any] = {
         incremental=True,
         workers=1,
         progress=True,
+        verbose=False,
         streaming=dict(
             enabled=True,
             chunk_size=1000,
@@ -268,8 +269,8 @@ def parser() -> argparse.ArgumentParser:
     ):
         mode.add_argument("--" + option, dest="mode", action="store_const", const=option)
     verbosity = p.add_mutually_exclusive_group()
-    for flag in ("verbose", "quiet"):
-        verbosity.add_argument("--" + flag, action="store_true")
+    verbosity.add_argument("--verbose", action=argparse.BooleanOptionalAction, help="Print dataset JSON and diagnostics")
+    verbosity.add_argument("--quiet", action="store_true", help="Suppress analysis progress and summaries")
     return p
 
 
@@ -334,6 +335,9 @@ def resolve(argv: list[str] | None = None) -> argparse.Namespace:
     cross_options.configure(config["cross_dataset"], args)
     compatibility.configure(config["cross_dataset"], args)
     execution = config["execution"]
+    # Console preferences do not belong in scientific manifests.
+    configured_verbose = execution.pop("verbose")
+    args["verbose"] = not args.get("quiet", False) and args.get("verbose", configured_verbose)
     execution["mode"] = args.pop("execution_strategy", execution["mode"])
     stream = execution["streaming"]
     for field in stream:

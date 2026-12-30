@@ -195,6 +195,11 @@ import ablation
 args = ['--dataset-path', 'inputs', '--output-dir', 'reports', '--no-plots']
 for mode in [[], ['--force'], ['--list-metrics'], ['--coverage-only'], ['--missing-only']]:
     assert ablation.main(args + mode) == 0
+from contextlib import redirect_stderr
+from io import StringIO
+with redirect_stderr(StringIO()) as details:
+    assert ablation.main(args + ['--verbose']) == 0
+assert "Reusing verified reports" in details.getvalue()
 assert not violations, violations
 """
     result = subprocess.run(

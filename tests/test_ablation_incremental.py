@@ -34,7 +34,7 @@ def _current(root: Path = Path("Datasets/site/ablation")) -> Path:
 
 def test_reuse_and_rebuild(source, monkeypatch, capsys):
     """Require a genuine analysis bypass and identical output for clean rebuilds."""
-    assert ablation.main(ARGS) == 0
+    assert ablation.main([*ARGS, "--verbose"]) == 0
     expected = json.loads(capsys.readouterr().out)
     original = _current()
     with monkeypatch.context() as patch:
