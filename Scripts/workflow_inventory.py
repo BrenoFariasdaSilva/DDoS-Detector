@@ -2,6 +2,8 @@
 
 from typing import NamedTuple
 
+from tree_sitter import Language, Parser
+import tree_sitter_bash
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
@@ -59,6 +61,24 @@ def _expressions(text: str, where: str, shell: str) -> tuple[tuple[int, int], ..
         cursor = end + 2
         ranges.append((start, cursor))
     return tuple(ranges)
+
+
+def _check_bindings(program: WorkflowProgram) -> None:
+    """Reject context substitutions in Bash declaration names, including path-like names."""
+    if not program.expressions:
+        return
+    root = Parser(Language(tree_sitter_bash.language())).parse(program.analysis_source().encode()).root_node
+    where = f"{program.path}:{program.job}:{program.step}"
+    if root.has_error:
+        raise ValueError(f"{where}: ambiguous shell expression")
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.type == "function_definition":
+            name = node.child_by_field_name("name")
+            if name is None or any(a < name.end_byte and name.start_byte < b for a, b in program.expressions):
+                raise ValueError(f"{where}: dynamic function name")
+        pending.extend(node.named_children)
 
 
 def _spans(source: str, run: ScalarNode, where: str) -> tuple[SourceSpan, ...]:
@@ -169,5 +189,7 @@ def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
             shell = _shell(fields.get("shell", inherited), job, location)
             spans = _spans(source, run, location)
             expressions = _expressions(run.value, location, shell)
-            programs.append(WorkflowProgram(path, name, index, shell, run.value, spans, expressions))
+            program = WorkflowProgram(path, name, index, shell, run.value, spans, expressions)
+            _check_bindings(program)
+            programs.append(program)
     return programs

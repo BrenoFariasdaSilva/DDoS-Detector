@@ -131,6 +131,9 @@ jobs:
         ("bash", 'echo "/${{\n          github.repository }}"\n          fn() { :; }'),
         ("python", "def ${{ github.repository }}(): pass"),
         ("bash", "${{ github.repository }}() { :; }"),
+        ("bash", "tools/${{ github.repository }}() { :; }"),
+        ("bash", "function tools/${{ github.repository }} { :; }"),
+        ("bash", "function tools/${{ github.repository }}.git { :; }"),
     ],
 )
 def test_unsafe_expression_boundaries(shell: str, body: str) -> None:
