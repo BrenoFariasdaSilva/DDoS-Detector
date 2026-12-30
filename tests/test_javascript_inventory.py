@@ -80,6 +80,8 @@ def test_script_locations() -> None:
         ("inline.html", "<a onclick='handler()'>"),
         ("type.html", "<script type='custom'>f()</script>"),
         ("broken.html", "<script>function f() {}"),
+        ("partial.html", "<script src='partial.js'"),
+        ("short.html", "<script/>"),
         ("broken.svg", "<svg>"),
         ("active.svg", "<svg><script>f()</script></svg>"),
         ("url.svg", "<svg><a href='java&#10;script:f()'/></svg>"),

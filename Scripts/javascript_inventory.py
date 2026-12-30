@@ -129,6 +129,9 @@ def _blocks(path: str, source: str) -> list[str]:
     if path.endswith(".html"):
         reader = _Scripts(path, source)
         reader.feed(source)
+        # close() can downgrade an unfinished opening tag to plain text.
+        if reader.rawdata:
+            raise ValueError(f"{path}: incomplete markup")
         reader.close()
         if reader.active:
             raise ValueError(f"{path}: unterminated script")
