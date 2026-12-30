@@ -329,6 +329,8 @@ Use [`make demo-dashboard-test`](docs/demo-install.md#verify-dashboard-downloads
 to check these results and download CSV and LaTeX through Chromium.
 Use [`make benchmark-pipeline`](docs/pipeline-benchmarks.md) for verified local CPU timings,
 offline installation measurements, export sizes and worker scaling.
+Use [`make reproduction-package` and `make reproduction-verify`](docs/reviewer.md)
+to assemble and check a local reviewer ZIP with separate training and results-only recipes.
 
 1. Install the project dependencies with the following command:
 

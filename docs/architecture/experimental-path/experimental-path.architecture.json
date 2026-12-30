@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6c2000b63d5c1d145c8f89b18a5913316c75bf5e"
+      "revision": "158e7e25a49b09c450a74091429e2fd972b130c5"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 489,
-          "end_line": 491
+          "line": 493,
+          "end_line": 495
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 493,
-          "end_line": 512
+          "line": 497,
+          "end_line": 516
         },
         {
           "path": "ablation.py",
@@ -855,24 +855,24 @@
     {
       "id": "demoenv",
       "type": "backend",
-      "label": "Demo setup and benchmarks",
-      "sublabel": "Verify or time CPU tasks",
-      "detail": "Prepare locked wheels and Chromium online or install from verified assets offline. Only bootstrap retains the new environment. Separately run make benchmark-pipeline for bounded CPU timings, optional offline installation and forest scaling. Reject output drift and exclude warmups.",
+      "label": "CPU setup and packaging",
+      "sublabel": "Install, time or package",
+      "detail": "Bootstrap keeps a locked environment. Offline mode requires verified assets. Separately benchmark CPU stages and scaling with verified outputs, excluding warmups. Or run make reproduction-package to pin the synthetic reviewer subset and make reproduction-verify to check bytes before optional extraction. No upload.",
       "sources": [
         {
           "path": "Makefile",
-          "line": 300,
-          "end_line": 322
+          "line": 299,
+          "end_line": 325
         },
         {
-          "path": "Scripts/demo_setup.py",
-          "line": 140,
-          "end_line": 295
+          "path": "Scripts/reproduction.py",
+          "line": 91,
+          "end_line": 131
         },
         {
-          "path": "Scripts/benchmark_pipeline.py",
-          "line": 219,
-          "end_line": 307
+          "path": "utils/reviewer.py",
+          "line": 82,
+          "end_line": 160
         }
       ]
     },
@@ -904,13 +904,13 @@
       "id": "replay",
       "type": "backend",
       "label": "Verified results replay",
-      "sublabel": "Check a declared CSV subset",
-      "detail": "Run make demo-analysis without training. Verify every declared path, hash and CSV schema before analysis. A ZIP must contain exactly the declared files. Retain a separate private report only after validating the snapshot.",
+      "sublabel": "Check a declared CSV or ZIP",
+      "detail": "Run make demo-analysis without training. In a verified reviewer extraction, use the included nested results ZIP. Verify the exact declared paths, hashes and CSV schemas. Retain a private report only after validating the snapshot.",
       "sources": [
         {
-          "path": "Makefile",
-          "line": 309,
-          "end_line": 310
+          "path": "utils/reviewer.py",
+          "line": 16,
+          "end_line": 38
         },
         {
           "path": "utils/demo_results.py",
@@ -933,8 +933,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 306,
-          "end_line": 307
+          "line": 309,
+          "end_line": 310
         },
         {
           "path": "demo_recovery.py",
@@ -957,8 +957,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 303,
-          "end_line": 304
+          "line": 306,
+          "end_line": 307
         },
         {
           "path": "Scripts/demo_dashboard_check.py",
@@ -2171,12 +2171,12 @@
       "to": "demoenv",
       "label": "Choose online or local assets",
       "variant": "dashed",
-      "detail": "Explicit CLI options override setup paths, offline mode, workload and resource budgets. Benchmark controls remain outside training identities. Stop at stage boundaries on budget exhaustion.",
+      "detail": "CLI overrides YAML setup, offline mode, benchmark budgets and reviewer ZIP paths. Reject overlapping package and provenance locations. Operational settings stay outside training identities.",
       "citations": [
         {
           "path": "Scripts/demo_setup.py",
           "line": 140,
-          "end_line": 225
+          "end_line": 295
         },
         {
           "path": "utils/benchmark_options.py",
@@ -2184,9 +2184,9 @@
           "end_line": 159
         },
         {
-          "path": "utils/configuration.py",
-          "line": 21,
-          "end_line": 31
+          "path": "Scripts/reproduction.py",
+          "line": 47,
+          "end_line": 88
         }
       ]
     },
@@ -2195,12 +2195,12 @@
       "to": "cpucontrol",
       "label": "Select the verified interpreter",
       "variant": "dashed",
-      "detail": "Run make demo separately or time a fresh fit, warm cache and interrupted resume using the benchmark entry point. Require matching artifacts. Record CPU, sampled process memory and storage. Analysis uses a separate results fixture. Export verifies the dashboard ZIP.",
+      "detail": "The extracted package offers a separate tiny CPU run and warm replay. In the full checkout run make demo independently or benchmark fresh, warm and resumed runs. Verify equivalent outputs and record CPU, memory and storage.",
       "citations": [
         {
           "path": "Scripts/benchmark_pipeline.py",
           "line": 171,
-          "end_line": 218
+          "end_line": 307
         },
         {
           "path": "utils/benchmark_measure.py",
