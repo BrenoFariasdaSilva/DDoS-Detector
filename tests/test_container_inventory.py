@@ -120,3 +120,18 @@ def test_ambiguous_shell_input(body: str) -> None:
     """Reject dynamic shell payloads and disguised instructions in heredocs."""
     with pytest.raises(ValueError, match="demo.Dockerfile"):
         container_commands("demo.Dockerfile", "FROM scratch\n" + body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'RUN ["/usr/bin/env", "sh", "-c", "$code"]',
+        'RUN ["env", "-i", "/bin/bash", "-ec", "echo `generate`"]',
+        "RUN echo ok\x00bad",
+        "ENV KEY=bad\x00input",
+    ],
+)
+def test_hidden_command_inputs(body: str) -> None:
+    """Reject indirect exec wrappers and embedded NULs before accepting program text."""
+    with pytest.raises(ValueError, match="demo.Dockerfile:2"):
+        container_commands("demo.Dockerfile", "FROM x\n" + body)

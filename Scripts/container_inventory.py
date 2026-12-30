@@ -57,6 +57,8 @@ def _instructions(path: str, source: str) -> Iterator[tuple[str, list[tuple[int,
     text = ""
     positions: list[tuple[int, int]] = []
     for number, raw in enumerate(source.split("\n"), 1):
+        if "\0" in raw:
+            raise ValueError(f"{path}:{number}: NUL in Dockerfile")
         line = raw.removesuffix("\r")
         if not line.strip() or line.lstrip().startswith("#"):
             if re.match(r"\s*#\s*escape\s*=", line, re.I):
@@ -160,6 +162,8 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
         arguments = _argv(body, where) if body.startswith("[") else None
         if arguments is None:
             _check_shell(body, where)
+        elif arguments[0].rsplit("/", 1)[-1] == "env":
+            raise ValueError(f"{where}: unsupported environment wrapper")
         elif arguments[0].rsplit("/", 1)[-1] in {"sh", "bash", "dash", "zsh"}:
             if len(arguments) < 3 or not re.fullmatch(r"-[eux]*c", arguments[1]):
                 raise ValueError(f"{where}: unsupported shell invocation")
