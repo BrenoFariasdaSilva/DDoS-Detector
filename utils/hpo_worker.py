@@ -19,7 +19,16 @@ def main() -> None:
         print(json.dumps([kind, *values], allow_nan=False), file=pipe, flush=True)
 
     try:
-        run(send)
+        from utils import hpo_titles
+
+        # A coordinator launched before the update can still dispatch a queued study.
+        model = os.environ.pop("DDOS_HPO_CLASSIFIER", None)
+        base = os.environ.pop("DDOS_HPO_PROCESS_NAME", None)
+        if model:
+            with hpo_titles.process(base, "Classifier", model):
+                run(send)
+        else:
+            run(send)
     except Exception as error:
         from utils.oom_supervisor import is_memory_exhaustion
 

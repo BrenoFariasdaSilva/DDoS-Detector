@@ -1,4 +1,4 @@
-"""Scoped Stacking display names. Ownership and recovery never consult these labels."""
+"""Scoped Stacking and HPO display names. Ownership and recovery never consult these labels."""
 
 from __future__ import annotations
 
@@ -75,7 +75,13 @@ def _thread_name(name: bytes | None = None) -> bytes | None:
 
 @contextmanager
 def process_title(
-    base: str | None, role: str, run_id: int | None = None, *, feature: str = "", worker: int | None = None
+    base: str | None,
+    role: str,
+    run_id: int | None = None,
+    *,
+    feature: str = "",
+    worker: int | None = None,
+    short_name: str | None = None,
 ) -> Iterator[None]:
     """Install the role at the ownership boundary and restore both title and comm on exit."""
     base = base or base_title() or "DDoSDetector-stacking.py"
@@ -86,7 +92,7 @@ def process_title(
         short = _short(f"{code}{worker}", run_id)
     else:
         full = f"{scoped} [{role}]"
-        short = _short(role, run_id)
+        short = short_name or _short(role, run_id)
     base_token = _BASE.set(base)
     run_token = _RUN.set(run_id)
     owner = threading.current_thread() is threading.main_thread()
@@ -113,7 +119,9 @@ def process_title(
 
 
 @contextmanager
-def thread_title(role: str, run_id: int | None = None) -> Iterator[None]:
+def thread_title(
+    role: str, run_id: int | None = None, *, short_name: str | None = None, python_name: str | None = None
+) -> Iterator[None]:
     """Temporarily identify a framework-owned Python callback without touching other threads."""
     current = threading.current_thread()
     if current is threading.main_thread():
@@ -121,9 +129,9 @@ def thread_title(role: str, run_id: int | None = None) -> Iterator[None]:
         return
     previous = current.name
     old_comm = _thread_name()
-    name = _short(role, run_id if run_id is not None else _RUN.get())
+    name = short_name or _short(role, run_id if run_id is not None else _RUN.get())
     try:
-        current.name = name
+        current.name = python_name or name
         if old_comm is not None:
             _thread_name(name.encode("ascii"))
         yield
@@ -151,7 +159,14 @@ def thread_target(
 
 @contextmanager
 def supervisor_title(script: str, role: str, config: dict, requested: str | None) -> Iterator[None]:
-    """Apply a Stacking supervisor title only after capturing the original invocation."""
+    """Apply a supervisor title only after capturing the original invocation."""
+    if script == "hyperparameters_optimization":
+        from utils import hpo_titles
+
+        base = resolve_runtime_process_name(requested, script_path=hpo_titles.SCRIPT, config=config)
+        with hpo_titles.process(base, role):
+            yield
+        return
     if script != "stacking":
         yield
         return

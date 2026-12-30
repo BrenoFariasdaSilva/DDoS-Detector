@@ -1,6 +1,8 @@
 """Real child processes, durable recovery, cancellation and shared HPO buffers."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import time
@@ -40,6 +42,7 @@ def scope(tmp_path, monkeypatch):
     config = {"hyperparameters_optimization": {"execution": execution}}
     runtime = SimpleNamespace(
         HPO_RUNTIME_CONFIG=config,
+        CURRENT_RUNTIME_PROCESS_NAME="DDoSDetector-Hyperparameters-LATAM",
         LOW_MEMORY=False,
         SVM_MAX_ITER=-1,
         USE_LINEAR_SVC_FOR_LINEAR_KERNEL=False,
@@ -224,3 +227,44 @@ def test_resident_credit_excludes_returned_slots(monkeypatch):
     monkeypatch.setattr(scheduler.psutil, "Process", lambda pid: SimpleNamespace(memory_full_info=lambda: memory))
     paused = SimpleNamespace(process=SimpleNamespace(pid=1), slots=6)
     assert scheduler._resident({"A": paused}, {"A": Request(-1, 8, 100, 10)}) == 100
+
+
+@pytest.mark.skipif(sys.platform not in {"linux", "darwin"}, reason="Requires POSIX process title inspection")
+def test_classifier_titles(scope, monkeypatch):
+    """Read each real worker and its reader while the worker waits for its first CPU grant."""
+    seen: set[str] = set()
+    grant = scheduler.StudyState.grant
+
+    def inspect_grant(self, slots):
+        name = self.options["model_name"]
+        if name not in seen:
+            pid = self.process.pid
+            command = subprocess.check_output(["ps", "-ww", "-p", str(pid), "-o", "command="], text=True).strip()
+            assert command == f"{prefix} [Classifier: {name}]"
+            assert self.reader.name == f"{prefix} [Events: {name}]"
+            if sys.platform == "linux":
+                code = {"Random Forest": "RF", "Decision Tree": "DT"}[name]
+                assert Path(f"/proc/{pid}/comm").read_text().strip() == f"DDOS-HPO-W-{code}"
+                tid = self.reader.native_id
+                assert Path(f"/proc/self/task/{tid}/comm").read_text().strip() == f"DDOS-HPO-E-{code}"
+            seen.add(name)
+        grant(self, slots)
+
+    prefix = "DDoSDetector-Hyperparameters-LATAM [hyperparameters_optimization.py]"
+    monkeypatch.setattr(scheduler.StudyState, "grant", inspect_grant)
+    scope.run()
+    assert seen == set(scope.plans)
+
+
+def test_worker_accepts_prior_launcher(scope, monkeypatch):
+    """A previously launched coordinator can finish queued work without display hints."""
+    spawn = subprocess.Popen
+
+    def previous_launcher(*args, **kwargs):
+        if "utils.hpo_worker" in args[0]:
+            kwargs["env"].pop("DDOS_HPO_CLASSIFIER")
+            kwargs["env"].pop("DDOS_HPO_PROCESS_NAME")
+        return spawn(*args, **kwargs)
+
+    monkeypatch.setattr(scheduler.subprocess, "Popen", previous_launcher)
+    assert len(scope.run()) == 2

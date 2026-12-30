@@ -4065,9 +4065,12 @@ def main():
     print(
         f"{BackgroundColors.GREEN}Results CSV will be saved to: {BackgroundColors.CYAN}{results_path}{Style.RESET_ALL}"
     )  # Log resolved results CSV path
+    from utils import hpo_titles
+
     token = hpo_orchestration.invocation_start.set(started)
     try:
-        run_optimization()
+        with hpo_titles.process(CURRENT_RUNTIME_PROCESS_NAME, "Coordinator"):
+            run_optimization()
     finally:
         hpo_orchestration.invocation_start.reset(token)
 
