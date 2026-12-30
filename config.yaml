@@ -44,6 +44,13 @@ demo:
 # Omit for the system temporary directory (smoke) or home directory (bootstrap).
 # demo_setup:
 #   parent: /existing/private/directory
+#   offline: false # --offline or --online, defaults to online preparation
+#   assets: /private/demo-assets # --demo-assets, wheelhouse and pinned Chromium
+
+# Local Linux image. Run always denies networking, including when preparing online is allowed.
+demo_container:
+  task: demo # --container-task demo, demo-analysis, demo-recovery or demo-verify
+  volume: ddos-demo-results # --container-volume local named outputs
 
 # ==============================================================================
 # PROVENANCE — Optional local records, independent of required recovery checks

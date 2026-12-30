@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6799d9bbb11242dbab797afa0bb91bb062382ab7"
+      "revision": "93e8a84ee0fd988e8a72b65ca9e8a93b7b9b4add"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 475,
-          "end_line": 477
+          "line": 485,
+          "end_line": 487
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 479,
-          "end_line": 498
+          "line": 489,
+          "end_line": 508
         },
         {
           "path": "ablation.py",
@@ -856,23 +856,23 @@
       "id": "demoenv",
       "type": "backend",
       "label": "Clean demo setup",
-      "sublabel": "Verify a new CPU environment",
-      "detail": "Use a private copy of the wheel lock. Check installed versions, Chromium, CLI help and dashboard fixtures. Keep successful bootstraps only. Smoke runs leave no environment.",
+      "sublabel": "Verify locked CPU dependencies",
+      "detail": "Prepare wheels and Chromium online with make demo-assets. Offline installs require local wheels matching the dependency lock and a verified browser archive. Verify imports, CLI and dashboard fixtures. Only a successful bootstrap keeps the new environment.",
       "sources": [
         {
           "path": "Makefile",
           "line": 312,
-          "end_line": 316
+          "end_line": 319
         },
         {
           "path": "Scripts/demo_setup.py",
-          "line": 139,
-          "end_line": 193
+          "line": 140,
+          "end_line": 255
         },
         {
-          "path": "Scripts/demo_verify.py",
-          "line": 12,
-          "end_line": 55
+          "path": "Scripts/demo_assets.py",
+          "line": 63,
+          "end_line": 145
         }
       ]
     },
@@ -969,6 +969,30 @@
           "path": "Scripts/demo_dashboard_check.py",
           "line": 286,
           "end_line": 329
+        }
+      ]
+    },
+    {
+      "id": "containerdemo",
+      "type": "backend",
+      "label": "Local CPU container",
+      "sublabel": "Run without networking",
+      "detail": "Build the allowlisted Linux image online. Require its matching local ID before running the public CPU demo, analysis, recovery or verification. Run as an unprivileged user with read-only root and a validated named output volume.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 315,
+          "end_line": 316
+        },
+        {
+          "path": "Scripts/demo_container.py",
+          "line": 26,
+          "end_line": 99
+        },
+        {
+          "path": "Scripts/demo_container.py",
+          "line": 132,
+          "end_line": 192
         }
       ]
     }
@@ -2145,24 +2169,24 @@
     {
       "from": "config",
       "to": "demoenv",
-      "label": "Select a private parent",
+      "label": "Choose online or local assets",
       "variant": "dashed",
-      "detail": "The CLI overrides demo_setup.parent in the selected YAML. This setting is excluded from training identities. Generate or check both platform resolutions independently.",
+      "detail": "Explicit CLI options override the setup parent, asset directory and offline mode in YAML. Operational settings stay outside scientific identities.",
       "citations": [
         {
           "path": "Scripts/demo_setup.py",
-          "line": 63,
-          "end_line": 110
+          "line": 70,
+          "end_line": 112
+        },
+        {
+          "path": "Scripts/demo_setup.py",
+          "line": 152,
+          "end_line": 225
         },
         {
           "path": "utils/configuration.py",
           "line": 21,
-          "end_line": 30
-        },
-        {
-          "path": "Scripts/demo_lock.py",
-          "line": 48,
-          "end_line": 130
+          "end_line": 29
         }
       ]
     },
@@ -2175,8 +2199,8 @@
       "citations": [
         {
           "path": "Scripts/demo_setup.py",
-          "line": 160,
-          "end_line": 193
+          "line": 257,
+          "end_line": 296
         },
         {
           "path": "demo.py",
@@ -2259,6 +2283,25 @@
           "path": "Dashboards/research/ablation_page.py",
           "line": 233,
           "end_line": 279
+        }
+      ]
+    },
+    {
+      "from": "containerdemo",
+      "to": "demoenv",
+      "label": "Install with network denied",
+      "variant": "dashed",
+      "detail": "The builder downloads the locked assets separately. The runtime stage mounts them read-only for an offline bootstrap, then uses the verified interpreter for a selected Make target.",
+      "citations": [
+        {
+          "path": "containers/demo.Dockerfile",
+          "line": 1,
+          "end_line": 33
+        },
+        {
+          "path": "Scripts/demo_setup.py",
+          "line": 228,
+          "end_line": 254
         }
       ]
     }

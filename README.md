@@ -316,6 +316,9 @@ Available via Cygwin, MSYS2, or WSL.
 For an isolated CPU analysis and dashboard check, see
 [Clean demo installation](docs/demo-install.md). Run `make demo-smoke PYTHON_CMD=python3.12`
 for a disposable environment or `make demo-bootstrap PYTHON_CMD=python3.12` to keep it.
+For disconnected use, prepare wheels and Chromium with `make demo-assets` before
+selecting `--offline`, or build a local Linux image with `make demo-container-build`.
+See [offline setup and container runs](docs/demo-install.md#disconnected-use).
 With that environment active, run [`make demo`](docs/demo-install.md#run-the-cpu-experiment)
 twice to verify a synthetic CPU classification and replay with zero additional fits.
 Use [`make demo-analysis`](docs/demo-install.md#replay-verified-results) to verify
