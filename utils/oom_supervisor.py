@@ -241,7 +241,7 @@ def maybe_supervise(
         return
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--config')
-    if script_name == 'stacking':
+    if script_name in {'stacking', 'hyperparameters_optimization'}:
         parser.add_argument('--process-name')
     add_oom_recovery_arguments(parser)
     cli, _ = parser.parse_known_args(sys.argv[1:])

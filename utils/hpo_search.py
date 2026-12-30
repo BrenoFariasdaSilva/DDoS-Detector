@@ -578,8 +578,12 @@ def run_search(
                                 raise
                             failures.append((i, repr(exc)))
                 else:
+                    from utils import hpo_titles
+                    from utils.stacking.process_titles import base_title
+
+                    trial = hpo_titles.thread(base_title(), "Trial", model_name)(evaluate)
                     with ThreadPoolExecutor(max_workers=workers) as pool:
-                        futures = {pool.submit(evaluate, i): i for i in pending}
+                        futures = {pool.submit(trial, i): i for i in pending}
                         for future in as_completed(futures):
                             i = futures[future]
                             try:

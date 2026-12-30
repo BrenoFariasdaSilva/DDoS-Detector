@@ -28,6 +28,11 @@ on:
       - 'utils/stacking/notifications.py'
       - 'utils/stacking/runtime_recovery.py'
       - 'utils/hpo_progress.py'
+      - 'utils/hpo_titles.py'
+      - 'utils/hpo_scheduler.py'
+      - 'utils/hpo_worker.py'
+      - 'utils/hpo_search.py'
+      - 'tests/test_hpo_scheduler.py'
       - 'utils/wgangp_checkpoints.py'
       - 'utils/ga_execution.py'
       - 'tests/test_boot_*.py'
@@ -69,6 +74,11 @@ on:
       - 'utils/stacking/notifications.py'
       - 'utils/stacking/runtime_recovery.py'
       - 'utils/hpo_progress.py'
+      - 'utils/hpo_titles.py'
+      - 'utils/hpo_scheduler.py'
+      - 'utils/hpo_worker.py'
+      - 'utils/hpo_search.py'
+      - 'tests/test_hpo_scheduler.py'
       - 'utils/wgangp_checkpoints.py'
       - 'utils/ga_execution.py'
       - 'tests/test_boot_*.py'
@@ -138,7 +148,7 @@ jobs:
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
           tests/test_stacking_calibration.py tests/test_stacking_adaptive.py
           tests/test_run_budget.py tests/test_run_demand.py tests/test_stacking_split_storage.py
-          tests/test_run_process_titles.py tests/test_stacking_run_sinks.py
+          tests/test_run_process_titles.py tests/test_hpo_scheduler.py tests/test_stacking_run_sinks.py
           tests/test_lstm_indexed_windows.py tests/test_lstm_sequence_ablation.py tests/test_lstm_hpo.py
       - name: Verify live Stacking memory attribution and report units
         run: >-

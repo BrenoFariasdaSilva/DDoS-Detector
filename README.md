@@ -631,6 +631,24 @@ writer holding the same experiment lock causes a managed run to fail promptly.
 Verified complete exports can be reused with `--skip-train-if-model-exists` without
 starting another worker. Cold process startup can outweigh concurrency on tiny grids.
 
+### Identifying HPO processes and threads
+
+In `htop`, display the command line to see the requested process name, script and role.
+For example, `--process-name DDoSDetector-Hyperparameters-LATAM` gives these titles during managed HPO.
+
+```text
+DDoSDetector-Hyperparameters-LATAM [hyperparameters_optimization.py] [Coordinator]
+DDoSDetector-Hyperparameters-LATAM [hyperparameters_optimization.py] [Classifier: Logistic Regression]
+DDoSDetector-Hyperparameters-LATAM [hyperparameters_optimization.py] [Classifier: LightGBM]
+```
+
+Boot and OOM supervisors have separate role labels when active. On Linux, use
+`ps -eLo pid,tid,comm,args | grep '[D]DOS-HPO-'` to include thread names. The 15-byte
+`comm` field uses short labels such as `DDOS-HPO-COORD`, `DDOS-HPO-W-LR` for the worker,
+`DDOS-HPO-E-LR` for its event reader and `DDOS-HPO-T-GB` for a legacy parallel trial.
+Library-owned threads may have their own names. Match a custom prefix followed by whitespace
+or end of line when checking for an existing execution. Exact full-command matching misses role suffixes.
+
 ### Reading HPO progress
 
 Manual HPO reports one line per scored fold. These examples use a synthetic CSV. The earlier format showed only the trial and fold positions.
