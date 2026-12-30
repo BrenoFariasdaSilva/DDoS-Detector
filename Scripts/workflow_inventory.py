@@ -24,6 +24,14 @@ class WorkflowProgram(NamedTuple):
     shell: str
     source: str
     spans: tuple[SourceSpan, ...]
+    expressions: tuple[tuple[int, int], ...]
+
+    def analysis_source(self) -> str:
+        """Mask known context tokens with inert bytes of the same length for static readers."""
+        data = bytearray(self.source.encode())
+        for start, end in self.expressions:
+            data[start:end] = b"X" * (end - start)
+        return data.decode()
 
     def position(self, offset: int) -> tuple[int, int]:
         """Map a decoded UTF-8 byte offset to a one-based line and zero-based byte column."""
@@ -31,6 +39,20 @@ class WorkflowProgram(NamedTuple):
             if span.start <= offset < span.end:
                 return span.line, span.column + offset - span.start
         raise ValueError(f"{self.path}:{self.job}:{self.step}: unmapped byte offset {offset}")
+
+
+def _expressions(text: str, where: str) -> tuple[tuple[int, int], ...]:
+    """Bound repository expressions without evaluating contexts or reading secrets."""
+    data = text.encode()
+    cursor = 0
+    ranges = []
+    while (start := data.find(b"${{", cursor)) >= 0:
+        end = data.find(b"}}", start + 3)
+        if end < 0 or data[start + 3 : end].strip() != b"github.repository":
+            raise ValueError(f"{where}: unresolved workflow expression")
+        cursor = end + 2
+        ranges.append((start, cursor))
+    return tuple(ranges)
 
 
 def _spans(source: str, run: ScalarNode, where: str) -> tuple[SourceSpan, ...]:
@@ -131,5 +153,7 @@ def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
             if not isinstance(run, ScalarNode) or not run.value.strip() or "uses" in fields:
                 raise ValueError(f"{location}: invalid run block")
             shell = _shell(fields.get("shell", inherited), job, location)
-            programs.append(WorkflowProgram(path, name, index, shell, run.value, _spans(source, run, location)))
+            spans = _spans(source, run, location)
+            expressions = _expressions(run.value, location)
+            programs.append(WorkflowProgram(path, name, index, shell, run.value, spans, expressions))
     return programs

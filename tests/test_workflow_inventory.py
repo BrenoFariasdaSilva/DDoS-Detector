@@ -59,3 +59,36 @@ def test_source_positions() -> None:
     assert literal.position(literal.source.index("indented")) == (12, 12)
     with pytest.raises(ValueError, match="ci.yml"):
         folded.position(len("echo café".encode()))
+
+
+def test_repository_expression() -> None:
+    """Keep context expressions distinct from shell substitutions and preserve offsets."""
+    source = """jobs:
+  x:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo café ${HOME}/${{ github.repository }}.git
+"""
+    (program,) = workflow_programs("ci.yml", source)
+    ((start, end),) = program.expressions
+    assert program.source.encode()[start:end] == b"${{ github.repository }}"
+    assert program.analysis_source().startswith("echo café ${HOME}/")
+    assert program.analysis_source().encode()[end:] == b".git"
+    assert program.position(start) == (5, len("      - run: echo café ${HOME}/".encode()))
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "run: echo ${{ inputs.code }}",
+        "run: echo ${{ github.repository",
+        "run: {value: x}",
+        "run: echo hello\n        uses: action@v1",
+        "run: echo hello\n        shell: ${{ inputs.shell }}",
+        "run: echo hello\n        shell: unknown",
+    ],
+)
+def test_unresolved_input(step: str) -> None:
+    """Never treat unreviewed expressions or shell templates as literal programs."""
+    with pytest.raises(ValueError, match="ci.yml"):
+        workflow_programs("ci.yml", "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - " + step)
