@@ -1,0 +1,66 @@
+"""Locate fenced examples in repository Markdown without rendering or running them."""
+
+import re
+from typing import NamedTuple
+
+
+class Fence(NamedTuple):
+    """Retain a fence's opening line, indentation and deindented example text."""
+
+    path: str
+    ordinal: int
+    line: int
+    indent: int
+    language: str
+    source: str
+
+
+_OPEN = re.compile(r"( *)(`{3,}|~{3,})(.*)")
+_LANGUAGES = {
+    "",
+    "bash",
+    "bibtex",
+    "dotenv",
+    "javascript",
+    "js",
+    "json",
+    "powershell",
+    "py",
+    "python",
+    "python3",
+    "sh",
+    "shell",
+    "text",
+    "yaml",
+    "yml",
+}
+
+
+def markdown_fences(path: str, source: str) -> list[Fence]:
+    """Collect space-indented examples in file order, including data and unlabeled fences.
+
+    Accept list continuations with their full space indentation. A closing delimiter
+    must use the opener character at least as many times on an otherwise blank line.
+    """
+    fences: list[Fence] = []
+    lines = enumerate(source.split("\n"), 1)
+    for line, raw in lines:
+        opening = _OPEN.fullmatch(raw.removesuffix("\r"))
+        if not opening:
+            continue
+        spaces, marker, info = opening.groups()
+        where = f"{path}:{line}"
+        language = info.strip().lower()
+        if language not in _LANGUAGES:
+            raise ValueError(f"{where}: unsupported fence label {info.strip()!r}")
+        body = []
+        for _, content in lines:
+            token = content.strip(" \t\r")
+            if token.startswith(marker) and not token.strip(marker[0]):
+                break
+            removed = min(len(spaces), len(content) - len(content.lstrip(" ")))
+            body.append(content[removed:] + "\n")
+        else:
+            raise ValueError(f"{where}: unclosed fence")
+        fences.append(Fence(path, len(fences) + 1, line, len(spaces), language, "".join(body)))
+    return fences
