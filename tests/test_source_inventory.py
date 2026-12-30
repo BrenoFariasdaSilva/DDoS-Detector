@@ -52,3 +52,31 @@ def test_ambiguous_names(repo: Path) -> None:
     git(repo, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", f"100644,{digest},CASE.py")
     with pytest.raises(ValueError, match="ambiguous"):
         source_inventory.tracked_paths(repo)
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("tests/example.py", "Python"),
+        ("deploy/launch.sh", "Shell"),
+        ("Makefile", "Make"),
+        ("containers/demo.Dockerfile", "Dockerfile"),
+        (".github/workflows/check.yml", "Workflow"),
+        ("docs/example.md", "Markdown"),
+        ("Dashboards/preferences_frontend/index.html", "HTML"),
+        ("Dashboards/research/augmentation.js", "JavaScript"),
+        ("docs/architecture/experimental-path/index.html", "generated viewer"),
+        ("docs/figure.png", "media"),
+        ("requirements.txt", "dependency specification"),
+    ],
+)
+def test_ownership(name: str, expected: str) -> None:
+    """Keep maintained source containers distinct from reviewed exclusions."""
+    assert source_inventory.classify(name) == expected
+
+
+@pytest.mark.parametrize("name", ["tests/example.rb", "vendor/library.py", "unknown", "src/unknown.json"])
+def test_unknown_ownership(name: str) -> None:
+    """New languages and unreviewed source roots require classification."""
+    with pytest.raises(ValueError, match=name):
+        source_inventory.classify(name)

@@ -36,3 +36,82 @@ def tracked_paths(root: Path) -> list[str]:
         if not path.is_file() or path.resolve() != root.resolve() / name:
             raise ValueError(f"Missing or redirected file {name!r}")
     return paths
+
+
+# Keep embedded source containers eligible even when they declare no functions today.
+LANGUAGES = {
+    ".py": "Python",
+    ".sh": "Shell",
+    ".md": "Markdown",
+    ".html": "HTML",
+    ".js": "JavaScript",
+    ".css": "CSS",
+}
+SPECIAL_SOURCES = {"Makefile": "Make", "containers/demo.Dockerfile": "Dockerfile"}
+NON_SOURCE = {
+    "generated viewer": {"docs/architecture/experimental-path/index.html"},
+    "dependency specification": {
+        "requirements.txt",
+        "requirements-dev.txt",
+        "requirements-dashboard.txt",
+        "requirements-demo-tools.in",
+        "requirements-demo.in",
+        "requirements-demo.lock",
+    },
+    "configuration": {
+        ".env.example",
+        ".flake8",
+        ".gitattributes",
+        ".gitignore",
+        ".streamlit/config.toml",
+        "config.yaml",
+        "config.yaml.example",
+        "containers/demo.Dockerfile.dockerignore",
+        "dashboard-config.example.json",
+        "pyproject.toml",
+    },
+    "reference material": {
+        ".assets/Icons/Icons URLs.txt",
+        "CITATION.cff",
+        "LICENSE",
+        "NOTICE",
+        "Scripts/reviewer.sha256",
+        "Scripts/zenodo_references.json",
+        "docs/architecture/experimental-path/experimental-path.architecture.json",
+        "main.bib",
+    },
+    "fixture data": {
+        "examples/demo-analysis/Stacking/Cache_Results/Cache-Probe_Results_Run_1.csv",
+        "examples/demo-analysis/manifest.json",
+        "examples/wine/wine.data",
+        "tests/fixtures/telegram_notification_source_edits.json",
+        "utils/ga_legacy_raw_v3.json.gz",
+    },
+}
+
+
+def classify(name: str) -> str:
+    """Assign a Git-relative path to a maintained language or an explicit exclusion reason."""
+    path = Path(name)
+    if name in SPECIAL_SOURCES:
+        return SPECIAL_SOURCES[name]
+    if name.startswith(".github/workflows/") and path.suffix in {".yml", ".yaml"}:
+        return "Workflow"
+    for reason, names in NON_SOURCE.items():
+        if name in names:
+            return reason
+    if name.startswith(("docs/", ".assets/")) and path.suffix in {".png", ".webp", ".wav", ".jpg", ".svg"}:
+        return "media"
+    if len(path.parts) == 1 or path.parts[0] in {
+        "Dashboards",
+        "Scripts",
+        "classifiers",
+        "deploy",
+        "docs",
+        "examples",
+        "tests",
+        "utils",
+    }:
+        if path.suffix in LANGUAGES:
+            return LANGUAGES[path.suffix]
+    raise ValueError(f"Unclassified tracked path {name!r}")
