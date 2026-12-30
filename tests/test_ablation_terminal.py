@@ -89,3 +89,14 @@ def test_progress_cleanup(terminal, monkeypatch):
             assert refreshed.wait(5)
             raise OSError("interrupted")
     assert not any(thread.name == "ablation-progress" for thread in threading.enumerate())
+
+
+def test_disabled_tqdm(terminal, monkeypatch):
+    """A disabled tqdm instance has no display state or refresh thread."""
+    from functools import partial
+    import tqdm
+
+    monkeypatch.setattr(sys, "stderr", terminal)
+    monkeypatch.setattr(tqdm, "tqdm", partial(tqdm.tqdm, disable=True))
+    assert ablation.main(["--no-plots"]) == 0
+    assert "Ablation completed" in terminal.getvalue() and "\r" not in terminal.getvalue()

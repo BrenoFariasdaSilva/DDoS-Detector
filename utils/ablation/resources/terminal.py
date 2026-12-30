@@ -67,6 +67,9 @@ class Progress:
                 desc=self._label("Scanning results"),
                 bar_format="{desc} · {elapsed}",
             )
+            if self.bar.disable:
+                self.bar = None
+                return self
             self.worker = Thread(target=self._tick, name="ablation-progress", daemon=True)
             self.worker.start()
         return self
