@@ -8,6 +8,11 @@ endif
 
 # Variables
 VENV := venv
+# Make splits targets and prerequisites before the shell sees the recipe.
+# Escape spaces only in the dependency graph. Recipes need the original path.
+empty :=
+space := $(empty) $(empty)
+VENV_TARGET := $(subst $(space),\$(space),$(VENV))
 ifeq ($(OS),Windows_NT)
 	OS := Windows
 else
@@ -37,7 +42,7 @@ LOG_DIR := ./Logs
 LOG_FILE :=
 
 # Ensure logs directory exists (cross-platform)
-ENSURE_LOG_DIR := @mkdir -p "$(LOG_DIR)" 2>/dev/null || $(PYTHON_CMD) -c "import os; os.makedirs('$(LOG_DIR)', exist_ok=True)"
+ENSURE_LOG_DIR := @mkdir -p "$(LOG_DIR)" 2>/dev/null || "$(PYTHON_CMD)" -c "import os; os.makedirs('$(LOG_DIR)', exist_ok=True)"
 
 # Run-and-log function
 # On Windows: simply runs the Python script normally
@@ -174,12 +179,12 @@ wgangp: experiment-dependencies
 	fi
 
 # Create virtual environment if missing
-$(VENV):
+$(VENV_TARGET):
 	@echo "Creating virtual environment..."
-	$(PYTHON_CMD) -m venv $(VENV)
+	"$(PYTHON_CMD)" -m venv "$(VENV)"
 	"$(PYTHON)" -m pip install --no-user --upgrade pip
 
-experiment-dependencies: $(VENV)
+experiment-dependencies: $(VENV_TARGET)
 	@echo "Installing/Updating Python dependencies..."
 	"$(PYTHON)" -m pip install --no-user -r requirements.txt
 	"$(PYTHON)" -m utils.table_images
@@ -192,7 +197,7 @@ services-setup:
 	@"$(PYTHON)" -m utils.service_setup
 
 # Development tools are separate from pinned production and dashboard dependencies.
-dev-dependencies: $(VENV)
+dev-dependencies: $(VENV_TARGET)
 	"$(PYTHON)" -m pip install --no-user -c requirements.txt -r requirements-dev.txt
 
 # Git is the source inventory; datasets, outputs and virtual environments are not checked.
@@ -204,30 +209,30 @@ endef
 
 check-build: check-syntax check-lint check-format check-types check-dependencies
 
-check-syntax: $(VENV)
+check-syntax: $(VENV_TARGET)
 	"$(PYTHON)" -W error -c "import subprocess; from pathlib import Path; files = $(TRACKED_PYTHON); assert files, 'No tracked Python source files'; [compile(Path(p).read_bytes(), p, 'exec') for p in files]; print(f'Compiled {len(files)} tracked Python files.')"
 
-check-lint: $(VENV)
+check-lint: $(VENV_TARGET)
 	$(call CHECK_PYTHON,ruff,$(COMMA) 'check')
 	$(call CHECK_PYTHON,flake8)
 
-check-format: $(VENV)
+check-format: $(VENV_TARGET)
 	$(call CHECK_PYTHON,black,$(COMMA) '--check')
 
-check-types: $(VENV)
+check-types: $(VENV_TARGET)
 	$(call CHECK_PYTHON,mypy,$(COMMA) '--explicit-package-bases')
 
-check-dependencies: $(VENV)
+check-dependencies: $(VENV_TARGET)
 	"$(PYTHON)" -m pip check
 
 # AST-scoped GA identities tolerate formatting and whitespace fixes.
-fix-style: $(VENV)
+fix-style: $(VENV_TARGET)
 	$(call CHECK_PYTHON,black)
 	$(call CHECK_PYTHON,ruff,$(COMMA) 'check'$(COMMA) '--fix'$(COMMA) '--fixable'$(COMMA) 'W291$(COMMA)W292$(COMMA)W293')
 
 # Generate requirements.txt from current venv
-generate_requirements: $(VENV)
-	$(PIP) freeze > requirements.txt
+generate_requirements: $(VENV_TARGET)
+	"$(PIP)" freeze > requirements.txt
 
 # Comments standardizer
 comments_standardizer: dependencies
@@ -291,7 +296,7 @@ unused_functions_finder: dependencies
 
 # Clean artifacts
 clean:
-	rm -rf $(VENV) || rmdir /S /Q $(VENV) 2>nul
+	rm -rf -- "$(VENV)" || rmdir /S /Q "$(VENV)" 2>nul
 	find . -type f -name '*.pyc' -delete || del /S /Q *.pyc 2>nul
 	find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul
 

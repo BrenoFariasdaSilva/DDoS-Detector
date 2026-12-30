@@ -230,3 +230,66 @@ def test_fix_style_formats_ga_sources(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert all(path.read_text(encoding="utf-8") == "value = 1\n" for path in protected_paths)
     assert other_source.read_text(encoding="utf-8") == "other = 2\n"
+
+
+@pytest.mark.skipif(MAKE is None, reason="GNU Make is required")
+@pytest.mark.parametrize(
+    "target", ["check-build", "dev-dependencies", "experiment-dependencies", "fix-style", "generate_requirements"]
+)
+def test_make_reuses_spaced_environment(tmp_path: Path, target: str) -> None:
+    """An existing absolute directory must satisfy every environment prerequisite."""
+    assert MAKE is not None
+    environment = tmp_path / "My Files" / "project venv"
+    environment.mkdir(parents=True)
+    output = subprocess.check_output(
+        [MAKE, "-n", "-f", str(REPOSITORY / "Makefile"), target, f"VENV={environment}"], cwd=tmp_path, text=True
+    )
+    assert str(environment) in output
+    assert "-m venv" not in output
+    assert "--upgrade pip" not in output
+
+
+@pytest.mark.skipif(MAKE is None or os.name != "posix", reason="Requires GNU Make and POSIX executable fixtures")
+@pytest.mark.parametrize("directory", ["venv", "My Files/project  venv"])
+def test_make_venv_lifecycle(tmp_path: Path, directory: str) -> None:
+    """Exercise creation and cleanup offline with sentinels at every split path."""
+    assert MAKE is not None
+    project = tmp_path / "project files"
+    project.mkdir()
+    shutil.copyfile(REPOSITORY / "Makefile", project / "Makefile")
+    environment = project / directory
+    bootstrap = project / "bootstrap python"
+    bootstrap.write_text(
+        '#!/bin/sh\nset -eu\n[ "$#" = 3 ] && [ "$1" = -m ] && [ "$2" = venv ] || exit 41\n'
+        'printf "%s\\n" "$3" >> creations\nmkdir -p "$3/bin"\n'
+        'cp tool "$3/bin/python3"\ncp tool "$3/bin/pip"\n',
+        encoding="utf-8",
+    )
+    tool = project / "tool"
+    tool.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n', encoding="utf-8")
+    for script in (bootstrap, tool):
+        script.chmod(0o755)
+    # Never let a parent Make invocation direct fixture cleanup to a real environment.
+    env = {"PATH": os.environ["PATH"]}
+    command = [MAKE, "-s", f"PYTHON_CMD={bootstrap}"]
+    sentinels = []
+    if directory != "venv":
+        command.append(f"VENV={directory}")
+        for part in directory.split():
+            sentinel = project / part / "keep"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_text("untouched", encoding="utf-8")
+            sentinels.append(sentinel)
+
+    for _ in range(2):
+        output = subprocess.check_output(
+            [*command, "-j2", "check-dependencies", "generate_requirements"], cwd=project, env=env, text=True
+        )
+        assert "-m pip check" in output
+        assert (project / "requirements.txt").read_text(encoding="utf-8") == "freeze\n"
+    assert (project / "creations").read_text(encoding="utf-8").splitlines() == [directory]
+    assert environment.is_dir()
+    subprocess.run([*command, "clean"], cwd=project, env=env, check=True)
+    assert not environment.exists()
+    for sentinel in sentinels:
+        assert sentinel.read_text(encoding="utf-8") == "untouched"
