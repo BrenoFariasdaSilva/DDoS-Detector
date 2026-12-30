@@ -184,6 +184,7 @@
 !utils/ablation/resources/index.py
 !utils/ablation/resources/monitor.py
 !utils/ablation/resources/sampling.py
+!utils/ablation/resources/terminal.py
 !utils/ablation/run_evidence.py
 !utils/ablation/runner.py
 !utils/ablation/snapshots/__init__.py
