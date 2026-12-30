@@ -252,6 +252,42 @@ owned process. This exercise substitutes local evidence for kernel probes
 and reaps known leaf workers directly. It does not test kernel victim
 selection, process-group termination, service installation or a real boot.
 
+## Verify dashboard downloads
+
+After `make demo-bootstrap`, set `DEMO` to the printed environment directory.
+Run the integration test from the repository root on a supported platform.
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers" make demo-dashboard-test PYTHON_CMD="$DEMO/bin/python"
+```
+
+The test generates fresh synthetic CPU, replay and recovery results under
+a temporary home. It uses an empty fixture configuration with default
+provenance. It copies the CPU cache and recovery summary into the dashboard's
+Stacking layout and the published replay into an ablation directory. It
+launches a private loopback Streamlit server and verifies read-only access
+with Chromium. It also checks an invalid pointer and an empty selection.
+The dashboard never starts training. The test prepares the fixtures first.
+
+A separate 50,001-row inventory tests the paging boundary. Its numbered
+rows are test data with no scientific meaning. The test compares these
+three downloads independently.
+
+| Download | Contents |
+| --- | --- |
+| Filtered visible columns CSV | All matches in the loaded table in server sort order, including rows on other grid pages. Grid header clicks are local. |
+| Publication ZIP | CSV and escaped LaTeX for the study selection before table controls. Oversized reports use only the selected report page of up to 100 matching source rows. |
+| Original snapshot file | Complete unfiltered file when within the download budget. Larger files show verification instructions and the digest. |
+
+The ZIP manifest records the snapshot, table, scope, report page and
+published source count. Indexed tables also record the match count before
+paging. A source row can expand into several metric rows, so compare
+`analytical_rows` to the export and use one-based `Source row` values to
+trace records. For example, page 2 of the unfiltered test inventory contains
+rows 101–200 even with a 50-row grid. The test checks both file formats,
+verifies the original bytes, finds the last record by search, then removes
+its own temporary data.
+
 ## Settings
 
 | CLI via Make ARGS | YAML | Default and constraints |

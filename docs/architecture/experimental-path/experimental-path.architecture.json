@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "faeb996f44426f98d92c2c9ec0ebd1944ea63426"
+      "revision": "6799d9bbb11242dbab797afa0bb91bb062382ab7"
     }
   },
   "layout": {
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 471,
-          "end_line": 473
+          "line": 475,
+          "end_line": 477
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 475,
-          "end_line": 494
+          "line": 479,
+          "end_line": 498
         },
         {
           "path": "ablation.py",
@@ -861,8 +861,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 309,
-          "end_line": 313
+          "line": 312,
+          "end_line": 316
         },
         {
           "path": "Scripts/demo_setup.py",
@@ -885,8 +885,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 306,
-          "end_line": 307
+          "line": 309,
+          "end_line": 310
         },
         {
           "path": "utils/demo_control.py",
@@ -909,8 +909,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 303,
-          "end_line": 304
+          "line": 306,
+          "end_line": 307
         },
         {
           "path": "utils/demo_results.py",
@@ -933,8 +933,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 300,
-          "end_line": 301
+          "line": 303,
+          "end_line": 304
         },
         {
           "path": "demo_recovery.py",
@@ -945,6 +945,30 @@
           "path": "utils/demo_recovery.py",
           "line": 57,
           "end_line": 97
+        }
+      ]
+    },
+    {
+      "id": "browsercheck",
+      "type": "backend",
+      "label": "Browser verification",
+      "sublabel": "Check demo exports",
+      "detail": "Run make demo-dashboard-test with a locked demo interpreter. Generate CPU, recovery and replay evidence before starting a private loopback server. Compare rendered metrics and downloads, then verify that source files and catalog copies are unchanged.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 300,
+          "end_line": 301
+        },
+        {
+          "path": "Scripts/demo_dashboard_check.py",
+          "line": 52,
+          "end_line": 127
+        },
+        {
+          "path": "Scripts/demo_dashboard_check.py",
+          "line": 286,
+          "end_line": 329
         }
       ]
     }
@@ -1731,13 +1755,13 @@
       "from": "ablationreports",
       "to": "dashboard",
       "label": "Open Ablation Studies",
-      "detail": "Read the verified locator or unique legacy path. Keep downloads and paged SQLite tables bound to that generation. Inspect resource journals and retention decisions without changing published reports.",
+      "detail": "Bind the dashboard to a verified generation. Limit indexed pages to matching source rows. Publication bundles carry the study selection or current report page, independent of grid controls. Original downloads retain all pages.",
       "variant": "dashed",
       "citations": [
         {
           "path": "Dashboards/research/ablation_page.py",
-          "line": 231,
-          "end_line": 340
+          "line": 233,
+          "end_line": 417
         },
         {
           "path": "Dashboards/research/ablation_index.py",
@@ -2211,6 +2235,30 @@
           "path": "utils/oom_supervisor.py",
           "line": 645,
           "end_line": 701
+        }
+      ]
+    },
+    {
+      "from": "browsercheck",
+      "to": "dashboard",
+      "label": "Check isolated copies",
+      "variant": "dashed",
+      "detail": "Chromium checks run identity, recovery, paired differences and export scope. A separate numbered inventory exercises two levels of pagination and compares selected report rows with the original file.",
+      "citations": [
+        {
+          "path": "Scripts/demo_dashboard_check.py",
+          "line": 129,
+          "end_line": 283
+        },
+        {
+          "path": "Dashboards/research/ablation_page.py",
+          "line": 81,
+          "end_line": 124
+        },
+        {
+          "path": "Dashboards/research/ablation_page.py",
+          "line": 233,
+          "end_line": 279
         }
       ]
     }
