@@ -28,6 +28,34 @@ class JavaScriptSite(NamedTuple):
     ordinal: int
     line: int
     column: int
+    jsdoc: str | None
+
+
+def _jsdoc(node: Node, data: bytes) -> str | None:
+    """Extract adjacent JSDoc evidence without judging its semantic adequacy.
+
+    A declaration comment can describe a single binding or export. Reject
+    ambiguous groups, detached blocks and comments with no readable body.
+    """
+    anchor = node
+    parent = node.parent
+    if parent and parent.type == "variable_declarator" and parent.parent:
+        group = parent.parent
+        if sum(child.type == "variable_declarator" for child in group.named_children) == 1:
+            anchor = group
+    if anchor.parent and anchor.parent.type == "export_statement":
+        anchor = anchor.parent
+    for target in (node, anchor):
+        comment = target.prev_named_sibling
+        if not comment or comment.type != "comment":
+            continue
+        gap = data[comment.end_byte : target.start_byte]
+        if gap.strip() or gap.count(b"\n") > 1:
+            continue
+        block = data[comment.start_byte : comment.end_byte].decode()
+        if block.startswith("/**") and block.endswith("*/") and block[3:-2].replace("*", "").strip():
+            return block
+    return None
 
 
 def _bindings(node: Node, data: bytes, prefix: str = "") -> Iterator[tuple[Node, str]]:
@@ -60,5 +88,5 @@ def javascript_sites(path: str, source: str) -> list[JavaScriptSite]:
         key = name, node.type
         counts[key] += 1
         row, column = node.start_point
-        sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column))
+        sites.append(JavaScriptSite(path, name, node.type, counts[key], row + 1, column, _jsdoc(node, data)))
     return sites

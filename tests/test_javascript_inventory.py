@@ -32,3 +32,32 @@ def test_invalid_javascript() -> None:
     """A partial syntax tree must not supply a passing denominator."""
     with pytest.raises(ValueError, match="broken.js"):
         javascript_sites("broken.js", "function valid() {} function broken(")
+
+
+def test_adjacent_evidence() -> None:
+    """Keep evidence local to one callable and ignore unrelated or empty prose."""
+    source = """/** Transform the collection. */
+export const transform = () => list.map(/** Return the key. */ value => value.key);
+/** */
+function empty() {}
+/** Detached. */
+
+function other() {}
+/** Several bindings. */
+let left = function() {}, right = function*() {};
+// Ordinary comment.
+class Model {
+    /** Read the score. */
+    score() {}
+}
+"""
+    assert [site.jsdoc for site in javascript_sites("sample.js", source)] == [
+        "/** Transform the collection. */",
+        "/** Return the key. */",
+        None,
+        None,
+        None,
+        None,
+        None,
+        "/** Read the score. */",
+    ]
