@@ -13,6 +13,16 @@ class Fence(NamedTuple):
     indent: int
     language: str
     source: str
+    columns: tuple[int, ...]
+
+    def position(self, offset: int) -> tuple[int, int]:
+        """Translate a UTF-8 byte offset into a one-based line and zero-based byte column."""
+        data = self.source.encode()
+        if not 0 <= offset < len(data):
+            raise ValueError(f"{self.path}:{self.line}: unmapped byte offset {offset}")
+        row = data.count(b"\n", 0, offset)
+        start = data.rfind(b"\n", 0, offset) + 1
+        return self.line + row + 1, self.columns[row] + offset - start
 
 
 _OPEN = re.compile(r"( *)(`{3,}|~{3,})(.*)")
@@ -54,13 +64,15 @@ def markdown_fences(path: str, source: str) -> list[Fence]:
         if language not in _LANGUAGES:
             raise ValueError(f"{where}: unsupported fence label {info.strip()!r}")
         body = []
+        columns = []
         for _, content in lines:
             token = content.strip(" \t\r")
             if token.startswith(marker) and not token.strip(marker[0]):
                 break
             removed = min(len(spaces), len(content) - len(content.lstrip(" ")))
+            columns.append(removed)
             body.append(content[removed:] + "\n")
         else:
             raise ValueError(f"{where}: unclosed fence")
-        fences.append(Fence(path, len(fences) + 1, line, len(spaces), language, "".join(body)))
+        fences.append(Fence(path, len(fences) + 1, line, len(spaces), language, "".join(body), tuple(columns)))
     return fences
