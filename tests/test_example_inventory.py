@@ -104,3 +104,21 @@ def test_escaped_json() -> None:
     (command,) = container_commands("Dockerfile", "FROM base\n" + source)
     with pytest.raises(ValueError, match="Dockerfile:1:RUN:1: unsupported exec"):
         example_sites(command, "rev")
+
+
+def test_blank_heredoc_prefix() -> None:
+    """Anchor synthetic modules at their first mapped byte after blank lines."""
+    source = """jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python - <<'END'
+
+          def f(): pass
+          END
+"""
+    (program,) = workflow_programs("ci.yml", source)
+    module, function = example_sites(program, "rev")
+    assert (module.line, module.column) == (8, 10)
+    assert (function.line, function.column) == (8, 10)

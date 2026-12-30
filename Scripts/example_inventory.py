@@ -93,8 +93,9 @@ def example_sites(
                     raise ValueError(f"{path}: unresolved embedded expression")
                 read(site.kind, site.source, (*offsets, offset))
             else:
-                if isinstance(example, WorkflowProgram) and site.kind == "Module" and not offset:
-                    offset = example.spans[0].start
+                if isinstance(example, WorkflowProgram) and site.kind == "Module":
+                    # AST modules have no token. YAML spans exclude leading blank lines.
+                    offset += len(source.encode()) - len(source.lstrip().encode())
                 found.append(ExampleSite(example, offsets, site, *example.position(offset)))
 
     if isinstance(example, WorkflowProgram):
