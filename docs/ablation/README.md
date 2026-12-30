@@ -184,8 +184,18 @@ make ablation ARGS="--config study.yaml --no-strict-matching --no-cross-dataset"
 - **Reporting** — Choose CSV, JSON, LaTeX, Markdown and plot outputs in
   `reporting`. Keep JSON or CSV enabled for dashboard tables. Use
   `--no-plots` to omit figures and `--no-latex` to omit the typeset summary.
-  `--quiet` suppresses analysis summaries. `--verbose` explains reuse and
-  rebuilds on standard error.
+  By default, `make ablation` shows one live progress bar on an interactive
+  terminal and a completion line with available resource measurements.
+  The ETA covers the dataset pass and appears after the first dataset finishes.
+  Scanning, verification and publication show elapsed time. Set `NO_COLOR=1`
+  to disable color or pass `--no-progress` to hide the bar.
+- **Scripted analysis** — Use `make ablation ARGS="--verbose"` for one JSON
+  record per dataset on stdout. Diagnostics and the completion line go to
+  stderr. Set `ablation.execution.verbose` to `true` in `config.yaml` for
+  persistent detail. Override it with `--no-verbose` or use `--quiet` to
+  suppress both progress and summaries. With both streams redirected,
+  default analysis writes just the plain completion line to stdout.
+  Inspection commands retain their existing output formats.
 
 ## Choose shared analysis and publication independently
 
