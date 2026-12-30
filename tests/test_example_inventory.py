@@ -5,6 +5,7 @@ import pytest
 from Scripts.container_inventory import container_commands
 from Scripts.example_inventory import example_sites
 from Scripts.markdown_inventory import markdown_fences
+from Scripts.python_declarations import Declaration
 from Scripts.workflow_inventory import workflow_programs
 
 
@@ -130,3 +131,24 @@ def test_blank_heredoc_prefix() -> None:
     module, function = example_sites(program, "rev")
     assert (module.line, module.column) == (8, 10)
     assert (function.line, function.column) == (8, 10)
+
+
+def test_repeated_python() -> None:
+    """Keep occurrence identity and revision across otherwise identical fences."""
+    blocks = markdown_fences("guide.md", "```py\ndef check(): pass\n```\n" * 2)
+    first, second = [example_sites(block, "rev")[-1] for block in blocks]
+    assert isinstance(first.site, Declaration) and first.site.revision == "rev"
+    assert first.site.name == second.site.name == "check"
+    assert first.site.path != second.site.path
+    assert (first.line, second.line) == (2, 5)
+
+
+def test_invalid_programs() -> None:
+    """Keep non-code examples separate from malformed or empty executable blocks."""
+    text, blank, invalid = markdown_fences("guide.md", "```text\n```\n```js\n```\n```python\ndef\n```")
+    assert example_sites(text, "rev") == []
+    with pytest.raises(ValueError, match="guide.md:fence:2.*empty"):
+        example_sites(blank, "rev")
+    with pytest.raises(SyntaxError) as error:
+        example_sites(invalid, "rev")
+    assert error.value.filename == "guide.md:fence:3@0"
