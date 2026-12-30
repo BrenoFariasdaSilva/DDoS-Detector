@@ -7,6 +7,16 @@ import subprocess
 import unicodedata
 
 
+def register_path(name: str, mode: str, seen: dict[str, str]) -> None:
+    """Record a regular Git path in seen or reject a nonportable collision."""
+    key = unicodedata.normalize("NFC", name.casefold())
+    if key in seen:
+        raise ValueError(f"ambiguous Git entry {name!r} (conflicts with {seen[key]!r})")
+    if mode not in ("100644", "100755"):
+        raise ValueError(f"Unsupported Git mode {mode} for {name!r}")
+    seen[key] = name
+
+
 def tracked_paths(root: Path) -> list[str]:
     """Return index paths in Git order, requiring a complete, portable checkout.
 
@@ -25,12 +35,9 @@ def tracked_paths(root: Path) -> list[str]:
     for record in entries.removesuffix("\0").split("\0"):
         metadata, name = record.split("\t", 1)
         mode, _, stage = metadata.split()
-        key = unicodedata.normalize("NFC", name.casefold())
-        if stage != "0" or key in seen:
-            raise ValueError(f"ambiguous index entry {name!r} (conflicts with {seen.get(key, name)!r})")
-        if mode not in ("100644", "100755"):
-            raise ValueError(f"Unsupported Git mode {mode} for {name!r}")
-        seen[key] = name
+        if stage != "0":
+            raise ValueError(f"Unmerged index entry {name!r}")
+        register_path(name, mode, seen)
         paths.append(name)
 
     for name in paths:

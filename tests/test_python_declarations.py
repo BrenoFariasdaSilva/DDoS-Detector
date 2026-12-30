@@ -128,6 +128,7 @@ def test_revision_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     [
         (b"", "No Python sources"),
         (b"100644 blob def\tREADME.md\x00", "No Python sources"),
+        (b"100644 blob a\tA.py\x00100644 blob b\ta.py\x00", "ambiguous"),
         (b"120000 blob def\tlink.py\x00", "link.py"),
         (b"100644 blob def\tmodule.rb\x00", "module.rb"),
         (b"100644 blob def\tmissing.py\x00", "missing.py"),

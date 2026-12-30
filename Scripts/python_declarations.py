@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 from typing import Literal, NamedTuple
 
-from Scripts.source_inventory import classify
+from Scripts.source_inventory import classify, register_path
 
 Status = Literal["documented", "missing", "anonymous"]
 
@@ -82,6 +82,7 @@ def revision_sources(root: Path, revision: str) -> tuple[str, dict[str, bytes]]:
 
     commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode("ascii").strip()
     entries = git("ls-tree", "--full-tree", "-r", "-z", commit)
+    seen: dict[str, str] = {}
     selected = {}
     for record in entries.split(b"\0"):
         if not record:
@@ -89,7 +90,8 @@ def revision_sources(root: Path, revision: str) -> tuple[str, dict[str, bytes]]:
         metadata, raw = record.split(b"\t", 1)
         mode, kind, oid = metadata.split()
         name = raw.decode("utf-8")
-        if kind != b"blob" or mode not in (b"100644", b"100755"):
+        register_path(name, mode.decode("ascii"), seen)
+        if kind != b"blob":
             raise ValueError(f"Unsupported Git entry {name!r}")
         if classify(name) in {"Python", "Python stub"}:
             selected[name] = oid
