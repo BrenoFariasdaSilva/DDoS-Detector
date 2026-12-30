@@ -125,7 +125,7 @@ def test_filtered_cross_dataset_cli(monkeypatch, tmp_path, capsys) -> None:
     monkeypatch.setattr(runner, "sources", lambda options: [(name, []) for name in ("d", "other")])
     for_cli = iter([[sample(0.5, dataset=name), sample(0.75, subset=True, dataset=name)] for name in ("d", "other")])
     monkeypatch.setattr(runner, "reconcile", lambda *a, **kw: (next(for_cli), []))
-    assert ablation.main(["--studies", "cross-dataset,per-class", "--metrics", "accuracy"]) == 0
+    assert ablation.main(["--verbose", "--studies", "cross-dataset,per-class", "--metrics", "accuracy"]) == 0
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len(reports) == 2
     assert all(report["studies"] == {"cross_dataset": 1, "per_class": 0} for report in reports)

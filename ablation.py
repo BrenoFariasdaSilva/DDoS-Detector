@@ -41,16 +41,16 @@ def execute(options: Namespace) -> int:
         return 0
     if options.mode == "analyze":
         from utils.ablation.incremental import refresh
+        from utils.ablation.resources.terminal import complete
 
         summaries = refresh(options)
-        for summary in summaries:
-            availability = summary.pop("availability")
-            if not options.quiet:
-                print(json.dumps(summary))
-            if options.verbose:
-                print(json.dumps(availability), file=sys.stderr)
+        if options.verbose:
+            for summary in summaries:
+                print(json.dumps({k: v for k, v in summary.items() if k != "availability"}))
+                print(json.dumps(summary["availability"]), file=sys.stderr)
+        complete(options, len(summaries))
         if not summaries and not options.quiet:
-            print("No result artifacts found.")
+            print("No result artifacts found.", file=sys.stderr if options.verbose else sys.stdout)
         return 0
     reports = []
     found = False

@@ -1,7 +1,19 @@
-"""Preserve scientific cache keys across the storage-only change from 5839d44e."""
+"""Preserve scientific cache keys across audited storage and console changes."""
 
 # Only exact audited file pairs are equivalent. Any further edit invalidates the cache.
 _EQUIVALENT = {
+    (
+        "ablation.py",
+        "5da32f3a9255b355c07aa1b1559d9e9226f4443bf27f331fa43433294406bd4e",
+    ): "6a290b50e9553addbd220d2e1ed35f2adb9e75579d8fff4aaf5f886c8743ac68",
+    (
+        "configuration.py",
+        "65f119dcb6342353f846f9c1e3eb3afc61cc5fb3c939a4f664ff2b6eb0248b2b",
+    ): "d1ac23eb6a6c6c6f5aa3697df71f0fe08a712335b176405547da439eb6b5aa6b",
+    (
+        "incremental.py",
+        "52630e4b99758b697ec57ff4bdb500a0ba92eea95796dcaf19e506ae2e8799c1",
+    ): "baa29a916a0908eb6b8033db8a50ef0a0f2acbb014b826c9c8b618d0ebd5d22c",
     (
         "benchmark.py",
         "1ff0b330460a400ff992a7f7ffd9c808ae569f0e2115a1df114e68b4ea59e16d",
@@ -18,5 +30,5 @@ _EQUIVALENT = {
 
 
 def equivalent_digest(name: str, digest: str) -> str:
-    """Normalize known storage-only revisions without excluding modules from analysis."""
+    """Normalize known non-scientific revisions without excluding modules from analysis."""
     return _EQUIVALENT.get((name, digest), digest)

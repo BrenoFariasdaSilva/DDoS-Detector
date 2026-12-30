@@ -1,7 +1,7 @@
 # Local reviewer package
 
 Version 1 freezes the CPU and analysis sources at
-[ad9ff704](https://github.com/BrenoFariasdaSilva/DDoS-Detector/commit/ad9ff704795b574de0c3a6f0a929b93d90187d4a).
+[b44a3b01](https://github.com/BrenoFariasdaSilva/DDoS-Detector/commit/b44a3b016e32c4afc7c5af027978abef45dc3091).
 The package builder itself is separate. Use it from a trusted, unmodified
 checkout with the demo dependencies installed. Never run a verifier supplied
 by an untrusted archive.
