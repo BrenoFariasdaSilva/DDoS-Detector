@@ -128,8 +128,14 @@ def dashboard(root: Path, env: dict[str, str]):
 
 def download(page, label: str) -> bytes:
     """Retrieve the browser download, including Streamlit's serialization."""
+    from playwright.sync_api import expect
+
+    button = page.get_by_role("button", name=label, exact=True)
+    button.wait_for()
+    # A fresh match count can precede replacement of the previous download in Streamlit.
+    expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning", timeout=30000)
     with page.expect_download() as item:
-        page.get_by_role("button", name=label, exact=True).click()
+        button.click()
     return item.value.path().read_bytes()
 
 
