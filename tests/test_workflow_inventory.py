@@ -35,3 +35,27 @@ def test_invalid_workflow(source: str) -> None:
     """A partial, duplicated or empty workflow cannot supply the denominator."""
     with pytest.raises(ValueError, match="ci.yml"):
         workflow_programs("ci.yml", source)
+
+
+def test_source_positions() -> None:
+    """Preserve original byte columns through YAML quoting, indentation and folding."""
+    source = """jobs:
+  x:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'echo café'
+      - run: >-
+          echo café
+          second
+      - run: |
+          first
+
+            indented
+"""
+    inline, folded, literal = workflow_programs("ci.yml", source)
+    assert inline.position(0) == (5, 14)
+    assert folded.source == "echo café second"
+    assert folded.position(len("echo café ".encode())) == (8, 10)
+    assert literal.position(literal.source.index("indented")) == (12, 12)
+    with pytest.raises(ValueError, match="ci.yml"):
+        folded.position(len("echo café".encode()))

@@ -6,6 +6,15 @@ import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 
+class SourceSpan(NamedTuple):
+    """Associate a half-open program byte range with its physical source origin."""
+
+    start: int
+    end: int
+    line: int
+    column: int
+
+
 class WorkflowProgram(NamedTuple):
     """Identify a run block by workflow path, job key and one-based step number."""
 
@@ -14,6 +23,46 @@ class WorkflowProgram(NamedTuple):
     step: int
     shell: str
     source: str
+    spans: tuple[SourceSpan, ...]
+
+    def position(self, offset: int) -> tuple[int, int]:
+        """Map a decoded UTF-8 byte offset to a one-based line and zero-based byte column."""
+        for span in self.spans:
+            if span.start <= offset < span.end:
+                return span.line, span.column + offset - span.start
+        raise ValueError(f"{self.path}:{self.job}:{self.step}: unmapped byte offset {offset}")
+
+
+def _spans(source: str, run: ScalarNode, where: str) -> tuple[SourceSpan, ...]:
+    """Map unchanged physical fragments and reject unsupported YAML transformations.
+
+    Folded separators and blank lines have no program token. Quoted escapes that
+    rewrite source bytes require an explicit decoder before they can be mapped.
+    """
+    mark = run.start_mark
+    raw = source[mark.index : run.end_mark.index]
+    decoded = run.value.encode()
+    if run.style not in {"|", ">"}:
+        quote = int(run.style in {"'", '"'})
+        if raw[quote : len(raw) - quote] != run.value or "\n" in raw:
+            raise ValueError(f"{where}: unsupported scalar escape or folding")
+        prefix = source[source.rfind("\n", 0, mark.index) + 1 : mark.index]
+        return (SourceSpan(0, len(decoded), mark.line + 1, len(prefix.encode()) + quote),)
+    spans = []
+    offset = 0
+    for line, text in enumerate(raw.split("\n")[1:], mark.line + 2):
+        physical = text.removesuffix("\r").encode()
+        fragment = physical.lstrip(b" ")
+        if not fragment:
+            continue
+        start = decoded.find(fragment, offset)
+        if start < 0 or decoded[offset:start].strip():
+            raise ValueError(f"{where}: unmapped block line {line}")
+        offset = start + len(fragment)
+        spans.append(SourceSpan(start, offset, line, len(physical) - len(fragment)))
+    if not spans or decoded[offset:].strip():
+        raise ValueError(f"{where}: incomplete block mapping")
+    return tuple(spans)
 
 
 def _mapping(node: Node | None, where: str) -> dict[str, Node]:
@@ -82,5 +131,5 @@ def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
             if not isinstance(run, ScalarNode) or not run.value.strip() or "uses" in fields:
                 raise ValueError(f"{location}: invalid run block")
             shell = _shell(fields.get("shell", inherited), job, location)
-            programs.append(WorkflowProgram(path, name, index, shell, run.value))
+            programs.append(WorkflowProgram(path, name, index, shell, run.value, _spans(source, run, location)))
     return programs
