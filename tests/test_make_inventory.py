@@ -51,3 +51,27 @@ def test_invalid_expansions(expression: str) -> None:
     """A missing call target or unresolved definition must block discovery."""
     with pytest.raises(ValueError, match="build.mk:2"):
         make_sites("build.mk", "ok = echo ok\nouter = " + expression)
+
+
+def test_embedded_interpreters() -> None:
+    """Preserve Make arguments in program source and ignore pip constraint flags."""
+    source = """PYTHON = python
+define CHECK
+\t"$(PYTHON)" -W error -c "print('$(1)')"
+endef
+check:
+\t@python -m pip install -c requirements.txt
+\t@python -c \\
+    'def example(): pass'
+"""
+    _, _, template, literal = make_sites("Makefile", source)
+    assert (template.name, template.line, template.source) == ("CHECK.<python>", 3, "print('$(1)')")
+    assert template.references == ("1",)
+    assert (literal.line, literal.column, literal.source) == (8, 4, "def example(): pass")
+
+
+@pytest.mark.parametrize("source", ['x:\n\tpython -c "$(UNKNOWN)"', 'x:\n\t$(TOOL) -c "x"'])
+def test_program_resolution(source: str) -> None:
+    """Reject an unbound program fragment or interpreter before downstream parsing."""
+    with pytest.raises(ValueError, match="Makefile"):
+        make_sites("Makefile", source)
