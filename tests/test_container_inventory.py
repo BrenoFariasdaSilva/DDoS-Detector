@@ -29,3 +29,30 @@ def test_invalid_instruction(text: str) -> None:
     """Block malformed execution forms with the originating path."""
     with pytest.raises(ValueError, match="demo.Dockerfile"):
         container_commands("demo.Dockerfile", text)
+
+
+def test_multiline_commands() -> None:
+    """Preserve original command locations after options and skipped continuation comments."""
+    source = """FROM scratch
+RUN --network=none --mount=type=cache,target=/tmp \\
+  # comment
+  echo sample \\
+    && echo again
+HEALTHCHECK --timeout=1s CMD ["probe", "two words"]
+HEALTHCHECK NONE
+"""
+    run, health = container_commands("demo.Dockerfile", source)
+    assert run.options == ("--network=none", "--mount=type=cache,target=/tmp")
+    assert (run.line, run.column, run.end_line) == (4, 2, 5)
+    assert run.source == "echo sample     && echo again"
+    assert health.options == ("--timeout=1s",)
+    assert health.argv == ("probe", "two words")
+
+
+@pytest.mark.parametrize(
+    "line", ["RUN --network=none", "RUN bad\\", "RUN <<EOF", "HEALTHCHECK echo bad", "ONBUILD RUN x"]
+)
+def test_unsupported_command(line: str) -> None:
+    """Reject incomplete or deferred executable text without executing it."""
+    with pytest.raises(ValueError, match="demo.Dockerfile:2"):
+        container_commands("demo.Dockerfile", "FROM scratch\n" + line)

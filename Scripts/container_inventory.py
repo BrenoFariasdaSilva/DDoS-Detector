@@ -1,6 +1,7 @@
 """Locate Dockerfile programs without loading images or running build steps."""
 
 from collections import Counter
+from collections.abc import Iterator
 import json
 import re
 from typing import NamedTuple
@@ -15,6 +16,8 @@ class ContainerCommand(NamedTuple):
     ordinal: int
     line: int
     column: int
+    end_line: int
+    options: tuple[str, ...]
     source: str
     argv: tuple[str, ...] | None
     shell: tuple[str, ...] | None
@@ -37,16 +40,56 @@ def _argv(source: str, where: str) -> tuple[str, ...]:
     return tuple(words)
 
 
+def _instructions(path: str, source: str) -> Iterator[tuple[str, list[tuple[int, int]]]]:
+    """Join continued Dockerfile lines and retain the character offset of each fragment."""
+    text = ""
+    positions: list[tuple[int, int]] = []
+    for number, raw in enumerate(source.split("\n"), 1):
+        line = raw.removesuffix("\r")
+        if not line.strip() or line.lstrip().startswith("#"):
+            if re.match(r"\s*#\s*escape\s*=", line, re.I):
+                raise ValueError(f"{path}:{number}: unsupported escape directive")
+            continue
+        positions.append((len(text), number))
+        continued = re.search(r"(?<!\\)\\[ \t]*$", line)
+        if continued:
+            text += line[: continued.start()]
+            continue
+        yield text + line, positions
+        text = ""
+        positions = []
+    if positions:
+        raise ValueError(f"{path}:{positions[0][1]}: unfinished continuation")
+
+
+def _options(kind: str, body: str, where: str) -> tuple[list[str], str]:
+    """Separate supported build flags and the health check CMD marker from command text."""
+    options: list[str] = []
+    if kind in {"RUN", "HEALTHCHECK"}:
+        while body.startswith("--"):
+            option = re.match(r"""--[\w-]+=[^\s"'$]+(?=\s)""", body)
+            if not option:
+                raise ValueError(f"{where}: unsupported instruction option")
+            options.append(option[0])
+            body = body[option.end() :].lstrip()
+    if kind == "HEALTHCHECK":
+        marker = re.match(r"CMD\s+", body, re.I)
+        if not marker:
+            raise ValueError(f"{where}: expected health check command")
+        body = body[marker.end() :]
+    if not body or "<<" in body:
+        raise ValueError(f"{where}: unsupported command")
+    return options, body
+
+
 def container_commands(path: str, source: str) -> list[ContainerCommand]:
     """Collect executable instructions with one-based lines and zero-based byte columns."""
     commands: list[ContainerCommand] = []
     stage = 0
     counts: Counter[str] = Counter()
     shell = ("/bin/sh", "-c")
-    for number, raw in enumerate(source.splitlines(), 1):
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        where = f"{path}:{number}"
+    for raw, positions in _instructions(path, source):
+        where = f"{path}:{positions[0][1]}"
         match = re.match(r"\s*([A-Za-z]+)\s+(.+)", raw)
         if not match or not match[2].strip():
             raise ValueError(f"{where}: malformed instruction")
@@ -60,11 +103,16 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
             raise ValueError(f"{where}: missing build stage")
         if instruction in {"ARG", "COPY", "WORKDIR", "ENV", "USER", "LABEL", "EXPOSE", "VOLUME", "ADD", "STOPSIGNAL"}:
             continue
-        if instruction not in {"RUN", "CMD", "ENTRYPOINT"}:
+        if instruction == "HEALTHCHECK" and body.upper() == "NONE":
+            continue
+        if instruction not in {"RUN", "CMD", "ENTRYPOINT", "HEALTHCHECK"}:
             raise ValueError(f"{where}: unsupported instruction {instruction}")
+        options, body = _options(instruction, body, where)
         arguments = _argv(body, where) if body.startswith("[") else None
         counts[instruction] += 1
-        column = len(raw[: match.start(2)].encode())
+        start = len(raw.rstrip()) - len(body)
+        offset, number = next(point for point in reversed(positions) if point[0] <= start)
+        column = len(raw[offset:start].encode())
         commands.append(
             ContainerCommand(
                 path,
@@ -73,6 +121,8 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
                 counts[instruction],
                 number,
                 column,
+                positions[-1][1],
+                tuple(options),
                 body,
                 arguments,
                 None if arguments else shell,
