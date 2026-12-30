@@ -86,3 +86,23 @@ def test_unresolved_redirects(source: str) -> None:
     """Refuse implicit input transformations and unknown program languages."""
     with pytest.raises(ValueError, match="sample.sh"):
         shell_sites("sample.sh", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'python -c"$text"',
+        'env -i bash -c "$text"',
+        'python -c "a"\\\n"b"',
+        'bash -ce "$text"',
+        'node --eval="$text"',
+        'sh < "$script"',
+        'source <(generate)',
+        'python -c "$input" | cat',
+        'bash "$flag" "$payload"',
+    ],
+)
+def test_unresolved_spellings(source: str) -> None:
+    """Block wrappers, redirections and option spellings that can hide code."""
+    with pytest.raises(ValueError, match="sample.sh:1"):
+        shell_sites("sample.sh", source)

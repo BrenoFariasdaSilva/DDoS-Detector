@@ -38,7 +38,7 @@ def _command(node: Node, aliases: Mapping[str, str], location: str) -> tuple[str
         token = _text(words.pop(0)).strip("'\"")
         if token in {"env", "exec", "command"}:
             if token == "env":
-                while words and "=" in _text(words[0]):
+                while words and ("=" in _text(words[0]) or _text(words[0]) in {"-i", "--ignore-environment"}):
                     words.pop(0)
             if words and _text(words[0]) == "--":
                 words.pop(0)
@@ -50,7 +50,7 @@ def _command(node: Node, aliases: Mapping[str, str], location: str) -> tuple[str
             return "python", words
         if tool in {"node", "nodejs"}:
             return "javascript", words
-        if tool == "eval" or ("$" in tool and any(_text(w) == "-c" for w in words)):
+        if tool in {"eval", "source", "."} or ("$" in tool and any(_text(w).startswith(("-c", "-e")) for w in words)):
             raise ValueError(f"{location}: unresolved interpreter")
         break
     return "", []
@@ -60,6 +60,8 @@ def _argument(kind: str, words: list[Node], location: str) -> tuple[Node, str] |
     """Read a literal program before the script path or module argument."""
     while words:
         option = _text(words.pop(0)).strip("'\"")
+        if "$" in option or "`" in option or option.startswith("<("):
+            raise ValueError(f"{location}: unresolved interpreter argument")
         if option in {"-", "--", "-m"} or not option.startswith("-"):
             break
         if kind == "python" and option in {"-W", "-X"} and words:
@@ -69,9 +71,16 @@ def _argument(kind: str, words: list[Node], location: str) -> tuple[Node, str] |
             inline = option in {"-e", "--eval", "-p", "--print"}
         else:
             inline = bool(re.fullmatch(r"-[a-zA-Z]*c", option))
+        if not inline and (
+            (kind == "javascript" and option.startswith(("-e", "-p", "--eval=", "--print=")))
+            or (kind != "javascript" and re.match(r"-[a-zA-Z]*c", option))
+        ):
+            raise ValueError(f"{location}: unsupported attached program")
         if inline:
             if words:
                 value = words[0]
+                if words[1:] and value.end_point.row < words[1].start_point.row and words[1].start_point.column == 0:
+                    raise ValueError(f"{location}: ambiguous line continuation")
                 raw = _text(value)
                 if value.type == "raw_string" or (value.type == "string" and not re.search(r"[\\$`]", raw)):
                     if raw[1:-1].strip():
@@ -140,6 +149,10 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
             prefix = name + "."
         elif node.type == "command":
             kind, arguments = _command(node, aliases or {}, location)
+            if kind and node.parent and node.parent.type == "redirected_statement":
+                for redirect in node.parent.children_by_field_name("redirect"):
+                    if redirect.type == "file_redirect" and re.match(r"^(?:0)?<", _text(redirect)):
+                        raise ValueError(f"{location}: unresolved input redirect")
             if literal := _argument(kind, arguments, location):
                 record(literal[0], prefix + f"<{kind}>", kind, literal[1])
             elif kind and node.parent and node.parent.type == "pipeline" and node.prev_named_sibling:
