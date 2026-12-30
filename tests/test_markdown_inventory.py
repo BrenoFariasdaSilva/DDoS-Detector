@@ -52,3 +52,17 @@ def test_coordinates() -> None:
     for invalid in (-1, len(block.source.encode())):
         with pytest.raises(ValueError, match="guide.md:1:"):
             block.position(invalid)
+
+
+@pytest.mark.parametrize("prefix", ["> ", ">> ", "- ", "1. ", "  > - ", "\t", "+\t", "  *  > "])
+def test_unsupported_prefix(prefix: str) -> None:
+    """Report unhandled container syntax instead of silently omitting nested fences."""
+    with pytest.raises(ValueError, match="nested.md:2: unsupported fence prefix"):
+        markdown_fences("nested.md", f"header\n{prefix}~~~ruby\n{prefix}~~~")
+
+
+@pytest.mark.parametrize("opening", ["> ~~~python", "\t~~~python", "- ~~~python"])
+def test_nested_opener(opening: str) -> None:
+    """Diagnose executable nested openers before a closer can appear as another opener."""
+    with pytest.raises(ValueError, match="list.md:2: unsupported fence prefix"):
+        markdown_fences("list.md", f"- nested\n{opening}\n  def example(): pass\n  ~~~")

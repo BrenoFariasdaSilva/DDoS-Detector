@@ -26,6 +26,7 @@ class Fence(NamedTuple):
 
 
 _OPEN = re.compile(r"( *)(`{3,}|~{3,})(.*)")
+_PREFIXED = re.compile(r"[ \t]*(?:(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t])[ \t]*)*(?:`{3}|~{3})")
 _LANGUAGES = {
     "",
     "bash",
@@ -57,6 +58,8 @@ def markdown_fences(path: str, source: str) -> list[Fence]:
     for line, raw in lines:
         opening = _OPEN.fullmatch(raw.removesuffix("\r"))
         if not opening:
+            if _PREFIXED.match(raw):
+                raise ValueError(f"{path}:{line}: unsupported fence prefix")
             continue
         spaces, marker, info = opening.groups()
         where = f"{path}:{line}"
