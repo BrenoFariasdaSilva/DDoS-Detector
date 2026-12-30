@@ -23,6 +23,16 @@ class ContainerCommand(NamedTuple):
     source: str
     argv: tuple[str, ...] | None
     shell: tuple[str, ...] | None
+    continuations: tuple[tuple[int, int], ...]
+
+    def position(self, offset: int) -> tuple[int, int]:
+        """Map a byte of the joined command back to its Dockerfile line and byte column."""
+        if not 0 <= offset < len(self.source.encode()):
+            raise ValueError(f"{self.path}:{self.line}: invalid command offset")
+        for start, number in reversed(self.continuations):
+            if start <= offset:
+                return number, offset - start
+        return self.line, self.column + offset
 
 
 def _argv(source: str, where: str) -> tuple[str, ...]:
@@ -91,6 +101,13 @@ def _options(kind: str, body: str, where: str) -> tuple[list[str], str]:
     return options, body
 
 
+def _check_shell(body: str, where: str) -> None:
+    """Reject runtime substitutions before checking the static shell grammar."""
+    if "$" in body or "`" in body:
+        raise ValueError(f"{where}: unresolved shell expansion")
+    shell_sites(where, body)
+
+
 def container_commands(path: str, source: str) -> list[ContainerCommand]:
     """Collect executable instructions with one-based lines and zero-based byte columns."""
     commands: list[ContainerCommand] = []
@@ -121,11 +138,16 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
             continue
         if not stage and instruction != "ARG":
             raise ValueError(f"{where}: missing build stage")
+        if instruction in {"ADD", "COPY"} and "<<" in body:
+            raise ValueError(f"{where}: unsupported build heredoc")
         if instruction in {"ARG", "COPY", "WORKDIR", "ENV", "USER", "LABEL", "EXPOSE", "VOLUME", "ADD", "STOPSIGNAL"}:
             continue
         if instruction == "SHELL":
             shell = _argv(body, where)
-            if shell[0] not in {"sh", "bash", "/bin/sh", "/bin/bash"} or shell[-1] != "-c":
+            if shell[0] not in {"sh", "bash", "/bin/sh", "/bin/bash"} or shell[1:] not in {
+                ("-c",),
+                ("-o", "pipefail", "-c"),
+            }:
                 raise ValueError(f"{where}: unsupported shell")
             if alias:
                 stages[alias] = shell
@@ -137,9 +159,11 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
         options, body = _options(instruction, body, where)
         arguments = _argv(body, where) if body.startswith("[") else None
         if arguments is None:
-            if "$" in body or "`" in body:
-                raise ValueError(f"{where}: unresolved shell expansion")
-            shell_sites(where, body)
+            _check_shell(body, where)
+        elif arguments[0].rsplit("/", 1)[-1] in {"sh", "bash", "dash", "zsh"}:
+            if len(arguments) < 3 or not re.fullmatch(r"-[eux]*c", arguments[1]):
+                raise ValueError(f"{where}: unsupported shell invocation")
+            _check_shell(arguments[2], where)
         counts[instruction] += 1
         start = len(raw.rstrip()) - len(body)
         offset, number = next(point for point in reversed(positions) if point[0] <= start)
@@ -157,6 +181,7 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
                 body,
                 arguments,
                 None if arguments else shell,
+                tuple((len(raw[start:i].encode()), row) for i, row in positions if i > start),
             )
         )
     if not stage:

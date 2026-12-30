@@ -90,3 +90,33 @@ def test_unknown_execution_context(source: str) -> None:
     """Reject unknown shells, ambiguous stages and computed command text."""
     with pytest.raises(ValueError, match="demo.Dockerfile"):
         container_commands("demo.Dockerfile", source)
+
+
+def test_program_position() -> None:
+    """Map byte positions across Unicode text, skipped comments and continued lines."""
+    source = """FROM scratch
+RUN echo café && \\
+  # comment
+  echo two
+"""
+    (command,) = container_commands("demo.Dockerfile", source)
+    assert command.position(0) == (2, 4)
+    assert command.position(command.source.encode().index(b"two")) == (4, 7)
+    with pytest.raises(ValueError, match="demo.Dockerfile"):
+        command.position(-1)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'RUN ["sh", "-c", "$code"]',
+        'RUN ["/bin/bash", "-ec", "echo `generate`"]',
+        'RUN ["sh", "-c"]',
+        'SHELL ["bash", "-c", "extra", "-c"]',
+        "COPY <<EOF /app.py\nRUN artificial\nEOF",
+    ],
+)
+def test_ambiguous_shell_input(body: str) -> None:
+    """Reject dynamic shell payloads and disguised instructions in heredocs."""
+    with pytest.raises(ValueError, match="demo.Dockerfile"):
+        container_commands("demo.Dockerfile", "FROM scratch\n" + body)
