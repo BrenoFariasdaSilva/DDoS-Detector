@@ -92,3 +92,34 @@ def test_unresolved_input(step: str) -> None:
     """Never treat unreviewed expressions or shell templates as literal programs."""
     with pytest.raises(ValueError, match="ci.yml"):
         workflow_programs("ci.yml", "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - " + step)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "template: &ex {x: {runs-on: ubuntu-latest, steps: [{run: echo hi}]}}\njobs: *ex",
+        "jobs: {x: {steps: [{run: test, shell: sh}]}}",
+        "jobs: {x: {runs-on: ubuntu-latest, steps: [{run: x, run: y}]}}",
+        "jobs: {x: {runs-on: windows-latest, steps: [{run: echo hi}]}}",
+    ],
+)
+def test_ambiguous_jobs(source: str) -> None:
+    """Block aliases that shift locations, duplicate keys and unsupported runner defaults."""
+    with pytest.raises(ValueError, match="ci.yml"):
+        workflow_programs("ci.yml", source)
+
+
+def test_trigger_alias_and_container_shell() -> None:
+    """Allow reused trigger paths outside jobs and use sh for container defaults."""
+    source = """on:
+  push: {paths: &paths [app.py]}
+  pull_request: {paths: *paths}
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: python
+    steps:
+      - run: echo ok
+"""
+    (program,) = workflow_programs("ci.yml", source)
+    assert program.shell == "sh"

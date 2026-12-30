@@ -122,10 +122,16 @@ def _shell(choice: Node | None, job: dict[str, Node], where: str) -> str:
 def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
     """Read workflow run blocks in document order, excluding external action steps."""
     try:
-        root = _mapping(yaml.compose(source, Loader=yaml.BaseLoader), path)
-        jobs_node = root.get("jobs")
+        document = yaml.compose(source, Loader=yaml.BaseLoader)
+        root = _mapping(document, path)
+        if not isinstance(document, MappingNode) or "jobs" not in root:
+            raise ValueError(f"{path}: missing jobs")
+        jobs_node = root["jobs"]
+        key = next(key for key, _ in document.value if key.value == "jobs")
+        if jobs_node.start_mark.index < key.end_mark.index:
+            raise ValueError(f"{path}: unsupported jobs alias")
         for token in yaml.scan(source, Loader=yaml.BaseLoader):
-            if isinstance(token, yaml.tokens.AliasToken) and jobs_node:
+            if isinstance(token, yaml.tokens.AliasToken):
                 if jobs_node.start_mark.index <= token.start_mark.index < jobs_node.end_mark.index:
                     raise ValueError(f"{path}: unsupported job alias")
     except yaml.YAMLError as error:
@@ -140,6 +146,8 @@ def workflow_programs(path: str, source: str) -> list[WorkflowProgram]:
         job = _mapping(node, where)
         if "uses" in job and "steps" not in job:
             continue
+        if "runs-on" not in job:
+            raise ValueError(f"{where}: missing runner")
         steps = job.get("steps")
         if not isinstance(steps, SequenceNode) or not steps.value or "uses" in job:
             raise ValueError(f"{where}: invalid steps")
