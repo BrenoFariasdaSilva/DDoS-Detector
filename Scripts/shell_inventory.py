@@ -66,36 +66,46 @@ def _command(node: Node, aliases: Mapping[str, str], location: str) -> tuple[str
     return "", []
 
 
+_OPERANDS = {
+    "python": {"-W", "-X", "--check-hash-based-pycs"},
+    "shell": {"-o", "-O", "--rcfile", "--init-file"},
+    "javascript": {"-r", "--require", "--input-type"},
+}
+_FLAGS = {
+    "python": {"-B", "-u", "-E", "-I", "-S", "-s", "-O", "-OO", "-q", "-v", "-V", "--version"},
+    "shell": {"-e", "-i", "-l", "-u", "-x", "--noprofile", "--norc"},
+    "javascript": {"--version", "-v", "--no-warnings"},
+}
+
+
 def _argument(kind: str, words: list[Node], location: str) -> tuple[Node, str] | None:
     """Read a literal program before the script path or module argument."""
     while words:
         option = _text(words.pop(0)).strip("'\"")
         if "$" in option or "`" in option or option.startswith("<("):
             raise ValueError(f"{location}: unresolved interpreter argument")
-        if option in {"-", "--", "-m"} or not option.startswith("-"):
+        if option in {"-", "--"} or (kind == "python" and option == "-m") or not option.startswith("-"):
             break
-        if kind == "python" and option in {"-W", "-X"} and words:
+        if option in _FLAGS[kind]:
+            continue
+        if option in _OPERANDS[kind] and words:
             words.pop(0)
             continue
         if kind == "javascript":
             inline = option in {"-e", "--eval", "-p", "--print"}
         else:
             inline = bool(re.fullmatch(r"-[a-zA-Z]*c", option))
-        if not inline and (
-            (kind == "javascript" and option.startswith(("-e", "-p", "--eval=", "--print=")))
-            or (kind != "javascript" and re.match(r"-[a-zA-Z]*c", option))
-        ):
-            raise ValueError(f"{location}: unsupported attached program")
-        if inline:
-            if words:
-                value = words[0]
-                if words[1:] and value.end_point.row < words[1].start_point.row and words[1].start_point.column == 0:
-                    raise ValueError(f"{location}: ambiguous line continuation")
-                raw = _text(value)
-                if value.type == "raw_string" or (value.type == "string" and not re.search(r"[\\$`]", raw)):
-                    if raw[1:-1].strip():
-                        return value, raw[1:-1]
-            raise ValueError(f"{location}: unresolved {kind} program")
+        if not inline:
+            raise ValueError(f"{location}: unsupported {kind} option")
+        if words:
+            value = words[0]
+            if words[1:] and value.end_point.row < words[1].start_point.row and words[1].start_point.column == 0:
+                raise ValueError(f"{location}: ambiguous line continuation")
+            raw = _text(value)
+            if value.type == "raw_string" or (value.type == "string" and not re.search(r"[\\$`]", raw)):
+                if raw[1:-1].strip():
+                    return value, raw[1:-1]
+        raise ValueError(f"{location}: unresolved {kind} program")
     return None
 
 

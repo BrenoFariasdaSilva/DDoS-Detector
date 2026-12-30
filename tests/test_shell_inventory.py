@@ -119,3 +119,22 @@ def test_environment_wrappers(wrapper: str) -> None:
     """Find literal code after path-qualified wrappers and environment controls."""
     (site,) = shell_sites("cmd.sh", f"{wrapper} python -c 'def f(): pass'")
     assert site.source == "def f(): pass"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -o pipefail -c",
+        "bash -O extglob -c",
+        "python --check-hash-based-pycs always -c",
+        "node --require fs -e",
+        "node --input-type module -e",
+    ],
+)
+def test_option_operands(command: str) -> None:
+    """Distinguish a consumed option operand from the interpreter's script path."""
+    with pytest.raises(ValueError, match="sample.sh:1"):
+        shell_sites("sample.sh", command + ' "$payload"')
+    (site,) = shell_sites("sample.sh", command + " 'literal'")
+    assert site.source == "literal"
+    assert shell_sites("sample.sh", 'node app.js -e "$payload"') == []
