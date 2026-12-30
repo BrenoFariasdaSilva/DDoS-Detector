@@ -43,10 +43,49 @@ def test_completion(terminal, capsys, monkeypatch):
 
 def test_redirected_summary(terminal, monkeypatch, capsys):
     """Keep pipes escape-free and preserve JSON records only on verbose runs."""
-    monkeypatch.setattr(sys, "stderr", StringIO())
+    stream = StringIO()
+    monkeypatch.setattr(sys, "stderr", stream)
     assert ablation.main(["--no-plots", "--no-resource-monitoring"]) == 0
     assert capsys.readouterr().out == "Ablation completed · 2 datasets\n"
     assert ablation.main(["--no-plots", "--verbose"]) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["observations"] for row in rows] == [1, 1]
-    assert "\033" not in sys.stderr.getvalue()
+    assert "\033" not in stream.getvalue()
+
+
+def test_live_progress(terminal, monkeypatch, capsys):
+    """Use one updating line and show ETA only for the dataset pass."""
+    monkeypatch.setattr(sys, "stderr", terminal)
+    assert ablation.main(["--no-plots"]) == 0
+    log = terminal.getvalue()
+    assert "\r" in log and "Analyzing" in log and "two sites" in log
+    assert "2/2" in log and "ETA 00:" in log and "1/2" in log and "Publishing reports" in log
+    assert "FileNotFoundError" not in log and "ablation: Analyzing" not in log
+    assert log.count("\n") == 1 and not capsys.readouterr().out
+
+
+def test_quiet_and_color_opt_out(terminal, monkeypatch, capsys):
+    """Quiet runs emit nothing and NO_COLOR keeps interactive updates readable."""
+    monkeypatch.setattr(sys, "stderr", terminal)
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert ablation.main(["--no-plots", "--quiet"]) == 0
+    assert not terminal.getvalue() and not capsys.readouterr().out
+    assert ablation.main(["--no-plots"]) == 0
+    assert "Reusing verified reports" in terminal.getvalue() and "\033" not in terminal.getvalue()
+
+
+def test_progress_cleanup(terminal, monkeypatch):
+    """Refresh during a slow operation and stop even when it fails."""
+    import threading
+    from utils.ablation.resources.terminal import Progress
+    from utils.ablation.configuration import resolve
+
+    monkeypatch.setattr(sys, "stderr", terminal)
+    refreshed = threading.Event()
+    with pytest.raises(OSError, match="interrupted"):
+        with Progress(resolve([])) as progress:
+            progress.dataset("sample", 0, 1)
+            progress.bar.refresh = refreshed.set
+            assert refreshed.wait(5)
+            raise OSError("interrupted")
+    assert not any(thread.name == "ablation-progress" for thread in threading.enumerate())

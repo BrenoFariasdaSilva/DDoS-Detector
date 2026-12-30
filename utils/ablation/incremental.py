@@ -22,6 +22,7 @@ from .effects import Record
 from .readers import Artifact
 from .reporting import SCHEMA, destination, destinations, publish, transform
 from .resources.monitor import disk, measure, published, stage, start_attempt
+from .resources.terminal import Progress
 from .runner import combine, inputs, process
 from .snapshots import layout
 from .snapshots.compatibility import equivalent_digest
@@ -129,7 +130,12 @@ def _complete(roots: list[Path], options: Namespace, generation: str) -> None:
 
 def _note(options: Namespace, message: str) -> None:
     if options.verbose or (options.progress and not options.quiet and sys.stderr.isatty()):
-        print(f"ablation: {message}", file=sys.stderr)
+        if options.progress and sys.stderr.isatty():
+            from tqdm import tqdm
+
+            tqdm.write(f"ablation: {message}", file=sys.stderr)
+        else:
+            print(f"ablation: {message}", file=sys.stderr)
 
 
 def _signature(artifacts: list[Artifact]) -> str:
@@ -145,11 +151,11 @@ def _refresh(options: Namespace) -> list[Record]:
     size = sum(info[2] for info in before.values())
     if (storage := disk()) is not None:
         storage.update(input_files=len(before), input_bytes=size)
-    with workspace(options, input_bytes=size):
-        return _publish_inventory(options, before)
+    with workspace(options, input_bytes=size), Progress(options) as progress:
+        return _publish_inventory(options, before, progress)
 
 
-def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) -> list[Record]:
+def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]], progress: Progress) -> list[Record]:
     """Use the same inventory for strategy selection and concurrent-write checks."""
 
     def verify() -> None:
@@ -185,6 +191,7 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
             stack.enter_context(FileLock(str(lock), timeout=5))
         verify()
         if options.incremental and not options.force:
+            progress.phase("Checking saved reports")
             try:
                 with stage("incremental_verification"):
                     with ThreadPoolExecutor(max_workers=min(8, options.workers)) as pool:
@@ -252,6 +259,7 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                 verify()
                 if not hit:
                     _note(options, "Reusing verified scientific tables for new export formats")
+                    progress.phase("Publishing reports")
                     transform(
                         roots, list(prior.values()), options, dict(key, generation=generation, reuse="formats"), verify
                     )
@@ -263,10 +271,11 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                     if not storage.get("reuse_incomplete"):
                         storage["reused_snapshot_bytes"] = storage.get("verified_bytes")
                 return summaries
-        else:
+        elif options.verbose:
             _note(options, "Rebuilding reports by request")
         reports = []
         for dataset, artifacts in runner.sources(options):
+            progress.dataset(dataset, len(reports), len(dependencies))
             if dependencies.get(dataset) != _signature(artifacts):
                 raise Changed("Source content changed between reads")
             snapshot = prior.get(destination(dataset, options))
@@ -283,14 +292,18 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                         reason = f"unavailable intermediate evidence ({error})"
                     else:
                         decisions[token(dataset)] = "verified local studies"
-                        _note(options, f"Reusing verified local studies for {dataset}")
+                        if options.verbose:
+                            _note(options, f"Reusing verified local studies for {dataset}")
                         continue
-                _note(options, f"Analyzing {dataset} ({reason})")
+                if options.verbose:
+                    _note(options, f"Analyzing {dataset} ({reason})")
                 decisions[token(dataset)] = "recomputed"
                 reports.append(process(dataset, artifacts, options))
         verify()
         if [r.dataset for r in reports] != list(dependencies):
             raise Changed("Dataset selection changed between reads")
+        progress.dataset("", len(reports), len(dependencies))
+        progress.phase("Combining results")
         with stage("cross_dataset"):
             shared = combine(reports, options) if options.config["studies"]["cross_dataset"] else []
         summaries = [
@@ -303,6 +316,7 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
             for r in reports
         ]
 
+        progress.phase("Publishing reports")
         key["reuse"] = decisions
         publish(
             reports, shared, options, refresh=dict(**key, generation=generation), summaries=summaries, verify=verify
