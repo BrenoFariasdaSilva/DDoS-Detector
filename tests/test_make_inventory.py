@@ -75,3 +75,34 @@ def test_program_resolution(source: str) -> None:
     """Reject an unbound program fragment or interpreter before downstream parsing."""
     with pytest.raises(ValueError, match="Makefile"):
         make_sites("Makefile", source)
+
+
+def test_assignment_and_recipe_contexts() -> None:
+    """Separate Make bindings from recipe-local variables and keep token coordinates."""
+    source = """RUN = python -c 'print(1)' # $(call ignored)
+test: STEP := python -c 'print(2)'
+test:
+\tX=3 python -c 'print(3)'
+next: ; @python -c 'print(4)'
+"""
+    sites = make_sites("M", source)
+    assert [s.name for s in sites if s.kind == "binding"] == ["RUN", "test.STEP"]
+    programs = [s for s in sites if s.kind == "python"]
+    assert [s.source for s in programs] == [f"print({i})" for i in range(1, 5)]
+    for site in programs:
+        assert source.splitlines()[site.line - 1][site.column] == "'"
+
+
+@pytest.mark.parametrize("text", ["$(NAME) = code", "missing separator", "X != echo value", "x:\n\tpython -c '$(1)'"])
+def test_unsupported_statements(text: str) -> None:
+    """Prevent dynamic assignments or unbound recipe arguments from passing unnoticed."""
+    with pytest.raises(ValueError, match="M:"):
+        make_sites("M", text)
+
+
+def test_nested_parentheses() -> None:
+    """Retain the entire shell probe for downstream parsing of its nested Python."""
+    _, probe = make_sites("M", "X := $(shell python -c 'print(1)')")
+    assert probe.source == "python -c 'print(1)'"
+    with pytest.raises(ValueError, match="M:"):
+        make_sites("M", "x:\n\t$(PYTHON) -c 'pass'")

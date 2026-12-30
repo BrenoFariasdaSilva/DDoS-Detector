@@ -40,9 +40,12 @@ def _expressions(text: str, where: str) -> list[tuple[int, int]]:
             stack.append((index, ")" if pair == "$(" else "}"))
             index += 2
             continue
-        if stack and text[index] == stack[-1][1]:
+        if stack and (text[index], stack[-1][1]) in {("(", ")"), ("{", "}")}:
+            stack.append((-1, stack[-1][1]))
+        elif stack and text[index] == stack[-1][1]:
             start, _ = stack.pop()
-            spans.append((start, index + 1))
+            if start >= 0:
+                spans.append((start, index + 1))
         index += 1
     if stack:
         raise ValueError(f"{where}: unclosed expansion")
@@ -114,15 +117,22 @@ def make_sites(path: str, source: str) -> list[MakeSite]:
                 counts[key] += 1
                 sites.append(MakeSite(path, key, "shell", counts[key], row, column, expression[1], None))
 
-        for site in _programs(path, text, line, spans):
+        programs = _programs(path, text, line, spans)
+        if programs:
+            for start, end in spans:
+                alias = text[start + 2 : end - 1]
+                if alias in {"PYTHON", "PYTHON_CMD", "DASHBOARD_PYTHON"}:
+                    calls.append((alias, f"{path}:{line}"))
+        for site in programs:
             code = site.source or ""
             location = f"{path}:{site.line}"
             references = tuple(code[a + 2 : b - 1] for a, b in _expressions(code, location))
-            calls.extend((ref, location) for ref in references if not ref.isdecimal())
+            calls.extend((ref, location) for ref in references if owner == "<recipe>" or not ref.isdecimal())
             key = owner + "." + site.name
             counts[key] += 1
             sites.append(MakeSite(path, key, site.kind, counts[key], site.line, site.column, code, None, references))
 
+    recipe = False
     for number, raw in lines:
         line = raw.strip()
         where = f"{path}:{number}"
@@ -152,6 +162,12 @@ def make_sites(path: str, source: str) -> list[MakeSite]:
                 else:
                     branches[-1] = directive == "else"
                 continue
+        if recipe and raw.startswith("\t"):
+            inspect(raw, number, "<recipe>")
+            continue
+        raw = re.split(r"(?<!\\)#", raw, maxsplit=1)[0]
+        target = re.match(r"([^:=]+):\s+", raw)
+        offset = target.end() if target else len(raw) - len(raw.lstrip())
         define = _DEFINE.fullmatch(directive)
         if match := define:
             body = []
@@ -164,18 +180,28 @@ def make_sites(path: str, source: str) -> list[MakeSite]:
             else:
                 raise ValueError(f"{where}: missing endef")
             value = "\n".join(body)
-        elif match := _ASSIGN.match(raw.lstrip()):
-            value = raw.lstrip()[match.end() :]
+        elif match := _ASSIGN.match(raw, offset):
+            value = raw[match.end() :]
         elif keyword in {"define", "endef", "include", "-include", "sinclude"}:
             raise ValueError(f"{where}: unsupported {keyword}")
         else:
+            if re.match(r"^\s*[^: ]+\s*!?[:?+]?=", raw):
+                raise ValueError(f"{where}: unsupported assignment")
+            if ":" in raw:
+                recipe = True
+                if ";" in raw:
+                    raw = " " * (raw.index(";") + 1) + raw.partition(";")[2]
+            elif not raw.startswith(("$(", "${", "export ", "unexport ")):
+                raise ValueError(f"{where}: unsupported statement")
             inspect(raw, number, "<recipe>")
             continue
-        name = match[1]
+        recipe = False
+        name = (target[1].strip() + "." if target else "") + match[1]
         counts[name] += 1
-        column = len(raw[: raw.index(name)].encode())
+        column = len(raw[: match.start(1)].encode())
         sites.append(MakeSite(path, name, "binding", counts[name], number, column, value, contract))
-        inspect(value if define else raw, number + int(bool(define)), name)
+        prefix = " " * len(raw[: match.end()].encode())
+        inspect(value if define else prefix + value, number + int(bool(define)), name)
     for called, location in calls:
         if not re.fullmatch(_NAME, called) or called not in counts:
             raise ValueError(f"{location}: unresolved call {called}")
