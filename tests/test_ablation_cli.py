@@ -193,3 +193,12 @@ def test_verbose_precedence(tmp_path, monkeypatch):
     assert resolve([]).verbose and not resolve(["--no-verbose"]).verbose
     assert not resolve(["--quiet"]).verbose
     assert "verbose" not in resolve([]).config["execution"]
+
+
+def test_empty_verbose_analysis(tmp_path, monkeypatch, capsys):
+    """No datasets means zero JSON records, with the explanation on stderr."""
+    monkeypatch.chdir(tmp_path)
+    Path("Datasets").mkdir()
+    assert ablation.main(["--verbose"]) == 0
+    log = capsys.readouterr()
+    assert not log.out and "No result artifacts found." in log.err

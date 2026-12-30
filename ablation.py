@@ -50,7 +50,7 @@ def execute(options: Namespace) -> int:
                 print(json.dumps(summary["availability"]), file=sys.stderr)
         complete(options, len(summaries))
         if not summaries and not options.quiet:
-            print("No result artifacts found.")
+            print("No result artifacts found.", file=sys.stderr if options.verbose else sys.stdout)
         return 0
     reports = []
     found = False
