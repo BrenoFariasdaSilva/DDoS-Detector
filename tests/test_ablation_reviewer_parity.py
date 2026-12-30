@@ -24,6 +24,9 @@ def run(root: Path, home: Path) -> dict:
         MPLCONFIGDIR=str(home / "mpl"),
         XDG_CACHE_HOME=str(home / "cache"),
     )
+    # Nested Make must not inherit the outer ablation-test selection flags.
+    for key in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+        env.pop(key, None)
     if root == reproduction.ROOT:
         (home / "direct.yaml").write_text("{}\n")
         env["ARGS"] = "--config " + shlex.quote(str(home / "direct.yaml"))
