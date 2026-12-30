@@ -87,10 +87,6 @@ def example_sites(
             if isinstance(site, ShellSite) and site.source is not None:
                 if not source.encode().startswith(site.source.encode(), local):
                     offset += 1  # Inline literals start at the opening quote.
-                if isinstance(example, WorkflowProgram) and any(
-                    offset < end and start < offset + len(site.source.encode()) for start, end in example.expressions
-                ):
-                    raise ValueError(f"{path}: unresolved embedded expression")
                 read(site.kind, site.source, (*offsets, offset))
             else:
                 if isinstance(example, WorkflowProgram) and site.kind == "Module":

@@ -66,18 +66,26 @@ def test_workflow() -> None:
     assert sites[2].site.path != sites[3].site.path
 
 
-def test_dynamic_program() -> None:
+@pytest.mark.parametrize(
+    "command",
+    [
+        """python -c 'print("/${{ github.repository }}")'""",
+        '/bin/${{ github.repository }} -c "$input"',
+        'env /bin/${{ github.repository }} -c "echo test"',
+        'echo "$(tools/${{ github.repository }} -c test)"',
+    ],
+)
+def test_dynamic_program(command: str) -> None:
     """Do not treat masked workflow expressions as Python syntax."""
     source = """jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          python -c 'print("/${{ github.repository }}")'
+          COMMAND
 """
-    (program,) = workflow_programs("ci.yml", source)
-    with pytest.raises(ValueError, match="ci.yml:test:1.*embedded expression"):
-        example_sites(program, "rev")
+    with pytest.raises(ValueError, match="ci.yml:test:1.*expression"):
+        workflow_programs("ci.yml", source.replace("COMMAND", command))
 
 
 @pytest.mark.parametrize(
