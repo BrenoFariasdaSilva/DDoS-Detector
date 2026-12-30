@@ -191,10 +191,12 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                         for root in roots:
                             try:
                                 prior[root] = _snapshot(root, pool)
+                            except FileNotFoundError:
+                                continue
                             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
-                                _note(options, f"Skipping prior evidence ({type(error).__name__})")
+                                _note(options, f"Cannot verify saved report in {root} ({error})")
                 if len(prior) != len(roots):
-                    raise ValueError("missing snapshot or export")
+                    raise FileNotFoundError
                 if options.individual_reports and len(roots) > len(dependencies):
                     sites = prior[roots[-1]].manifest["datasets"]
                     if len(sites) != len(dependencies):
@@ -243,7 +245,7 @@ def _publish_inventory(options: Namespace, before: dict[Path, tuple[int, ...]]) 
                         if store and sum(p.stat().st_size for p in required) > store.memory // 4:
                             raise ValueError("format replay exceeds the memory target")
             except FileNotFoundError:
-                _note(options, "Rebuilding reports (missing snapshot or export)")
+                pass  # A first run or partial cache needs analysis without a diagnostic.
             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                 _note(options, f"Rebuilding reports ({error})")
             else:

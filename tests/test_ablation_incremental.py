@@ -190,3 +190,14 @@ def test_shared_dependency_invalidation(relative, monkeypatch):
     digest = incremental._digest
     monkeypatch.setattr(incremental, "_digest", lambda path: "changed" if path == target else digest(path))
     assert incremental._analysis() != before
+
+
+def test_first_publication_is_not_an_error(source, capsys):
+    """A cold start stays quiet even in diagnostics, but corruption remains visible."""
+    assert ablation.main([*ARGS, "--verbose"]) == 0
+    log = capsys.readouterr().err
+    assert "FileNotFoundError" not in log and "Skipping prior evidence" not in log
+    assert "Rebuilding reports" not in log
+    (_current() / "Observations.csv").write_text("damaged")
+    assert ablation.main([*ARGS, "--verbose"]) == 0
+    assert "Export checksum mismatch" in capsys.readouterr().err
