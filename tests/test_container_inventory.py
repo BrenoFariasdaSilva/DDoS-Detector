@@ -56,3 +56,37 @@ def test_unsupported_command(line: str) -> None:
     """Reject incomplete or deferred executable text without executing it."""
     with pytest.raises(ValueError, match="demo.Dockerfile:2"):
         container_commands("demo.Dockerfile", "FROM scratch\n" + line)
+
+
+def test_stage_shell_selection() -> None:
+    """Follow shell overrides across inherited stages and reset on independent images."""
+    source = """FROM scratch AS base
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN echo one
+FROM base AS derived
+RUN echo two
+FROM scratch
+RUN echo three
+"""
+    first, second, third = container_commands("demo.Dockerfile", source)
+    assert first.shell == second.shell == ("/bin/bash", "-o", "pipefail", "-c")
+    assert third.shell == ("/bin/sh", "-c")
+    assert [(s.stage, s.ordinal) for s in (first, second, third)] == [(1, 1), (2, 1), (3, 1)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "FROM $BASE",
+        "FROM x\nRUN $SCRIPT",
+        "FROM x\nRUN echo `command`",
+        "FROM x\nRUN echo 'incomplete",
+        "FROM x\nSHELL [\"unknown\", \"-c\"]",
+        "FROM x AS build\nFROM y AS BUILD",
+        "FROM x\nRUN --unknown=x echo value",
+    ],
+)
+def test_unknown_execution_context(source: str) -> None:
+    """Reject unknown shells, ambiguous stages and computed command text."""
+    with pytest.raises(ValueError, match="demo.Dockerfile"):
+        container_commands("demo.Dockerfile", source)

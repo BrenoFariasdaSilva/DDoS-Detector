@@ -6,6 +6,8 @@ import json
 import re
 from typing import NamedTuple
 
+from Scripts.shell_inventory import shell_sites
+
 
 class ContainerCommand(NamedTuple):
     """Identify a command by path, stage and occurrence within its instruction kind."""
@@ -62,13 +64,20 @@ def _instructions(path: str, source: str) -> Iterator[tuple[str, list[tuple[int,
         raise ValueError(f"{path}:{positions[0][1]}: unfinished continuation")
 
 
+_FLAGS = {
+    "RUN": {"--mount", "--network", "--security", "--device"},
+    "HEALTHCHECK": {"--interval", "--timeout", "--start-period", "--start-interval", "--retries"},
+}
+_DEFAULT = ("/bin/sh", "-c")
+
+
 def _options(kind: str, body: str, where: str) -> tuple[list[str], str]:
     """Separate supported build flags and the health check CMD marker from command text."""
     options: list[str] = []
     if kind in {"RUN", "HEALTHCHECK"}:
         while body.startswith("--"):
             option = re.match(r"""--[\w-]+=[^\s"'$]+(?=\s)""", body)
-            if not option:
+            if not option or option[0].partition("=")[0] not in _FLAGS[kind]:
                 raise ValueError(f"{where}: unsupported instruction option")
             options.append(option[0])
             body = body[option.end() :].lstrip()
@@ -87,7 +96,9 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
     commands: list[ContainerCommand] = []
     stage = 0
     counts: Counter[str] = Counter()
-    shell = ("/bin/sh", "-c")
+    shell: tuple[str, ...] = _DEFAULT
+    stages: dict[str, tuple[str, ...]] = {}
+    alias = ""
     for raw, positions in _instructions(path, source):
         where = f"{path}:{positions[0][1]}"
         match = re.match(r"\s*([A-Za-z]+)\s+(.+)", raw)
@@ -96,6 +107,15 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
         instruction = match[1].upper()
         body = match[2].rstrip()
         if instruction == "FROM":
+            base = re.fullmatch(r"([\w./:@-]+)(?:\s+AS\s+([\w.-]+))?", body, re.I)
+            if not base:
+                raise ValueError(f"{where}: unsupported stage")
+            shell = stages.get(base[1].lower(), _DEFAULT)
+            alias = (base[2] or "").lower()
+            if alias:
+                if alias in stages:
+                    raise ValueError(f"{where}: duplicate stage")
+                stages[alias] = shell
             stage += 1
             counts.clear()
             continue
@@ -103,12 +123,23 @@ def container_commands(path: str, source: str) -> list[ContainerCommand]:
             raise ValueError(f"{where}: missing build stage")
         if instruction in {"ARG", "COPY", "WORKDIR", "ENV", "USER", "LABEL", "EXPOSE", "VOLUME", "ADD", "STOPSIGNAL"}:
             continue
+        if instruction == "SHELL":
+            shell = _argv(body, where)
+            if shell[0] not in {"sh", "bash", "/bin/sh", "/bin/bash"} or shell[-1] != "-c":
+                raise ValueError(f"{where}: unsupported shell")
+            if alias:
+                stages[alias] = shell
+            continue
         if instruction == "HEALTHCHECK" and body.upper() == "NONE":
             continue
         if instruction not in {"RUN", "CMD", "ENTRYPOINT", "HEALTHCHECK"}:
             raise ValueError(f"{where}: unsupported instruction {instruction}")
         options, body = _options(instruction, body, where)
         arguments = _argv(body, where) if body.startswith("[") else None
+        if arguments is None:
+            if "$" in body or "`" in body:
+                raise ValueError(f"{where}: unresolved shell expansion")
+            shell_sites(where, body)
         counts[instruction] += 1
         start = len(raw.rstrip()) - len(body)
         offset, number = next(point for point in reversed(positions) if point[0] <= start)
