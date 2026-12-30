@@ -297,6 +297,9 @@ clean:
 
 
 # Clean CPU demo. Never reuse the training or dashboard environments.
+demo-dashboard-test:
+	@"$(PYTHON_CMD)" -B -W error -m Scripts.demo_dashboard_check
+
 demo-recovery:
 	@"$(PYTHON_CMD)" -B -W error -m demo_recovery
 
@@ -359,6 +362,7 @@ help:
 	@echo 'make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports'
 	@echo 'make ablation-resources  Display the latest resource summary'
 	@echo 'make ablation-resource-history  Display retained execution measurements'
+	@echo 'make demo-dashboard-test  Verify demo results and real browser downloads'
 	@echo 'make demo-recovery        Compare a managed CPU restart and intentional cancellation'
 	@echo 'make demo-analysis        Verify and replay declared results without training'
 	@echo 'make demo                 Run or replay a bounded synthetic CPU experiment'
@@ -496,4 +500,4 @@ $(ABLATION_TARGETS):
 ablation-test:
 	@"$(PYTHON)" -c "from ablation import make_pytest; raise SystemExit(make_pytest())"
 
-.PHONY: demo demo-recovery demo-analysis demo-bootstrap demo-smoke demo-lock demo-lock-check provenance-verify $(ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+.PHONY: demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-lock demo-lock-check provenance-verify $(ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish

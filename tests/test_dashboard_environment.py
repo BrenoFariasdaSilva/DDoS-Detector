@@ -143,4 +143,50 @@ def test_dashboard_clean_demo_on_linux(tmp_path, capsys):
         assert proof["pending"] == proof["repeated"] == proof["cancelled_restarts"] == 0
         with capsys.disabled():
             print("Linux recovery simulation verified", proof["launches"])
+        browser = subprocess.run(
+            ["make", "--no-print-directory", "demo-dashboard-test", f"PYTHON_CMD={interpreter}"],
+            cwd=root,
+            env={**os.environ, "HOME": scratch, "PLAYWRIGHT_BROWSERS_PATH": str(interpreter.parents[1] / "browsers")},
+            text=True,
+            capture_output=True,
+        )
+        assert browser.returncode == 0, browser.stderr[-2000:]
+        assert "100 selected source rows and 50,001 original records" in browser.stdout
     assert not list(parent.iterdir())
+
+
+def test_demo_dashboard_port_conflict(tmp_path):
+    """A healthy foreign listener cannot stand in for our child."""
+    import pytest
+    from Scripts import demo_dashboard_check as check
+
+    with (
+        patch.object(check.subprocess, "Popen") as launch,
+        patch.object(check, "healthy", return_value=True) as health,
+        patch.object(check.time, "sleep"),
+    ):
+        child = launch.return_value
+        child.poll.side_effect = [None, 1, 1]
+        with pytest.raises(RuntimeError, match="exited at startup"):
+            with check.dashboard(tmp_path / "catalog", {}):
+                pytest.fail("Connected without a startup message")
+        health.assert_not_called()
+        child.terminate.assert_not_called()
+
+
+def test_demo_dashboard_startup_deadline(tmp_path):
+    """Bound cleanup to the exact local server handle when startup stalls."""
+    import subprocess
+    import pytest
+    from Scripts import demo_dashboard_check as check
+
+    with patch.object(check.subprocess, "Popen") as launch, patch.object(check.time, "sleep"):
+        child = launch.return_value
+        child.poll.return_value = None
+        child.wait.side_effect = [subprocess.TimeoutExpired("streamlit", 15), 0]
+        with pytest.raises(TimeoutError, match="startup deadline"):
+            with check.dashboard(tmp_path / "catalog", {}):
+                pytest.fail("Connected without a startup message")
+        child.terminate.assert_called_once_with()
+        child.kill.assert_called_once_with()
+        assert [call.kwargs for call in child.wait.call_args_list] == [{"timeout": 15}, {"timeout": 5}]

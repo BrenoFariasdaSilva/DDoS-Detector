@@ -78,7 +78,7 @@ def option_label(field: str, values: list[Any]) -> Callable[[Any], str]:
     return labels.__getitem__
 
 
-def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
+def _indexed(snapshot: Snapshot, table: str, key: str) -> tuple[list[tuple[int, Row]], int, int]:
     index = st.session_state.get("_ablation_index")
     if index is None or index.key != (str(snapshot.root), snapshot.directory, table):
         if index is not None:
@@ -107,18 +107,20 @@ def _indexed(snapshot: Snapshot, table: str, key: str) -> list[tuple[int, Row]]:
         )
     left, right = st.columns([3, 1])
     search = left.text_input("Search the full table", max_chars=256, key=key + "-search")
-    page = right.number_input(
-        "Page",
-        min_value=1,
-        max_value=max(1, (snapshot.manifest["tables"][table]["rows"] + PAGE_ROWS - 1) // PAGE_ROWS),
-        key=key + "-page-" + str((filters, search)),
-    )
-    total, items = index.query(filters, search, int(page))
+    page_key = key + "-page-" + str((filters, search))
+    requested = int(st.session_state.get(page_key, 1))
+    total, items = index.query(filters, search, requested)
+    pages = max(1, (total + PAGE_ROWS - 1) // PAGE_ROWS)
+    if requested > pages:
+        st.session_state[page_key] = pages
+        total, items = index.query(filters, search, pages)
+    page = right.number_input("Page", min_value=1, max_value=pages, key=page_key)
+    noun = "row" if total == 1 else "rows"
     st.caption(
-        f"{total:,} matching rows · Page {page} of {max(1, (total + PAGE_ROWS - 1) // PAGE_ROWS):,} · "
-        "Charts and filtered downloads use this page only. Return to page 1 if the selection is empty."
+        f"{total:,} matching {noun} · Page {page:,} of {pages:,} · "
+        "Charts and filtered downloads use this report page only."
     )
-    return items
+    return items, int(page), total
 
 
 def _members(frame: pd.DataFrame, rows: dict[int, Row], key: str) -> pd.DataFrame:
@@ -228,18 +230,40 @@ def _chart(frame: pd.DataFrame, key: str) -> None:
     plotly_chart(fig, key=key + "-chart", width="stretch")
 
 
-def _downloads(snapshot: Snapshot, frame: pd.DataFrame, table: str, key: str) -> None:
+def _downloads(
+    snapshot: Snapshot,
+    frame: pd.DataFrame,
+    table: str,
+    key: str,
+    *,
+    page: int | None = None,
+    matches: int | None = None,
+) -> None:
     with st.expander("Publication exports"):
+        scope = "the filtered study" if page is None else f"report page {page:,}"
+        if not frame.empty:
+            st.caption(
+                f"CSV and LaTeX include {len(frame):,} {'row' if len(frame) == 1 else 'rows'} from {scope}. "
+                "Table controls and grid pagination do not change this bundle."
+            )
         if not frame.empty and st.button("Prepare filtered bundle", key=key + "-prepare"):
             data = publication_bundle(
-                Analysis(table, frame, note="Filtered display rows. Source row numbers are one-based."),
-                dict(snapshot=snapshot.version, table=table),
+                Analysis(table, frame, note="Study selection before grid controls. Source row numbers are one-based."),
+                dict(
+                    snapshot=snapshot.version,
+                    table=table,
+                    scope="filtered_study" if page is None else "report_page",
+                    report_page=page,
+                    matching_source_rows=matches,
+                    published_source_rows=snapshot.manifest["tables"][table]["rows"],
+                ),
             )
             st.download_button(
                 "Download CSV and LaTeX", data, "ablation.zip", mime="application/zip", on_click="ignore"
             )
         files = sorted(snapshot.manifest["files"])
         if files:
+            st.caption("Original files are unfiltered. Each table file contains every published page of that table.")
             name = st.selectbox(
                 "Original snapshot file", files, index=files.index("Summary.md") if "Summary.md" in files else 0
             )
@@ -317,8 +341,10 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         key=snapshot.version + section + "-study",
     )
     key = f"ablation-{snapshot.version}-{section}-{table}"
+    page = matches = None
     if snapshot.exceeds_budget(table):
-        rows = dict(_indexed(snapshot, table, key))
+        items, page, matches = _indexed(snapshot, table, key)
+        rows = dict(items)
         frame = evidence_frame(list(rows.values()), list(rows))
         if "metric" in frame and frame["metric"].nunique() > 1:
             st.caption("Select a single metric in the full-table filters to compare paired differences.")
@@ -363,7 +389,7 @@ def _show(snapshot: Snapshot, selector: Any) -> None:
         interactive_table(
             display[priority + [k for k in display if k not in priority]], key=key + "-table", scope=table
         )
-    _downloads(snapshot, frame, table, key)
+    _downloads(snapshot, frame, table, key, page=page, matches=matches)
 
 
 def ablation_page(root: Path, scope: str) -> None:

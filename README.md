@@ -322,6 +322,8 @@ Use [`make demo-analysis`](docs/demo-install.md#replay-verified-results) to veri
 a saved synthetic comparison without training.
 Run [`make demo-recovery`](docs/demo-install.md#demonstrate-checkpoint-recovery)
 to compare a managed restart with uninterrupted work and deliberate cancellation.
+Use [`make demo-dashboard-test`](docs/demo-install.md#verify-dashboard-downloads)
+to check these results and download CSV and LaTeX through Chromium.
 
 1. Install the project dependencies with the following command:
 
