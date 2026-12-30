@@ -43,6 +43,7 @@ def tracked_paths(root: Path) -> list[str]:
 # Keep embedded source containers eligible even when they declare no functions today.
 LANGUAGES = {
     ".py": "Python",
+    ".pyi": "Python stub",
     ".sh": "Shell",
     ".md": "Markdown",
     ".html": "HTML",

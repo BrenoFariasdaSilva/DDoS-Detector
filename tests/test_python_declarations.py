@@ -55,3 +55,38 @@ def test_syntax_error() -> None:
     with pytest.raises(SyntaxError) as error:
         list(declarations("broken.py", b"def incomplete(", "abc"))
     assert error.value.filename == "broken.py"
+
+
+def test_stub_and_anonymous_bindings() -> None:
+    """Stub declarations remain visible and lambda defaults use the outer scope."""
+    source = b"""@wrap(lambda: 1)
+def check(value=lambda: 2):
+    return lambda: value()
+"""
+    sites = list(declarations("contract.pyi", source, "abc"))
+    assert [(s.name, s.ordinal) for s in sites if s.status == "anonymous"] == [
+        ("<lambda>", 1),
+        ("<lambda>", 2),
+        ("check.<lambda>", 1),
+    ]
+    assert [s.name for s in sites if s.status == "missing"] == ["<module>", "check"]
+
+
+def test_repeated_parent_and_same_line_lambdas() -> None:
+    """Multiple parents and same-line anonymous sites must not overwrite one another."""
+    source = b"""def f():
+    def child(): ...
+def f():
+    def child(): ...
+pair = lambda: 1, lambda: 2
+"""
+    sites = list(declarations("sample.py", source, "abc"))
+    assert [s.ordinal for s in sites if s.name == "f.child"] == [1, 2]
+    assert [(s.column, s.ordinal) for s in sites if s.status == "anonymous"] == [(7, 1), (18, 2)]
+
+
+def test_stub_discovery() -> None:
+    """Stub files use Python syntax but need separate runtime documentation rules."""
+    from Scripts.source_inventory import classify
+
+    assert classify("utils/api.pyi") == "Python stub"
