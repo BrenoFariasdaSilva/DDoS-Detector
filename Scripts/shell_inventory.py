@@ -80,6 +80,36 @@ def _argument(kind: str, words: list[Node], location: str) -> tuple[Node, str] |
     return None
 
 
+def _heredoc(node: Node, aliases: Mapping[str, str], location: str) -> tuple[Node, str, str]:
+    """Accept one quoted, untransformed program directed to a known interpreter."""
+    parent = node.parent
+    command = parent.child_by_field_name("body") if parent else None
+    if not command or command.type != "command" or not parent or len(parent.children_by_field_name("redirect")) != 1:
+        raise ValueError(f"{location}: ambiguous heredoc destination")
+    kind, words = _command(command, aliases, location)
+    if not kind:
+        raise ValueError(f"{location}: unknown heredoc language")
+    while words:
+        option = _text(words.pop(0))
+        if option == "-":
+            break
+        if kind == "python" and option in {"-W", "-X"} and words:
+            words.pop(0)
+        elif option not in {"-u", "-B", "-I", "-s", "-e"} or (option == "-e" and kind != "shell"):
+            raise ValueError(f"{location}: unsupported heredoc arguments")
+    parts = node.named_children
+    if [part.type for part in parts] != ["heredoc_start", "heredoc_body", "heredoc_end"]:
+        raise ValueError(f"{location}: unsupported heredoc structure")
+    start, body, end = parts
+    marker = _text(start)
+    if _text(node).startswith("<<-") or marker not in {f"'{_text(end)}'", f'"{_text(end)}"'}:
+        raise ValueError(f"{location}: expanding or indented heredoc")
+    program = _text(body)
+    if not program.strip():
+        raise ValueError(f"{location}: empty heredoc program")
+    return body, kind, program
+
+
 def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = None) -> list[ShellSite]:
     """Locate sites in source order using one-based lines and zero-based UTF-8 columns."""
     if not source.strip():
@@ -100,6 +130,7 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
 
     def visit(node: Node, prefix: str) -> None:
         """Carry the enclosing function name through nested compound statements."""
+        location = f"{path}:{node.start_point.row + 1}"
         if node.type == "function_definition":
             binding = node.child_by_field_name("name")
             if binding is None or binding.type != "word":
@@ -108,10 +139,17 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
             record(node, name, "function")
             prefix = name + "."
         elif node.type == "command":
-            location = f"{path}:{node.start_point.row + 1}"
             kind, arguments = _command(node, aliases or {}, location)
             if literal := _argument(kind, arguments, location):
                 record(literal[0], prefix + f"<{kind}>", kind, literal[1])
+            elif kind and node.parent and node.parent.type == "pipeline" and node.prev_named_sibling:
+                raise ValueError(f"{location}: unresolved pipeline input")
+        elif node.type == "heredoc_redirect":
+            body, kind, program = _heredoc(node, aliases or {}, location)
+            record(body, prefix + f"<{kind}>", kind, program)
+            return
+        elif node.type == "herestring_redirect":
+            raise ValueError(f"{location}: unsupported here string")
         for child in node.named_children:
             visit(child, prefix)
 

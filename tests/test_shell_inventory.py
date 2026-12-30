@@ -51,3 +51,38 @@ def test_unknown_programs(source: str) -> None:
     """Prevent silently accepting computed script arguments."""
     with pytest.raises(ValueError, match="example.sh:1"):
         shell_sites("example.sh", source)
+
+
+def test_quoted_heredoc() -> None:
+    """Keep quoted program text and offsets for downstream language readers."""
+    source = """python -W error - "$scratch" <<'PY'
+def calc():
+    return "$literal"
+PY
+bash <<"SH"
+inner() { :; }
+SH
+"""
+    first, second = shell_sites("workflow.sh", source)
+    assert (first.line, first.column, first.kind) == (2, 0, "python")
+    assert first.source == 'def calc():\n    return "$literal"\n'
+    assert (second.line, second.kind, second.source) == (6, "shell", "inner() { :; }\n")
+    assert second.source is not None
+    assert shell_sites("nested.sh", second.source)[0].name == "inner"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "python <<PY\n$payload\nPY\n",
+        "python <<'PY'\n\nPY\n",
+        "cat <<'PY' | python\nx\nPY\n",
+        "bash <<< $code",
+        "cat script | bash",
+        '"$unknown" - <<\'END\'\nfoo\nEND\n',
+    ],
+)
+def test_unresolved_redirects(source: str) -> None:
+    """Refuse implicit input transformations and unknown program languages."""
+    with pytest.raises(ValueError, match="sample.sh"):
+        shell_sites("sample.sh", source)
