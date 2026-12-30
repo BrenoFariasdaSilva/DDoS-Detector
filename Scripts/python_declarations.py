@@ -32,7 +32,12 @@ def declarations(path: str, source: bytes, revision: str) -> Iterator[Declaratio
     ties between repeated names. Decorators and defaults use the enclosing scope.
     Syntax and encoding errors propagate with the original filename.
     """
-    tree = ast.parse(source, filename=path)
+    try:
+        tree = ast.parse(source, filename=path)
+    except SyntaxError as error:
+        if error.filename is None:  # NUL bytes can fail before the parser attaches a location.
+            error.filename = path
+        raise
     sites: list[tuple[int, int, str, str, Status]] = []
 
     def visit(node: ast.AST, prefix: str) -> None:

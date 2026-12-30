@@ -53,10 +53,11 @@ def test_first_statement_only() -> None:
     assert len(sites) == 4 and all(s.status == "missing" for s in sites)
 
 
-def test_syntax_error() -> None:
+@pytest.mark.parametrize("source", [b"def incomplete(", b"\x00", b"# coding: unknown-encoding\n"])
+def test_syntax_error(source: bytes) -> None:
     """Fail visibly at the source path rather than publishing partial totals."""
     with pytest.raises(SyntaxError) as error:
-        list(declarations("broken.py", b"def incomplete(", "abc"))
+        list(declarations("broken.py", source, "abc"))
     assert error.value.filename == "broken.py"
 
 
