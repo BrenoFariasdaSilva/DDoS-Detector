@@ -1,8 +1,11 @@
 """Contract tests for declaration accounting without importing inventoried code."""
 
+from pathlib import Path
+import subprocess
+
 import pytest
 
-from Scripts.python_declarations import declarations
+from Scripts.python_declarations import declarations, revision_declarations
 
 
 def test_repeated_scopes() -> None:
@@ -90,3 +93,54 @@ def test_stub_discovery() -> None:
     from Scripts.source_inventory import classify
 
     assert classify("utils/api.pyi") == "Python stub"
+
+
+def test_revision_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read duplicate blob IDs under separate paths, ignoring unrelated checkout bytes."""
+    (tmp_path / "app.py").write_bytes(b"invalid syntax")
+    source = b'# coding: latin-1\n"""Caf\xe9"""\n'
+    blob = b"abc blob %d\n" % len(source) + source + b"\n"
+    entries = b"100644 blob abc\tapp.py\x00100644 blob abc\twith spaces.pyi\x00"
+
+    def read(args, *, cwd, input, stdout, check):
+        """Model immutable Git replies and require resolution before reading content."""
+        assert cwd == tmp_path and check and stdout == subprocess.PIPE
+        assert args[:2] == ["git", "--no-replace-objects"]
+        if args[2] == "rev-parse":
+            assert args[-2:] == ["--end-of-options", "HEAD^{commit}"]
+            data = b"resolved\n"
+        elif args[2] == "ls-tree":
+            assert args[-1] == "resolved"
+            data = entries
+        else:
+            assert args[2:] == ["cat-file", "--batch"] and input == b"abc\nabc\n"
+            data = blob * 2
+        return subprocess.CompletedProcess(args, 0, stdout=data)
+
+    monkeypatch.setattr(subprocess, "run", read)
+    sites = revision_declarations(tmp_path, "HEAD")
+    assert [s.path for s in sites] == ["app.py", "with spaces.pyi"]
+    assert all(s.revision == "resolved" and s.status == "documented" for s in sites)
+
+
+@pytest.mark.parametrize(
+    "tree, message",
+    [
+        (b"", "No Python sources"),
+        (b"100644 blob def\tREADME.md\x00", "No Python sources"),
+        (b"120000 blob def\tlink.py\x00", "link.py"),
+        (b"100644 blob def\tmodule.rb\x00", "module.rb"),
+        (b"100644 blob def\tmissing.py\x00", "missing.py"),
+    ],
+)
+def test_invalid_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tree: bytes, message: str) -> None:
+    """Neither an incomplete tree nor a missing blob may shrink the denominator."""
+    outputs = iter([b"revision\n", tree, b"def missing\n"])
+
+    def read(args, **kwargs):
+        """Return the supplied metadata in Git command order."""
+        return subprocess.CompletedProcess(args, 0, stdout=next(outputs))
+
+    monkeypatch.setattr(subprocess, "run", read)
+    with pytest.raises(ValueError, match=message):
+        revision_declarations(tmp_path, "HEAD")
