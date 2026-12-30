@@ -327,6 +327,8 @@ Run [`make demo-recovery`](docs/demo-install.md#demonstrate-checkpoint-recovery)
 to compare a managed restart with uninterrupted work and deliberate cancellation.
 Use [`make demo-dashboard-test`](docs/demo-install.md#verify-dashboard-downloads)
 to check these results and download CSV and LaTeX through Chromium.
+Use [`make benchmark-pipeline`](docs/pipeline-benchmarks.md) for verified local CPU timings,
+offline installation measurements, export sizes and worker scaling.
 
 1. Install the project dependencies with the following command:
 

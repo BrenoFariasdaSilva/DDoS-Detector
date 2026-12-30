@@ -23,7 +23,7 @@ def parse_yaml(stream: Any, loader: Callable[..., Any], *, empty_mapping: bool =
     value = loader(stream)
     # Producers such as Extra Trees and the descriptor hash the entire mapping.
     # Operational settings are read separately, outside scientific identities.
-    operational = {"provenance", "demo_setup", "demo", "demo_analysis", "demo_recovery", "demo_container"}
+    operational = {"provenance", "demo_setup", "demo", "demo_analysis", "demo_recovery", "demo_container", "benchmark"}
     if isinstance(value, dict) and value.keys() & operational:
         value = {key: item for key, item in value.items() if key not in operational}
     return (value or {}) if empty_mapping else value
