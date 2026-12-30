@@ -106,3 +106,16 @@ def test_unresolved_spellings(source: str) -> None:
     """Block wrappers, redirections and option spellings that can hide code."""
     with pytest.raises(ValueError, match="sample.sh:1"):
         shell_sites("sample.sh", source)
+
+
+def test_heredoc_whitespace() -> None:
+    """Preserve indentation and initial blank lines even when Python would reject them."""
+    (site,) = shell_sites("cmd.sh", "python <<'PY'\n\n   def f(): pass\nPY\n")
+    assert (site.source, site.line, site.column) == ("\n   def f(): pass\n", 2, 0)
+
+
+@pytest.mark.parametrize("wrapper", ["/usr/bin/env", "env -u VAR", "env --unset=VAR"])
+def test_environment_wrappers(wrapper: str) -> None:
+    """Find literal code after path-qualified wrappers and environment controls."""
+    (site,) = shell_sites("cmd.sh", f"{wrapper} python -c 'def f(): pass'")
+    assert site.source == "def f(): pass"

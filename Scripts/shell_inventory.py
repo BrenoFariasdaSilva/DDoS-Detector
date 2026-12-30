@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import re
 from typing import NamedTuple
 
-from tree_sitter import Language, Node, Parser
+from tree_sitter import Language, Node, Parser, Point
 import tree_sitter_bash
 
 
@@ -36,14 +36,24 @@ def _command(node: Node, aliases: Mapping[str, str], location: str) -> tuple[str
     words = [name, *node.children_by_field_name("argument")]
     while words:
         token = _text(words.pop(0)).strip("'\"")
-        if token in {"env", "exec", "command"}:
-            if token == "env":
-                while words and ("=" in _text(words[0]) or _text(words[0]) in {"-i", "--ignore-environment"}):
-                    words.pop(0)
+        tool = aliases.get(token, token).rsplit("/", 1)[-1]
+        if tool in {"env", "exec", "command"}:
+            if tool == "env":
+                while words:
+                    arg = _text(words[0])
+                    if arg in {"-u", "--unset"} and len(words) >= 2:
+                        del words[:2]
+                    elif arg in {"-i", "--ignore-environment"} or re.match(r"^(?:--unset=|[a-zA-Z_]\w*=)", arg):
+                        words.pop(0)
+                    else:
+                        break
             if words and _text(words[0]) == "--":
                 words.pop(0)
+            elif words and _text(words[0]).startswith("-"):
+                if tool == "command" and _text(words[0]) in {"-v", "-V"}:
+                    return "", []
+                raise ValueError(f"{location}: unsupported {tool} option")
             continue
-        tool = aliases.get(token, token).rsplit("/", 1)[-1]
         if tool in {"sh", "bash", "dash", "zsh"}:
             return "shell", words
         if re.fullmatch(r"python(?:[23](?:\.\d+)?)?", tool):
@@ -89,7 +99,7 @@ def _argument(kind: str, words: list[Node], location: str) -> tuple[Node, str] |
     return None
 
 
-def _heredoc(node: Node, aliases: Mapping[str, str], location: str) -> tuple[Node, str, str]:
+def _heredoc(node: Node, aliases: Mapping[str, str], location: str) -> tuple[Point, str, str]:
     """Accept one quoted, untransformed program directed to a known interpreter."""
     parent = node.parent
     command = parent.child_by_field_name("body") if parent else None
@@ -109,14 +119,15 @@ def _heredoc(node: Node, aliases: Mapping[str, str], location: str) -> tuple[Nod
     parts = node.named_children
     if [part.type for part in parts] != ["heredoc_start", "heredoc_body", "heredoc_end"]:
         raise ValueError(f"{location}: unsupported heredoc structure")
-    start, body, end = parts
+    start, _, end = parts
     marker = _text(start)
     if _text(node).startswith("<<-") or marker not in {f"'{_text(end)}'", f'"{_text(end)}"'}:
         raise ValueError(f"{location}: expanding or indented heredoc")
-    program = _text(body)
+    # Bash grammar tokens omit leading whitespace, including blank lines.
+    program = _text(node).partition("\n")[2].removesuffix(_text(end))
     if not program.strip():
         raise ValueError(f"{location}: empty heredoc program")
-    return body, kind, program
+    return Point(start.end_point.row + 1, 0), kind, program
 
 
 def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = None) -> list[ShellSite]:
@@ -130,11 +141,11 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
     counts: Counter[tuple[str, str]] = Counter()
     sites: list[ShellSite] = []
 
-    def record(node: Node, name: str, kind: str, program: str | None = None) -> None:
+    def record(point: Point, name: str, kind: str, program: str | None = None) -> None:
         """Disambiguate repeated names of the same kind within this file."""
         key = name, kind
         counts[key] += 1
-        row, column = node.start_point
+        row, column = point
         sites.append(ShellSite(path, name, kind, counts[key], row + 1, column, program))
 
     def visit(node: Node, prefix: str) -> None:
@@ -145,7 +156,7 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
             if binding is None or binding.type != "word":
                 raise ValueError(f"{path}: unresolved shell function")
             name = prefix + data[binding.start_byte : binding.end_byte].decode()
-            record(node, name, "function")
+            record(node.start_point, name, "function")
             prefix = name + "."
         elif node.type == "command":
             kind, arguments = _command(node, aliases or {}, location)
@@ -154,7 +165,7 @@ def shell_sites(path: str, source: str, *, aliases: Mapping[str, str] | None = N
                     if redirect.type == "file_redirect" and re.match(r"^(?:0)?<", _text(redirect)):
                         raise ValueError(f"{location}: unresolved input redirect")
             if literal := _argument(kind, arguments, location):
-                record(literal[0], prefix + f"<{kind}>", kind, literal[1])
+                record(literal[0].start_point, prefix + f"<{kind}>", kind, literal[1])
             elif kind and node.parent and node.parent.type == "pipeline" and node.prev_named_sibling:
                 raise ValueError(f"{location}: unresolved pipeline input")
         elif node.type == "heredoc_redirect":
