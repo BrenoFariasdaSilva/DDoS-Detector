@@ -40,3 +40,57 @@ page.evaluate("x => x"); page.evaluate("x => x")
     assert [(item.line, item.column) for item in nested.callbacks] == [(3, 28), (4, 28)]
     assert (first.ordinal, second.ordinal) == (3, 4)
     assert first.callbacks[0].site.path != second.callbacks[0].site.path
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'page.eval_on_selector("main", "x => x")',
+        'page.eval_on_selector_all("div", expression="x => x")',
+        'page.add_init_script(script="x => x")',
+        'page.add_script_tag(content="x => x")',
+        'target.evaluate_handle("x => x")',
+        'nodes.evaluate_all("x => x")',
+        'page.wait_for_function("x => x")',
+    ],
+)
+def test_shapes(call: str) -> None:
+    """Select the program instead of a selector or runtime argument."""
+    (program,) = browser_programs("host.py", call)
+    (callback,) = program.callbacks
+    assert callback.column == call.index("x => x")
+    assert program.literal.source == "x => x"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "page.evaluate()",
+        "page.evaluate(value)",
+        'page.evaluate(f"{name} => x")',
+        "page.evaluate(*args)",
+        "page.evaluate(**kwargs)",
+        'page.evaluate("x", expression="y")',
+        'page.add_init_script(path="test.js")',
+        'page.add_script_tag(url="external")',
+        'page.wait_for_function(" ")',
+        'page.evaluate("x => {")',
+    ],
+)
+def test_unresolved(call: str) -> None:
+    """Never return partial evidence when a subsequent expression cannot be read."""
+    with pytest.raises(ValueError, match="host.py:2:"):
+        browser_programs("host.py", 'page.evaluate("x => x")\n' + call)
+
+
+def test_multiline_callback() -> None:
+    """Map raw multiline programs and decoded newlines to the correct physical token."""
+    code = r'''page.evaluate(r"""[
+  1].map(x => x)""")
+page.evaluate("[1].map(\ny => y)")'''
+    first, second = browser_programs("host.py", code.replace("\n", "\r\n"))
+    assert first.callbacks[0].line == 2
+    callback = second.callbacks[0]
+    assert callback.line == 3
+    assert callback.column == code.splitlines()[2].index("y =>")
+    assert not browser_programs("empty.py", "")

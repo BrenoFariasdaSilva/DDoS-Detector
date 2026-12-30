@@ -2,6 +2,7 @@
 
 import ast
 import io
+from operator import attrgetter
 import tokenize
 from typing import NamedTuple
 
@@ -102,7 +103,7 @@ def browser_programs(path: str, source: str) -> list[BrowserProgram]:
     tree = ast.parse(source, filename=path)
     programs: list[BrowserProgram] = []
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    for call in sorted(calls, key=lambda node: (node.lineno, node.col_offset)):
+    for call in sorted(calls, key=attrgetter("lineno", "col_offset")):
         if not isinstance(call.func, ast.Attribute):
             continue
         method = call.func.attr
