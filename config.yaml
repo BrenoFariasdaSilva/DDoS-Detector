@@ -34,9 +34,9 @@ demo_analysis:
   archive: null # --results-archive selects an exact ZIP instead of adjacent CSVs
   output: ~/.local/state/ddos-detector/analysis # --analysis-output private parent
 
-# Synthetic CPU experiment. Use --demo-profile, --demo-output and --fresh or --resume.
+# CPU experiment. Use --demo-profile, --demo-output and --fresh or --resume.
 demo:
-  profile: tiny # tiny (64 rows) or small (128 rows)
+  profile: tiny # tiny (64 rows), small (128 rows) or wine (178 rows)
   output: ~/.local/state/ddos-detector/demo # private parent outside the checkout
   fresh: false # true creates a new run without removing previous results
 

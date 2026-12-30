@@ -371,7 +371,7 @@ help:
 	@echo 'make demo-dashboard-test  Verify demo results and real browser downloads'
 	@echo 'make demo-recovery        Compare a managed CPU restart and intentional cancellation'
 	@echo 'make demo-analysis        Verify and replay declared results without training'
-	@echo 'make demo                 Run or replay a bounded synthetic CPU experiment'
+	@echo 'make demo                 Run or replay a CPU profile (--demo-profile tiny, small or wine)'
 	@echo 'make demo-container-build Build the online Linux CPU image from a public allowlist'
 	@echo 'make demo-container-run   Use the local image with network access disabled'
 	@echo 'make demo-verify          Verify the active locked interpreter and its Chromium runtime'

@@ -10,7 +10,7 @@
 
 DDoS-Detector is an open-source, end-to-end machine learning framework for large-scale, reproducible, and cross-domain research, originally developed and experimentally evaluated for DDoS detection.
 
-The name reflects the original DDoS research at the Federal University of Technology – Paraná (UTFPR). Researchers can reuse the tabular classification pipeline for compatible datasets. Start with the [format and schema guide](docs/dataset-compatibility.md) or run the [synthetic sensor example](docs/sensor-example.md).
+The name reflects the original DDoS research at the Federal University of Technology – Paraná (UTFPR). Researchers can reuse the tabular classification pipeline for compatible datasets. Start with the [format and schema guide](docs/dataset-compatibility.md), the [synthetic sensor example](docs/sensor-example.md) or the [Wine extension](examples/wine/README.md).
 
 Designed for computationally demanding research, the framework incorporates adaptive parallel execution, CPU/GPU resource management, disk-backed data processing, memory-efficient training, persistent caching, checkpoint recovery, configurable experiments, statistical reporting across repeated runs, real-time progress monitoring, ETA estimation, and Telegram notifications.
 
@@ -112,7 +112,7 @@ The framework separates dataset conversion, feature studies, generation, tuning,
 | Evidence | Scope |
 |---|---|
 | Recorded experiments | [CICDDoS2019 results](RESULTS.md) cover an incomplete network classification grid. The LATAM DDoS IoT section describes preparation. |
-| Tested example | [Synthetic industrial monitoring](docs/sensor-example.md) exercises numeric sensor classification and a held-out evaluation. |
+| Tested example | [Synthetic industrial monitoring](docs/sensor-example.md) exercises numeric sensor classification and a held-out evaluation. The [Wine example](examples/wine/README.md) checks a real three-class adapter with Gaussian naive Bayes. |
 | Prospective research | Healthcare outcome classification, finance and fraud detection, telecommunications fault diagnosis and environmental sciences require appropriate labels, domain validation and suitable group or time splits. |
 
 The lifecycle supports research experiments. It provides no evidence of real-time deployment readiness. Share the exact revision, environment, configuration, input identities and run coverage with results so others can reproduce the comparison. The live stars and forks badges indicate community interest only.

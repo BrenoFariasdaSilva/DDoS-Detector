@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 
+from utils.wine_source import verified_bytes
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = "containers/demo.Dockerfile"
 POLICY = DOCKERFILE + ".dockerignore"
@@ -41,13 +43,15 @@ def context(root: Path) -> bytes:
                 "requirements-demo.lock",
                 DOCKERFILE,
                 "demo.py",
+                "examples/wine/wine.data",
+                "examples/wine/README.md",
                 "demo_analysis.py",
                 "demo_recovery.py",
                 "ablation.py",
                 "examples/demo-analysis/manifest.json",
                 "examples/demo-analysis/Stacking/Cache_Results/Cache-Probe_Results_Run_1.csv",
             } or (
-                name.startswith(("utils/", "Scripts/demo_", "Dashboards/"))
+                name.startswith(("utils/", "Scripts/demo_", "Dashboards/", "classifiers/"))
                 and path.suffix in {".py", ".js", ".css", ".html"}
             )
             if (
@@ -60,7 +64,7 @@ def context(root: Path) -> bytes:
                 or not stat.S_ISREG(path.lstat().st_mode)
             ):
                 raise ValueError("Unsafe container context path")
-            raw = path.read_bytes()
+            raw = verified_bytes(path) if name == "examples/wine/wine.data" else path.read_bytes()
             info = tarfile.TarInfo(name)
             info.size = len(raw)
             stream.addfile(info, io.BytesIO(raw))
@@ -213,7 +217,7 @@ def options(argv: list[str]) -> tuple[bool, str, str, list[str]]:
     mode.add_argument("--online", dest="offline", action="store_false", help="Permit the online image build")
     parser.add_argument("--container-volume", action="append", help="Named output volume, default ddos-demo-results")
     parser.add_argument("--container-task", action="append", choices=TASKS, help="Public demo to run (default demo)")
-    parser.add_argument("--demo-profile", action="append", choices=("tiny", "small"), help="CPU demo profile")
+    parser.add_argument("--demo-profile", action="append", choices=("tiny", "small", "wine"), help="CPU demo profile")
     capture = parser.add_mutually_exclusive_group()
     capture.add_argument("--enable-provenance", dest="capture", action="store_true", default=None)
     capture.add_argument("--disable-provenance", dest="capture", action="store_false")
@@ -247,8 +251,8 @@ def options(argv: list[str]) -> tuple[bool, str, str, list[str]]:
     flags = []
     if task == "demo":
         profile = select(args.demo_profile, data.get("demo", {}).get("profile", "tiny"))
-        if profile not in ("tiny", "small"):
-            raise ValueError("Choose tiny or small")
+        if profile not in ("tiny", "small", "wine"):
+            raise ValueError("Choose tiny, small or wine")
         flags.extend(["--demo-profile", profile])
     elif args.demo_profile:
         raise ValueError("Use --demo-profile with the demo task")

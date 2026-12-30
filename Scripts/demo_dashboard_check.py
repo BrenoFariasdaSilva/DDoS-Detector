@@ -1,4 +1,4 @@
-"""Exercise the actual dashboard on disposable synthetic outputs, without production inputs."""
+"""Exercise the actual dashboard on disposable demo outputs, without production inputs."""
 
 import csv
 import io
@@ -49,7 +49,7 @@ def oversized(root: Path) -> bytes:
     return payload
 
 
-def prepare(home: Path, root: Path, env: dict[str, str]) -> tuple[dict, dict, dict]:
+def prepare(home: Path, root: Path, env: dict[str, str]) -> tuple[dict, dict, dict, dict]:
     """Run Make in a clean home, preserving exact producer bytes in a disposable catalog."""
     config = home / "fixture.yaml"
     config.write_text("{}\n", encoding="utf8")
@@ -67,7 +67,13 @@ def prepare(home: Path, root: Path, env: dict[str, str]) -> tuple[dict, dict, di
 
     cpu, replay, recovery = (run(t) for t in ("demo", "demo-analysis", "demo-recovery"))
     assert cpu["fits"] == 1 and replay["fixture"] == "synthetic" and recovery["simulation"]
+    config.write_text("demo: {profile: wine}\n", encoding="utf8")
+    wine = run("demo")
+    cached = run("demo")
+    assert wine["fits"] == 1 and cached["fits"] == cached["pending"] == 0
+    assert wine["directory"] == cached["directory"] and wine["weighted_f1"] == cached["weighted_f1"]
     for dataset, name, source in (
+        ("Wine", "cache.csv", Path(wine["directory"]) / "cache.csv"),
         ("CPU", "cache.csv", Path(cpu["directory"]) / "cache.csv"),
         ("Recovery", "recovery.json", Path(recovery["directory"]) / "verified.json"),
     ):
@@ -75,7 +81,7 @@ def prepare(home: Path, root: Path, env: dict[str, str]) -> tuple[dict, dict, di
         folder.mkdir(parents=True)
         shutil.copyfile(source, folder / name)
     shutil.copytree(replay["report"], root / "Analysis" / "ablation")
-    return cpu, replay, recovery
+    return cpu, replay, recovery, wine
 
 
 @contextmanager
@@ -182,7 +188,7 @@ def bundle(page):
     return manifest["source_context"], rows, tex.decode()
 
 
-def demos(page, cpu, replay, recovery):
+def demos(page, cpu, replay, recovery, wine):
     """Compare browser-visible values against newly generated evidence."""
     from playwright.sync_api import expect
 
@@ -194,6 +200,14 @@ def demos(page, cpu, replay, recovery):
     (row,) = records(download(page, "Download complete loaded cohort CSV"))
     assert row["dataset"] == "demo-v1-tiny" and int(row["experiment_run"]) == 1
     assert float(row["accuracy"]) == cpu["accuracy"] and float(row["weighted_f1_score"]) == cpu["weighted_f1"]
+    _select(page, 1, "Wine")
+    assert _scope_count(page, "Wine") == 1
+    page.get_by_text("Wine/Stacking/cache.csv", exact=True).last.wait_for()
+    (row,) = records(download(page, "Download complete loaded cohort CSV"))
+    assert row["dataset"] == "demo-v1-wine" and row["model_name"] == "GaussianNB"
+    assert int(row["n_features"]) == 13 and int(row["n_samples_test"]) == wine["test"] == 45
+    assert abs(float(row["accuracy"]) - wine["accuracy"]) < 1e-12
+    assert abs(float(row["weighted_f1_score"]) - wine["weighted_f1"]) < 1e-12
     _select(page, 1, "Recovery")
     assert _scope_count(page, "Recovery") == 1
     page.get_by_text("JSON metadata", exact=True).click()
@@ -322,7 +336,7 @@ def main():
             finally:
                 browser.close()
         assert before == (inventory(root), inventory(state))
-        print("Verified CPU, recovery, replay, 100 selected source rows and 50,001 original records.")
+        print("Verified CPU, Wine, recovery, replay, 100 selected source rows and 50,001 original records.")
 
 
 if __name__ == "__main__":

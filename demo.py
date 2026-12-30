@@ -13,7 +13,7 @@ from uuid import uuid4
 import yaml
 
 from utils import provenance_options, provenance_store as store
-from utils.demo_control import Control, FEATURES, PROFILES, SEED, verify_cache
+from utils.demo_control import Control, PROFILES, SEED, verify_cache
 from utils.demo_profile import ProfileLoader
 from utils.provenance import Attempt, _ordered
 
@@ -22,7 +22,9 @@ def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settin
     """Read only the selected YAML, resolving explicit values before profile defaults."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--config", type=Path, action="append", help="Select YAML instead of config.yaml")
-    parser.add_argument("--demo-profile", choices=PROFILES, action="append", help="tiny (64 rows) or small (128)")
+    parser.add_argument(
+        "--demo-profile", choices=PROFILES, action="append", help="tiny (64 rows), small (128) or wine (178)"
+    )
     parser.add_argument("--demo-output", action="append", help="Private parent directory outside the checkout")
     fresh = parser.add_mutually_exclusive_group()
     fresh.add_argument("--fresh", action="store_true", default=None, help="Create a new run without deleting evidence")
@@ -49,7 +51,7 @@ def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settin
     output = args.demo_output[0] if args.demo_output else demo.get("output", "~/.local/state/ddos-detector/demo")
     new = args.fresh if args.fresh is not None else demo.get("fresh", False)
     if not isinstance(profile, str) or profile not in PROFILES or type(new) is not bool:
-        raise ValueError("Expected tiny or small and a boolean demo.fresh")
+        raise ValueError("Expected tiny, small or wine and a boolean demo.fresh")
     if not isinstance(output, str) or not output.strip() or "\0" in output:
         raise ValueError("Expected a demo output directory")
     root = Path(output).expanduser().absolute()
@@ -108,7 +110,7 @@ def experiment(control: Control, folder: Path, directory: int, attempt: Attempt 
     ensure(directory, "fixture.json", fixture)
     if attempt:
         observe(attempt, folder / "fixture.json", "input", fixture)
-        attempt.add(role="features", **_ordered(FEATURES, indices=False))
+        attempt.add(role="features", **_ordered(control.features, indices=False))
         attempt.add(
             role="holdout",
             train=_ordered(control.train, indices=True),
