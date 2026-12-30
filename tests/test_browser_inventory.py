@@ -4,7 +4,7 @@ import ast
 
 import pytest
 
-from Scripts.browser_inventory import _literal
+from Scripts.browser_inventory import _literal, browser_programs
 
 
 def test_adjacent_tokens() -> None:
@@ -25,3 +25,18 @@ def test_unsupported(code: str) -> None:
     """Reject computed, blank and unsupported encoded input before dispatch."""
     with pytest.raises(ValueError, match="host.py:1:0"):
         _literal("host.py", code, ast.parse(code, mode="eval").body)
+
+
+def test_callbacks() -> None:
+    """Separate expressions, nested callbacks and repeated calls on one line."""
+    code = '''requirement.marker.evaluate()
+page.evaluate("6*7")
+target.evaluate(expression="x => [x].map("
+                           "y => y)")
+page.evaluate("x => x"); page.evaluate("x => x")
+'''
+    empty, nested, first, second = browser_programs("host.py", code)
+    assert not empty.callbacks
+    assert [(item.line, item.column) for item in nested.callbacks] == [(3, 28), (4, 28)]
+    assert (first.ordinal, second.ordinal) == (3, 4)
+    assert first.callbacks[0].site.path != second.callbacks[0].site.path

@@ -5,6 +5,8 @@ import io
 import tokenize
 from typing import NamedTuple
 
+from Scripts.javascript_inventory import JavaScriptSite, javascript_sites
+
 
 class Literal(NamedTuple):
     """Map every decoded UTF-8 byte to its host line and zero-based UTF-8 column."""
@@ -54,3 +56,81 @@ def _literal(path: str, source: str, node: ast.expr) -> Literal:
     if len(positions) != len(node.value.encode()):
         raise ValueError(f"{where}: incomplete string mapping")
     return Literal(node.value, tuple(positions))
+
+
+class Callback(NamedTuple):
+    """Retain the JavaScript declaration evidence and its physical Python start."""
+
+    site: JavaScriptSite
+    line: int
+    column: int
+
+
+class BrowserProgram(NamedTuple):
+    """Describe one expression by host, call position and source-order occurrence."""
+
+    path: str
+    ordinal: int
+    method: str
+    line: int
+    column: int
+    literal: Literal
+    callbacks: tuple[Callback, ...]
+
+
+def _argument(call: ast.Call, method: str, where: str) -> ast.expr:
+    """Select exactly one script argument from a reviewed browser call shape."""
+    index = int(method in {"eval_on_selector", "eval_on_selector_all"})
+    label = {"add_init_script": "script", "add_script_tag": "content"}.get(method, "expression")
+    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(
+        key.arg in {None, "path", "url"} for key in call.keywords
+    ):
+        raise ValueError(f"{where}: indirect browser input")
+    candidates = call.args[index : index + 1] + [key.value for key in call.keywords if key.arg == label]
+    if len(candidates) != 1:
+        raise ValueError(f"{where}: expected one browser expression")
+    return candidates[0]
+
+
+def browser_programs(path: str, source: str) -> list[BrowserProgram]:
+    """Inspect a caller-selected browser check without importing its dependencies.
+
+    Treat matching methods as browser APIs in the supplied module. The demo
+    verifier also checks package requirements with a zero-argument marker call.
+    """
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    tree = ast.parse(source, filename=path)
+    programs: list[BrowserProgram] = []
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    for call in sorted(calls, key=lambda node: (node.lineno, node.col_offset)):
+        if not isinstance(call.func, ast.Attribute):
+            continue
+        method = call.func.attr
+        if method not in {
+            "evaluate",
+            "evaluate_all",
+            "evaluate_handle",
+            "wait_for_function",
+            "eval_on_selector",
+            "eval_on_selector_all",
+            "add_init_script",
+            "add_script_tag",
+        }:
+            continue
+        if (
+            method == "evaluate"
+            and not call.args
+            and not call.keywords
+            and ast.unparse(call.func.value) == "requirement.marker"
+        ):
+            continue
+        ordinal = len(programs) + 1
+        where = f"{path}:{call.lineno}:{call.col_offset}:{method}:{ordinal}"
+        literal = _literal(path, source, _argument(call, method, where))
+        callbacks = []
+        lines = literal.source.encode().split(b"\n")
+        for site in javascript_sites(where + ".js", literal.source):
+            offset = sum(len(line) + 1 for line in lines[: site.line - 1]) + site.column
+            callbacks.append(Callback(site, *literal.positions[offset]))
+        programs.append(BrowserProgram(path, ordinal, method, call.lineno, call.col_offset, literal, tuple(callbacks)))
+    return programs
