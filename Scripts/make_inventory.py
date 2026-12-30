@@ -54,7 +54,9 @@ def _expressions(text: str, where: str) -> list[tuple[int, int]]:
 
 def _programs(path: str, text: str, line: int, spans: list[tuple[int, int]]) -> list[ShellSite]:
     """Mask Make syntax by byte width before shell parsing and restore original literals."""
-    if not re.search(r"\s-(?:[A-Za-z]*[ce]|-eval)", text):
+    if "<<" in text:
+        raise ValueError(f"{path}:{line}: unsupported Make heredoc")
+    if not re.search(r"""\s["']?-(?:[A-Za-z]*[cep]|-eval|-print)""", text):
         return []
     aliases: dict[str, str] = {}
     chunks = []
@@ -152,6 +154,9 @@ def make_sites(path: str, source: str) -> list[MakeSite]:
         keyword = directive.split()[0]
         if not raw.startswith("\t"):
             if keyword in {"ifdef", "ifndef", "ifeq", "ifneq"}:
+                if len(directive.split()) == 1:
+                    raise ValueError(f"{where}: missing condition")
+                inspect(directive, number, "<condition>")
                 branches.append(False)
                 continue
             if keyword in {"else", "endif"}:
@@ -160,6 +165,7 @@ def make_sites(path: str, source: str) -> list[MakeSite]:
                 if keyword == "endif":
                     branches.pop()
                 else:
+                    inspect(directive, number, "<condition>")
                     branches[-1] = directive == "else"
                 continue
         if recipe and raw.startswith("\t"):

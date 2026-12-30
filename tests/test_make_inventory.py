@@ -106,3 +106,23 @@ def test_nested_parentheses() -> None:
     assert probe.source == "python -c 'print(1)'"
     with pytest.raises(ValueError, match="M:"):
         make_sites("M", "x:\n\t$(PYTHON) -c 'pass'")
+
+
+def test_program_flags_and_columns() -> None:
+    """Read quoted switches and expression-printing options without shifting coordinates."""
+    source = """export port = x
+run:
+\tnode -p '() => 1'
+\tnode --print '() => 2'
+\tpython '-c' 'pass'
+"""
+    port, *programs = make_sites("M", source)
+    assert port.column == 7
+    assert [s.source for s in programs] == ["() => 1", "() => 2", "pass"]
+
+
+@pytest.mark.parametrize("text", ["ifeq ($(call missing),x)\nendif", "run:\n\tpython <<'PY'\n\tpass\n\tPY"])
+def test_unsupported_context(text: str) -> None:
+    """Reject unresolved conditionals and unsupported multi-recipe program text."""
+    with pytest.raises(ValueError, match="M:"):
+        make_sites("M", text)
