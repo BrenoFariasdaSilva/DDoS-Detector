@@ -104,7 +104,9 @@ def classify(name: str) -> str:
     for reason, names in NON_SOURCE.items():
         if name in names:
             return reason
-    if name.startswith(("docs/", ".assets/")) and path.suffix in {".png", ".webp", ".wav", ".jpg", ".svg"}:
+    if name.startswith(("docs/", ".assets/")) and path.suffix == ".svg":
+        return "SVG"  # Vector documents can contain executable scripts.
+    if name.startswith(("docs/", ".assets/")) and path.suffix in {".png", ".webp", ".wav", ".jpg"}:
         return "media"
     if len(path.parts) == 1 or path.parts[0] in {
         "Dashboards",

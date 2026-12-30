@@ -73,6 +73,8 @@ def test_ambiguous_names(repo: Path) -> None:
         ("Dashboards/research/augmentation.js", "JavaScript"),
         ("docs/architecture/experimental-path/index.html", "generated viewer"),
         ("docs/figure.png", "media"),
+        ("docs/interactive.svg", "SVG"),
+        (".assets/Icons/Bash.svg", "SVG"),
         ("requirements.txt", "dependency specification"),
     ],
 )
