@@ -2,6 +2,7 @@
 
 import pytest
 
+from Scripts.container_inventory import container_commands
 from Scripts.example_inventory import example_sites
 from Scripts.markdown_inventory import markdown_fences
 from Scripts.workflow_inventory import workflow_programs
@@ -77,3 +78,29 @@ def test_dynamic_program() -> None:
     (program,) = workflow_programs("ci.yml", source)
     with pytest.raises(ValueError, match="ci.yml:test:1.*embedded expression"):
         example_sites(program, "rev")
+
+
+@pytest.mark.parametrize(
+    ("body", "name"),
+    [
+        ('["python", "-c", "def check(a,b): pass"]', "check"),
+        ('["node", "-e", "function check() {}"]', "check"),
+        ('["sh", "-c", "check() { true; }"]', "check"),
+        ("check() { true; }", "check"),
+    ],
+)
+def test_container(body: str, name: str) -> None:
+    """Map program positions through both shell syntax and JSON arrays."""
+    line = "RUN " + body
+    (command,) = container_commands("Dockerfile", "FROM base\n" + line)
+    result = example_sites(command, "rev")[-1]
+    assert (result.site.name, result.line) == (name, 2)
+    assert line[result.column :].startswith(("def check", "function check", "check()"))
+
+
+def test_escaped_json() -> None:
+    """Reject escapes that would move declarations away from source positions."""
+    source = r'RUN ["python","-c","pass\ndef f(): pass"]'
+    (command,) = container_commands("Dockerfile", "FROM base\n" + source)
+    with pytest.raises(ValueError, match="Dockerfile:1:RUN:1: unsupported exec"):
+        example_sites(command, "rev")

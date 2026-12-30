@@ -1,6 +1,7 @@
 """Route extracted examples to static language readers with physical source locations."""
 
 from collections.abc import Mapping
+import re
 from typing import NamedTuple
 
 from Scripts.container_inventory import ContainerCommand
@@ -28,6 +29,24 @@ def _offset(source: str, line: int, column: int) -> int:
     return sum(len(row) + 1 for row in source.encode().split(b"\n")[: line - 1]) + column
 
 
+def _container_source(example: ContainerCommand, where: str) -> str:
+    """Project literal JSON words to quoted shell tokens at identical byte offsets.
+
+    Reject escape decoding and expansion syntax before replacing array punctuation
+    outside strings. This keeps JSON arguments atomic for the shared option reader.
+    """
+    if example.argv is None:
+        return example.source
+    if re.search(r"[\\$`]", example.source):
+        raise ValueError(f"{where}: unsupported exec argument mapping")
+
+    def mask(match: re.Match[str]) -> str:
+        """Leave quoted words intact and replace each separator with one space."""
+        return match[0] if match[0].startswith('"') else " "
+
+    return re.sub(r'"[^"]*"|[\[\],]', mask, example.source)
+
+
 def example_sites(
     example: Example,
     revision: str,
@@ -45,7 +64,7 @@ def example_sites(
     elif isinstance(example, Fence):
         where = f"{example.path}:fence:{example.ordinal}"
     else:
-        raise ValueError(f"{example.path}: unsupported example")
+        where = f"{example.path}:{example.stage}:{example.instruction}:{example.ordinal}"
 
     def read(language: str, source: str, offsets: tuple[int, ...]) -> None:
         """Dispatch a complete program and project each reader position to the outer source."""
@@ -80,6 +99,8 @@ def example_sites(
 
     if isinstance(example, WorkflowProgram):
         read(example.shell, example.analysis_source(), (0,))
+    elif isinstance(example, ContainerCommand):
+        read("shell", _container_source(example, where), (0,))
     elif example.language not in {"text", "yaml", "yml", "bibtex", "json", "dotenv"}:
         read(example.language, example.source, (0,))
     return found
