@@ -33,7 +33,10 @@ def checkout(tmp_path: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((source / name).read_bytes())
     for name in ("setproctitle", "utils/oom_supervisor", "telegram_bot", "numpy"):
-        (root / f"{name}.py").write_text("raise RuntimeError('unexpected operational import')\n", encoding="utf-8")
+        (root / f"{name}.py").write_text(
+            '"Reject imports before help exits."\nraise RuntimeError("unexpected operational import")\n',
+            encoding="utf-8",
+        )
     (root / "config.yaml").write_bytes(b"\xff")
     return root
 
