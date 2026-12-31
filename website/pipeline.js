@@ -1,0 +1,45 @@
+/** Explain a representative Stacking path with links to the reviewed source revision. */
+const base = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/4c30cc6cd9e364f1e9e6d75b46ecbe624ea163e6/';
+const viewer = 'https://brenofariasdasilva.github.io/DDoS-Detector/';
+
+/** Pair each localized boundary with the implementation or guide that defines it. */
+function pathNotes(pt) {
+  const steps = [
+    ['converter', 'Check the schema', 'Confira o esquema',
+      'Conversion and profiling run independently. The converter and Stacking reader accept CSV, tab-separated TXT, Parquet and ARFF. Check types after conversion. PCAP extraction gives packet fields. Aggregate flows and add labels separately. Align units and class definitions before combining files.',
+      'Conversão e descrição são independentes. O conversor e o leitor de Stacking aceitam CSV, TXT tabulado, Parquet e ARFF. Confira os tipos após a conversão. A leitura de PCAP extrai campos dos pacotes. Agregue fluxos e acrescente rótulos à parte. Alinhe unidades e classes antes de combinar arquivos.',
+      ['Formats', 'Formatos', 'docs/dataset-compatibility.md'], ['Conversion', 'Conversão', 'dataset_converter.py'], ['Profile', 'Descrição', 'dataset_descriptor.py']],
+    ['preprocess', 'Protect the test rows', 'Reserve as linhas de teste',
+      'Check sanitized headers, nonfinite values and rows lost to missing fields. Name the target explicitly. Keep numeric predictors and enough observations per class for a stratified split and every fold. Fit the label encoder and standard scaler on original training data. Reserve the test set for evaluation.',
+      'Confira os nomes após a limpeza, valores não finitos e perdas por dados ausentes. Declare o alvo. Mantenha atributos numéricos e exemplos suficientes por classe para a divisão estratificada e cada dobra. Ajuste a codificação dos rótulos e a padronização no treino original. Reserve o teste para avaliação.',
+      ['Reader', 'Leitor', 'utils/stacking/input_formats.py'], ['Split', 'Divisão', 'utils/stacking/preprocessing_pipeline.py#L200-L263']],
+    ['featurescripts', 'Choose a representation', 'Escolha a representação',
+      'Keep all eligible features or select columns with a genetic algorithm, recursive feature elimination or Extra Trees. PCA projects into components. Imported rankings stay fixed during fitting. Check the training split, target and feature order before reuse. A ranking learned on test rows leaks information.',
+      'Use todos os atributos elegíveis ou selecione colunas com algoritmo genético, eliminação recursiva ou Extra Trees. A PCA projeta os dados em componentes. A ordem importada fica fixa durante o ajuste. Verifique divisão, alvo e ordem das colunas. Usar o teste na seleção causa vazamento de informação.',
+      ['GA', 'AG', 'genetic_algorithm.py#L1930'], ['RFE', 'RFE', 'rfe.py#L2907'], ['Extra Trees', 'Extra Trees', 'extratrees.py'], ['PCA', 'PCA', 'pca.py#L2899'], ['Validation', 'Validação', 'utils/stacking/selection_validation.py']],
+    ['augment', 'Keep generation separate', 'Separe a geração',
+      'Optional WGAN-GP samples supplement training only. Check generator lineage and overlap with held-out observations. Treat legacy generation exposed to the holdout as exploratory. Network-specific constraints need new validation in other domains.',
+      'Amostras opcionais do WGAN-GP complementam apenas o treino. Verifique a origem do gerador e a sobreposição com o teste. Se um gerador antigo viu o teste, a análise é exploratória. Restrições de rede exigem nova validação em outros domínios.',
+      ['Generator', 'Gerador', 'wgangp.py'], ['Guard', 'Controle', 'utils/stacking/dataset_evaluation.py#L1287'], ['Overlap', 'Sobreposição', 'utils/stacking/synthetic_lineage.py#L202-L307']],
+    ['train', 'Fit and compare', 'Ajuste e compare',
+      'Fit individual classifiers. Optional stacking learns from out-of-fold predictions when the method and eligible model plan allow it. AutoML can use Optuna to tune on validation folds. Keep the final test outside search. Compare original and augmented training on the same original test rows.',
+      'Ajuste classificadores individuais. Se o método e o plano permitirem, o empilhamento aprende com previsões fora da dobra de treino. O AutoML pode usar Optuna na validação cruzada. Exclua o teste da busca. Compare treino original e ampliado nas mesmas linhas originais de teste.',
+      ['Models', 'Modelos', 'classifiers/catalog.py'], ['Stacking', 'Empilhamento', 'utils/stacking/dataset_evaluation_plan.py#L96-L112'], ['AutoML', 'AutoML', 'utils/stacking/dataset_evaluation.py#L1271'], ['Optuna', 'Optuna', 'utils/stacking/automl_pipeline.py#L337'], ['Test', 'Teste', 'utils/stacking/dataset_evaluation.py#L1381']],
+    ['resource', 'Check available capacity', 'Confira os recursos',
+      'Before dispatch, bound workers by CPU and memory. A GPU job also needs device capacity. When memory is tight a smaller assignment may proceed first. Inspect worker counters for progress. Resume GA from a compatible checkpoint and verify cached classifier identity before reuse. A partial run leaves gaps.',
+      'Antes da execução, limite processos por CPU e memória. Uma tarefa em GPU também requer espaço no dispositivo. Com pouca memória, uma tarefa menor pode avançar primeiro. Consulte os contadores de progresso. Retome o AG de um ponto compatível e confira a identidade do classificador no cache. Execuções parciais deixam lacunas.',
+      ['Admission', 'Admissão', 'utils/stacking/run_budget.py#L334'], ['Queue', 'Fila', 'utils/stacking/run_scheduler.py#L917'], ['Progress', 'Progresso', 'utils/stacking/worker_status.py'], ['Checkpoint', 'Retomada', 'genetic_algorithm.py#L3520'], ['Cache', 'Cache', 'utils/stacking/cache_storage.py#L628']],
+    ['xai', 'Read the outputs', 'Leia as saídas',
+      'Inspect metric tables and statistical comparisons of cached experiments. With explainability enabled, eligible original-only classifier results can have SHAP or LIME explanations. Augmented runs skip this dispatch. An attribution describes a prediction without proving cause.',
+      'Examine as tabelas de métricas e comparações estatísticas dos experimentos em cache. Com explicabilidade ativa, classificadores elegíveis do treino original podem ter explicações SHAP ou LIME. Execuções ampliadas ficam fora dessa etapa. A atribuição descreve uma previsão sem provar causa.',
+      ['CSV', 'CSV', 'utils/stacking/dataset_evaluation.py#L1269'], ['Statistics', 'Estatística', 'utils/stacking/statistics_analysis.py'], ['SHAP · LIME', 'SHAP · LIME', 'utils/stacking/explainability_pipeline.py#L1354-L1357']],
+  ];
+  let notes = '';
+  for (const [node, en, br, text, translation, ...links] of steps) {
+    let refs = '';
+    for (const [name, label, path] of links) refs += `<a href="${base}${path}">${pt ? label : name}</a>`;
+    notes += `<li><details><summary>${pt ? br : en}</summary><p>${pt ? translation : text}</p>
+      <div class="sources">${refs}<a href="${viewer}#focus=${node}">${pt ? 'Ver no diagrama' : 'Locate in diagram'} ↗</a></div></details></li>`;
+  }
+  return notes;
+}
