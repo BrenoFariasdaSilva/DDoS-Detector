@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from Scripts.make_rules import public_rules
 from utils.ablation.configuration import parser
 
 MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
@@ -67,23 +68,20 @@ def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.Compl
     return result
 
 
-@pytest.mark.parametrize(
-    "goal",
-    [
-        "check-docstrings",
-        "clean",
-        "stop-experiments",
-        "main",
-        "ablation-help",
-        "help",
-        "hyperparameters_optimization",
-        "stacking",
-        "stacking-full",
-    ],
-)
+@pytest.mark.parametrize("goal", sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile")))
 def test_help_routes(checkout: Path, goal: str) -> None:
     """Resolve all spellings identically without evaluating operational variables."""
-    outputs = set()
+    baseline = invoke(checkout, "help", f"TARGET={goal}")
+    assert baseline.returncode == 0 and not baseline.stderr
+    header = f"make {goal}\n" f'Use make help TARGET={goal} or make {goal} ARGS="--help" without operational options.\n'
+    if goal == "help":
+        menu = invoke(checkout, "help")
+        assert menu.returncode == 0 and not menu.stderr and menu.stdout == baseline.stdout
+        names = sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile"))
+        assert "Public commands: " + " ".join(names) in menu.stdout.splitlines()
+    else:
+        header += f"Ordinary invocation: make {goal}\n"
+    assert baseline.stdout.startswith(header)
     for args in (
         (goal, "help"),
         ("help", goal),
@@ -92,17 +90,24 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         (goal, "ARGS=-h"),
         (goal, 'ARGS="--help"'),
     ):
-        result = invoke(checkout, "VENV=$(shell echo probe)", "DETACH=True", *args)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.splitlines()[0] == f"make {goal}"
+        result = invoke(
+            checkout,
+            "VENV=$(shell echo probe)",
+            "DETACH=True",
+            "LOG_FILE=missing directory/log file.txt",
+            "PYTHON=./sentinel",
+            "PIP=./sentinel",
+            "OS=Windows_NT",
+            *args,
+        )
+        assert result.returncode == 0 and not result.stderr, result.stderr
+        assert result.stdout == baseline.stdout
         if goal == "hyperparameters_optimization":
             assert "--trial-workers-by-model MODEL=COUNT" in result.stdout
             assert "--adaptive-trials refills" in result.stdout and "--no-adaptive-trials" in result.stdout
         if goal in {"stacking", "stacking-full"}:
             assert "--allow-generator-holdout is a CLI switch, default off" in result.stdout
             assert "GeneratorHoldout subdirectory" in result.stdout
-        outputs.add(result.stdout)
-    assert len(outputs) == 1
 
 
 @pytest.mark.parametrize(
