@@ -1,5 +1,7 @@
 """Prevent silent loss of public commands, shared registrations and unresolved sites."""
 
+from pathlib import Path
+
 import pytest
 
 from Scripts.cli_discovery import discover
@@ -47,3 +49,66 @@ def test_unresolved() -> None:
     with pytest.raises(ValueError, match="incomplete"):
         result.require_complete()
     assert reconcile(_FILES, _EXPECTED, []).missing_entries == ("manual", "run")
+
+
+def test_conflicts_and_drift() -> None:
+    """Reject duplicate, removed and modified evidence rather than reducing the inventory."""
+    entry = Entry("run", "parser", "Delegates to helper")
+    site = discover({"help.py": _FILES["help.py"]})[0]
+    decision = Decision(site, ("run",), "Dynamic registration for run")
+    reviews = [(record, fingerprint(record, _EXPECTED, _FILES)) for record in (entry, decision)]
+    for review in reviews:
+        with pytest.raises(ValueError, match="duplicate"):
+            reconcile(_FILES, _EXPECTED, [*reviews, review])
+    with pytest.raises(ValueError, match="stale"):
+        reconcile(_FILES | {"help.py": b"p.add_argument('--new')"}, _EXPECTED, reviews)
+    with pytest.raises(ValueError, match="unknown entry"):
+        reconcile(_FILES, {"manual": "manual.sh"}, reviews)
+    with pytest.raises(ValueError, match="invalid public"):
+        reconcile(_FILES, {"old": "removed.sh"}, [])
+    with pytest.raises(ValueError, match="empty"):
+        reconcile(_FILES, {}, [])
+    unknown = Decision(site._replace(line=100), ("run",), "Incorrect line")
+    with pytest.raises(ValueError, match="unknown"):
+        reconcile(_FILES, _EXPECTED, [(unknown, fingerprint(unknown, _EXPECTED, _FILES))])
+
+
+def test_manual_inventory() -> None:
+    """Require a separate public entry even when no Python command exists."""
+    files = {"manual.sh": _FILES["manual.sh"]}
+    expected = {"manual": "manual.sh"}
+    entry = Entry("manual", "manual", "First shell positional parameter")
+    reconcile(files, expected, [(entry, fingerprint(entry, expected, files))]).require_complete()
+    with pytest.raises(ValueError, match="incomplete"):
+        reconcile(files, expected, []).require_complete()
+
+
+def test_real_delegation() -> None:
+    """Keep shared parser registrations distinct from private worker arguments in a fixture review."""
+    root = Path(__file__).resolve().parents[1]
+    wrapper = "Scripts/check_docstrings.py"
+    report = "Scripts/documentation_report.py"
+    worker = "Scripts/benchmark_worker.py"
+    files = {path: (root / path).read_bytes() for path in (wrapper, report, worker)}
+    expected = {"check-docstrings": wrapper, "report": report}
+    records: list[Entry | Decision] = [
+        Entry("check-docstrings", "parser", "Wrapper selects comparison defaults"),
+        Entry("report", "parser", "Direct module execution"),
+    ]
+    sites = discover(files)
+    for site in sites:
+        if site.path == worker:
+            records.append(Decision(site, (), "Private CPU benchmark subprocess protocol"))
+        elif site.path == wrapper:
+            records.append(Decision(site, ("check-docstrings",), "Wrapper forwards ARGS and argv"))
+        elif site.kind == "guard":
+            records.append(Decision(site, ("report",), "Direct module guard"))
+        else:
+            records.append(Decision(site, tuple(expected), "Shared parser factory and argument handling"))
+    reviews = [(record, fingerprint(record, expected, files)) for record in records]
+    result = reconcile(files, expected, reversed(reviews))
+    result.require_complete()
+    assert result == reconcile(files, expected, reviews)
+    assert sum(not item.owners for item in result.decisions) == 2
+    shared = [item for item in result.decisions if item.site.kind == "argument"]
+    assert len(shared) == 8 and all(item.owners == tuple(expected) for item in shared)
