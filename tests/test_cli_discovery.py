@@ -4,7 +4,7 @@ import ast
 
 import pytest
 
-from Scripts.cli_discovery import _registration
+from Scripts.cli_discovery import _bindings, _registration
 
 
 @pytest.mark.parametrize(
@@ -25,3 +25,17 @@ def test_registration(source: str, kind: str, names: tuple[str, ...], dynamic: b
     site = _registration("sample.py", call, kind)
     assert site.names == names and site.unresolved is dynamic
     assert (site.line, site.column, site.end_line, site.end_column) == (1, 0, 1, len(source))
+
+
+def test_import_aliases() -> None:
+    """Resolve alias chains and keep competing meanings instead of picking a last assignment."""
+    tree = ast.parse(
+        "from argparse import ArgumentParser as AP\n"
+        "from sys import argv as tokens\n"
+        "reader = alias\nalias = AP\n"
+        "register = p.add_argument\nregister = sub.add_parser"
+    )
+    methods, argv = _bindings(tree)
+    assert methods["reader"] == {"parser"}
+    assert methods["register"] == {"argument", "command"}
+    assert argv == {"tokens"}
