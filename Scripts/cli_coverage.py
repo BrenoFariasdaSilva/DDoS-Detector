@@ -47,6 +47,11 @@ class Report(NamedTuple):
             raise ValueError("incomplete argument documentation")
 
 
+def _is_manual(entry: Entry) -> bool:
+    """Sort manual entries after parser destinations so forwarding can be verified."""
+    return entry.mode == "manual"
+
+
 def assess(
     sources: Mapping[str, bytes],
     launchers: Mapping[str, str],
@@ -74,7 +79,7 @@ def assess(
         return Report((), tuple(problems), exclusions)
     entries: dict[str, Coverage] = {}
     destinations: dict[str, Names] = {}
-    for entry in sorted(exposure.entries, key=lambda item: item.mode != "parser"):
+    for entry in sorted(exposure.entries, key=_is_manual):
         name = entry.name
         record = evidence.get(name)
         assigned = tuple(d for d in exposure.decisions if name in d.owners)
