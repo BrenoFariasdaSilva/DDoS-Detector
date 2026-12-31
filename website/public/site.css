@@ -509,3 +509,6 @@ footer.wrap { padding-right: max(4rem, env(safe-area-inset-right)) }
   .language summary { padding-inline: .6rem }
   .back-top { width: 44px; height: 44px; right: max(.65rem, env(safe-area-inset-right)) }
 }
+@media (width < 34rem) {
+  :root:not([data-controls]) .language > div { left: 0; right: auto }
+}

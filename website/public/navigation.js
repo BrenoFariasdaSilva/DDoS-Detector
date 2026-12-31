@@ -63,15 +63,21 @@ const system = matchMedia('(prefers-reduced-motion: reduce)');
 const root = document.documentElement;
 let frame = 0;
 
+/** Distinguish a system motion restriction from a temporary background pause. */
+function describeMotion() {
+  if (system.matches) return 'reduced';
+  return document.hidden ? 'paused' : 'active';
+}
+
 /** Clear entrance effects on system opt-out and resample the reading position on return. */
-function syncMotion() {
-  if (system.matches) {
+function toggleMotion() {
+  if (describeMotion() === 'reduced') {
     for (const item of document.querySelectorAll('.arrived')) item.classList.remove('arrived');
   } else queueChapter();
 }
 
-system.addEventListener('change', syncMotion);
-syncMotion();
+system.addEventListener('change', toggleMotion);
+toggleMotion();
 
 const palette = document.querySelector('#theme');
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -113,7 +119,7 @@ function reveal(entries, observer) {
       if (entry.isIntersecting) visible.add(item);
       else visible.delete(item);
     } else if (entry.isIntersecting) {
-      if (!system.matches) item.classList.add('arrived');
+      if (describeMotion() !== 'reduced') item.classList.add('arrived');
       observer.unobserve(item);
     }
   }
@@ -281,7 +287,7 @@ const jumps = chapters.querySelectorAll('a');
  * The prism uses its stationary container. Entrances keep their top edge fixed to avoid feedback.
  */
 function paintReading(height) {
-  if (system.matches || document.hidden) return;
+  if (describeMotion() !== 'active') return;
   const viewport = root.clientHeight;
   const range = Math.max(1, root.scrollHeight - viewport);
   const progress = Math.max(0, Math.min(1, window.scrollY / range));

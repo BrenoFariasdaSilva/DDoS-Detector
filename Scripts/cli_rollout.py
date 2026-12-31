@@ -40,7 +40,7 @@ class Exclusion(NamedTuple):
 # before approving new bytes. Never derive approvals from a checkout at runtime.
 _BROWSER = {
     "website/public/copy.js": "2cd0aa024409b20a8e86277610dc2c17b15b791a6e3670722bcbe8c1d6a67ece",
-    "website/public/motion.js": "427cf4e944599ee320a3ce1a42d1f91f0755f0ae1dfb9293db3921d75b56a701",
+    "website/public/motion.js": "ea0621d91cd88341bb5e2c28deff40632478f54de4ed2a77e52c3eef29a87d21",
 }
 
 

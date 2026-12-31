@@ -27,8 +27,8 @@ REVIEWS = r"""
   },
   {
     "path": "website/public/motion.js",
-    "sha256": "427cf4e944599ee320a3ce1a42d1f91f0755f0ae1dfb9293db3921d75b56a701",
-    "browser": "The page restores theme and motion preferences from browser storage before rendering."
+    "sha256": "ea0621d91cd88341bb5e2c28deff40632478f54de4ed2a77e52c3eef29a87d21",
+    "browser": "The page reads the saved theme and reserves header space before rendering. It accepts no command arguments."
   },
   {
     "path": "Scripts/check_docstrings.py",
