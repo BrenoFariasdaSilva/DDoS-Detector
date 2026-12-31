@@ -132,3 +132,29 @@ def test_code_inputs(source: str) -> None:
     review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
     with pytest.raises(ValueError, match="operands"):
         reviewed_declarations("host.py", host, "rev", review)
+
+
+def test_fixture_arguments() -> None:
+    """Verify the supported path, boot and supervision argument positions together."""
+    host = """f'''
+    root = pathlib.Path({root!r})
+    context = {{'argv': [{exe!r}, {script!r}]}}
+    record = enroll(context, boot={boot!r})
+    if attempt < {limit}:
+        oom_supervisor.supervise({args!r}, {cwd!r}, policy)
+    '''"""
+    key = fragment_at("host.py", host, 1, 0).key
+    holes = tuple(
+        Hole(value) for value in ("{root!r}", "{exe!r}", "{script!r}", "{boot!r}", "{limit}", "{args!r}", "{cwd!r}")
+    )
+    (module,) = reviewed_declarations("host.py", host, "rev", Review(key, holes, "dedent"))
+    assert module.kind == "Module"
+
+
+@pytest.mark.parametrize("text", ["", "  ", "\n"])
+def test_empty(text: str) -> None:
+    """An empty fixture cannot count as a checked program."""
+    host = repr(text)
+    key = fragment_at("host.py", host, 1, 0).key
+    with pytest.raises(ValueError, match="empty fragment"):
+        reviewed_declarations("host.py", host, "rev", Review(key))
