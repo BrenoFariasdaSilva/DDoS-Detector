@@ -71,3 +71,40 @@ intended audience is required before any distribution. The indicator scan
 alone cannot establish safety. To change scope, review a new source snapshot,
 update the inventory and pins together and repeat both exercises. Never
 automatically accept new checksums after a mismatch.
+
+## Reviewing a new set of pins
+
+Every PR touching a listed file, the bundled guide, inventory or package
+builder requires independent pin review, including docstring-only edits.
+Keep the source commit and the later commit recording approval distinct.
+
+1. In a full trusted checkout, compare the proposed diff with the inventory
+   on **both** sides of the change. Review additions, removals, renames and
+   generated members. Review the exact bytes for privacy, licensing, scientific
+   behavior and compatibility. A digest match alone cannot establish approval.
+2. Commit the reviewed inputs first. Record the full commit ID. Compare each
+   listed file with its blob at that revision. Have a separate reviewer confirm
+   the paths, changes and SHA-256 values from the committed blobs. Stop on any
+   unexpected difference. Never regenerate pins from the working tree.
+3. In a separate commit on the same branch, update only reviewed entries in
+   [the inventory](../Scripts/reviewer.sha256). Update `REVISION`, `INVENTORY`
+   and, when applicable, `GUIDE` in [the builder](../utils/reviewer.py).
+   `REVISION` identifies the committed input snapshot. `INVENTORY` hashes the
+   exact inventory file and `GUIDE` hashes the bundled instructions. Update
+   the source link above. Keep the source commit reachable after merge.
+4. Build twice in separate private locations using the commands above with
+   distinct archive paths. Compare the complete ZIP bytes and independently
+   confirm the reported digest, member list, nested results and `SOURCE.json`.
+   Record the reviewed source ID, inventory digest and ZIP digest in
+   [the current snapshot test](../tests/test_reviewer_pins.py). Preserve the
+   earlier reference values and verify historical packages in their own
+   trusted packaging checkout. Never add a fallback to the current verifier.
+5. Run `python -W error -m pytest -q tests/test_reviewer_pins.py tests/test_reproduction.py`
+   with local Git history and a Git version supporting `--no-lazy-fetch`.
+   Missing objects block verification. Repeat the offline exercises for
+   affected packages. Record both commits, independent findings and validation
+   in the PR. Require fresh independent review of the final diff. Repeat from
+   the affected step after any further edit, including a rewritten source ID.
+
+Keep packages private and remove temporary copies after verification.
+On divergence, stop distribution and revert the source and pin changes together.
