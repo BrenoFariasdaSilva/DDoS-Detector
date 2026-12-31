@@ -41,7 +41,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length === 0) console.log(JSON.stringify(build('public', 'dist')));
   else if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
-    console.log('From website/: node build.js (no arguments). Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.');
+    console.log('From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.');
   } else {
     console.error('Expected no arguments or --help.');
     process.exitCode = 2;

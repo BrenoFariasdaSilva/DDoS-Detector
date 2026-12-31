@@ -1,6 +1,8 @@
 /** Exercise packaging against private disposable directories without starting a server. */
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -47,5 +49,29 @@ function isolated() {
   }
 }
 
+/** Prove both help aliases and rejected arguments leave an otherwise buildable checkout untouched. */
+function offlineHelp() {
+  const root = mkdtempSync(join(tmpdir(), 'site-help-'));
+  const script = fileURLToPath(new URL('./build.js', import.meta.url));
+  const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.';
+  try {
+    mkdirSync(join(root, 'public'));
+    const sentinel = join(root, 'public/index.html');
+    writeFileSync(sentinel, 'sentinel');
+    for (const args of [['-h'], ['--help'], ['--unknown'], ['build', '-h'], ['--help', 'build']]) {
+      const help = args.length === 1 && args[0] !== '--unknown';
+      const run = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' });
+      assert.equal(run.status, help ? 0 : 2);
+      assert.equal(run.stdout.trim(), help ? usage : '');
+      assert.equal(run.stderr.trim(), help ? '' : 'Expected no arguments or --help.');
+      assert.deepEqual(readdirSync(root), ['public']);
+      assert.equal(readFileSync(sentinel, 'utf8'), 'sentinel');
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}
+
+test('help is offline and invalid options fail before packaging', offlineHelp);
 test('repeatable public artifact', reproducible);
 test('deployment boundary', isolated);
