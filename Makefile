@@ -9,7 +9,12 @@ override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS))
 ifneq ($(filter $(HELP_FLAGS),$(value ARGS)),)
 # Inspect only potential argument help. Keep complete flags intact and isolate
 # quotes in other words so a path like "saved --help results" remains data.
-override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(subst \",x,$(1)))))
+# Escaping differs across launchers. Do not guess at quote boundaries when
+# a backslash touches a delimiter alongside a possible help token.
+ifneq ($(or $(findstring \",$(value ARGS)),$(findstring \',$(value ARGS))),)
+$(error Request help separately from escaped quotes)
+endif
+override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(1))))
 override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(filter $(HELP_FLAGS),$(w)),$(w),$(call help_quotes,$(w))))
 # Walk the remaining tokens with the open quote as argument two. A matching
 # quote closes it. Treat incomplete quoting around a possible flag as ambiguous.

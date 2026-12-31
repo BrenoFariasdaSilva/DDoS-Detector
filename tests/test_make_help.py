@@ -91,6 +91,8 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         ("ablation-help", "ARGS=--cleanup"),
         ("main", 'ARGS=--config "with spaces" --help'),
         ("clean", "ARGS=--help --force"),
+        ("clean", r"ARGS=--config O\'Neil --help --name D\'Arcy"),
+        ("clean", r'ARGS=--config "a\\" --help --other "b\\"'),
         ("main", "ARGS=--verbose -h"),
         ("help", "ARGS=--quiet"),
         ("ARGS=--help",),
