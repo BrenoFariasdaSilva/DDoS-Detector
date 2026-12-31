@@ -3,10 +3,17 @@
 from collections.abc import Mapping
 from hashlib import sha256
 import json
+from pathlib import Path
 from typing import NamedTuple
 
-from Scripts.cli_action_coverage import Coverage
+from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
+from Scripts.cli_publication_flags import publication_actions
+from Scripts.documentation_history import merge_base
+from Scripts.help_documentation import documentation_check, reviewed_section
+from Scripts.help_pages import Arguments
+from Scripts.python_declarations import revision_sources
+from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_reviews.json"
 
@@ -126,3 +133,35 @@ def compare_sources(
         if not paths or not result or result.paths != paths or result.coverage.entry != name or result.coverage.problem:
             problems.append(f"unverified command {name}")
     return Rollout(tuple(verified[name].coverage for name in sorted(verified)), tuple(pending), tuple(problems))
+
+
+def _tracked(path: str) -> bool:
+    """Retain command candidates and review data independently of parser ownership."""
+    return not path.startswith("tests/") and (
+        path == REGISTRY or path.endswith((".py", ".sh", ".ps1", ".js", ".mjs", ".cjs"))
+    )
+
+
+def check_checkout(root: Path, base: str) -> Rollout:
+    """Compare tracked edits with the verified merge base and exercise the real pilot.
+
+    Run from the same development checkout as the imported factories.
+    Inspect dynamic publication declarations as a drift control only.
+    Their full public command remains pending. Supply additional verified
+    families here as they acquire independent ownership and content pins.
+    """
+    common = merge_base(root, base)
+    _, blobs = revision_sources(root, common, all_files=True)
+    previous = {path: data for path, data in blobs.items() if _tracked(path)}
+    current = {path: (root / path).read_bytes() for path in tracked_paths(root) if _tracked(path)}
+    publication_actions(current["Scripts/zenodo_publish.py"])
+    arguments = documentation_check().arguments
+    if not isinstance(arguments, Arguments):
+        raise ValueError("missing documentation parser")
+    section, approved = reviewed_section((root / "Makefile").read_text(encoding="utf-8"))
+    check = "check-docstrings"
+    verified = Verified(
+        verify_actions(check, arguments, section, approved),
+        frozenset({"Scripts/check_docstrings.py", "Scripts/documentation_report.py"}),
+    )
+    return compare_sources(previous, current, {check: verified})
