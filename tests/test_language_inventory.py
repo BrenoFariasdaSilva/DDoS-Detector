@@ -27,7 +27,7 @@ def test_language_inventory() -> None:
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,
         "website/smoke.js": 2,
-        "website/build.test.js": 8,
+        "website/build.test.js": 10,
         "website/plot.js": 1,
         "website/public/contrast.js": 3,
         "website/public/lab.js": 3,

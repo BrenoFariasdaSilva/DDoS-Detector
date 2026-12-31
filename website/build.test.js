@@ -293,3 +293,59 @@ function discovery(root, paths) {
   assert.equal(titles.size, 2);
   assert.equal(descriptions.size, 2);
 }
+
+import { smoke } from './smoke.js';
+
+/** Supply anonymous static responses without the network, then change one input at a time. */
+async function deployment() {
+  const revision = 'a'.repeat(40);
+  const origin = 'https://example.pages.dev';
+  const root = mkdtempSync(join(tmpdir(), 'site-release-'));
+  const output = join(root, 'dist');
+  let fault;
+  const seen = new Set();
+
+  /** Read the requested fixture bytes with the local policy and inject only the selected failure. */
+  function serve(url, options) {
+    assert.equal(url.origin, origin);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    seen.add(url.pathname);
+    const path = url.pathname + (url.pathname.endsWith('/') ? 'index.html' : '');
+    const missing = ['/missing/nested-page', '/_headers', '/build.js'].includes(path) || fault === path;
+    const file = missing ? '404.html' : path.slice(1);
+    const headers = {
+      'Content-Type': { html: 'text/html', js: 'text/javascript', css: 'text/css',
+        png: 'image/png', svg: 'image/svg+xml', txt: 'text/plain' }[file.split('.').pop()],
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      'X-Content-Type-Options': 'nosniff',
+    };
+    return new Response(readFileSync(join(output, file)), { headers, status: missing ? 404 : 200 });
+  }
+  try {
+    assert.throws(build.bind(null, 'public', output, 'invalid'), /Invalid source revision/);
+    assert.ok(!existsSync(output));
+    build('public', output, revision);
+    for (const target of ['http://example.pages.dev', origin + '/path', origin + '.invalid',
+      'https://user@example.pages.dev', origin + '?token=x', 'http://127.0.0.1:0']) {
+      await assert.rejects(smoke(target, revision, serve), /Invalid origin/);
+    }
+    await assert.rejects(smoke(origin, 'main', serve), /Invalid revision/);
+    assert.equal(seen.size, 0);
+    await smoke(origin, revision, serve);
+    for (const route of ['/', '/en/', '/pt-br/', '/revision.txt', '/social.png', '/_headers']) assert.ok(seen.has(route));
+    await assert.rejects(smoke(origin, 'b'.repeat(40), serve), /revision\.txt/);
+    fault = '/pt-br/index.html';
+    await assert.rejects(smoke(origin, revision, serve), /pt-br/);
+    const script = fileURLToPath(new URL('./smoke.js', import.meta.url));
+    for (const help of ['--help', '-h']) {
+      const run = spawnSync(process.execPath, [script, help], { cwd: root, encoding: 'utf8' });
+      assert.equal(run.status, 0);
+      assert.match(run.stdout, /ORIGIN REVISION[\s\S]*anonymous GETs/);
+    }
+    assert.deepEqual(readdirSync(root), ['dist']);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}
+test('anonymous deployment identity and missing routes', deployment);
