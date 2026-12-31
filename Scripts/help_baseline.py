@@ -89,7 +89,7 @@ def compare(
         problems.append(f"missing required page {path} {target}")
     for row in matrix.rows:
         path, target, form = row.route
-        key = path, target
+        key = path, target or "help"
         pending_reviewer = path == REVIEWER and (
             (not target and not any(name == REVIEWER for name, _ in after.pages))
             or (key in before.rules and key not in after.pages)

@@ -93,3 +93,13 @@ def test_history_required(tmp_path: Path) -> None:
         with patch("Scripts.help_baseline.merge_base", side_effect=ValueError("missing history")):
             with pytest.raises(ValueError, match="missing history"):
                 compare_checkout(tmp_path, _BASE, _HEAD, {"local"}, ())
+
+
+def test_reviewed_index() -> None:
+    """Keep the global menu verified even when every target-specific form passes."""
+    help_page = {("Makefile", "help")}
+    reviewed = Inventory(help_page, help_page)
+    comparison = compare(_BASE, reviewed, reviewed, {"local"}, _HEAD, _results(reviewed))
+    assert len(comparison.regressions) == 1
+    with pytest.raises(ValueError, match="index"):
+        comparison.require_valid(final=False)
