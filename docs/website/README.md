@@ -31,3 +31,8 @@ design changes. Older revisions retain their original images.
 | [expanded](expanded.png) | Optional paths and focused split explanation at 1440 × 1000 in English. |
 | [method-phone](method-phone.png) | Portuguese sensor example and optional paths at 390 × 844. |
 | [split-phone](split-phone.png) | Portuguese keyboard focus on the split at 390 × 844. |
+| [replay](replay.png) | English installation and replay at 1440 × 1000. |
+| [replay-mobile](replay-mobile.png) | Portuguese prerequisites at 390 × 844. |
+| [copy-manual](copy-manual.png) | Clipboard denied with the Portuguese command selected at 390 × 844. |
+| [receipt](receipt.png) | English replay checks and input limits at 1440 × 1000. |
+| [receipt-phone](receipt-phone.png) | English synthetic output checks at 390 × 844. |
