@@ -50,3 +50,7 @@ design changes. Older revisions retain their original images.
 | [tour-phone](tour-phone.png) | Portuguese table search and focused image at 390 × 844. |
 | [export-scopes](export-scopes.png) | English expanded export comparison at 1440 × 1000. |
 | [export-phone](export-phone.png) | Portuguese export boundaries at 390 × 844. |
+| [research](research.png) | English desktop at 1440 px with the two unmatched fingerprints and separate citation links. |
+| [research-phone](research-phone.png) | Portuguese mobile at 390 px with the static deposit and collection links. |
+| [lineage](lineage.png) | English at 1440 px after opening the comparison with Enter. |
+| [lineage-phone](lineage-phone.png) | Portuguese at 390 px with the comparison expanded and keyboard focus visible. |
