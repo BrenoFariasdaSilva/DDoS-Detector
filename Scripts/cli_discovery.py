@@ -4,6 +4,8 @@ import ast
 from collections.abc import Iterator, Mapping
 from typing import NamedTuple
 
+from Scripts.import_edges import _entry
+
 
 class Site(NamedTuple):
     """Record an AST span and literal name candidates, never a count of runtime arguments.
@@ -119,10 +121,8 @@ def _module(path: str, source: bytes) -> Iterator[Site]:
             # Keep their locations even when a later direct call is also known.
             if possible := methods.get(_label(node)):
                 yield _site(path, node, "reference", tuple(sorted(possible)), True)
-        if isinstance(node, ast.Compare):
-            terms = [node.left, *node.comparators]
-            if any(_label(term) == "__name__" for term in terms) and any(_string(t) == "__main__" for t in terms):
-                yield _site(path, node, "guard")
+        if isinstance(node, ast.Compare) and _entry(node):
+            yield _site(path, node, "guard")
         if isinstance(node, ast.ImportFrom) and any(item.name == "*" for item in node.names):
             yield _site(path, node, "wildcard", unresolved=True)
         if isinstance(node, ast.Name) and node.id in argv and isinstance(node.ctx, ast.Load):

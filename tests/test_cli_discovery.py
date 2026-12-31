@@ -120,3 +120,18 @@ def test_indirect_methods() -> None:
         (6, ("parse",)),
     ]
     assert all(site.kind == "reference" and site.unresolved for site in references)
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "__name__ in {'__main__', '__mp_main__'}",
+        "__name__ not in ['__main__']",
+        "__name__ in ('__mp_main__',)",
+        "'__mp_main__' != __name__",
+    ],
+)
+def test_script_guards(condition: str) -> None:
+    """Use the same startup sentinel rules for CLI and import discovery."""
+    (guard,) = discover({"example.py": f"if {condition}: pass".encode()})
+    assert guard.kind == "guard" and guard.line == 1 and guard.column == 3
