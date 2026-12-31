@@ -392,7 +392,7 @@ def test_generator_holdout_legacy_replay(population, capsys):
         verify(manifest, {})
     with pytest.raises(ValueError, match="strict provenance"):
         synthetic_cache.configure_exploration({**STRICT, "stacking": {}})
-    config = {"stacking": {}}
+    config: dict[str, dict[str, str | bool]] = {"stacking": {}}
     synthetic_cache.configure_exploration(config)
     row, replay, scoped = _cached_grid(config, original, generated)
     verify(manifest, scoped)
@@ -412,7 +412,7 @@ def test_generator_holdout_keeps_integrity_guards(population):
     from utils.stacking import synthetic_cache
 
     _, original, training, _, bind, verify = population
-    config = {"stacking": {}}
+    config: dict[str, dict[str, str | bool]] = {"stacking": {}}
     synthetic_cache.configure_exploration(config)
     training.write_bytes(original.read_bytes())
     with pytest.raises(ValueError, match="complete classification"):
