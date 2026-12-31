@@ -1,8 +1,14 @@
 """Exercise manual command coverage with harmless observations and isolated delegates."""
 
 from dataclasses import replace
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
 
 import pytest
+
+from Scripts import documentation_report
 
 from Scripts.cli_exposure import Entry, fingerprint
 from Scripts.cli_manual import Manual, Observed, manual_digest, verify_manual
@@ -64,3 +70,47 @@ def test_explicit_empty_command() -> None:
         verify_manual(_TOOL, _PATHS, _SOURCES, observed, Manual((), "None"), approved, {})
     with pytest.raises(ValueError, match="observations"):
         verify_manual(_TOOL, _PATHS, _SOURCES, Observed((), ()), manual, approved, {})
+
+
+def test_real_transport(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Capture the wrapper's literal tokens and error behavior before operational dispatch."""
+    monkeypatch.setattr(sys, "argv", ["check", "--limit", "0"])
+    monkeypatch.setenv("ARGS", '--config "two words.yaml" --no-details')
+    with patch.object(documentation_report, "main", return_value=0) as destination:
+        with pytest.raises(SystemExit) as exit_ok:
+            runpy.run_module("Scripts.check_docstrings", run_name="__main__")
+        assert exit_ok.value.code == 0
+        tokens = destination.call_args.args[0]
+        destination.assert_called_once_with(["--config", "two words.yaml", "--no-details", "--limit", "0"], check=True)
+        monkeypatch.setenv("ARGS", '"')
+        with pytest.raises(SystemExit) as invalid:
+            runpy.run_module("Scripts.check_docstrings", run_name="__main__")
+        assert invalid.value.code == 2 and destination.call_count == 1
+        assert "invalid quoting in ARGS" in capsys.readouterr().err
+
+    parser = documentation_report.parser(check=True)
+    parsed = parser.parse_args(tokens)
+    assert parsed.details is False and parsed.limit == 0
+    groups = tuple(tuple(action.option_strings) for action in parser._actions)
+    assert len(groups) == 9
+    paths = {"wrapper": "Scripts/check_docstrings.py", "check": "Scripts/documentation_report.py"}
+    root = Path(__file__).resolve().parents[1]
+    sources = {path: (root / path).read_bytes() for path in paths.values()}
+    entry = Entry("wrapper", "manual", "Token transport only", (paths["check"],))
+    observed = Observed((), (repr(tokens), "unmatched quote rejected"), "check", groups)
+    manual = Manual((), "POSIX shlex splits ARGS before literal argv. Invalid quoting exits 2.")
+    approved = manual_digest(entry, fingerprint(entry, paths, sources), observed, manual)
+    result = verify_manual(entry, paths, sources, observed, manual, approved, {"check": groups})
+    assert result.actions == result.spellings == 0
+    with pytest.raises(ValueError, match="unsupported forwarded"):
+        verify_manual(entry, paths, sources, observed, manual, approved, {"check": groups[:-1]})
+    duplicate = replace(observed, local=(groups[0],))
+    with pytest.raises(ValueError, match="duplicate forwarded"):
+        verify_manual(entry, paths, sources, duplicate, manual, approved, {"check": groups})
+
+
+def test_worker_is_private() -> None:
+    """Keep the internal benchmark protocol outside the supplied public entry map."""
+    worker = Entry("worker", "manual", "Private positional action")
+    with pytest.raises(ValueError, match="unknown entry"):
+        verify_manual(worker, _PATHS, _SOURCES, _OBSERVED, _MANUAL, "", {})
