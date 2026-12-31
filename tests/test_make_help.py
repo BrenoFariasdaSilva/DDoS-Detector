@@ -122,6 +122,11 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         ("clean", "help", "TARGET=clean"),
         ("clean", "help", "MAKECMDGOALS=clean"),
         ("ablation-help", "clean"),
+        ("clean", "ablation-help"),
+        ("ablation-help", "TARGET=main"),
+        ("help", "ablation-help", "ARGS=--help"),
+        ("unknown", "ARGS=-h"),
+        ("main", "ARGS=--help --", "DETACH=True"),
         ("ablation-help", "ARGS=--cleanup"),
         ("main", 'ARGS=--config "with spaces" --help'),
         ("clean", "ARGS=--help --force"),
@@ -299,3 +304,41 @@ def test_detect_make_write(checkout: Path) -> None:
     with pytest.raises(AssertionError, match="fixture mutation"):
         invoke(checkout, "probe", executable=executable)
     assert (checkout / "written").read_bytes() == b"unexpected\n"
+
+
+@pytest.mark.parametrize(
+    ("target", "operation"),
+    [
+        ("telegram-queue-status", "utils.telegram_delivery status"),
+        ("telegram-queue-logs", "utils.telegram_delivery logs"),
+    ],
+)
+def test_normal_recipe_stub(checkout: Path, target: str, operation: str) -> None:
+    """Confirm ordinary forwarding with a stub shell that only prints the requested command."""
+    make = shutil.which("make")
+    assert make
+    probe = checkout / "probe"
+    probe.write_bytes(b"""#!/bin/sh
+printf '%s\\n' "$2"
+exit 0
+""")
+    probe.chmod(0o700)
+    before = _state(checkout)
+    result = subprocess.run(
+        [
+            make,
+            "OS=Windows_NT",
+            "SHELL=./probe",
+            "PYTHON=./sentinel",
+            target,
+            'ARGS=--config "folder with spaces/file.yaml"',
+        ],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0 and not result.stderr
+    assert result.stdout == f'"./sentinel" -m {operation} --config "folder with spaces/file.yaml"\n'
+    assert _state(checkout) == before
