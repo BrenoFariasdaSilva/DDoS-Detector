@@ -79,7 +79,7 @@ def test_make_targets(tmp_path: Path) -> None:
             assert len(json.loads(result.stdout)["runs"]) == 2
             assert before == {p: p.read_bytes() for p in tmp_path.rglob("current.json")}
             continue
-        result = run(target, args)
+        result = run(target, "" if suffix == "-help" else args)
         assert result.returncode == 0 and not result.stderr, result.stderr
         assert result.stdout.strip()
     pointer = next(p for p in (tmp_path / "reports").rglob("current.json") if p.parent.name != "resources")
