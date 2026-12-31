@@ -78,7 +78,7 @@ def test_reviewed_sources() -> None:
     sources = {path: (root / path).read_bytes() for path in paths}
     found = embedded_inventory(sources, "checkout", text)
     counts = Counter(d.kind for d in found.python)
-    assert counts == {"Module": 114, "Lambda": 47, "ClassDef": 3, "FunctionDef": 29}
+    assert counts == {"Module": 124, "Lambda": 47, "ClassDef": 3, "FunctionDef": 29}
     assert len(found.browsers) == 26
     assert sum(bool(b.callbacks) for b in found.browsers) == 19
     assert sum(len(b.callbacks) for b in found.browsers) == 22
