@@ -235,9 +235,9 @@ def restore_baseline_parser(tree: ast.Module) -> None:
     """
     body = tree.body
     assert _digest(body[1]) == "9257fa78cf24d7f147e825472a2af94d84acc9896a10ba9155730d6dabee1412"
-    factory_bytes = (ROOT / "utils/baseline_cli.py").read_bytes()
-    assert hashlib.sha256(factory_bytes).hexdigest() == "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0"
-    _, argparse_import, recovery_import, factory = ast.parse(factory_bytes).body
+    raw = (ROOT / "utils/baseline_cli.py").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0"
+    _, argparse_import, recovery_import, factory = ast.parse(raw).body
     assert isinstance(factory, ast.FunctionDef)
     _, constructor, *registrations, _ = factory.body
     assert isinstance(constructor, ast.Assign) and isinstance(constructor.value, ast.Call)
