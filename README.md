@@ -83,6 +83,8 @@ In the 13-class CICDDoS2019 benchmark (approximately **48.7 million original net
       - [Windows](#windows-2)
     - [Dependencies/Requirements](#dependenciesrequirements)
   - [Usage](#usage)
+    - [Offline Make help](#offline-make-help)
+    - [Running commands](#running-commands)
     - [Stacking training augmentation](#stacking-training-augmentation)
     - [Automatic OOM recovery](#automatic-oom-recovery)
       - [Select independent Stacking runs](#select-independent-stacking-runs)
@@ -411,6 +413,54 @@ Datasets/
 ```
 
 ## Usage
+
+### Offline Make help
+
+From the repository root, run `make help` to list public commands. The next four
+forms ask for the same page. Replace `check-help` with one public target or alias.
+
+| Request | What it displays |
+| --- | --- |
+| `make help` | Public command index |
+| `make check-help help` | Coverage checker help with a trailing goal |
+| `make help check-help` | Coverage checker help with a leading goal |
+| `make help TARGET=check-help` | Coverage checker help by name |
+| `make check-help ARGS="--help"` | Coverage checker help using the argument flag |
+
+Try these requests to inspect specific commands without starting a job.
+
+| Request | Command selected |
+| --- | --- |
+| `make stacking-full help` | Combined-file evaluation with ensemble stacking disabled |
+| `make hyperparameters_optimization ARGS="--help"` | Hyperparameter search |
+| `make help TARGET=wgangp` | Data generation |
+| `make help clean` | Cleanup |
+| `make demo help` | CPU demonstration |
+
+These requests print text without running prerequisites or recipes. They need
+only GNU Make and the Makefile. During migration, some targets show only an
+invocation. Check the recipe before running a command with incomplete help.
+Ordinary commands can install packages, train models, contact services or
+remove files. Even a dry run can expand Make expressions.
+
+- Bare `make -h` and `make --help` describe GNU Make. For target help, pass
+  `-h` or `--help` alone in `ARGS`. Use one selector. Unknown targets, multiple
+  operations and mixed requests such as `make clean help main` fail.
+- Use `TARGET` to select a page only with `make help`. In an ordinary command
+  it can have a different meaning, such as the SSH destination for a registry move.
+- For targets that forward arguments, quote the entire `ARGS` assignment.
+  Keep Make variables outside it. For example, in a POSIX shell,
+  `make check-docstrings PYTHON=python3 ARGS='--config "local files/check.yaml" --limit 0'`
+  runs the documentation check with the selected interpreter. The inner quotes
+  keep the path together. The explicit zero overrides `documentation.limit` in
+  that file. This example requires an existing configuration and development dependencies.
+
+Running `make check-help` without a help selector compares the checkout with
+local `origin/main` and probes help in temporary fixtures. It needs Git history,
+Python 3.12 and the development parsers. See the [contributor walkthrough](AGENTS.md#extending-make-help)
+for the coverage policy.
+
+### Running commands
 
 [Experiment provenance](docs/provenance.md) is enabled by default. Run `make provenance-verify` to inspect local records without training. Existing results remain usable without manifests.
 

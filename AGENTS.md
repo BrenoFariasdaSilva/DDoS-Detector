@@ -73,6 +73,39 @@ Apply these rules to new and changed first-party code in the same PR. When behav
 - Detect help before operational expansion, include remakes, prerequisites or recipes. Route the whole request to offline, read-only help, even under parallel Make. Reject unknown, ambiguous and conflicting requests with nonzero status before any work. Preserve ordinary values containing help-like text. Standalone script help must also be safe.
 - Never let help start training, install dependencies, scan datasets, access the network, send notifications, launch services, deploy, clean up, control processes or write files. Require no credentials, data, accelerator or running service.
 
+### Extending Make help
+
+Use the [offline examples](README.md#offline-make-help) as the user contract.
+Practice in a disposable fixture. The following names are illustrative.
+
+1. Give a fixture target `inspect-sample` an alias `sample-info`. List both in
+   `PUBLIC_COMMANDS` and the index. Keep normal rules below the help branch.
+   Give each name its own invocation and examples. Check both names against
+   [rule discovery](Scripts/make_rules.py), including platform conditions.
+2. Add a `show` subcommand with an integer `--limit` in the fixture parser.
+   Let zero mean unlimited. Resolve an explicit value before YAML
+   `sample.limit`, then fall back to 10. Preserve absence until resolution.
+   Test missing values, zero, a CLI override and rejection of negative values.
+3. Capture the reviewed parser snapshot and supply a [Note](Scripts/help_arguments.py)
+   keyed by `("show", "--limit")`. Include units, bounds, effective default,
+   repetition, YAML and precedence. Cover every action and alias. Test
+   `make inspect-sample ARGS="show --limit 0"` with a recording launcher.
+4. For a real addition, build one [Operation](Scripts/help_pages.py) per name.
+   Register factories in [OPERATIONS](Scripts/help_dispatch.py). Replace only
+   the marked Makefile region, including its markers, with `generated_region()`
+   bytes. Review the full help path before renewing the [probe pin](Scripts/help_probe.py).
+5. Compare each published argument section with the real parser and independently
+   reviewed text. Add verified entries to [check_checkout](Scripts/cli_rollout.py)
+   and pin reviewed sources and their consumers in the [registry](Scripts/cli_review_data.py).
+   Update [expectations](Scripts/help_expectations.py) and [route tests](tests/test_make_help.py).
+   Prove that deleting a page or changing an option fails verification.
+6. Stage new files for discovery. With development dependencies and full local
+   history, run `make check-docstrings` and `make check-help`. Inspect the JSON
+   for both names, their routes and verified arguments. The [CI matrix](.github/workflows/help-coverage.yml)
+   checks proposed merges against the PR base on Linux and macOS. Record
+   untested hosts separately. Rollout blocks regressions. Run
+   `make check-help ARGS="--final"` to reject unresolved coverage on this host.
+
 ### Verification before merge
 
 - Compare the merge base and final head using the [source inventory](Scripts/language_inventory.py) and [documentation totals](Scripts/documentation_totals.py). Report direct and indirect numerators and denominators separately. Check meaning against behavior. Distinguish missing, flagged, inaccurate, corrected, blocked and excluded items. Explain each exclusion. Include new sites immediately and investigate removed ones.
