@@ -60,6 +60,7 @@ class Option:
     choices: list[Scalar] | None
     metavar: Value
     help: str | None
+    version: str | None
 
 
 def option(action: argparse.Action) -> Option:
@@ -86,6 +87,7 @@ def option(action: argparse.Action) -> Option:
         None if choices is None else [_scalar(item) for item in choices],
         _value(action.metavar),
         action.help,
+        getattr(action, "version", None),
     )
 
 
