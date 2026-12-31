@@ -117,34 +117,103 @@ $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by sc
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
 $(info Ordinary invocation: make $(HELP_PAGE))
+# Begin generated operation help
+
+# Contract: Store literal help for check-docstrings. Read only through the Make value function.
+override define HELP_PAGE_check-docstrings
+Target: check-docstrings
+Purpose: Compare documentation against the merge base and report regressions on stdout.
+Invocation: make check-docstrings
+Unix: venv/bin/python3 -B -W error -m Scripts.check_docstrings
+Windows: venv/Scripts/python.exe -B -W error -m Scripts.check_docstrings
+Prerequisites: No prerequisites in Make. Run at the repository root with GNU Make, Git history, Python 3.12, PyYAML and development tree-sitter packages.
+Presets: No injected flags, positional arguments or subcommands. No option abbreviations.
+Make variables: Set PYTHON (interpreter path) or VENV (directory, default venv) outside ARGS.
+Environment: ARGS defaults to empty. Command-line ARGS overrides inherited ARGS. OS selects the launcher.
+YAML: Only --config selects a file. Use the documentation mapping. YAML keys: format, details, limit, revision, mappings, base, base_mappings.
+Precedence: Explicit PYTHON overrides VENV selection. CLI overrides YAML, then defaults, including false and 0.
+Inputs: Compare tracked working files including local edits or --revision against the merge base. Use --base and HEAD or --revision for ancestry. Index new files. Mappings are optional. Relative paths start at the repository root. Use YAML strings for paths.
+Outputs: Report on stdout. Diagnostic limits and visibility do not change the result.
+Side effects: Reads local sources and history. No setup, fetch, training, logs or background jobs.
+Common errors: Python exits 0 for no regressions, 1 for removals, new or ambiguous gaps or new structural findings, 2 for invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero. Missing or shallow history fails without automatic repair.
+Quoting: Use shell-style words in ARGS. Quote paths with spaces. Examples use POSIX shell quoting.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Make intercepts help before execution.
+--config CONFIG  Read the documentation section of this YAML file only if given.
+  Optional / store value / values per occurrence 1
+  Values: YAML file path
+  Default: None
+  Usage: Last path wins.
+  YAML: None
+  Precedence: CLI selects the file.
+  Converter: pathlib.Path
+--format {text,json}  Output encoding (default text).
+  Optional / store value / values per occurrence 1
+  Values: String
+  Default: text
+  Usage: Any order, last value wins.
+  YAML: documentation.format
+  Precedence: CLI overrides YAML, then default.
+  Choices: "text", "json"
+--details, --no-details  Include site diagnostics (boolean, default true).
+  Optional / enable or disable / values per occurrence 0
+  Values: Boolean switch, --no-details disables output of site diagnostics
+  Default: true
+  Usage: Any order, last value wins.
+  YAML: documentation.details
+  Precedence: CLI overrides YAML, then default.
+--limit LIMIT  Maximum displayed diagnostics, integer 0 or higher (default 0 for all).
+  Optional / store value / values per occurrence 1
+  Values: Nonnegative integer, 0 shows all diagnostics unless --no-details. One site can have several.
+  Default: 0
+  Usage: Any order, last value wins.
+  YAML: documentation.limit
+  Precedence: CLI overrides YAML, then default.
+  Converter: builtins.int
+--revision REVISION  Analyze a local commit by full hexadecimal SHA instead of the checkout.
+  Optional / store value / values per occurrence 1
+  Values: 40 hexadecimal digits, quote in YAML
+  Default: Tracked checkout including local edits
+  Usage: Any order, last value wins.
+  YAML: documentation.revision
+  Precedence: CLI overrides YAML, then default.
+--mappings MAPPINGS  Read reviewed JSON lines for this snapshot (default no mappings).
+  Optional / store value / values per occurrence 1
+  Values: Nonempty path to a reviewed JSON Lines file
+  Default: No mappings
+  Usage: Any order, last value wins.
+  YAML: documentation.mappings
+  Precedence: CLI overrides YAML, then default.
+--base BASE  Compare with the unique merge base of this full local commit SHA and HEAD or --revision. Requires complete history. Default: local origin/main.
+  Optional / store value / values per occurrence 1
+  Values: 40 hexadecimal digits, quote in YAML
+  Default: Local origin/main
+  Usage: Any order, last value wins.
+  YAML: documentation.base
+  Precedence: CLI overrides YAML, then default.
+--base-mappings BASE_MAPPINGS  Path to reviewed JSON lines for the merge base only (default none).
+  Optional / store value / values per occurrence 1
+  Values: Nonempty path to a reviewed JSON Lines file
+  Default: No merge-base mappings
+  Usage: Any order, last value wins.
+  YAML: documentation.base_mappings
+  Precedence: CLI overrides YAML, then default.
+Example: make check-docstrings
+Example: make check-docstrings ARGS='--format json --limit 10'
+Example: make check-docstrings ARGS='--config "profiles/quality checks.yaml" --no-details'
+Example: make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66'
+endef
 ifeq ($(HELP_PAGE),check-docstrings)
-$(info Compare documentation against the merge base and report regressions on stdout.)
-$(info Run at the repository root with GNU Make, Git, Python 3.12, PyYAML and the development tree-sitter packages.)
-$(info Runs PYTHON -B -W error -m Scripts.check_docstrings. No prerequisites, setup, fetch, training, logs or background jobs.)
-$(info PYTHON defaults to venv/bin/python3 on Unix or venv/Scripts/python.exe on Windows. Override PYTHON or VENV outside ARGS.)
-$(info Scans tracked files, including working edits by default. New files must be indexed. Existing gaps alone do not fail.)
-$(info Removals, new gaps, new structural findings and ambiguous gaps in expanded groups fail the check.)
-$(info Pass options in ARGS as shell-style words with quoted paths. No positional arguments or subcommands.)
-$(info All options are optional. Use -h or --help alone. Otherwise the last value for a repeated option wins.)
-$(info -h, --help  show this help message and exit)
-$(info --config CONFIG  Read the documentation section of this YAML file only if given.)
-$(info --format {text,json}  Output encoding (default text).)
-$(info --details, --no-details  Include site diagnostics (boolean, default true).)
-$(info --limit LIMIT  Maximum reported sites, integer 0 or higher (default 0 for all).)
-$(info --revision REVISION  Analyze a local commit by full hexadecimal SHA instead of the checkout.)
-$(info --mappings MAPPINGS  Read reviewed JSON lines for this snapshot (default no mappings).)
-$(info --base BASE  Compare with the unique merge base of this full local commit SHA and HEAD or --revision. Requires complete history. Default: local origin/main.)
-$(info --base-mappings BASE_MAPPINGS  Path to reviewed JSON lines for the merge base only (default none).)
-$(info Commit IDs are 40 hexadecimal digits. Missing or shallow history and malformed inputs fail. No automatic repair.)
-$(info Paths are relative to the repository root unless absolute. --config selects one YAML file. None is loaded by default.)
-$(info CLI overrides YAML documentation keys, then defaults. YAML keys: format, details, limit, revision, mappings, base, base_mappings.)
-$(info Use YAML strings for paths, format and quoted commit IDs, a boolean for details and a nonnegative integer for limit.)
-$(info False suppresses details. Limit 0 shows all findings. Neither changes the result. Supply separate verified mapping files.)
-$(info Python exits 0 for success, 1 for regressions or 2 for invalid input. GNU Make reports recipe failure with nonzero status.)
-$(info Example: make check-docstrings ARGS='--format json --limit 10')
-$(info Example: make check-docstrings ARGS='--config "profiles/quality checks.yaml" --no-details')
-$(info Example: make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66')
+$(info $(value HELP_PAGE_check-docstrings))
 endif
+# End generated operation help
 ifeq ($(HELP_PAGE),hyperparameters_optimization)
 $(info make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv --classifier-workers 2 --trial-workers-by-model logistic_regression=4 --trial-workers-by-model mlp=2')
 $(info --trial-workers-by-model MODEL=COUNT selects managed CPU trials. Repeat once per enabled classifier.)

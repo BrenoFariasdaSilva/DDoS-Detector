@@ -60,7 +60,9 @@ def parser(*, check: bool = False) -> argparse.ArgumentParser:
     command.add_argument(
         "--details", action=argparse.BooleanOptionalAction, help="Include site diagnostics (boolean, default true)."
     )
-    command.add_argument("--limit", type=int, help="Maximum reported sites, integer 0 or higher (default 0 for all).")
+    command.add_argument(
+        "--limit", type=int, help="Maximum displayed diagnostics, integer 0 or higher (default 0 for all)."
+    )
     command.add_argument("--revision", help="Analyze a local commit by full hexadecimal SHA instead of the checkout.")
     command.add_argument("--mappings", help="Read reviewed JSON lines for this snapshot (default no mappings).")
     command.add_argument(

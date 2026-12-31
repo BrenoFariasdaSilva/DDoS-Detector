@@ -17,7 +17,10 @@ def test_canonical_pages() -> None:
     assert (
         encoded
         == (
-            "override define HELP_PAGE_first.name-1\nRésumé  #1\nendef\noverride define HELP_PAGE_z\nlast\nendef\n"
+            "\n# Contract: Store literal help for first.name-1. Read only through the Make value function.\n"
+            "override define HELP_PAGE_first.name-1\nRésumé  #1\nendef\n"
+            "\n# Contract: Store literal help for z. Read only through the Make value function.\n"
+            "override define HELP_PAGE_z\nlast\nendef\n"
         ).encode()
     )
     verify_pages(encoded, reversed(pages))
