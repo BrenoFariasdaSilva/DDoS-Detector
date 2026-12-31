@@ -158,3 +158,28 @@ def test_empty(text: str) -> None:
     key = fragment_at("host.py", host, 1, 0).key
     with pytest.raises(ValueError, match="empty fragment"):
         reviewed_declarations("host.py", host, "rev", Review(key))
+
+
+def test_forwarding_runner() -> None:
+    """Read the inline command only when the forwarding tail is exactly as reviewed."""
+    inline = 'exec "$REAL_PYTHON" -c "print(1)" "$@"\n'
+    tail = 'exec "$REAL_PYTHON" "$@"\n'
+    host = repr(inline + tail)
+    review = Review(fragment_at("host.py", host, 1, 0).key, mode="shell-forward")
+    assert len(reviewed_declarations("host.py", host, "rev", review)) == 1
+    changed = repr(inline + tail + "other\n")
+    unverified = Review(fragment_at("host.py", changed, 1, 0).key, mode="shell-forward")
+    with pytest.raises(ValueError, match="forwarding command"):
+        reviewed_declarations("host.py", changed, "rev", unverified)
+
+
+def test_exit_argument() -> None:
+    """Recognize a reviewed exit status without admitting a callable expression."""
+    for operand in ("{status}", "{status}()"):
+        host = "f" + repr(f"sys.exit({operand})")
+        review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{status}"),))
+        if operand.endswith("()"):
+            with pytest.raises(ValueError, match="standalone"):
+                reviewed_declarations("host.py", host, "rev", review)
+        else:
+            assert len(reviewed_declarations("host.py", host, "rev", review)) == 1

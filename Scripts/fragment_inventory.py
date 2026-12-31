@@ -78,6 +78,7 @@ _DATA_ARGUMENTS = {
     "Path": (0,),
     "pathlib.Path": (0,),
     "sys.path.insert": (1,),
+    "sys.exit": (0,),
     "oom_supervisor.supervise": (0, 1),
     "q.queue_paths": (0, 1),
     "q.worker_next_due": (0, 1),
@@ -127,8 +128,17 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
     text = "".join(next(operands) if isinstance(part, Hole) else part for part in fragment.parts)
     if review.mode == "dedent":
         text = dedent(text)
-    elif review.mode == "shell" and not holes:
-        sites = shell_sites(where, text, aliases={"$TEST_PYTHON": "python"})
+    elif review.mode in {"shell", "shell-forward"} and not holes:
+        alias = "$TEST_PYTHON"
+        if review.mode == "shell-forward":
+            # The boot sandbox binds REAL_PYTHON to sys.executable. Its last
+            # command forwards caller argv verbatim and has no inline source.
+            forward = '\nexec "$REAL_PYTHON" "$@"\n'
+            if not text.endswith(forward):
+                raise ValueError(f"{where}: unexpected forwarding command")
+            text = text.removesuffix(forward) + "\n"
+            alias = "$REAL_PYTHON"
+        sites = shell_sites(where, text, aliases={alias: "python"})
         if len(sites) != 1 or sites[0].kind != "python" or not sites[0].source:
             raise ValueError(f"{where}: expected one embedded Python program")
         text = sites[0].source
