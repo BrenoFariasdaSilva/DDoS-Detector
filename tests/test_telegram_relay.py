@@ -194,16 +194,16 @@ def test_three_independent_producer_processes_use_one_tls_authority(tmp_path, mo
             environment = os.environ.copy()
             environment['XDG_STATE_HOME'] = str(tmp_path / f'host-{index}')
             source = (
-                'import json; from utils import telegram_queue as q; '
+                'import json, sys; from utils import telegram_queue as q; '
                 'from utils.telegram_relay import transfer_pending; '
-                f'q.enqueue("fixture-token", "1", ["{script}"], event_id="{script}"); '
+                'q.enqueue("fixture-token", "1", [sys.argv[1]], event_id=sys.argv[1]); '
                 'assert transfer_pending("fixture-token", "1"); '
                 'p,_=q.queue_paths("fixture-token","1"); '
                 'print(json.dumps(q.read_queue(p)))'
             )
             commands.append(
                 subprocess.Popen(
-                    [sys.executable, '-W', 'error', '-c', source],
+                    [sys.executable, '-W', 'error', '-c', source, script],
                     env=environment,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
