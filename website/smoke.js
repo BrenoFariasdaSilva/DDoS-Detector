@@ -53,9 +53,10 @@ export async function smoke(origin, revision, request = fetch) {
     const actualPolicy = response.headers.get('content-security-policy') ?? '';
     const type = response.headers.get('content-type')?.split(';')[0].trim();
     const expected = { html: 'text/html', css: 'text/css', png: 'image/png',
-      svg: 'image/svg+xml', txt: 'text/plain', js: 'application/javascript' }[name.split('.').pop()];
+      svg: 'image/svg+xml', xml: 'application/xml', txt: 'text/plain', js: 'application/javascript' }[name.split('.').pop()];
     if (response.status !== (name === '404.html' ? 404 : 200)
-        || (type !== expected && !(name.endsWith('.js') && type === 'text/javascript'))
+        || (type !== expected && !(name.endsWith('.js') && type === 'text/javascript')
+          && !(name.endsWith('.xml') && type === 'text/xml'))
         || response.headers.get('x-content-type-options') !== 'nosniff'
         || actualPolicy !== policy
         || await digest(response) !== hashes[name]) throw new Error('Unexpected response at ' + path);

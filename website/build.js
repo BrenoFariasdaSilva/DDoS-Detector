@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { missing, page } from './page.js';
+import { missing, origin, page } from './page.js';
 
 export const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const files = ['contrast.js', 'copy.js', 'effect.png', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'site.css', 'social.png', 'trace.js'];
@@ -34,6 +34,12 @@ export function build(source, destination, revision) {
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Cache-Control: public, max-age=0, must-revalidate
+`],
+    ['sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${origin}/en/</loc></url>
+  <url><loc>${origin}/pt-br/</loc></url>
+</urlset>
 `],
     ['index.html', page(false)],
     ['en/index.html', page(false)],
