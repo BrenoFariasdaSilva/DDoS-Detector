@@ -366,3 +366,29 @@ h1 em { font-style: normal; color: var(--accent) }
 @media (forced-colors:active) {
   .selector input:checked + label { outline: 2px solid Highlight; text-decoration: underline }
 }
+
+/* Keep implementation names and file references readable even at phone widths. */
+#methods h2 { margin-bottom: .5em }
+#methods > p { max-width: 70ch }
+#finder:not([hidden]) { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: 1.2rem; border-radius: 1rem; background: var(--surface); margin-block: 2rem; font-weight: 600 }
+#filter { min-width: 0; flex: 1 1 13rem; border: 1px solid var(--muted); border-radius: .6rem; color: var(--ink); background: var(--paper); font: inherit; padding: .8rem 1rem }
+#filter::placeholder { color: var(--muted) }
+#matches { font: bold .85rem monospace; color: var(--lower) }
+#clear { border-color: var(--muted) }
+.shelf:not([hidden]) { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 5%; padding-block: 2.2rem; border-top: 1px solid var(--line) }
+.shelf svg { color: var(--accent) }
+.shelf:nth-of-type(even) svg { color: var(--lower) }
+.shelf h3 { font-size: clamp(1.4rem,2.1vw,2.25rem); margin: .45rem 0; line-height: 1.08; letter-spacing: -.045em }
+.shelf ul { display: flex; gap: .45rem; flex-wrap: wrap; padding: 0; margin: 0 0 1rem; list-style: none }
+.shelf li { background: var(--surface); border: 1px solid var(--line); font-size: .92rem; font-weight: 550; padding: .32rem .7rem; border-radius: .42rem; overflow-wrap: anywhere }
+.shelf p { max-width: 68ch }
+.shelf summary { color: var(--accent); font-size: .92rem; padding: .8rem 0 }
+.shelf .sources { overflow-wrap: anywhere }
+.shelf .sources a { min-width: 0 }
+@media (max-width:48rem) {
+  .shelf:not([hidden]) { grid-template-columns: minmax(0,1fr); gap: 1rem; padding-block: 1.4rem }
+  .shelf > div:first-child { display: flex; gap: .8rem; align-items: center }
+  .shelf svg { width: 30px; flex-shrink: 0 }
+  #finder label { width: 100% }
+  #filter { flex-basis: 9rem; width: 100% }
+}
