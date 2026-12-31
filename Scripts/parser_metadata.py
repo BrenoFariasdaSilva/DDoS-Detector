@@ -5,7 +5,8 @@ Never construct operational parsers or include live settings in published data.
 """
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
 import math
 from typing import TypeAlias, cast
 
@@ -86,3 +87,75 @@ def option(action: argparse.Action) -> Option:
         _value(action.metavar),
         action.help,
     )
+
+
+def _commands(selector: argparse._SubParsersAction, parents: frozenset[int]) -> dict[str, object]:
+    """Group aliases by parser identity and keep subcommand summaries in declaration order."""
+    summaries = {item.dest: item.help for item in selector._choices_actions}
+    children: dict[int, tuple[argparse.ArgumentParser, list[str]]] = {}
+    for name, child in selector.choices.items():
+        children.setdefault(id(child), (child, []))[1].append(name)
+    return {
+        "dest": selector.dest,
+        "required": selector.required,
+        "metavar": selector.metavar,
+        "help": selector.help,
+        "default": _value(selector.default),
+        "commands": [
+            {"names": names, "summary": summaries.get(names[0]), "parser": _parser(child, parents)}
+            for child, names in children.values()
+        ],
+    }
+
+
+def _parser(parser: argparse.ArgumentParser, parents: frozenset[int]) -> dict[str, object]:
+    """Capture one parser, rejecting cycles and preserving action indices for group membership."""
+    if id(parser) in parents:
+        raise ValueError("cyclic subcommand parser")
+    indices = {id(action): index for index, action in enumerate(parser._actions)}
+    return {
+        "prog": parser.prog,
+        "description": parser.description,
+        "epilog": parser.epilog,
+        "usage": parser.usage,
+        "prefix_chars": parser.prefix_chars,
+        "allow_abbrev": parser.allow_abbrev,
+        "defaults": {name: _value(value) for name, value in parser._defaults.items()},
+        "actions": [
+            (
+                _commands(action, parents | {id(parser)})
+                if isinstance(action, argparse._SubParsersAction)
+                else asdict(option(action))
+            )
+            for action in parser._actions
+        ],
+        "groups": [
+            {
+                "title": group.title,
+                "description": group.description,
+                "members": [indices[id(item)] for item in group._group_actions],
+            }
+            for group in parser._action_groups
+        ],
+        "conflicts": [
+            {"required": group.required, "members": [indices[id(item)] for item in group._group_actions]}
+            for group in parser._mutually_exclusive_groups
+        ],
+    }
+
+
+def snapshot(parser: argparse.ArgumentParser) -> str:
+    """Return canonical JSON from an offline parser without formatting or parsing arguments.
+
+    Supply a stable program name, locale and computed defaults. The caller
+    controls parser construction and must exclude secrets and live settings.
+    Unsupported values or cyclic subcommands raise ValueError.
+    """
+    record = {"schema": 1, "parser": _parser(parser, frozenset())}
+    return json.dumps(record, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n"
+
+
+def verify_snapshot(parser: argparse.ArgumentParser, expected: str) -> None:
+    """Reject incomplete, outdated or noncanonical metadata against an independent fresh parser."""
+    if snapshot(parser) != expected:
+        raise ValueError("parser metadata differs from the reviewed snapshot")
