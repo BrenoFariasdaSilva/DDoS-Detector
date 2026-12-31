@@ -81,7 +81,7 @@ A change is material if it alters entry points, stage handoffs, dataset or model
 
 Include the diagram update in the authorized PR work without seeking separate approval to edit the diagram. Commit and push only as authorized by the user.
 
-1. Read the locally installed [Archify 3.4.0](https://github.com/tt-a1i/archify/releases/tag/v3.4.0) skill's `SKILL.md` and follow the [regeneration guide](docs/architecture/README.md). If the skill or its CLI is unavailable, report the missing prerequisite and affected paths as a blocker. Never hand-edit the generated HTML.
+1. Read the locally installed [Archify 3.5.0](https://github.com/tt-a1i/archify/releases/tag/v3.5.0) skill's `SKILL.md` and follow the [regeneration guide](docs/architecture/README.md). If the skill or its CLI is unavailable, report the missing prerequisite and affected paths as a blocker. Never hand-edit the generated HTML.
 2. Retrace each affected entry point through calls, guards, reads and writes. Check which paths are required, optional or independently invoked.
 3. Update [the editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json) to reflect the changed behavior. Pin the reviewed source commit and verify node and connection citations against its files and line ranges. Recheck after each later source change, including rebases. Changing only the revision or rendering stale JSON is insufficient.
 4. Regenerate [the standalone HTML](docs/architecture/experimental-path/index.html) with the guide's `finalize architecture` command. Require validation, delivery, provenance and browser checks to pass. Inspect the affected paths and source links in the viewer. Include both files in the same PR. Keep local evidence and receipts out of Git.
