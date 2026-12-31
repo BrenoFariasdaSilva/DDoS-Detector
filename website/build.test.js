@@ -298,6 +298,11 @@ function discovery(root, paths) {
     assert.equal(html.split('rel="canonical"').length, 2);
     assert.ok(html.includes(`rel="canonical" href="${url}"`));
     assert.ok(html.includes(`property="og:url" content="${url}"`));
+    const description = route === 'en' ? 'Traces cross three panels' : 'Traços atravessam três painéis';
+    for (const key of ['og:image:alt', 'twitter:image:alt']) {
+      const entry = html.split(key + '" content="')[1];
+      assert.ok(entry && entry.split('"')[0].includes(description));
+    }
     assert.ok(html.includes(`property="og:image" content="${origin}/social.png"`));
     assert.ok(html.includes(`hreflang="en" href="${origin}/en/"`));
     assert.ok(html.includes(`hreflang="pt-BR" href="${origin}/pt-br/"`));

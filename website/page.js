@@ -22,6 +22,9 @@ export function page(pt) {
   const description = pt
     ? 'Use um pipeline de aprendizado de máquina de ponta a ponta em diferentes domínios. Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
     : 'Run an end-to-end machine learning pipeline across domains. Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
+  const alt = pt
+    ? 'DDoS-Detector. Muitos domínios, um pipeline. Traços atravessam três painéis entre dados, aprendizado e classes.'
+    : 'DDoS-Detector. Many domains. One pipeline. Traces cross three panels from data through learning to classes.';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#methods">${pt ? 'Métodos' : 'Methods'}</a>
@@ -45,7 +48,8 @@ export function page(pt) {
   <meta property="og:image" content="${origin}/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${pt ? 'Ilustração de uma tabela que se transforma em um pulso e se divide em dois caminhos' : 'Illustration of a table becoming a pulse that splits into two paths'}">
+  <meta property="og:image:alt" content="${alt}">
+  <meta name="twitter:image:alt" content="${alt}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="alternate" hreflang="en" href="${origin}/en/">
   <link rel="alternate" hreflang="pt-BR" href="${origin}/pt-br/">
