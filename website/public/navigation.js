@@ -10,7 +10,8 @@ function updateLocale() {
   for (const [key, values] of Object.entries({
     stage: ['input', 'features', 'evaluation', 'result'],
     metric: ['accuracy', 'f1'],
-    exclude: ['original', 'augmented'],
+    row: ['original', 'augmented'],
+    exclude: ['none', 'original', 'augmented'],
     fixture: ['synthetic'],
   })) {
     const entries = current.searchParams.getAll(key);
@@ -20,6 +21,7 @@ function updateLocale() {
 }
 
 updateLocale();
+window.addEventListener('viewchange', updateLocale);
 window.addEventListener('hashchange', updateLocale);
 window.addEventListener('popstate', updateLocale);
 const menu = document.querySelector('.compact');
