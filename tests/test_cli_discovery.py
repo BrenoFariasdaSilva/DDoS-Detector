@@ -99,3 +99,24 @@ def test_repository_evidence() -> None:
     assert any(s.path == paths[0] and s.kind == "argument" and s.unresolved for s in sites)
     assert {"argv", "forwarding"} <= {s.kind for s in sites if s.path == paths[1]}
     assert any(s.kind == "parser" and s.path == paths[2] for s in sites)
+
+
+def test_indirect_methods() -> None:
+    """Expose unresolved method values even alongside successfully discovered calls."""
+    source = (
+        b"p = ArgumentParser()\n"
+        b"register, parse = p.add_argument, p.parse_args\n"
+        b"register('--hidden')\n"
+        b"parse()\n"
+        b"helper(p.add_argument)\n"
+        b"handlers = {'read': p.parse_known_args}\n"
+    )
+    parser, *references = discover({"example.py": source})
+    assert parser.kind == "parser"
+    assert [(site.line, site.names) for site in references] == [
+        (2, ("argument",)),
+        (2, ("parse",)),
+        (5, ("argument",)),
+        (6, ("parse",)),
+    ]
+    assert all(site.kind == "reference" and site.unresolved for site in references)

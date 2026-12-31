@@ -112,7 +112,13 @@ def _module(path: str, source: bytes) -> Iterator[Site]:
     """Find syntactic evidence in all branches and scopes, including dormant helpers."""
     tree = ast.parse(source, filename=path)
     methods, argv = _bindings(tree)
+    callees = {node.func for node in ast.walk(tree) if isinstance(node, ast.Call)}
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and node not in callees:
+            # Values may escape through unpacking, containers or helper parameters.
+            # Keep their locations even when a later direct call is also known.
+            if possible := methods.get(_label(node)):
+                yield _site(path, node, "reference", tuple(sorted(possible)), True)
         if isinstance(node, ast.Compare):
             terms = [node.left, *node.comparators]
             if any(_label(term) == "__name__" for term in terms) and any(_string(t) == "__main__" for t in terms):
