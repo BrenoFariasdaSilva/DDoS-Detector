@@ -196,3 +196,18 @@ tbody th button:focus-visible { outline-offset: -3px }
 .steps summary:focus-visible::after { right: .7rem }
 .guide p + p { margin-top: .9rem }
 footer a { text-wrap: pretty }
+.walk { display: grid; grid-template-columns: 4fr 6fr; gap: 2.5rem 6%; margin-block: 2.5rem }
+.walk > * { min-width: 0 }
+.guide h3 { font: 400 1.8rem/1.15 Georgia, serif; letter-spacing: -.035em; margin: 0 0 1rem }
+.command { background: var(--ink); color: white; border-radius: .5rem; padding: 1rem 1.4rem; margin-bottom: 1rem }
+.command div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; color: #9fecf8 }
+.command :focus-visible { outline-color: #9fecf8 }
+.command pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .93rem/1.6 monospace; margin: .9rem 0 0 }
+.command small { display: block; min-height: 1.55em; color: #9fecf8 }
+.receipt { padding: clamp(1.2rem,4vw,3rem); background: #e4f3ee; border-left: 4px solid var(--lower) }
+.receipt p { max-width: 74ch; margin-bottom: 1rem; color: var(--ink) }
+.receipt summary { padding-block: 1.2rem; font-size: 1rem }
+@media (max-width: 58rem) {
+  .walk { grid-template-columns: minmax(0, 1fr); gap: 1.5rem }
+  .command { padding: 1rem }
+}
