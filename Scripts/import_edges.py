@@ -17,22 +17,53 @@ class Context(NamedTuple):
     guards: tuple[str, ...] = ()
 
 
-def _condition(test: ast.expr) -> str:
-    """Label type and script conditions while preserving exact operators and negation."""
-    names = {node.id for node in ast.walk(test) if isinstance(node, ast.Name)}
-    attrs = {node.attr for node in ast.walk(test) if isinstance(node, ast.Attribute)}
+def _entry(test: ast.Compare) -> bool:
+    """Recognize ordinary and multiprocessing script sentinel comparisons in either order."""
+
+    def name(node: ast.expr) -> bool:
+        """Match the module name variable without treating object attributes as guards."""
+        return isinstance(node, ast.Name) and node.id == "__name__"
+
+    def sentinel(node: ast.expr) -> bool:
+        """Match a literal script name without evaluating expressions."""
+        return isinstance(node, ast.Constant) and node.value in ("__main__", "__mp_main__")
+
+    left = test.left
+    for op, right in zip(test.ops, test.comparators, strict=True):
+        if isinstance(op, (ast.Eq, ast.NotEq)):
+            if (name(left) and sentinel(right)) or (sentinel(left) and name(right)):
+                return True
+        if isinstance(op, (ast.In, ast.NotIn)) and name(left) and isinstance(right, (ast.List, ast.Tuple, ast.Set)):
+            if any(map(sentinel, right.elts)):
+                return True
+        left = right
+    return False
+
+
+def _condition(test: ast.expr, aliases: set[str]) -> str:
+    """Label type and script conditions while preserving operators and negation."""
     labels = []
-    if "TYPE_CHECKING" in names | attrs:
+    if any(isinstance(n, (ast.Name, ast.Attribute)) and ast.unparse(n) in aliases for n in ast.walk(test)):
         labels.append("typing")
-    if "__name__" in names:
+    if any(isinstance(n, ast.Compare) and _entry(n) for n in ast.walk(test)):
         labels.append("entry")
     return " ".join([*labels, ast.unparse(test)])
 
 
-def _guard(node: ast.AST, field: str) -> str:
+def _typing_import(node: ast.stmt, aliases: set[str]) -> None:
+    """Track explicit typing imports in the current suite without inferring runtime assignments."""
+    if isinstance(node, ast.ImportFrom) and not node.level and node.module in ("typing", "typing_extensions"):
+        aliases.update(a.asname or a.name for a in node.names if a.name == "TYPE_CHECKING")
+    if isinstance(node, ast.Import):
+        aliases.update(
+            f"{a.asname or a.name}.TYPE_CHECKING" for a in node.names if a.name in ("typing", "typing_extensions")
+        )
+
+
+def _guard(node: ast.AST, field: str, aliases: set[str]) -> str:
     """Describe the controlling branch, including the exception types around optional imports."""
     if isinstance(node, ast.If):
-        return ("if " if field == "body" else "else of ") + _condition(node.test)
+        return ("if " if field == "body" else "else of ") + _condition(node.test, aliases)
     if isinstance(node, (ast.Try, ast.TryStar)):
         if field == "finalbody":
             return ""
@@ -53,6 +84,11 @@ def statements(node: ast.AST, context: Context = Context()) -> Iterator[tuple[as
     Traverse suites without evaluating decorators, conditions or function
     calls. Preserve the ordering of statements within each suite.
     """
+    yield from _statements(node, context, {"TYPE_CHECKING", "typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
+
+
+def _statements(node: ast.AST, context: Context, aliases: set[str]) -> Iterator[tuple[ast.stmt, Context]]:
+    """Pass preceding import spellings into nested suites without leaking local aliases to siblings."""
     if isinstance(node, ast.stmt):
         yield node, context
     for field, values in ast.iter_fields(node):
@@ -61,11 +97,14 @@ def statements(node: ast.AST, context: Context = Context()) -> Iterator[tuple[as
         inner = context
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and field == "body":
             inner = context._replace(functions=(*context.functions, node.name))
-        elif guard := _guard(node, field):
+        elif guard := _guard(node, field, aliases):
             inner = context._replace(guards=(*context.guards, guard))
+        local = aliases.copy()
         for child in values:
             if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
-                yield from statements(child, inner)
+                yield from _statements(child, inner, local)
+                if isinstance(child, ast.stmt):
+                    _typing_import(child, local)
 
 
 class Edge(NamedTuple):

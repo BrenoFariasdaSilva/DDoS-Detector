@@ -110,3 +110,30 @@ def test_tracked_edges() -> None:
     assert ("utils.oom_policy", "utils.boot_policy", ("add_oom_recovery_arguments",)) in edges
     assert ("utils.ablation.streaming", "utils.ablation.readers", ()) in edges
     assert ("utils.ablation.readers", "utils.ablation.streaming", ("read_directory",)) in edges
+
+
+def test_guard_spellings() -> None:
+    """Separate script checks from package names and keep explicit typing aliases in their suite."""
+    code = b"""import typing as t
+def load():
+    from typing import TYPE_CHECKING as TC
+    if not TC:
+        import runtime
+    if t.TYPE_CHECKING:
+        import types
+if TC:
+    import unrelated
+if __name__ == 'pkg':
+    import normal
+if '__main__' != __name__:
+    import library
+if __name__ in {'__main__', '__mp_main__'}:
+    import spawn
+"""
+    where = {edge.module: edge.context.guards for edge in static_imports({"a.py": code})}
+    assert where["runtime"] == ("if typing not TC",)
+    assert where["types"] == ("if typing t.TYPE_CHECKING",)
+    assert where["unrelated"] == ("if TC",)
+    assert where["normal"] == ("if __name__ == 'pkg'",)
+    assert where["library"] == ("if entry '__main__' != __name__",)
+    assert where["spawn"] == ("if entry __name__ in {'__main__', '__mp_main__'}",)
