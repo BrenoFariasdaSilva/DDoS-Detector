@@ -115,7 +115,7 @@ function isolated() {
 function offlineHelp() {
   const root = mkdtempSync(join(tmpdir(), 'site-help-'));
   const script = fileURLToPath(new URL('./build.js', import.meta.url));
-  const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.';
+  const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build. Optional CF_PAGES_COMMIT_SHA adds revision.txt with the 40 lowercase hexadecimal Git commit. Omit it for an unmarked local build. Invalid values fail before writing.';
   try {
     cpSync('public', join(root, 'public'), { recursive: true });
     const sentinel = join(root, 'public/site.css');
@@ -293,3 +293,78 @@ function discovery(root, paths) {
   assert.equal(titles.size, 2);
   assert.equal(descriptions.size, 2);
 }
+
+import { smoke } from './smoke.js';
+
+/** Supply anonymous static responses without the network, then change one input at a time. */
+async function deployment() {
+  const revision = 'a'.repeat(40);
+  const origin = 'https://example.pages.dev';
+  const root = mkdtempSync(join(tmpdir(), 'site-release-'));
+  const output = join(root, 'dist');
+  let fault;
+  const seen = new Set();
+
+  /** Read the requested fixture bytes with the local policy and inject only the selected failure. */
+  function serve(url, options) {
+    assert.equal(url.origin, origin);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    seen.add(url.pathname);
+    const path = url.pathname + (url.pathname.endsWith('/') ? 'index.html' : '');
+    const missing = ['/missing/nested-page', '/_headers', '/build.js'].includes(path) || fault === path;
+    const file = missing ? '404.html' : path.slice(1);
+    const headers = {
+      'Content-Type': { html: 'text/html', js: 'text/javascript', css: 'text/css',
+        png: 'image/png', svg: 'image/svg+xml', txt: 'text/plain' }[file.split('.').pop()],
+      'Content-Security-Policy': fault === 'policy'
+        ? "default-src 'none'; frame-ancestors 'none'"
+        : readFileSync(join(output, '_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1],
+      'X-Content-Type-Options': 'nosniff',
+    };
+    return new Response(readFileSync(join(output, file)), { headers, status: missing ? 404 : 200 });
+  }
+  try {
+    assert.throws(build.bind(null, 'public', output, 'invalid'), /Invalid source revision/);
+    assert.ok(!existsSync(output));
+    build('public', output, revision);
+    for (const target of ['http://example.pages.dev', origin + '/path', origin + '.invalid',
+      'https://user@example.pages.dev', origin + '?token=x', 'http://127.0.0.1:0']) {
+      await assert.rejects(smoke(target, revision, serve), /Invalid origin/);
+    }
+    await assert.rejects(smoke(origin, 'main', serve), /Invalid revision/);
+    assert.equal(seen.size, 0);
+    await smoke(origin, revision, serve);
+    for (const route of ['/', '/en/', '/pt-br/', '/revision.txt', '/social.png', '/_headers']) assert.ok(seen.has(route));
+    await assert.rejects(smoke(origin, 'b'.repeat(40), serve), /revision\.txt/);
+    fault = 'policy';
+    await assert.rejects(smoke(origin, revision, serve), /Unexpected response/);
+    fault = '/pt-br/index.html';
+    await assert.rejects(smoke(origin, revision, serve), /pt-br/);
+    const script = fileURLToPath(new URL('./smoke.js', import.meta.url));
+    const usage = `From website/ with Node 24.22.3, run node smoke.js ORIGIN REVISION
+or node smoke.js -h or --help for offline help. Supply both positional strings once, in order.
+ORIGIN is a trusted HTTPS project or deployment origin under pages.dev, or http://127.0.0.1:PORT
+for a private rehearsal (1–65535). No paths except /, queries, fragments, credentials or redirects.
+REVISION is the expected full Git SHA, 40 lowercase hexadecimal characters. Use the matching checkout.
+Example for a local server on port 8080: node smoke.js http://127.0.0.1:8080 "$(git rev-parse HEAD)"
+No defaults or environment overrides. Builds temporary files, removes them, then checks public routes
+with anonymous GETs (15 s per request). Prints the revision on success. Errors exit nonzero.`;
+    const sentinel = join(root, 'public');
+    writeFileSync(sentinel, 'untouched');
+    for (const args of [['--help'], ['-h'], [], [origin], ['--bad'], [origin, revision, '--help'],
+      ['-h', origin, revision], [origin, '--help'], ['--help', revision]]) {
+      const help = args.length === 1 && ['-h', '--help'].includes(args[0]);
+      const run = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' });
+      assert.equal(run.status, help ? 0 : args.length === 2 ? 1 : 2);
+      assert.equal(run.stdout, help ? usage + '\n' : '');
+      const error = args[0] === origin ? 'Invalid revision' : 'Invalid origin';
+      assert.equal(run.stderr, help ? '' : (args.length === 2 ? error : usage) + '\n');
+      assert.equal(readFileSync(sentinel, 'utf8'), 'untouched');
+      assert.deepEqual(readdirSync(root), ['dist', 'public']);
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}
+test('anonymous deployment identity and missing routes', deployment);

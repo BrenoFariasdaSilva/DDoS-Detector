@@ -98,3 +98,34 @@ response. Recheck the original architecture URL and a saved comparison.
   does not take the current site offline. Escalate any exposed content to the
   owner immediately for containment. Never delete deployments or projects.
   Keep release tracking open until production and both repository links pass.
+
+## Verify a deployment
+
+Pages supplies [CF_PAGES_COMMIT_SHA](https://developers.cloudflare.com/pages/configuration/build-configuration/)
+at build time. It adds one public file, `revision.txt`, containing the full
+lowercase Git SHA and a newline. Locally the variable is optional. For an
+exact comparison export the verified SHA before both rehearsals. Omit it
+for an unmarked build. Invalid values stop the build before output.
+
+From the matching checkout inside `website`, use Node 24.22.3. Verify the
+deployment SHA independently in Pages and compare it with the intended Git
+revision. Copy the trusted origin directly from that deployment. For each of
+the pinned and production origins run
+
+```sh
+node smoke.js "$ORIGIN" "$REVISION"
+```
+
+The shell variables above supply the two positional arguments. No stored
+credentials, configuration or defaults are needed. Supply a bare HTTPS Pages
+origin without query, user information or path. A trailing slash is optional.
+For a local rehearsal use HTTP on 127.0.0.1 with the server's explicit port.
+Use `node smoke.js --help` or `node smoke.js -h` for offline usage.
+
+The command builds a temporary copy, removes it and issues anonymous GETs
+without following redirects. It compares decoded file digests and checks
+content types, security headers and missing routes. Each request has a
+15-second timeout and the digest reader accepts at most one MiB per body.
+A successful check prints the revision. A nonzero exit blocks promotion.
+Investigate stale cache, mismatched revisions, provider transformations and
+missing routes before retrying. Check indexing and redirects separately.
