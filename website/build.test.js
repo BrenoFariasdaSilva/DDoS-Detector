@@ -2,10 +2,11 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { digest, file, observations, revision, score } from './fixture.js';
 import { build, inventory } from './build.js';
 
 /** Compare independent builds and check that the emitted smoke document is usable. */
@@ -22,6 +23,16 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.equal(revision, '9ccd8334b3443df8429e9b26b20d44ffd8f94d6c');
+      const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision;
+      for (const line of [2, 3, 4]) {
+        const link = source + '/examples/demo-analysis/' + file + '?plain=1#L' + line;
+        assert.equal(html.split(`href="${link}">R${line - 1}</a>`).length, 3);
+      }
+      assert.match(html, /<td>100<\/td><td>40<\/td>/);
+      assert.match(html, /<td>137<\/td><td>40<\/td>/);
+      assert.ok(html.includes(lang === 'en' ? '0.625' : '0,625'));
+      assert.ok(html.includes(lang === 'en' ? '>Missing<' : '>Ausente<'));
       assert.match(html, /href="#overview"/);
       assert.ok(html.includes(lang === 'en' ? 'Run locally' : 'Executar localmente'));
       for (const [, asset] of html.matchAll(/src="\/([^"]+)"/g)) assert.ok(Object.hasOwn(hashes, asset));
@@ -83,3 +94,32 @@ function offlineHelp() {
 test('help is offline and invalid options fail before packaging', offlineHelp);
 test('repeatable public artifact', reproducible);
 test('deployment boundary', isolated);
+
+/** Pin the recorded rows and distinguish unreported scores from zero and malformed input. */
+function evidence() {
+  const pair = observations();
+  assert.deepEqual(pair, [
+    { id: 'original', ratio: 0, train: 100, test: 40, accuracy: 0.5, f1: 0.5, lines: [2, 4] },
+    { id: 'augmented', ratio: 0.37, train: 137, test: 40, accuracy: 0.625, f1: null, lines: [3] },
+  ]);
+  assert.equal(score('0'), 0);
+  assert.equal(score(''), null);
+  for (const invalid of ['NaN', '-1', '1.1', ' ']) assert.throws(score.bind(null, invalid), /Invalid/);
+  assert.throws(observations.bind(null, 'changed schema'), /drift/);
+  // A standalone website copy verifies the embedded snapshot. The full checkout also verifies its source.
+  const root = '../examples/demo-analysis';
+  if (process.env.GITHUB_ACTIONS === 'true' || existsSync('../examples')) {
+    const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.schema, 'demo-results-v1');
+    assert.equal(manifest.dataset, 'Synthetic');
+    assert.deepEqual(manifest.files, { [file]: digest });
+    assert.deepEqual(manifest.expected, {
+      records: 3, observations: 2, duplicates: 1, effects: 1, missing_weighted_f1: 1,
+    });
+    const raw = readFileSync(join(root, file), 'utf8');
+    assert.deepEqual(observations(raw), pair);
+    assert.throws(observations.bind(null, raw.replace('0.625', '0.624')), /drift/);
+  }
+}
+
+test('verified synthetic fixture and score boundaries', evidence);

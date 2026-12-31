@@ -13,3 +13,5 @@ design changes. Older revisions retain their original images.
 | [Brazilian Portuguese phone](overview-mobile.png) | At 390 × 844, check both actions and long localized labels. |
 | [Keyboard focus](menu.png) | At 390 × 844, tab to the first menu link. The open list pushes content down. Escape restores focus. |
 | [Reduced motion](reduced.png) | At 320 × 844 with reduced motion enabled, check the still opening and reachable links. |
+| [Synthetic rows](observations.png) | At 1440 × 1000, compare the source links, duplicate annotation and missing score. |
+| [Mobile scores](observations-mobile.png) | At 390 × 844 in Portuguese, scroll the table to its final column. The condition and counts should remain visible. |

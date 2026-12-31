@@ -3,6 +3,7 @@ on:
   pull_request:
     paths: &website
       - 'website/**'
+      - 'examples/demo-analysis/**'
       - '.github/workflows/website.yml'
   push:
     branches: [main]
