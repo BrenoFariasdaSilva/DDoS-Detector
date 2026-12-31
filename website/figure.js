@@ -54,3 +54,37 @@ export function plate(pt) {
     <a class="break" href="#contrast">${pt ? 'Fim da ilustração ⁄ Ver o par sintético' : 'End of illustration ⁄ Inspect the synthetic pair'} ↓</a>
   </div>`;
 }
+
+/** Construct a deterministic illustration of observations crossing three planes and separating into classes. No empirical values are encoded. */
+export function prism(pt) {
+  let field = '';
+  for (let row = 0; row < 52; row++) {
+    const t = row / 51;
+    const inlet = Math.round(230 + 135 * Math.sin(t * 5) - 48 * t);
+    const focus = Math.round(235 + 75 * (t - .5));
+    const exit = Math.round(95 + (row % 3) * 138 + (t - .5) * 60);
+    const curve = `M-12 ${inlet} C100 ${inlet - 200 + row * 7} 145 ${430 - row * 7} 275 ${focus} S410 ${280 - row * 2} 454 230 C550 230 565 ${exit} 714 ${exit}`;
+    field += `<path d="${curve}" opacity="${.2 + (row % 6) * .075}"/>`;
+    if (row % 4 === 0) field += `<path class="photon" pathLength="100" stroke-dasharray="3 97" stroke-dashoffset="0" d="${curve}"/>`;
+  }
+  let glass = '';
+  for (let plane = 0; plane < 3; plane++) {
+    glass += `<g transform="translate(${231 + plane * 110} 230) skewY(-29)">
+      <rect x="-66" y="-148" width="132" height="296" rx="16" fill="url(#pane)" stroke="currentColor" stroke-opacity=".24"/>
+      <rect x="-72" y="-152" width="132" height="296" rx="16" fill="url(#pane)" stroke="url(#spectrum)" stroke-width="2"/>
+      <rect x="-63" y="-143" width="114" height="278" rx="10" fill="url(#mesh)"/>
+      <path d="M-72 -100v55m0 92v56" stroke="currentColor" stroke-width="3"/>
+    </g>`;
+  }
+  return `<figure class="prism">
+    <svg viewBox="0 0 700 460" aria-hidden="true">
+      <defs>
+        <linearGradient id="spectrum"><stop stop-color="var(--violet)"/><stop offset=".46" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--lower)"/></linearGradient>
+        <linearGradient id="pane" x2="1" y2="1"><stop stop-color="var(--accent)" stop-opacity=".5"/><stop offset=".44" stop-color="var(--paper)" stop-opacity=".04"/><stop offset="1" stop-color="var(--lower)" stop-opacity=".32"/></linearGradient>
+        <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1.2" fill="currentColor" opacity=".44"/></pattern>
+      </defs>
+      ${glass}<g fill="none" stroke="url(#spectrum)">${field}</g>
+    </svg>
+    <figcaption>${pt ? 'Dados' : 'Data'} <i></i> ${pt ? 'Aprendizado' : 'Learning'} <i></i> Classes</figcaption>
+  </figure>`;
+}

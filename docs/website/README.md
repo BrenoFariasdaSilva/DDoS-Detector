@@ -1,6 +1,6 @@
 # Reading layout regression references
 
-Use these Chrome 159 renders to compare the shared layout after changing
+Use these reference renders to compare the shared layout after changing
 typography, navigation or translations. Follow the [build guide](../../website/README.md)
 and compare at the same CSS viewport with device scale 1. Keep captures
 outside the deployed tree. Refresh affected references after intentional
@@ -8,6 +8,7 @@ design changes. Older revisions retain their original images.
 
 | Reference | What to check |
 | --- | --- |
+| [Portuguese dark theme](night.png) | At 390 × 844, compare the animated classification illustration in the dark palette. |
 | [English desktop](overview.png) | At 1440 × 1000, check the reading column and adjacent figure. |
 | [English tablet](tablet.png) | At 768 × 1024, check the compact header and stacked figure. |
 | [Brazilian Portuguese phone](overview-mobile.png) | At 390 × 844, check both actions and long localized labels. |
