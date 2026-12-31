@@ -152,3 +152,48 @@ def test_documentation_usage(checkout: Path) -> None:
     assert "YAML keys: " + ", ".join(Options._fields) + "." in page.stdout
     assert "CLI overrides YAML" in page.stdout and "origin/main" in page.stdout
     assert "No prerequisites" in page.stdout and "Example: make check-docstrings ARGS=" in page.stdout
+
+
+def test_check_invocation(checkout: Path) -> None:
+    """Forward literal ARGS to the checker without creating an environment or swallowing failures."""
+    make = shutil.which("make")
+    assert make
+    probe = checkout / "python"
+    probe.write_text('#!/bin/sh\nprintf "%s\\n" "$*" "$ARGS"\nexit 19\n', encoding="utf-8")
+    probe.chmod(0o700)
+    options = '--config "profiles/checks one.yaml" --mappings $(shell touch marker)'
+    result = subprocess.run(
+        [make, "check-docstrings", "PYTHON=./python", f"ARGS={options}"],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == ["-B -W error -m Scripts.check_docstrings", options]
+    assert sorted(p.name for p in checkout.iterdir()) == ["Makefile", "python", "sentinel"]
+
+
+def test_check_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Consult local history only when no explicit CLI or YAML comparison base was selected."""
+    from Scripts import documentation_history
+    from Scripts.documentation_report import options, parser as report_parser
+
+    cli = report_parser(check=True)
+    calls = []
+
+    def tip(root: Path) -> str:
+        """Record default resolution and supply a fixed tracking tip."""
+        calls.append(root)
+        return "c" * 40
+
+    monkeypatch.setattr(documentation_history, "main_tip", tip)
+    config = tmp_path / "quality.yaml"
+    config.write_text("documentation: {base: '" + "a" * 40 + "'}")
+    args = ["--config", str(config)]
+    assert options(cli.parse_args(args), check=True).base == "a" * 40
+    assert options(cli.parse_args([*args, "--base", "b" * 40]), check=True).base == "b" * 40
+    assert not calls
+    assert options(cli.parse_args([]), check=True).base == "c" * 40
+    assert calls == [Path.cwd()]
