@@ -40,7 +40,7 @@ def generated_sources(files: Mapping[str, bytes]) -> dict[str, str]:
     # Reconcile the complete output and packaging logic after regeneration or payload changes.
     for path, expected in (
         (_VIEWER, "6ed1c6de7e6381ae2221c2460ec2363f0ac9e6bd20214498986f7f394571eef1"),
-        ("utils/reviewer.py", "8c79902f2880c0798d466f37646febd9142c2d2dadbee4bec93cea50fae6f677"),
+        ("utils/reviewer.py", "71db4fdaaa5730d67018e778bde62056b41009873a54f579d256c1a1f19594bc"),
     ):
         if path not in files or sha256(files[path]).hexdigest() != expected:
             raise ValueError(f"{path}: missing or changed generated source evidence")
