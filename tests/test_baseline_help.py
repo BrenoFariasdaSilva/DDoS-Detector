@@ -1,0 +1,76 @@
+"""Exercise baseline help using a minimal checkout with no application dependencies."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from Scripts.help_main import options, section
+from Scripts.help_probe import state
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    """Copy only offline helpers and fail immediately on an operational import."""
+    source = Path(__file__).resolve().parents[1]
+    root = tmp_path / "offline checkout"
+    for name in (
+        "main.py",
+        "Scripts/help_main.py",
+        "Scripts/help_arguments.py",
+        "Scripts/help_pages.py",
+        "Scripts/help_recovery.py",
+        "Scripts/parser_metadata.py",
+        "utils/__init__.py",
+        "utils/baseline_cli.py",
+        "utils/oom_policy.py",
+        "utils/boot_policy.py",
+        "utils/provenance_options.py",
+    ):
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((source / name).read_bytes())
+    for name in ("setproctitle", "utils/oom_supervisor", "telegram_bot", "numpy"):
+        (root / f"{name}.py").write_text("raise RuntimeError('unexpected operational import')\n", encoding="utf-8")
+    (root / "config.yaml").write_bytes(b"\xff")
+    return root
+
+
+def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Ignore interpreter environment overrides and site packages while allowing bytecode writes."""
+    before = state(root)
+    result = subprocess.run(
+        [sys.executable, "-ES", "main.py", *args],
+        cwd=root,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() in {"SYSTEMROOT", "COLUMNS", "LANG", "LC_ALL", "LC_MESSAGES"}
+        },
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert before == state(root)
+    return result
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_standalone_help(checkout: Path, flag: str) -> None:
+    """Print native usage and the reviewed argument section without reading configuration."""
+    result = invoke(checkout, flag)
+    assert result.returncode == 0 and not result.stderr
+    mixed = invoke(checkout, "--config", "missing.yaml", flag)
+    assert (mixed.returncode, mixed.stdout, mixed.stderr) == (0, result.stdout, "")
+    arguments = options()
+    assert result.stdout == arguments.parser.format_help() + "\nArgument details\n" + section(arguments) + "\n"
+
+
+def test_invalid_help(checkout: Path) -> None:
+    """Return the native parser error for a missing value before a help flag."""
+    result = invoke(checkout, "--config", "--help")
+    assert result.returncode == 2 and not result.stdout
+    assert "--config" in result.stderr and "Traceback" not in result.stderr
