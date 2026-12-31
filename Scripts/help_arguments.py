@@ -30,10 +30,10 @@ class Note:
 
 
 def _line(text: str) -> str:
-    """Collapse whitespace for plain output and reject missing text or control sequences."""
+    """Keep significant spaces in examples and reject missing text or terminal controls."""
     if type(text) is not str or not text.strip():
         raise ValueError("missing argument detail")
-    line = " ".join(text.split())
+    line = text.replace("\n", " ").replace("\t", " ")
     if not line.isprintable():
         raise ValueError("nonprinting argument detail")
     return line
@@ -128,6 +128,9 @@ def _command(
             if note is None:
                 raise ValueError(f"missing argument note for {key}")
             lines.extend(_argument(formatter, action, note))
+            converter = record["actions"][index]["effective_converter"]
+            if action.nargs != 0 and converter != "argparse.ArgumentParser.__init__.<locals>.identity":
+                lines.append("  Converter: " + _line(converter))
     return lines
 
 
@@ -150,4 +153,4 @@ def render_arguments(cli: argparse.ArgumentParser, expected: str, notes: Iterabl
         raise ValueError(f"unused argument note for {next(iter(pending))}")
     if not lines:
         raise ValueError("empty argument page")
-    return "\n".join(lines)
+    return "\n".join(_line(line) for line in lines)

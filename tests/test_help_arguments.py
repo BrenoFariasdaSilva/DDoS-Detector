@@ -103,3 +103,17 @@ def test_empty_parser_is_not_an_optionless_declaration() -> None:
     cli = argparse.ArgumentParser(prog="empty", add_help=False)
     with pytest.raises(ValueError, match="empty"):
         render_arguments(cli, snapshot(cli), [])
+
+
+def test_bound_types_and_significant_spaces() -> None:
+    """Show the effective converter and preserve whitespace in example values and defaults."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    cli.add_argument("--count", type=int, help="Count")
+    cli.register("type", int, float)
+    cli.add_argument("--label", default="group  one", help="Label")
+    label = Note(("--label",), "text", '"group  one"', 'quote "group  one"', "none", "CLI only")
+    count = Note(("--count",), "number", "unset", "once", "none", "CLI only")
+    text = render_arguments(cli, snapshot(cli), [count, label])
+    assert "Converter: builtins.float" in text
+    assert 'quote "group  one"' in text
+    assert 'Parser default: "group  one"' in text
