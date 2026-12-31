@@ -185,16 +185,20 @@ def repository_rules(files: Mapping[str, str]) -> set[tuple[str, str]]:
     return rules | {(REVIEWER, name) for name in reviewer}
 
 
+def make_input(name: str) -> bool:
+    """Identify the tracked Make and package sources accepted by the independent rule reader."""
+    path = PurePosixPath(name)
+    return (
+        name == "utils/reviewer.py"
+        or path.name.lower() in {"makefile", "gnumakefile"}
+        or name.lower().endswith((".mk", ".mak"))
+    )
+
+
 def tracked_rules(root: Path) -> set[tuple[str, str]]:
     """Read tracked Make inputs and the reviewer template from a complete Git checkout."""
     return repository_rules(
-        {
-            path: (root / path).read_text(encoding="utf-8")
-            for path in tracked_paths(root)
-            if path == "utils/reviewer.py"
-            or PurePosixPath(path).name.lower() in {"makefile", "gnumakefile"}
-            or path.lower().endswith((".mk", ".mak"))
-        }
+        {path: (root / path).read_text(encoding="utf-8") for path in tracked_paths(root) if make_input(path)}
     )
 
 
