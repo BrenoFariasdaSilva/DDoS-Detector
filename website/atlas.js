@@ -24,5 +24,13 @@ function groups(pt) {
       [pt ? 'Sobreamostragem aleatória' : 'Random oversampling', pt ? 'Peso por frequência inversa' : 'Inverse-frequency weighting', 'SMOTE', 'SMOTENC', 'CTGAN', 'TVAE'],
       pt ? 'Estes controles servem para comparação na validação. A ponderação altera a importância de cada exemplo sem adicionar linhas.' : 'These baselines belong to validation comparisons. Weighting changes the contribution of observations without adding rows.',
       ['utils/augmentation_baselines.py', 'utils/interpolation_baselines.py', 'utils/generative_baselines.py']],
+    [pt ? 'Explicabilidade' : 'Explainability',
+      ['SHAP', 'LIME', pt ? 'Importância por permutação' : 'Permutation importance', pt ? 'Importância do modelo' : 'Model importance'],
+      pt ? 'A implementação depende do modelo, da configuração e do uso de dados originais. A importância ajuda a interpretar a previsão. Não demonstra causalidade.' : 'Dispatch depends on the estimator, settings and original-only training. Attribution can explain a prediction without establishing causality.',
+      ['utils/stacking/explainability_pipeline.py']],
+    [pt ? 'Estudos de ablação' : 'Ablation studies',
+      ['feature_selection', 'feature_extraction', 'augmentation', 'augmentation_ratios', 'augmentation_methods', 'hyperparameters', 'classifiers', 'stacking', 'ensemble_composition', 'feature_groups', 'deep_learning', 'interactions', 'computational_efficiency', 'stability', 'per_class', 'cross_dataset', 'optimization_convergence', 'generator_convergence', 'feature_reduction', 'pareto', 'pipeline_components', 'xai_agreement'],
+      pt ? 'As 22 análises usam resultados salvos. O grau B é descritivo. Para inferência, exija grau A, validação real e unidades independentes declaradas, cinco por padrão. Repetir sementes não cria novas fontes independentes.' : 'All 22 analyses read saved results. Grade B is descriptive. Inference requires grade A, real validation and declared independent units, with a default minimum of five. Repeating seeds does not create independent sources.',
+      ['utils/ablation/studies.py', 'utils/ablation/matching.py', 'utils/ablation/statistics.py', 'docs/ablation/README.md']],
   ];
 }
