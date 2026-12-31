@@ -88,7 +88,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 "website/public/interaction.css": "3fc3e1a2c51f850d4eee65d743b93a86899966092329365ec16cc6270b9a342b",
                 "website/public/routes.css": "7b01b0d9b5f97bcbf894164c203240f27214460086d9b1deb81b377160f9a630",
                 "website/public/studio.css": "0a6e4e60f94992aae30d7ab14b5b66b6eb4701250b1ed050d38d2f32e92584df",
-                "website/public/site.css": "9a3050227a1c3f957947d810734198fcab769104030959d458adacc5250d9565",
+                "website/public/site.css": "7f72118061dacf697d653ce28276298a5913249e384fd3c27da5f70de1c14f90",
             }
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/site.css":
@@ -96,6 +96,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 accepted.update(
                     {
                         "225afa6b2e5e7412573d67617ec4712eeb0422db30fc8c312a1d7cde328bcaf1",  # #966
+                        "9a3050227a1c3f957947d810734198fcab769104030959d458adacc5250d9565",  # #971
                         "a567ecd9e376d84ab50cfc2627156c9e5285bca659888416efeba3effbbd0f06",  # #943
                         "039cbc7534cb7e765fc6d964dac486806cb7d6cb042632f2e46eaf31d256bd0b",  # #907
                         "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",  # #793

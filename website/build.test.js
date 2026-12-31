@@ -259,6 +259,13 @@ function discovery(root, paths) {
   assert.equal(image.readUInt32BE(16), 1200);
   assert.equal(image.readUInt32BE(20), 630);
   const styles = readFileSync(join(root, 'site.css'), 'utf8');
+  const navigation = readFileSync(join(root, 'navigation.js'), 'utf8');
+  for (const property of ['--reading', '--depth', '--entry']) {
+    assert.ok(navigation.includes(`setProperty('${property}'`));
+    assert.ok(styles.includes(`var(${property}, 0)`));
+  }
+  assert.ok(styles.includes(':root:not([data-reduce=yes]) header::after'));
+  assert.doesNotMatch(navigation, /addEventListener\(['"](wheel|touchmove)['"]/);
   let scripts = 0;
   let assets = 0;
   for (const path of paths) {

@@ -54,6 +54,7 @@ const button = document.querySelector('#motion');
 const system = matchMedia('(prefers-reduced-motion: reduce)');
 const root = document.documentElement;
 const label = button.textContent;
+let frame = 0;
 
 /** Expose the effective preference even when the operating system requires reduced motion. */
 function describeMotion() {
@@ -66,6 +67,7 @@ function describeMotion() {
   const pt = root.lang === 'pt-BR';
   button.textContent = label + ' · ' + (enabled ? (pt ? 'sim' : 'on') : (pt ? 'não' : 'off'));
   button.hidden = false;
+  if (enabled) queueChapter();
 }
 
 /** Toggle optional transitions for this page and persist the choice when permitted. */
@@ -110,20 +112,32 @@ showPalette();
 palette.addEventListener('click', switchPalette);
 dark.addEventListener('change', showPalette);
 
-/** Start a brief entrance once per section and suspend signal movement outside the viewport. */
+const prism = document.querySelector('.prism');
+const entrances = document.querySelectorAll('main h2, .shelf > summary svg');
+const visible = new Set();
+
+/** Track headings and method marks in view, pause offscreen photons and trigger one-shot diagrams. */
 function reveal(entries, observer) {
   for (const entry of entries) {
-    if (entry.target.matches('.prism')) entry.target.classList.toggle('running', entry.isIntersecting);
-    else if (entry.isIntersecting) {
-      if (button.getAttribute('aria-pressed') === 'true') entry.target.classList.add('arrived');
-      observer.unobserve(entry.target);
+    const item = entry.target;
+    if (item === prism) item.classList.toggle('running', entry.isIntersecting);
+    else if (item.matches('h2, .shelf > summary svg')) {
+      if (entry.isIntersecting) visible.add(item);
+      else visible.delete(item);
+    } else if (entry.isIntersecting) {
+      if (button.getAttribute('aria-pressed') === 'true') item.classList.add('arrived');
+      observer.unobserve(item);
     }
   }
+  queueChapter();
 }
 
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(reveal);
-  for (const item of document.querySelectorAll('.prism, main > section:not(#origin, #map), .instrument, .domain svg, .rails, .flow')) observer.observe(item);
+  for (const item of document.querySelectorAll('.prism, .instrument, .domain svg, .rails, .flow')) observer.observe(item);
+  for (const item of entrances) observer.observe(item);
+} else {
+  for (const item of entrances) visible.add(item);
 }
 
 /** Suspend the decorative animation while this document is in the background. */
@@ -273,28 +287,55 @@ restoreControls();
 const mast = document.querySelector('header');
 const chapters = document.querySelector('.chapters');
 const jumps = chapters.querySelectorAll('a');
-let frame = 0;
+
+/** Sample the native scroll range and visible artwork before writing any styles.
+ * Header height is in CSS pixels. Motion values stay in [0, 1] even during elastic overscroll.
+ * The prism uses its stationary container. Entrances keep their top edge fixed to avoid feedback.
+ */
+function paintReading(height) {
+  if (button.getAttribute('aria-pressed') !== 'true' || document.hidden) return;
+  const viewport = root.clientHeight;
+  const range = Math.max(1, root.scrollHeight - viewport);
+  const progress = Math.max(0, Math.min(1, window.scrollY / range));
+  const scene = prism.getBoundingClientRect();
+  const depth = Math.max(0, Math.min(1, (height - scene.top) / Math.max(1, scene.height)));
+  const band = Math.max(1, Math.min(viewport * .3, 260));
+  const offsets = [];
+  for (const item of visible) {
+    const remaining = (item.getBoundingClientRect().top - viewport + band) / band;
+    offsets.push([item, Math.max(0, Math.min(1, remaining)) ** 2]);
+  }
+  mast.style.setProperty('--reading', String(progress));
+  prism.style.setProperty('--depth', String(depth));
+  for (const [item, offset] of offsets) item.style.setProperty('--entry', String(offset));
+}
 
 /** Align the chapter bar and reading line with the rendered header, including wrapped controls. */
 function markChapter() {
   frame = 0;
   let current = jumps[0];
   const height = mast.offsetHeight;
-  if (root.style.getPropertyValue('--mast-height') !== height + 'px') {
-    root.style.setProperty('--mast-height', height + 'px');
-  }
   const line = height + chapters.offsetHeight + 36;
   for (const link of jumps) {
     const target = document.getElementById(link.hash.slice(1));
     if (target?.getClientRects().length && target.getBoundingClientRect().top <= line) current = link;
   }
-  if (current.hasAttribute('aria-current')) return;
+  const changed = !current.hasAttribute('aria-current');
   const rail = current.parentElement;
-  const left = current.getBoundingClientRect().left - rail.getBoundingClientRect().left;
-  if (current === jumps[0]) rail.scrollLeft = 0;
-  else if (left < jumps[0].offsetWidth || left + current.offsetWidth > rail.clientWidth) {
-    rail.scrollLeft += left - (rail.clientWidth - current.offsetWidth) / 2;
+  let destination;
+  if (changed && current === jumps[0]) destination = 0;
+  else if (changed) {
+    const left = current.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    if (left < jumps[0].offsetWidth || left + current.offsetWidth > rail.clientWidth) {
+      destination = rail.scrollLeft + left - (rail.clientWidth - current.offsetWidth) / 2;
+    }
   }
+  paintReading(height);
+  if (root.style.getPropertyValue('--mast-height') !== height + 'px') {
+    root.style.setProperty('--mast-height', height + 'px');
+  }
+  if (!changed) return;
+  if (destination !== undefined) rail.scrollLeft = destination;
   for (const link of jumps) {
     if (link === current) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
@@ -308,9 +349,10 @@ function queueChapter() {
 
 window.addEventListener('scroll', queueChapter, { passive: true });
 window.addEventListener('resize', queueChapter);
+document.addEventListener('visibilitychange', queueChapter);
 if ('ResizeObserver' in window) {
   const layout = new ResizeObserver(queueChapter);
   layout.observe(document.body);
   layout.observe(mast);
 }
-markChapter();
+queueChapter();
