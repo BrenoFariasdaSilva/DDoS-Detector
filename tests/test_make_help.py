@@ -86,6 +86,7 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         assert result.stdout.splitlines()[0] == f"make {goal}"
         if goal == "hyperparameters_optimization":
             assert "--trial-workers-by-model MODEL=COUNT" in result.stdout
+            assert "--adaptive-trials refills" in result.stdout and "--no-adaptive-trials" in result.stdout
         if goal in {"stacking", "stacking-full"}:
             assert "--allow-generator-holdout is a CLI switch, default off" in result.stdout
             assert "GeneratorHoldout subdirectory" in result.stdout

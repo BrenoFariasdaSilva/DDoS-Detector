@@ -231,3 +231,18 @@ def test_invalid_trial_caps(value):
     """Reject unknown classifiers and duplicate canonical names."""
     with pytest.raises(ValueError):
         resolved("--trial-workers-by-model " + value)
+
+
+def test_adaptive_controls():
+    """Require an explicit concurrent limit and honor both boolean CLI choices over YAML."""
+    key = "adaptive_trials"
+    options = {"trial_workers_by_model": {"mlp": 2}, key: True}
+    cfg = {SECTION: {"execution": options}}
+    assert resolved("--no-adaptive-trials") is None
+    assert resolved(config=cfg)[key]
+    assert key not in resolved("--adaptive-trials --no-adaptive-trials", cfg)
+    assert resolved("--no-adaptive-trials --adaptive-trials --trial-workers-by-model mlp=4")[key]
+    with pytest.raises(ValueError, match="above one"):
+        resolved("--adaptive-trials")
+    with pytest.raises(ValueError, match="boolean"):
+        resolved(config={SECTION: {"execution": {key: "true"}}})

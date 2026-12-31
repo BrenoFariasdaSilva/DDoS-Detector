@@ -393,6 +393,7 @@ def run_search(
     n_jobs=1,
     parallel_trials=False,
     trial_limit=1,
+    adaptive_trials=False,
     skip_existing=False,
     progress=print,
     hardware=None,
@@ -403,7 +404,7 @@ def run_search(
     """Resume verified trial records and publish the winner after the entire grid succeeds.
 
     In a managed classifier process, trial_limit caps concurrent fits (default one).
-    The coordinator grants CPU and memory for one batch at a time. Only this
+    With adaptive_trials, renew while siblings run instead of waiting for a batch. Only this
     calling thread commits records, including successful siblings of a failed fit.
     Scheduling never changes trial indices, folds, selection order or cache identity.
     """
@@ -585,7 +586,26 @@ def run_search(
             failures = []
             memory_failures = []
             with threadpool_limits(limits=1):
-                if workers == 1 and not batch_mode:
+                if adaptive_trials and batch_mode:
+                    from utils import hpo_titles
+                    from utils.hpo_adaptive import run_window
+                    from utils.stacking.process_titles import base_title
+
+                    def report_window(message):
+                        """Identify each rolling lease in the per-study log."""
+                        progress(f"{prefix}: {message}")
+
+                    run_window(
+                        pending,
+                        trial_limit,
+                        worker.acquire,
+                        hpo_titles.thread(base_title(), "Trial", model_name)(evaluate),
+                        persist,
+                        execution.failure,
+                        report_window,
+                        is_memory_exhaustion,
+                    )
+                elif workers == 1 and not batch_mode:
                     for i in pending:
                         try:
                             persist(i, evaluate(i))

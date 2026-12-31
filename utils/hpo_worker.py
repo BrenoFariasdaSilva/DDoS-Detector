@@ -108,17 +108,22 @@ def run(send) -> None:
             send("event", phase, detail)
 
     class Worker:
-        """Allow resizing only after the previous synchronous fit and write returned."""
+        """Report the active fit count before renewing CPU and memory reservations."""
 
         sample = arrays["sample"]
         labels = arrays["labels"]
 
         previous = 0
 
-        def acquire(self, phase, index):
-            """Request one lease for a serial fit, a full trial batch or a refit."""
-            send("ready", phase, index)
+        def acquire(self, phase, index, active=0):
+            """Return a total lease including active fits, keeping the legacy idle message."""
+            if active:
+                send("ready", phase, index, active)
+            else:
+                send("ready", phase, index)
             slots = int(stream.readline())
+            if slots == 0 and active:
+                return 0  # Drain and persist submitted work before acknowledging shutdown.
             if slots < 1:
                 raise SystemExit(1)
             pools = [(p["internal_api"], p["num_threads"]) for p in threadpool_info()]

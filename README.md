@@ -613,6 +613,26 @@ trials survive worker changes. Unfinished trials start from fold one. Stop the p
 Low-memory mode, also activated by verbose mode, halves the available headroom after the
 safety reserve. Memory admission is an estimate. Four workers might not fit in 4096 MiB.
 
+For long CPU searches add `--adaptive-trials` to the command with trial limits above.
+This is a boolean switch with no value. The last explicit switch overrides
+`hyperparameters_optimization.execution.adaptive_trials` (YAML boolean, default false).
+At least one enabled model must have a trial limit above one. Use
+`--no-adaptive-trials` to restore fixed batches. For example, use
+`--adaptive-trials --classifier-workers 3 --classifier-cpu-budget 20 --classifier-threads -1 --trial-workers-by-model logistic_regression=6 --trial-workers-by-model gradient_boosting=20 --trial-workers-by-model mlp=2 --classifier-memory-budget-mb 49152`
+to let Gradient Boosting use spare slots when the other studies finish.
+
+With adaptive trials, each managed worker saves finished trials individually, then requests
+replacements while slower siblings run. During long fits the worker also renews its lease
+every five seconds. Running fits retain their slots. Expansion adds at most one slot per
+renewal beyond the prior lease. The coordinator starts with cold estimates. For Logistic
+Regression, Gradient Boosting and MLP, three private memory samples at least five seconds
+apart permit a lower reservation. The charge stays at least 60% of the cold estimate and
+at least twice the largest sampled process USS per active fit in this study. Missing samples
+or an idle worker restart warmup. Other models keep their existing estimates. Watch
+`estimate/fit=` and `leased=` in the log. Estimates cannot guarantee protection against
+unobserved spikes. An automatic OOM retry uses cold estimates with one classifier
+and one fit at a time. Existing split, trial identity and recovery rules apply throughout.
+
 A positive HPO `n_jobs` still caps each classifier. With one worker, omitting
 `classifier_threads` keeps the legacy estimator request within the CPU ceiling.
 An explicit `-1` gives that worker its useful share. A fixed request above an explicit
@@ -636,7 +656,7 @@ thread and no data loader subprocesses. Explicit GPU backends and ThunderSVM
 without verified CPU isolation require the legacy path.
 
 `[HPO][SCHEDULE]` distinguishes desired shares from leases held by actual processes.
-A quota drop freezes new work above capacity. The coordinator reallocates only after
+A quota drop freezes new work above capacity. With fixed batches the coordinator reallocates only after
 a trial or batch has returned and successful records are durable, or before refitting. A failed study
 stops dispatch. Restart with the same inputs to recover completed trials. A competing
 writer holding the same experiment lock causes a managed run to fail promptly.

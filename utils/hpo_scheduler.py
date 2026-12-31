@@ -20,6 +20,8 @@ import psutil
 
 from classifiers.hpo_catalog import NEURAL_NAMES
 from utils import hpo_titles
+from utils.hpo_adaptive import MEASURED_MODELS, TrialMemory, renewal
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.hpo_progress import SearchProgress, emit_progress
 from utils.hpo_reporting import Execution, Fold, Unit, label
 from utils.hpo_resources import Request, limits, plan
@@ -137,6 +139,7 @@ class StudyState:
     row: dict | None = None
     recovered: int = 0
     reused: bool = False
+    memory: TrialMemory = field(default_factory=TrialMemory)
 
     def activate(self, execution, queued):
         """Restore the local state before delivering a single ordered event."""
@@ -270,17 +273,25 @@ def run_scope(
         shared += math.ceil(dataset.sequence_metadata.memory_usage(deep=True).sum() / _MIB)
     requests = {}
     states = {}
+    adaptive = controls.get("adaptive_trials", False)
+    retry = int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) if adaptive else 0
+    if retry:
+        controls = {**controls, "classifier_workers": 1}
     for i, (name, (model, _)) in enumerate(models.items()):
         execution.studies[offset + i].width = len(representation.outputs)
         requests[name] = _request(
             name, model, plans[name], controls, jobs, size, len(dataset.train), len(dataset.identity["classes"])
         )
+        if retry:
+            # A large configured cap may far exceed the failed lease. Retry serially.
+            requests[name] = replace(requests[name], cap=1)
         context = f"{dataset_name} | {dataset.path.name} | {representation.strategy} | {name} ({i+1}/{len(models)})"
         observer = runtime.SearchNotifier(runtime.notify_hpo, context, settings.progress_pct)
         options = dict(
             representation=representation,
             model_name=name,
             trial_limit=controls.get("trial_workers_by_model", {}).get(name, 1),
+            adaptive_trials=adaptive and not retry,
             model=model,
             combinations=plans[name],
             cache_root=paths[0],
@@ -398,6 +409,26 @@ def _complete(runtime, state):
     )
 
 
+def _trial_request(state, original, name, phase, active):
+    """Cap a study by its unfinished grid and sample private MiB only during rolling fits."""
+    if phase != "batch":
+        return replace(original, cap=1)
+    remaining = len(state.options["combinations"]) - len(state.seen)
+    if not 0 <= active <= remaining:
+        raise RuntimeError("Trial count exceeds remaining grid")
+    cost = original.per_slot_mb
+    if state.options.get("adaptive_trials") and name in MEASURED_MODELS:
+        private = None
+        if active:
+            try:
+                private = math.ceil(psutil.Process(state.process.pid).memory_full_info().uss / _MIB)
+            except (psutil.Error, AttributeError, NotImplementedError, OSError):
+                pass
+        cost = state.memory.estimate(cost, private, active, time.monotonic())
+
+    return replace(original, cap=max(1, min(original.cap, remaining)), per_slot_mb=cost)
+
+
 def _coordinate(runtime, execution, states, requests, descriptor, controls, budget):
     """Replan from actual leases, never resizing a running fit or anticipating a release."""
     events: Queue = Queue(maxsize=128)
@@ -457,18 +488,38 @@ def _coordinate(runtime, execution, states, requests, descriptor, controls, budg
             queued = [execution.studies[states[k].index] for k in pending if states[k].process is None]
             state.activate(execution, queued)
             if kind == "ready":
-                del leased[name]
+                active = args[2] if len(args) == 3 else 0
                 if state.options.get("trial_limit", 1) > 1:
-                    remaining = len(state.options["combinations"]) - len(state.seen)
-                    cap = min(requests[name].cap, remaining) if args[0] == "batch" else 1
-                    pending[name] = replace(requests[name], cap=max(1, cap))
+                    updated = _trial_request(state, requests[name], name, args[0], active)
+                    if updated.per_slot_mb != pending[name].per_slot_mb:
+                        log(
+                            f"{name} active={active} peak/fit={state.memory.peak}MiB"
+                            f" estimate/fit={updated.per_slot_mb}MiB"
+                        )
+                    pending[name] = updated
                 elif name in {"Random Forest", "Extra Trees"}:
                     choice = state.options["combinations"][args[1]]
                     trees = choice.get("n_estimators", state.options["model"].n_estimators)
                     pending[name] = replace(requests[name], cap=min(requests[name].cap, trees))
                 reason = f"{name} {args[0]} {args[1]+1}"
-                if stop:
-                    state.grant(0)
+                if active:
+                    if not state.options.get("adaptive_trials") or args[0] != "batch":
+                        raise RuntimeError("Unexpected active HPO lease")
+                    if stop:
+                        state.grant(0)
+                        continue
+                    capacity = budget()
+                    resident = {k for k in pending if states[k].process is not None}
+                    target = plan(pending, leased, capacity, resident=resident).target.get(name, 0)
+                    slots = renewal(name, active, target, pending, leased, resident, capacity)
+                    if state.slots != slots:
+                        state.samples.clear()
+                    state.slots = leased[name] = slots
+                    state.grant(slots)
+                else:
+                    del leased[name]
+                    if stop:
+                        state.grant(0)
             elif kind == "begin":
                 execution.begin(state.index, *args, next_name=execution.next_name)
                 state.recovered = len(args[1])
