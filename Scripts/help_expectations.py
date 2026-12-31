@@ -18,7 +18,12 @@ def legacy_lines(source: str, opening: str, goal: str) -> str:
     for line in lines[starts[0] :]:
         if not line.startswith("$(info "):
             break
-        if not line.endswith(")"):
+        depth = 0
+        for char in line[1:-1]:
+            depth += (char == "(") - (char == ")")
+            if depth < 1:
+                raise ValueError(f"unexpected trailing help text for {goal}")
+        if depth != 1 or not line.endswith(")"):
             raise ValueError(f"unterminated help line for {goal}")
         result.append(line[7:-1].replace("$(HELP_PAGE)", goal))
     return "\n".join(result) + "\n"
@@ -42,8 +47,8 @@ def expected_body(source: str, goal: str) -> str:
         marker = "override define ABLATION_USAGE\n"
         if source.count(marker) != 1:
             raise ValueError("missing or ambiguous ablation usage")
-        usage, end, _ = source.split(marker)[1].partition("\nendef\n")
-        if not end or not usage.strip():
+        usage, end, following = source.split(marker)[1].partition("\nendef\n")
+        if not end or not usage.strip() or not following.startswith("$(info $(value ABLATION_USAGE))\n"):
             raise ValueError("invalid ablation usage")
         return legacy_lines(source, "Analyze published experiment results", goal) + usage + "\n"
     return ""

@@ -381,3 +381,15 @@ def test_invalid_expectations() -> None:
     for invalid in ("", marker * 2, marker + "truncated", marker + "\nendef\n"):
         with pytest.raises(ValueError, match="ablation"):
             expected_body(invalid, "ablation")
+
+
+def test_damaged_help_delimiters() -> None:
+    """Keep nested menu references and later Make blocks inside their own boundaries."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    menu = "$(info Public commands: $(sort $(PUBLIC_COMMANDS)))"
+    for damaged in (menu[:-1], menu + " extra)", menu + ")"):
+        with pytest.raises(ValueError, match="help"):
+            root_expectations(source.replace(menu, damaged).encode())
+    usage = "endef\n$(info $(value ABLATION_USAGE))"
+    with pytest.raises(ValueError, match="invalid ablation"):
+        expected_body(source.replace(usage, usage.removeprefix("endef\n")), "ablation")
