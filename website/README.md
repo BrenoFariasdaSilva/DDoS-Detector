@@ -136,3 +136,17 @@ use the repository link instead.
 Keep the measured header height, chapter offset and current-section threshold
 aligned. Verify the opening, a direct guide fragment and the footer after
 switching languages, rotating a phone and resizing with the menu expanded.
+
+### Reading motion
+
+Scroll down and back through each language. Check that the line below the
+sticky header follows the available scroll range from zero to full width,
+including after opening a guide or rotating a phone. The prism moves against
+its background. Section headings and method icons settle before the reading
+line and reverse on return. Check that direct fragments and keyboard focus
+stay aligned. Native scrolling owns speed and direction.
+
+Disable motion on the page, reload, then test the operating system setting
+independently. In each case the line and depth effects disappear and content
+remains visible. Re-enable motion midway through a chapter and check that the
+line follows the current position without waiting for another scroll.
