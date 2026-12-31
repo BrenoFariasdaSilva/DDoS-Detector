@@ -103,10 +103,11 @@ export const missing = `<!doctype html>
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<main class="wrap guide">
+<main class="wrap"><div class="guide">
   <div class="eyebrow">DDoS-Detector ⁄ 404</div>
   <h1>Page not <em>found.</em></h1>
   <div class="actions"><a class="primary" href="/en/">Open the English site</a></div>
+  </div>
   <section lang="pt-BR" class="guide">
     <h2>Página não encontrada.</h2>
     <a href="/pt-br/">Abrir o site em português</a>
