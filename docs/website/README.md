@@ -45,3 +45,4 @@ design changes. Older revisions retain their original images.
 | [proof-phone](proof-phone.png) | Portuguese availability evidence at 390 × 844. |
 | [offline](offline.png) | English offline preparation and limitations at 1440 × 1000. |
 | [offline-phone](offline-phone.png) | English verification entry at 390 × 844. |
+| [guard](guard.png) | Portuguese parity and Linux worker checks at 390 × 844. |
