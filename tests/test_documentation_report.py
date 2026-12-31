@@ -233,3 +233,65 @@ def test_inserted_program(prefix: str) -> None:
     new = project(snapshot(b"y=lambda:2\nx=lambda:1"))
     (gap,) = regressions(old, new)
     assert gap.code == "ambiguous"
+
+
+def test_comparison_settings(tmp_path: Path) -> None:
+    """Validate all comparison inputs and allow explicit CLI values over a selected profile."""
+    config = tmp_path / "profile"
+    config.write_text("documentation: {base: '" + "a" * 40 + "', base_mappings: old, limit: 4}")
+    command = parser()
+    selected = options(command.parse_args(["--config", str(config), "--base", "b" * 40, "--limit", "0"]))
+    assert selected == Options(base="b" * 40, base_mappings="old")
+    for args in (["--base-mappings", "old"], ["--base", "HEAD"], ["--base", "a" * 40, "--base-mappings", " "]):
+        with pytest.raises(SystemExit) as stop:
+            main(args)
+        assert stop.value.code == 2
+    config.write_text("documentation: {base: false}")
+    with pytest.raises(ValueError):
+        options(command.parse_args(["--config", str(config), "--base", "b" * 40]))
+
+
+def test_comparison_output(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Keep statuses independent of display limits and use separate mapping files at each revision."""
+    from Scripts import documentation_history, documentation_report
+
+    base, tip, common = "a" * 40, "b" * 40, "c" * 40
+    previous = summarize(snapshot(b"def f(): pass"))._replace(revision=common)
+    current = previous._replace(revision=tip)
+    calls = []
+
+    def resolve(root: Path, target: str, revision: str | None) -> str:
+        """Require the two requested tips and select their distinct common ancestor."""
+        assert root == Path.cwd() and target == base and revision == tip
+        return common
+
+    def read(revision: str | None, mappings: str | None) -> Summary:
+        """Record mapping selection and supply the matching verified fixture summary."""
+        calls.append((revision, mappings))
+        return previous if revision == common else current
+
+    monkeypatch.setattr(documentation_history, "merge_base", resolve)
+    monkeypatch.setattr(documentation_report, "_snapshot", read)
+    args = ["--revision", tip, "--base", base, "--mappings", "new", "--base-mappings", "old"]
+    assert main(args) == 0
+    assert calls == [(common, "old"), (tip, "new")]
+    assert "regressions=0" in capsys.readouterr().out
+    current = summarize(snapshot(b"def _new(): pass"))._replace(revision=tip)
+    assert main(args) == 1
+    text = capsys.readouterr().out
+    assert "regressions=2" in text and "removed" in text and "_new" in text
+    args.extend(["--format", "json", "--limit", "1"])
+    assert main(args) == 1
+    result = capsys.readouterr().out
+    assert main(args) == 1 and capsys.readouterr().out == result
+    data = json.loads(result)
+    assert data["merge_base"] == common and data["revision"] == tip
+    assert data["regressions"] == 2 and len(data["diagnostics"]) == 1
+    assert main([*args, "--no-details"]) == 1
+    assert json.loads(capsys.readouterr().out) == dict(data, diagnostics=[])
+    assert main([*args, "--limit", "0"]) == 1
+    assert len(json.loads(capsys.readouterr().out)["diagnostics"]) == 2
+    current = current._replace(details=())
+    with pytest.raises(SystemExit) as stop:
+        main(args)
+    assert stop.value.code == 2
