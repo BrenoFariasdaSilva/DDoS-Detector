@@ -67,12 +67,16 @@ def documentation_check() -> Operation:
         precedence=(
             "Explicit PYTHON overrides VENV selection. CLI overrides YAML, then defaults, including false and 0."
         ),
-        inputs="Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base.",
+        inputs=(
+            "Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base. "
+            "Relative paths start at the repository root. Use YAML strings for paths."
+        ),
         outputs="Report on stdout. Diagnostic limits and visibility do not change the result.",
         effects="Reads local sources and history. No setup, fetch, training, logs or background jobs.",
         errors=(
             "Python exits 0 for no regressions, 1 for removals, new or ambiguous gaps or new structural findings, 2 for"
-            " invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero."
+            " invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero. "
+            "Missing or shallow history fails without automatic repair."
         ),
         quoting="Use shell-style words in ARGS. Quote paths with spaces. Examples use POSIX shell quoting.",
         examples=(

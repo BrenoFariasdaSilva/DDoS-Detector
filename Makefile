@@ -132,10 +132,10 @@ Make variables: Set PYTHON (interpreter path) or VENV (directory, default venv) 
 Environment: ARGS defaults to empty. Command-line ARGS overrides inherited ARGS. OS selects the launcher.
 YAML: Only --config selects a file. Use the documentation mapping. YAML keys: format, details, limit, revision, mappings, base, base_mappings.
 Precedence: Explicit PYTHON overrides VENV selection. CLI overrides YAML, then defaults, including false and 0.
-Inputs: Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base.
+Inputs: Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base. Relative paths start at the repository root. Use YAML strings for paths.
 Outputs: Report on stdout. Diagnostic limits and visibility do not change the result.
 Side effects: Reads local sources and history. No setup, fetch, training, logs or background jobs.
-Common errors: Python exits 0 for no regressions, 1 for removals, new or ambiguous gaps or new structural findings, 2 for invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero.
+Common errors: Python exits 0 for no regressions, 1 for removals, new or ambiguous gaps or new structural findings, 2 for invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero. Missing or shallow history fails without automatic repair.
 Quoting: Use shell-style words in ARGS. Quote paths with spaces. Examples use POSIX shell quoting.
 Arguments
 top level / options
