@@ -112,3 +112,23 @@ def test_duplicate_program_names() -> None:
     _, first, second = reviewed_declarations("host.py", host, "rev", Review(key))
     assert first.name == second.name == "check"
     assert (first.ordinal, second.ordinal) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "exec({value})",
+        "builtins.eval({value})",
+        "compile({value}, 'name', 'exec')",
+        "code = {value}; exec(code)",
+        "unknown({value})",
+        "unknown(code={value})",
+        "subprocess.run(['python', '-c', {value}])",
+    ],
+)
+def test_code_inputs(source: str) -> None:
+    """Reject substitutions in code consumers and unreviewed argument positions."""
+    host = "f" + repr(source)
+    review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
+    with pytest.raises(ValueError, match="operands"):
+        reviewed_declarations("host.py", host, "rev", review)

@@ -74,6 +74,16 @@ class Review(NamedTuple):
     mode: str = "python"
 
 
+_DATA_ARGUMENTS = {
+    "Path": (0,),
+    "pathlib.Path": (0,),
+    "sys.path.insert": (1,),
+    "oom_supervisor.supervise": (0, 1),
+    "q.queue_paths": (0, 1),
+    "q.worker_next_due": (0, 1),
+}
+
+
 def _check_operands(text: str, names: list[str], where: str) -> None:
     """Verify each placeholder at its own byte position in a supported data role."""
     tree = ast.parse(text, filename=where)
@@ -81,13 +91,20 @@ def _check_operands(text: str, names: list[str], where: str) -> None:
     for node in ast.walk(tree):
         values: list[ast.expr] = []
         if isinstance(node, ast.Call):
-            values = node.args
-        elif isinstance(node, (ast.Assign, ast.keyword, ast.Return)) and node.value is not None:
+            name = ast.unparse(node.func)
+            if name.rsplit(".", 1)[-1] in {"exec", "eval", "compile"}:
+                raise ValueError(f"{where}: unresolved executable operands")
+            values = [arg for i, arg in enumerate(node.args) if i in _DATA_ARGUMENTS.get(name, ())]
+            if name == "enroll":
+                values.extend(key.value for key in node.keywords if key.arg == "boot")
+        elif isinstance(node, (ast.Assign, ast.Return)) and node.value is not None:
             values = [node.value]
         elif isinstance(node, ast.Compare):
             values = [node.left, *node.comparators]
-        elif isinstance(node, ast.List):
-            values = node.elts
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "argv" and isinstance(value, ast.List):
+                    values.extend(value.elts)
         for value in values:
             if isinstance(value, ast.Name) and isinstance(value.ctx, ast.Load):
                 positions[value.lineno, value.col_offset] = value.id
