@@ -419,26 +419,23 @@ Datasets/
 From the repository root, run `make help` to list public commands. The next four
 forms ask for the same page. Replace `check-help` with one public target or alias.
 
-```bash
-make help
-make check-help help
-make help check-help
-make help TARGET=check-help
-make check-help ARGS="--help"
-```
+| Request | What it displays |
+| --- | --- |
+| `make help` | Public command index |
+| `make check-help help` | Coverage checker help with a trailing goal |
+| `make help check-help` | Coverage checker help with a leading goal |
+| `make help TARGET=check-help` | Coverage checker help by name |
+| `make check-help ARGS="--help"` | Coverage checker help using the argument flag |
 
 Try these requests to inspect specific commands without starting a job.
-The first asks about the full stacking preset. The second passes the help
-flag for hyperparameter search. The third selects the generation target.
-The last two ask about cleanup and the demo.
 
-```bash
-make stacking-full help
-make hyperparameters_optimization ARGS="--help"
-make help TARGET=wgangp
-make help clean
-make demo help
-```
+| Request | Command selected |
+| --- | --- |
+| `make stacking-full help` | Full stacking preset |
+| `make hyperparameters_optimization ARGS="--help"` | Hyperparameter search |
+| `make help TARGET=wgangp` | Data generation |
+| `make help clean` | Cleanup |
+| `make demo help` | CPU demonstration |
 
 These requests print text without running prerequisites or recipes. They need
 only GNU Make and the Makefile. During migration, some targets show only an
