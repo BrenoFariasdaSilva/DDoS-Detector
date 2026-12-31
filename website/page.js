@@ -1,0 +1,63 @@
+/** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { plate } from './figure.js';
+
+const repo = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
+const collection = 'https://zenodo.org/communities/brenofariasdasilva/records?q=&amp;l=list&amp;p=1&amp;s=10&amp;sort=newest';
+
+/** Render one complete reading path. The two documents share stable fragment names and public destinations. */
+export function page(pt) {
+  const lang = pt ? 'pt-BR' : 'en';
+  const other = pt ? 'en' : 'pt-br';
+  const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
+    <a href="https://brenofariasdasilva.github.io/DDoS-Detector/">${pt ? 'Arquitetura' : 'Architecture'} ↗</a>
+    <a href="${collection}">Zenodo ↗</a>
+    <a href="${repo}">GitHub ↗</a>`;
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}</title>
+  <link rel="alternate" hreflang="en" href="/en/">
+  <link rel="alternate" hreflang="pt-BR" href="/pt-br/">
+  <script src="/motion.js"></script>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/navigation.js"></script>
+</head>
+<body>
+<a class="skip" href="#overview">${pt ? 'Ir ao conteúdo' : 'Skip to content'}</a>
+<header><div class="wrap mast">
+  <a class="brand" href="/${lang.toLowerCase()}/"><img width="36" height="36" src="/mark.svg" alt="">DDoS-Detector</a>
+  <nav class="wide">${links}</nav>
+  <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/" aria-label="${pt ? 'EN — English' : 'PT-BR — Português do Brasil'}">${pt ? 'EN' : 'PT-BR'}</a>
+  <details class="compact"><summary>Menu</summary><nav>${links}</nav></details>
+</div></header>
+<main id="overview" tabindex="-1">
+  <div class="wrap intro">
+    <div>
+      <div class="eyebrow">UTFPR &nbsp; / &nbsp; ${pt ? 'Pesquisa aberta' : 'Open research'}</div>
+      <h1>${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
+      <p>${pt ? 'O DDoS-Detector é um framework de código aberto para experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
+      <div class="actions">
+        <a class="primary" href="${repo}/blob/main/RESULTS.md">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↗</span></a>
+        <a href="${repo}/blob/main/docs/reviewer-quickstart.md">${pt ? 'Executar localmente' : 'Run locally'} <span>↗</span></a>
+      </div>
+    </div>
+    ${plate(pt)}
+  </div>
+  <section class="chapter" id="origin"><div class="wrap split">
+    <div class="eyebrow">01 &nbsp; / &nbsp; ${pt ? 'Origem' : 'Origins'}</div>
+    <div><h2>${pt ? 'Dos fluxos de rede a outras tabelas' : 'From network flows to other tables'}</h2>
+    <p>${pt ? 'Um ataque distribuído de negação de serviço (DDoS) sobrecarrega um serviço com tráfego de várias origens. Na UTFPR, o projeto começou com a classificação de fluxos de rede. O exemplo Wine mostra como aplicar o mesmo processo a outro domínio.' : 'A distributed denial-of-service attack overwhelms a service with traffic from many sources. At UTFPR, the project began by classifying network flows. The Wine example shows how the same approach travels to another domain.'}</p>
+    <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
+  </div></section>
+</main>
+<footer class="wrap">
+  <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>
+  <a href="${repo}/blob/main/LICENSE">${pt ? 'Licença' : 'License'}</a>
+  <a href="${repo}/blob/main/CONTRIBUTING.md">${pt ? 'Contribuir' : 'Contribute'}</a>
+  <a href="${repo}/issues">${pt ? 'Relatar problemas' : 'Issues'}</a>
+  <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
+</footer>
+</body></html>`;
+}
