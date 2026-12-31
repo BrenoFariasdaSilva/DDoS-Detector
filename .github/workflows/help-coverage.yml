@@ -1,0 +1,68 @@
+name: Help coverage
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux
+          - runner: macos-latest
+            platform: darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install inventory parsers
+        run: |
+          python -m pip install --only-binary=:all: -c requirements.txt -c requirements-dev.txt PyYAML tree-sitter tree-sitter-bash tree-sitter-javascript
+      - name: Verify public help and argument evidence
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HOST_PLATFORM: ${{ matrix.platform }}
+          # Switch to final in the reviewed enforcement change after all gaps close.
+          POLICY: rollout
+        run: |
+          set -euo pipefail
+          echo "Native Windows help is unverified. The shell guard requires POSIX."
+          make --version
+          case "$POLICY" in
+            rollout) args="--base $BASE" ;;
+            final) args="--base $BASE --final" ;;
+            *) exit 2 ;;
+          esac
+          make check-help PYTHON=python ARGS="$args" |
+            jq -es --arg head "$GITHUB_SHA" --arg base "$BASE" --arg host "$HOST_PLATFORM" --arg policy "$POLICY" '
+              if length != 1 then error("expected exactly one report") else .[0] end |
+              ., (
+                .revision == $head and .base == $base and .requested_base == $base and
+                .policy == $policy and .failures == [] and
+                (.make.platforms | keys) == [$host] and
+                (.make.observations | length) > 0 and
+                (.make.observations | length) == .make.platforms[$host].safe_routes[1] and
+                all(.make.observations[]; .revision == $head and .platform == $host) and
+                all(.make.observations[];
+                  .outcome == "verified" or .outcome == "routed" or
+                  (.outcome == "untested" and .route.path == "utils/reviewer.py:MAKE")) and
+                any(.cli.entries[]; .entry == "check-help" and .problem == "") and
+                ($policy == "rollout" or (
+                  .pending_pages == [] and .cli.pending == [] and .cli.totals != null and
+                  all(.make.observations[]; .outcome == "verified")
+                ))
+              )'
