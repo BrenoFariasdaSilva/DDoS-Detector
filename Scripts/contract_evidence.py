@@ -43,6 +43,7 @@ class Evidence(NamedTuple):
     direct_required: bool
     text: str | None
     findings: tuple[tuple[str, str], ...] = ()
+    source_digest: str | None = None
 
 
 def _record(
@@ -74,7 +75,8 @@ def _record(
     else:
         raise ValueError(f"{where}: unsupported projection for {site.name}")
     identity = Identity(path, language, site.path, site.name, site.kind, site.ordinal)
-    return Evidence(identity, report.revision, line, column, site, required, text)
+    digest = report.source_digests.get(path) if report.source_digests is not None else None
+    return Evidence(identity, report.revision, line, column, site, required, text, source_digest=digest)
 
 
 def _reviewer_position(report: LanguageInventory, line: int, column: int) -> tuple[str, int, int]:
