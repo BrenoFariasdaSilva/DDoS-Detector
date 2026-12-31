@@ -24,6 +24,51 @@ class Review(NamedTuple):
 
     entries: tuple[str, ...]
     pending: str
+    browser: str = ""
+
+
+class Exclusion(NamedTuple):
+    """Report the exact browser bytes and their reason separately from verified commands."""
+
+    path: str
+    digest: str
+    reason: str
+
+
+# Independent of the registry. Review the complete script and its consumers
+# before approving new bytes. Never derive approvals from a checkout at runtime.
+_BROWSER = {
+    "website/public/copy.js": "2cd0aa024409b20a8e86277610dc2c17b15b791a6e3670722bcbe8c1d6a67ece",
+    "website/public/motion.js": "427cf4e944599ee320a3ce1a42d1f91f0755f0ae1dfb9293db3921d75b56a701",
+}
+
+
+def _browser(path: str, source: bytes, reason: str) -> Exclusion:
+    """Require independent byte approval and reject command or dynamic bindings.
+
+    Limit approvals to standalone DOM scripts without module loading,
+    computed property access or escapes. The conservative syntax filter
+    supplements the exact allowlist. It cannot certify arbitrary JavaScript.
+    """
+    digest = sha256(source).hexdigest()
+    unsafe = (
+        b"argv",
+        b"process",
+        b"import",
+        b"require",
+        b"export",
+        b"eval",
+        b"Function",
+        b"globalThis",
+        b"Deno",
+        b"Bun",
+        b"#!",
+        b"[",
+        b"\\",
+    )
+    if _BROWSER.get(path) != digest or b"document." not in source or any(token in source for token in unsafe):
+        raise ValueError(f"unapproved browser exclusion {path}")
+    return Exclusion(path, digest, reason)
 
 
 class Verified(NamedTuple):
@@ -40,6 +85,7 @@ class Rollout(NamedTuple):
     entries: tuple[Coverage, ...]
     pending: tuple[str, ...]
     problems: tuple[str, ...]
+    excluded: tuple[Exclusion, ...] = ()
 
     def require_valid(self, *, final: bool) -> None:
         """Block drift immediately and unresolved totals at final integration."""
@@ -71,13 +117,23 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
         raise ValueError("invalid review list")
     result = {}
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"path", "sha256", "entries", "pending"}:
+        if not isinstance(row, dict) or set(row) not in (
+            {"path", "sha256", "entries", "pending"},
+            {"path", "sha256", "browser"},
+        ):
             raise ValueError("invalid review fields")
-        path, entries, pending = row["path"], row["entries"], row["pending"]
+        path = row["path"]
         if not isinstance(path, str) or path not in files or path in result:
             raise ValueError("unknown or duplicate reviewed source")
         if sha256(files[path]).hexdigest() != row["sha256"]:
             raise ValueError(f"stale source review {path}")
+        if "browser" in row:
+            reason = row["browser"]
+            if not isinstance(reason, str) or not reason.strip() or not reason.isprintable():
+                raise ValueError(f"invalid browser reason {path}")
+            result[path] = Review((), "", reason.strip())
+            continue
+        entries, pending = row["entries"], row["pending"]
         if (
             not isinstance(entries, list)
             or any(not isinstance(name, str) or not name.strip() for name in entries)
@@ -112,6 +168,7 @@ def compare_sources(
     prior, reviews = _reviews(base), _reviews(current)
     problems = []
     pending = []
+    excluded = []
     for path in sorted(old | new | prior.keys() | reviews.keys()):
         previous = prior.get(path, Review((), ""))
         review = reviews.get(path)
@@ -119,6 +176,9 @@ def compare_sources(
             problems.append(f"removed CLI source {path}")
         if path in prior and (not review or not set(previous.entries) <= set(review.entries)):
             problems.append(f"lost review {path}")
+        if review and review.browser:
+            excluded.append(_browser(path, current[path], review.browser))
+            continue
         if not review:
             pending.append(f"{path} unclassified")
             if base.get(path) != current.get(path):
@@ -137,7 +197,9 @@ def compare_sources(
         paths = {path for path, review in reviews.items() if name in review.entries}
         if not paths or not result or result.paths != paths or result.coverage.entry != name or result.coverage.problem:
             problems.append(f"unverified command {name}")
-    return Rollout(tuple(verified[name].coverage for name in sorted(verified)), tuple(pending), tuple(problems))
+    return Rollout(
+        tuple(verified[name].coverage for name in sorted(verified)), tuple(pending), tuple(problems), tuple(excluded)
+    )
 
 
 def _tracked(path: str) -> bool:
