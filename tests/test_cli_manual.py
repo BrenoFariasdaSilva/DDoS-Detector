@@ -9,8 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from Scripts import documentation_report
-
-from Scripts.cli_exposure import Entry, fingerprint
+from Scripts.cli_exposure import Entry
 from Scripts.cli_manual import Manual, Observed, manual_digest, verify_manual
 from Scripts.help_arguments import Note
 
@@ -24,7 +23,7 @@ _OBSERVED = Observed((_NOTE.key,), ("-n 0 accepted", "--number 1 accepted", "--u
 
 def _approval(observed: Observed, manual: Manual) -> str:
     """Create synthetic evidence only for the fixture's original source."""
-    return manual_digest(_TOOL, fingerprint(_TOOL, _PATHS, _SOURCES), observed, manual)
+    return manual_digest(_TOOL, _PATHS, _SOURCES, observed, manual)
 
 
 def test_local_arguments() -> None:
@@ -99,7 +98,7 @@ def test_real_transport(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     entry = Entry("wrapper", "manual", "Token transport only", (paths["check"],))
     observed = Observed((), (repr(tokens), "unmatched quote rejected"), "check", groups)
     manual = Manual((), "POSIX shlex splits ARGS before literal argv. Invalid quoting exits 2.")
-    approved = manual_digest(entry, fingerprint(entry, paths, sources), observed, manual)
+    approved = manual_digest(entry, paths, sources, observed, manual)
     result = verify_manual(entry, paths, sources, observed, manual, approved, {"check": groups})
     assert result.actions == result.spellings == 0
     with pytest.raises(ValueError, match="unsupported forwarded"):
@@ -114,3 +113,16 @@ def test_worker_is_private() -> None:
     worker = Entry("worker", "manual", "Private positional action")
     with pytest.raises(ValueError, match="unknown entry"):
         verify_manual(worker, _PATHS, _SOURCES, _OBSERVED, _MANUAL, "", {})
+
+
+def test_changed_delegate() -> None:
+    """Invalidate approval when the terminal switches between two pinned dependencies."""
+    entry = _TOOL._replace(dependencies=("first", "second"))
+    sources = {**_SOURCES, "first": b"first", "second": b"second"}
+    paths = {**_PATHS, "terminal": "first"}
+    groups = (("--all",),)
+    observed = replace(_OBSERVED, delegate="terminal", forwarded=groups)
+    approved = manual_digest(entry, paths, sources, observed, _MANUAL)
+    paths["terminal"] = "second"
+    with pytest.raises(ValueError, match="stale manual"):
+        verify_manual(entry, paths, sources, observed, _MANUAL, approved, {"terminal": groups})

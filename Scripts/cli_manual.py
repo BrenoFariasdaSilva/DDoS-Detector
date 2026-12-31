@@ -54,14 +54,22 @@ def _names(groups: Names) -> set[str]:
     return names
 
 
-def manual_digest(entry: Entry, source_stamp: str, observed: Observed, manual: Manual) -> str:
+def manual_digest(
+    entry: Entry,
+    launchers: Mapping[str, str],
+    sources: Mapping[str, bytes],
+    observed: Observed,
+    manual: Manual,
+) -> str:
     """Pin the reviewed exposure fingerprint, isolated observations and published advice.
 
     Only compute a new approval after comparing the documentation with
     source and independent positive and negative probes. Do not calculate
     the approval in the verification path.
     """
-    data = json.dumps([source_stamp, asdict(observed), asdict(manual)], sort_keys=True)
+    source_stamp = fingerprint(entry, launchers, sources)
+    destination = launchers.get(observed.delegate) if observed.delegate else None
+    data = json.dumps([source_stamp, destination, asdict(observed), asdict(manual)], sort_keys=True)
     return review_digest(entry.name, data, "manual-v1")
 
 
@@ -105,7 +113,6 @@ def verify_manual(
     for note in manual.notes:
         if not all(text.strip() for key, text in vars(note).items() if key != "key"):
             raise ValueError("incomplete manual argument detail")
-    stamp = fingerprint(entry, launchers, sources)
-    if manual_digest(entry, stamp, observed, manual) != approved:
+    if manual_digest(entry, launchers, sources, observed, manual) != approved:
         raise ValueError("missing or stale manual review")
     return Coverage(entry.name, len(observed.local), len(names))
