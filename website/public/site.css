@@ -139,3 +139,30 @@ tbody th button:focus-visible { outline-offset: -3px }
   .track span:first-child, .ticks strong { overflow-wrap: anywhere; padding-right: .3rem }
   .ticks strong { width: calc(var(--side) - .2rem) }
 }
+#trace { min-width: 0 }
+#trace ol, #playback:not([hidden]) { display: flex; gap: .4rem; align-items: center; padding: 0; margin: 0 }
+#trace ol { list-style: decimal inside; align-items: stretch }
+#trace li { flex: 1; font-size: .8rem }
+#trace[data-stage] ol { list-style: none }
+#trace button { border-radius: .32rem; border-color: var(--muted); min-height: 2.55rem; padding: .35rem }
+#trace li button { width: 100%; height: 100%; overflow-wrap: anywhere }
+#trace button[aria-pressed=true] { color: white; background: var(--ink) }
+#notes p { font: 1rem/1.45 Arial, sans-serif; margin-block: .8rem }
+#trace[data-stage] #notes { min-height: 3rem }
+#scrub { flex: 1; min-width: 2rem; width: 100%; height: 2.6rem; accent-color: var(--accent) }
+#playback button { min-width: 2.65rem }
+#playback #play { min-width: 5rem }
+.break { display: block; margin-top: .8rem; border-left: 4px double; padding: .7rem 1rem; background: #e5effa; font-size: .9rem; font-weight: 600; color: var(--accent) }
+.lens, .columns { opacity: 0 }
+[data-stage] .lens, [data-stage=features] .columns { opacity: 1 }
+[data-stage=features] .lens rect { opacity: .25 }
+[data-stage=evaluation] .lens { transform: translateX(444px) }
+[data-stage=result] .lens { opacity: 0 }
+[data-stage=result] .break { color: white; background: var(--ink) }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce=yes]) :is(.lens, .columns, .lens rect) { transition: transform .5s ease, opacity .25s }
+}
+@media (max-width: 40rem) {
+  #trace ol { display: grid; grid-template-columns: 1fr 1fr }
+  #trace[data-stage] #notes { min-height: 4.4rem }
+}
