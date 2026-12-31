@@ -5,7 +5,7 @@ Never construct operational parsers or include live settings in published data.
 """
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import json
 import math
 from typing import TypeAlias, cast
@@ -32,6 +32,13 @@ def _value(value: object) -> Value:
     return _scalar(value)
 
 
+def _text(value: object) -> str | None:
+    """Reject non-text metadata without copying it or invoking a formatter."""
+    if value is None or type(value) is str:
+        return value
+    raise ValueError("expected plain parser text")
+
+
 def _symbol(value: object) -> str:
     """Identify a named converter or action by its binding without calling it."""
     module = getattr(value, "__module__", None)
@@ -45,8 +52,8 @@ def _symbol(value: object) -> str:
 class Option:
     """One positional or named argument, retaining native help templates and suppression.
 
-    Empty flags indicate a positional. The converter is a qualified name or
-    registry key. Arity, default, constant and choices retain argparse values.
+    Empty flags indicate a positional. The converter is a qualified name.
+    Arity, default, constant and choices retain argparse values.
     """
 
     flags: tuple[str, ...]
@@ -67,7 +74,7 @@ def option(action: argparse.Action) -> Option:
     """Copy a single action without consuming generators or evaluating validators.
 
     Raise ValueError for command selectors, unordered or lazy choices, anonymous
-    converters and unsupported default values. Preserve registration order.
+    or registered converters and unsupported values. Keep declaration order.
     """
     if isinstance(action, argparse._SubParsersAction):
         raise ValueError("subcommands require a command snapshot")
@@ -75,25 +82,27 @@ def option(action: argparse.Action) -> Option:
     if choices is not None and type(choices) not in (tuple, list, range, str, dict):
         raise ValueError("expected ordered reusable choices")
     converter = action.type
+    if isinstance(converter, str):
+        raise ValueError("registered converter requires an explicit named callable")
     return Option(
         tuple(action.option_strings),
         action.dest,
         _symbol(type(action)),
-        converter if converter is None or isinstance(converter, str) else _symbol(converter),
+        None if converter is None else _symbol(converter),
         action.nargs,
         action.required,
         _value(action.default),
         _value(action.const),
         None if choices is None else [_scalar(item) for item in choices],
         _value(action.metavar),
-        action.help,
-        getattr(action, "version", None),
+        _text(action.help),
+        _text(getattr(action, "version", None)),
     )
 
 
 def _commands(selector: argparse._SubParsersAction, parents: frozenset[int]) -> dict[str, object]:
     """Group aliases by parser identity and keep subcommand summaries in declaration order."""
-    summaries = {item.dest: item.help for item in selector._choices_actions}
+    summaries = {item.dest: _text(item.help) for item in selector._choices_actions}
     children: dict[int, tuple[argparse.ArgumentParser, list[str]]] = {}
     for name, child in selector.choices.items():
         children.setdefault(id(child), (child, []))[1].append(name)
@@ -101,7 +110,7 @@ def _commands(selector: argparse._SubParsersAction, parents: frozenset[int]) -> 
         "dest": selector.dest,
         "required": selector.required,
         "metavar": selector.metavar,
-        "help": selector.help,
+        "help": _text(selector.help),
         "default": _value(selector.default),
         "commands": [
             {"names": names, "summary": summaries.get(names[0]), "parser": _parser(child, parents)}
@@ -116,25 +125,25 @@ def _parser(parser: argparse.ArgumentParser, parents: frozenset[int]) -> dict[st
         raise ValueError("cyclic subcommand parser")
     indices = {id(action): index for index, action in enumerate(parser._actions)}
     return {
-        "prog": parser.prog,
-        "description": parser.description,
-        "epilog": parser.epilog,
-        "usage": parser.usage,
-        "prefix_chars": parser.prefix_chars,
+        "prog": _text(parser.prog),
+        "description": _text(parser.description),
+        "epilog": _text(parser.epilog),
+        "usage": _text(parser.usage),
+        "prefix_chars": _text(parser.prefix_chars),
         "allow_abbrev": parser.allow_abbrev,
         "defaults": {name: _value(value) for name, value in parser._defaults.items()},
         "actions": [
             (
                 _commands(action, parents | {id(parser)})
                 if isinstance(action, argparse._SubParsersAction)
-                else asdict(option(action))
+                else vars(option(action))
             )
             for action in parser._actions
         ],
         "groups": [
             {
-                "title": group.title,
-                "description": group.description,
+                "title": _text(group.title),
+                "description": _text(group.description),
                 "members": [indices[id(item)] for item in group._group_actions],
             }
             for group in parser._action_groups
@@ -154,7 +163,10 @@ def snapshot(parser: argparse.ArgumentParser) -> str:
     Unsupported values or cyclic subcommands raise ValueError.
     """
     record = {"schema": 1, "parser": _parser(parser, frozenset())}
-    return json.dumps(record, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n"
+    try:
+        return json.dumps(record, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n"
+    except TypeError as error:
+        raise ValueError("unsupported parser metadata") from error
 
 
 def verify_snapshot(parser: argparse.ArgumentParser, expected: str) -> None:

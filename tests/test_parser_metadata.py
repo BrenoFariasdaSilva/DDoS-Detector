@@ -151,3 +151,30 @@ def test_documentation_and_ablation_factories() -> None:
         assert [item["default"] for item in actions] == [action.default for action in cli._actions]
         assert any(len(item["flags"]) > 1 and item["action"] == "argparse.BooleanOptionalAction" for item in actions)
         assert cli.format_help() == before
+
+
+@pytest.mark.parametrize("converter", [int, float])
+def test_registry_key_cannot_hide_a_converter_change(converter: type) -> None:
+    """Reject an unresolved shared registry name even when both factories are valid."""
+    cli = argparse.ArgumentParser(prog="fixture")
+    cli.register("type", "count", converter)
+    cli.add_argument("--count", type="count")
+    with pytest.raises(ValueError, match="registered converter"):
+        snapshot(cli)
+
+
+def test_opaque_help_is_never_copied() -> None:
+    """Refuse opaque help without triggering an object copy during serialization."""
+
+    class Probe:
+        """Detect unsafe attempts to materialize an unsupported help value."""
+
+        def __deepcopy__(self, memo: object) -> object:
+            """Fail immediately if inspection dispatches a custom copying hook."""
+            raise AssertionError("unexpected deep copy")
+
+    cli = argparse.ArgumentParser(prog="fixture")
+    action = cli.add_argument("--mode")
+    setattr(action, "help", Probe())
+    with pytest.raises(ValueError, match="plain parser text"):
+        snapshot(cli)
