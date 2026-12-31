@@ -4,7 +4,7 @@ import ast
 
 import pytest
 
-from Scripts.cli_discovery import _bindings, _registration
+from Scripts.cli_discovery import _bindings, _registration, discover
 
 
 @pytest.mark.parametrize(
@@ -39,3 +39,20 @@ def test_import_aliases() -> None:
     assert methods["reader"] == {"parser"}
     assert methods["register"] == {"argument", "command"}
     assert argv == {"tokens"}
+
+
+def test_unexecuted_commands() -> None:
+    """Find nested actions and aliases without evaluating imports, loops or guard expressions."""
+    source = (
+        b"import argparse as ap, sys as system\n"
+        b"import definitely_missing_cli_dependency\n"
+        b"raise RuntimeError('must never execute')\n"
+        b"if '__main__' == __name__:\n"
+        b"    p = ap.ArgumentParser()\n"
+        b"    sub = p.add_subparsers().add_parser('run', aliases=['go'])\n"
+        b"    for flag in names: sub.add_argument(flag)\n"
+        b"    p.parse_known_args(system.argv[1:])\n"
+    )
+    sites = discover({"demo.py": source})
+    assert [site.kind for site in sites] == ["guard", "parser", "selector", "command", "argument", "parse", "argv"]
+    assert sites[3].names == ("run", "go") and sites[4].unresolved

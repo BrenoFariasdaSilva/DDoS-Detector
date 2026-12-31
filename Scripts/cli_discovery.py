@@ -1,6 +1,7 @@
 """Locate potential Python command interfaces without importing or executing their sources."""
 
 import ast
+from collections.abc import Iterator, Mapping
 from typing import NamedTuple
 
 
@@ -100,3 +101,59 @@ def _bindings(tree: ast.Module) -> tuple[dict[str, set[str]], set[str]]:
                 methods.setdefault(name, set()).update(methods[original])
                 changed = True
     return methods, argv
+
+
+def _string(node: ast.expr) -> str:
+    """Return a literal string only, without resolving application variables."""
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def _module(path: str, source: bytes) -> Iterator[Site]:
+    """Find syntactic evidence in all branches and scopes, including dormant helpers."""
+    tree = ast.parse(source, filename=path)
+    methods, argv = _bindings(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            terms = [node.left, *node.comparators]
+            if any(_label(term) == "__name__" for term in terms) and any(_string(t) == "__main__" for t in terms):
+                yield _site(path, node, "guard")
+        if isinstance(node, ast.ImportFrom) and any(item.name == "*" for item in node.names):
+            yield _site(path, node, "wildcard", unresolved=True)
+        if isinstance(node, ast.Name) and node.id in argv and isinstance(node.ctx, ast.Load):
+            yield _site(path, node, "argv")
+        if isinstance(node, ast.Attribute) and node.attr in {"argv", "orig_argv"}:
+            yield _site(path, node, "argv")
+        if isinstance(node, ast.Subscript) and _string(node.slice) == "ARGS":
+            yield _site(path, node, "forwarding")
+        if not isinstance(node, ast.Call):
+            continue
+        name = _label(node.func)
+        if name in {"get", "getenv", "pop"} and node.args and _string(node.args[0]) == "ARGS":
+            yield _site(path, node, "forwarding")
+        if name == "getattr" and len(node.args) >= 2:
+            key = _string(node.args[1])
+            if not key or key in methods or key in {"argv", "orig_argv"}:
+                yield _site(path, node, "reflection", unresolved=True)
+        kinds = methods.get(name, set())
+        if len(kinds) > 1:
+            yield _site(path, node, "ambiguous", tuple(sorted(kinds)), True)
+        elif kinds:
+            kind = next(iter(kinds))
+            if kind in {"argument", "command"}:
+                yield _registration(path, node, kind)
+            else:
+                yield _site(path, node, kind)
+
+
+def discover(files: Mapping[str, bytes]) -> tuple[Site, ...]:
+    """Return sorted command evidence for supplied Python modules without importing them.
+
+    Scan method names regardless of receiver type, conservatively retaining
+    shadowed imports and unrelated methods for review. This is not runtime
+    resolution. Dynamic code and unfamiliar CLI frameworks need independent
+    entry point review. Reject empty discovery and propagate parsing errors.
+    """
+    sites = sorted(site for path, source in files.items() for site in _module(path, source))
+    if not sites:
+        raise ValueError("no Python command evidence")
+    return tuple(sites)
