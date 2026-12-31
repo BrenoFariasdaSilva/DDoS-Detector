@@ -3,6 +3,24 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/check_help.py",
+    "sha256": "f5bed23845259d3261666f34e569dfd2b4cc2a69bb8574c195b1e6359d83372b",
+    "entries": ["python -B -m Scripts.check_help"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_options.py",
+    "sha256": "3f79fda3a7e164838ea229c87239e7bfe634575ce49ee13a6eef2a289911487f",
+    "entries": ["python -B -m Scripts.check_help"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_verification.py",
+    "sha256": "bba314a934b73ca8d009287e872c094a87c6fd120d51b1151d344d8ed5e918fc",
+    "entries": ["python -B -m Scripts.check_help"],
+    "pending": ""
+  },
+  {
     "path": "website/public/copy.js",
     "sha256": "2cd0aa024409b20a8e86277610dc2c17b15b791a6e3670722bcbe8c1d6a67ece",
     "browser": "The page loads this clipboard handler for command buttons. It copies displayed text without parsing it."
