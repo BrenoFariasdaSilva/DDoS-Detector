@@ -9,7 +9,7 @@ import pytest
 
 from Scripts.cli_action_coverage import Coverage, review_digest, verify_actions
 from Scripts.help_arguments import Note, render_arguments
-from Scripts.help_documentation import documentation_check
+from Scripts.help_documentation import documentation_check, reviewed_section
 from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
 
@@ -19,9 +19,7 @@ def test_published_section() -> None:
     arguments = documentation_check().arguments
     assert isinstance(arguments, Arguments)
     makefile = (Path(__file__).parents[1] / "Makefile").read_text(encoding="utf-8")
-    page = makefile.split("override define HELP_PAGE_check-docstrings\n", 1)[1]
-    section = page.split("\nArguments\n", 1)[1].split("\nExample:", 1)[0]
-    approved = "34b16022365d7f7fc2a14b2195422269316923de8c9b6b554a9e0c7fb05bd3c7"
+    section, approved = reviewed_section(makefile)
     with patch.object(argparse.ArgumentParser, "parse_known_args", side_effect=AssertionError):
         result = verify_actions("check-docstrings", arguments, section, approved)
     assert result == Coverage("check-docstrings", 9, 11)
