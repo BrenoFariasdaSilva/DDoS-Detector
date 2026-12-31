@@ -10,7 +10,8 @@ _SOURCE = Path(__file__).resolve().parents[1] / "stacking.py"
 _SCRIPT = "/project with spaces/a.b/stacking.py"
 _TITLE = "setproctitle"
 _BOOT = "utils.boot_recovery"
-_REVIEWED = b"""
+_REVIEWED = """
+'Request a title for Stacking workers and boot recovery only in the main script.'
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -21,7 +22,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 if __name__ == "__main__":
     from utils.boot_recovery import maybe_stacking_boot_launch
     maybe_stacking_boot_launch(__file__)
-"""
+""".encode()
 
 
 def _preamble(source: bytes) -> CodeType:
@@ -32,7 +33,9 @@ def _preamble(source: bytes) -> CodeType:
     """
     tree = ast.parse(source, filename=str(_SOURCE))
     body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
-    expected = ast.parse(_REVIEWED).body
+    expected = ast.parse(_REVIEWED).body[1:]
+    if len(expected) != 2:
+        raise ValueError("expected two reviewed guards")
     for index, statement in enumerate(expected):
         if index >= len(body):
             raise ValueError(f"{_SOURCE}: missing guard {index + 1}")
@@ -94,3 +97,74 @@ def _run(code: CodeType, name: str, events: list[str], failure: str = "") -> Non
 
     builtins = {"__import__": resolve, "ImportError": ImportError}
     exec(code, {"__name__": name, "__file__": _SCRIPT, "__builtins__": builtins})
+
+
+@pytest.mark.parametrize("name", ["stacking", "package.stacking", "__mp_main__", "__main__"])
+@pytest.mark.parametrize("failure", ["", "missing", "extension"])
+def test_startup_sequence(preamble: CodeType, name: str, failure: str) -> None:
+    """Exercise script, worker and import contexts with optional title support present or unavailable."""
+    events: list[str] = []
+    _run(preamble, name, events, failure)
+    title = [_TITLE] if failure == "missing" else [_TITLE, "DDoS-stacking"]
+    expected = {
+        "stacking": [],
+        "package.stacking": [],
+        "__mp_main__": title,
+        "__main__": [*title, _BOOT, _SCRIPT],
+    }
+    assert events == expected[name]
+
+
+@pytest.mark.parametrize(
+    ("name", "failure", "error", "expected"),
+    [
+        ("__main__", "title", RuntimeError, [_TITLE, "DDoS-stacking"]),
+        ("__mp_main__", "title", RuntimeError, [_TITLE, "DDoS-stacking"]),
+        ("__main__", "boot", ImportError, [_TITLE, "DDoS-stacking", _BOOT]),
+        ("__main__", "launch", RuntimeError, [_TITLE, "DDoS-stacking", _BOOT, _SCRIPT]),
+    ],
+)
+def test_startup_failure(
+    preamble: CodeType, name: str, failure: str, error: type[Exception], expected: list[str]
+) -> None:
+    """Ensure unexpected title or mandatory boot errors propagate without retry or later calls."""
+    events: list[str] = []
+    with pytest.raises(error) as raised:
+        _run(preamble, name, events, failure)
+    assert str(raised.value) == (_BOOT if failure == "boot" else failure)
+    assert events == expected
+
+
+_BOUNDARY = b"\nfrom utils.oom_supervisor import sentinel\n"
+_FINAL = b"if __name__ == '__main__':\n    raise AssertionError\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        (b"", "missing guard"),
+        (b"import os\n" + _REVIEWED, "changed guard 1"),
+        (_REVIEWED.replace(b"__mp_main__", b"stacking"), "changed guard 1"),
+        (_REVIEWED.replace(b"except ImportError", b"except Exception"), "changed guard 1"),
+        (_REVIEWED.replace(b'__name__ == "__main__"', b"True"), "changed guard 2"),
+        (_REVIEWED.replace(b"launch(__file__)", b"launch(None)"), "changed guard 2"),
+        (_REVIEWED + _REVIEWED + _BOUNDARY + _FINAL, "runtime boundary"),
+        (_REVIEWED + _BOUNDARY + b"maybe_stacking_boot_launch(__file__)\n" + _FINAL, "duplicate startup"),
+        (_REVIEWED + _BOUNDARY + b"if True:\n    pass", "final script guard"),
+    ],
+)
+def test_reject_changed_preamble(source: bytes, reason: str) -> None:
+    """Fail before execution for added work, weakened conditions and duplicate startup calls."""
+    with pytest.raises(ValueError, match=reason) as raised:
+        _preamble(source)
+    assert str(_SOURCE) in str(raised.value)
+
+
+def test_boundary() -> None:
+    """Exclude all later work, including the main body, and identify malformed source by path."""
+    events: list[str] = []
+    _run(_preamble(_REVIEWED + _BOUNDARY + _FINAL), "__main__", events)
+    assert events == [_TITLE, "DDoS-stacking", _BOOT, _SCRIPT]
+    with pytest.raises(SyntaxError) as raised:
+        _preamble(b"if (")
+    assert raised.value.filename == str(_SOURCE)
