@@ -17,7 +17,8 @@ export function replay(pt) {
   const analysis = `DEMO="/path/from/environment"
 test -x "$DEMO/bin/python" &&
 export PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers" &&
-HOME="$(mktemp -d)" &&
+scratch="$(mktemp -d)" &&
+HOME="$(cd "$scratch" && pwd -P)" &&
 export HOME &&
 make demo-analysis PYTHON_CMD="$DEMO/bin/python"`;
   return `<section class="guide wrap" id="local">

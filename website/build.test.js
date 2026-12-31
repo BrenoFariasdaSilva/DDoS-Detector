@@ -27,7 +27,8 @@ function reproducible() {
       assert.match(html, /href="#local"/);
       const sequence = ['make demo-bootstrap PYTHON_CMD=python3.12', 'DEMO="/path/from/environment"',
         'test -x "$DEMO/bin/python" &amp;&amp;', 'export PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers"',
-        'HOME="$(mktemp -d)" &amp;&amp;', 'export HOME &amp;&amp;', 'make demo-analysis PYTHON_CMD="$DEMO/bin/python"', 'verified.json'];
+        'scratch="$(mktemp -d)" &amp;&amp;',
+        'HOME="$(cd "$scratch" &amp;&amp; pwd -P)" &amp;&amp;', 'export HOME &amp;&amp;', 'make demo-analysis PYTHON_CMD="$DEMO/bin/python"', 'verified.json'];
       let previous = -1;
       for (const token of sequence) {
         assert.ok(html.indexOf(token) > previous, token);
