@@ -84,7 +84,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 "Dashboards/research/augmentation.css": (
                     "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
                 ),
-                "website/public/site.css": "7fcb5dbadcacdc211656288230726507740c5ba0c2e9ab7e81d1a2506e1ae0ad",
+                "website/public/site.css": "4e1a86cab883e406c1675f9f7ad7e6e2730fba1dab54062fa0c2fb4bf773b1a5",
             }
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/site.css":
@@ -94,6 +94,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                         "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",  # #793
                         "b05fd0aa85dc3b578e91820f098eda0c7d03151f9f5d02a236085363683553c2",  # #794
                         "c00629f2873f88718b0dc6700c0c709efc66fefeaef575c2e7d82e3a4ff77cf7",  # #795
+                        "7fcb5dbadcacdc211656288230726507740c5ba0c2e9ab7e81d1a2506e1ae0ad",  # #796
                     }
                 )
             if sha256(data).hexdigest() not in accepted:

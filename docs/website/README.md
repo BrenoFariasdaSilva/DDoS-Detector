@@ -27,3 +27,7 @@ design changes. Older revisions retain their original images.
 | [still](still.png) | Portuguese reduced motion at 320 × 844. |
 | [trace-tablet](trace-tablet.png) | English stacked reading order at 768 × 1024. |
 | [columns](columns.png) | Highlighted Portuguese predictors at 390 × 844. |
+| [method](method.png) | Core Stacking route in English at 1440 × 1000. |
+| [expanded](expanded.png) | Optional paths and focused split explanation at 1440 × 1000 in English. |
+| [method-phone](method-phone.png) | Portuguese sensor example and optional paths at 390 × 844. |
+| [split-phone](split-phone.png) | Portuguese keyboard focus on the split at 390 × 844. |

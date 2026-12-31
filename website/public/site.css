@@ -167,3 +167,32 @@ tbody th button:focus-visible { outline-offset: -3px }
   #trace ol { display: grid; grid-template-columns: 1fr 1fr }
   #trace[data-stage] #notes { min-height: 4.4rem }
 }
+.guide { padding-block: clamp(3rem, 7vw, 7rem); border-top: 1px solid var(--line) }
+.guide h2 { max-width: 26ch; margin: .45em 0 .95em }
+.guide .split { grid-template-columns: 4fr 6fr; gap: 8% }
+.guide p { font-size: 1.05rem }
+.sources { display: flex; flex-wrap: wrap; gap: .8rem 1rem; margin-block: 1rem 1.5rem; font: 600 .86rem/1.6 Arial, sans-serif; color: var(--accent) }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step }
+.steps li { counter-increment: step; border-top: 1px solid var(--line) }
+.steps summary { font: 1.5rem/1.25 Georgia, serif; padding: 1.1rem 2rem 1.1rem 0; list-style: none; position: relative }
+.steps summary::-webkit-details-marker { display: none }
+.steps summary::before { content: counter(step, decimal-leading-zero); font: bold .9rem monospace; color: var(--accent); margin-right: 1rem }
+.steps summary::after { content: '+'; position: absolute; right: .25rem; top: 1rem }
+.steps [open] summary::after { content: '−' }
+.steps summary:hover, .steps [open] summary { color: var(--accent) }
+.switch { display: flex; align-items: center; gap: .6rem; font-weight: bold; cursor: pointer; min-height: 44px }
+.switch input { margin: 0; width: 1.35rem; height: 1.35rem; accent-color: var(--accent) }
+.flow { list-style: none; padding-left: .65rem; margin: .9rem 0 1.8rem }
+.flow li { position: relative; padding: 0 0 1.1rem 1.6rem; border-left: 2px solid var(--accent); font-weight: 600 }
+.flow li:last-child { padding-bottom: 0; border-color: transparent }
+.flow li::before { content: ''; position: absolute; top: .15rem; left: -.65rem; width: .9rem; height: .9rem; border-radius: 50%; background: var(--paper); border: 2px solid var(--accent) }
+.flow small { display: block; margin-top: .45rem; padding: .4rem .75rem; color: #035e59; border-left: 3px solid var(--lower); background: #e4f3ee }
+.switch:not(:has(:checked)) + .flow small { display: none }
+@media (max-width: 58rem) {
+  .guide .split { grid-template-columns: minmax(0, 1fr); gap: 2.5rem }
+  .steps summary { font-size: 1.25rem }
+}
+.steps summary:focus-visible { outline-offset: -2px; padding-left: .6rem }
+.steps summary:focus-visible::after { right: .7rem }
+.guide p + p { margin-top: .9rem }
+footer a { text-wrap: pretty }

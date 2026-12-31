@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { pipeline } from './pipeline.js';
 import { results } from './results.js';
 import { plate } from './figure.js';
 
@@ -10,6 +11,7 @@ export function page(pt) {
   const lang = pt ? 'pt-BR' : 'en';
   const other = pt ? 'en' : 'pt-br';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
+    <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
     <a href="https://brenofariasdasilva.github.io/DDoS-Detector/">${pt ? 'Arquitetura' : 'Architecture'} ↗</a>
     <a href="${collection}">Zenodo ↗</a>
     <a href="${repo}">GitHub ↗</a>`;
@@ -55,6 +57,7 @@ export function page(pt) {
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
   ${results(pt)}
+  ${pipeline(pt)}
 </main>
 <footer class="wrap">
   <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>
