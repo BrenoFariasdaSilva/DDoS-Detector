@@ -94,17 +94,23 @@ def documentation_check() -> Operation:
     )
 
 
-def reviewed_section(makefile: str) -> tuple[str, str]:
-    """Extract the exact published check-docstrings arguments and return the independent review pin.
+def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[str, str]:
+    """Extract the exact published arguments and return the independent review pin.
 
     Require one dedicated page with an argument section followed by examples.
     Verify the complete dispatcher separately before accepting the publication.
     """
-    marker = "override define HELP_PAGE_check-docstrings\n"
+    approvals = {
+        "check-docstrings": "34b16022365d7f7fc2a14b2195422269316923de8c9b6b554a9e0c7fb05bd3c7",
+        "check-help": "08b91c6ad313587e0d053937835e6b6278cdf063b273c557e0786f77894ae354",
+    }
+    if target not in approvals:
+        raise ValueError("missing argument review")
+    marker = f"override define HELP_PAGE_{target}\n"
     if makefile.count(marker) != 1:
-        raise ValueError("missing or duplicate check-docstrings page")
+        raise ValueError(f"missing or duplicate {target} page")
     page, end, _ = makefile.split(marker, 1)[1].partition("\nendef")
     section, examples, _ = page.partition("\nExample:")
     if not end or not examples or section.count("\nArguments\n") != 1:
-        raise ValueError("invalid check-docstrings page")
-    return section.split("\nArguments\n")[1], "34b16022365d7f7fc2a14b2195422269316923de8c9b6b554a9e0c7fb05bd3c7"
+        raise ValueError(f"invalid {target} page")
+    return section.split("\nArguments\n")[1], approvals[target]

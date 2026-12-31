@@ -176,6 +176,11 @@ def test_documentation_usage(checkout: Path) -> None:
 
 def test_check_invocation(checkout: Path) -> None:
     """Forward literal ARGS to the checker without creating an environment or swallowing failures."""
+    _check_forwarding(checkout, "check-docstrings", "Scripts.check_docstrings")
+
+
+def _check_forwarding(checkout: Path, target: str, module: str) -> None:
+    """Observe ordinary interpreter arguments without loading either verification engine."""
     make = shutil.which("make")
     assert make
     probe = checkout / "python"
@@ -183,7 +188,7 @@ def test_check_invocation(checkout: Path) -> None:
     probe.chmod(0o700)
     options = '--config "profiles/checks one.yaml" --mappings $(shell touch marker)'
     result = subprocess.run(
-        [make, "check-docstrings", "PYTHON=./python", f"ARGS={options}"],
+        [make, target, "PYTHON=./python", f"ARGS={options}"],
         cwd=checkout,
         env={"HOME": str(checkout), "PATH": os.defpath},
         capture_output=True,
@@ -191,7 +196,7 @@ def test_check_invocation(checkout: Path) -> None:
         timeout=10,
     )
     assert result.returncode != 0
-    assert result.stdout.splitlines() == ["-B -W error -m Scripts.check_docstrings", options]
+    assert result.stdout.splitlines() == [f"-B -W error -m {module}", options]
     assert sorted(p.name for p in checkout.iterdir()) == ["Makefile", "python", "sentinel"]
 
 
@@ -361,13 +366,13 @@ def test_root_expectations() -> None:
     assert pages == root_expectations(source.replace(b"\n", b"\r\n"))
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
-    assert {route.target for route, page in pages.items() if page.reviewed} == {"check-docstrings"}
+    assert {route.target for route, page in pages.items() if page.reviewed} == {"check-docstrings", "check-help"}
     bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
     for route, page in pages.items():
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal == "check-docstrings")
+        assert page.reviewed == (goal in {"check-docstrings", "check-help"})
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
@@ -393,3 +398,45 @@ def test_damaged_help_delimiters() -> None:
     usage = "endef\n$(info $(value ABLATION_USAGE))"
     with pytest.raises(ValueError, match="invalid ablation"):
         expected_body(source.replace(usage, usage.removeprefix("endef\n")), "ablation")
+
+
+def test_help_check_invocation(checkout: Path) -> None:
+    """Keep the checker synchronous and forward literal text even on interpreter failure."""
+    _check_forwarding(checkout, "check-help", "Scripts.make_check_help")
+
+
+def test_help_check_contract(checkout: Path) -> None:
+    """Verify rendered arguments, configuration scope and the fail-closed mixed request policy."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_options import options
+
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make check-help  Check public help" in menu.stdout
+    page = invoke(checkout, "help", "check-help", "HELP_PAGE_check-help=invalid")
+    assert page.returncode == 0 and not page.stderr
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), "check-help")
+    assert section in page.stdout
+    for token in ("No YAML", "origin/main", "--final", "Example: make check-help ARGS=", "No prerequisites"):
+        assert token in page.stdout
+    assert not verify_actions("check-help", options(), section, pin).problem
+    assert verify_actions("check-help", options(), section.replace("--base", "--other"), pin).problem
+    assert invoke(checkout, "check-help", "ARGS=--final --help").returncode == 2
+    assert invoke(checkout, "check-help", "help", "clean").returncode == 2
+
+
+def test_help_check_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify POSIX splitting, literal shell characters and rejection before dispatch."""
+    from unittest.mock import patch
+
+    from Scripts import make_check_help
+
+    monkeypatch.setattr(make_check_help.sys, "argv", ["launcher"])
+    with patch.object(make_check_help, "main", return_value=1) as verify:
+        monkeypatch.setenv("ARGS", '--base "two words $(literal)" --final')
+        assert make_check_help.launch() == 1
+        verify.assert_called_once_with(["--base", "two words $(literal)", "--final"])
+        monkeypatch.setenv("ARGS", "'incomplete")
+        with pytest.raises(SystemExit) as error:
+            make_check_help.launch()
+        assert error.value.code == 2 and verify.call_count == 1

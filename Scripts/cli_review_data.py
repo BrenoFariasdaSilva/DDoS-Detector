@@ -3,27 +3,33 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/make_check_help.py",
+    "sha256": "df3c8c891bcb668e711c1003737fdc7d6e964af01e0878966ff52da142b88458",
+    "entries": ["check-help"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/check_help.py",
     "sha256": "f5bed23845259d3261666f34e569dfd2b4cc2a69bb8574c195b1e6359d83372b",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
     "path": "Scripts/help_options.py",
     "sha256": "3f79fda3a7e164838ea229c87239e7bfe634575ce49ee13a6eef2a289911487f",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
     "path": "Scripts/help_verification.py",
     "sha256": "bba314a934b73ca8d009287e872c094a87c6fd120d51b1151d344d8ed5e918fc",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
     "path": "website/build.test.js",
     "sha256": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
-    "module": "Node tests launch child commands with fixture arguments and read a CI marker. They define no command options."
+    "module": "Node tests pass fixture arguments to child processes and read a CI flag. They define no CLI options."
   },
   {
     "path": "website/page.js",
@@ -48,7 +54,7 @@ REVIEWS = r"""
   {
     "path": "website/public/motion.js",
     "sha256": "ea0621d91cd88341bb5e2c28deff40632478f54de4ed2a77e52c3eef29a87d21",
-    "browser": "The page reads the saved theme and reserves header space before rendering. It accepts no command arguments."
+    "browser": "The page applies the saved theme and marks controls ready before paint. It reads no CLI arguments."
   },
   {
     "path": "Scripts/check_docstrings.py",

@@ -2,9 +2,13 @@
 
 from collections.abc import Iterable
 
+from Scripts.help_coverage import coverage_check
 from Scripts.help_documentation import documentation_check
 from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_pages import Operation, render_page
+
+# Admit a factory only after reviewing the public text and argument evidence.
+OPERATIONS = {"check-docstrings": documentation_check, "check-help": coverage_check}
 
 _BEGIN = b"# Begin generated operation help\n"
 _END = b"# End generated operation help\n"
@@ -27,7 +31,7 @@ def generated_region() -> bytes:
     and replace only the region including both markers. Inspect the diff
     and run the dispatcher and Make help tests before committing.
     """
-    return dispatch([("check-docstrings", documentation_check())])
+    return dispatch((target, factory()) for target, factory in OPERATIONS.items())
 
 
 def verify_dispatch(source: bytes) -> None:

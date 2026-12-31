@@ -1,7 +1,6 @@
 """Assemble exact root help responses without invoking Make or importing test launchers."""
 
-from Scripts.help_dispatch import verify_dispatch
-from Scripts.help_documentation import documentation_check
+from Scripts.help_dispatch import OPERATIONS, verify_dispatch
 from Scripts.help_evidence import Route, routes
 from Scripts.help_pages import render_page
 from Scripts.help_probe import Expected
@@ -35,8 +34,8 @@ def expected_body(source: str, goal: str) -> str:
         menu = legacy_lines(source, "Ask about one command", goal)
         names = sorted(public_rules(source, "Makefile"))
         return menu.replace("$(sort $(PUBLIC_COMMANDS))", " ".join(names))
-    if goal == "check-docstrings":
-        return render_page(goal, documentation_check()) + "\n"
+    if goal in OPERATIONS:
+        return render_page(goal, OPERATIONS[goal]()) + "\n"
     if goal in {"stacking", "stacking-full"}:
         return legacy_lines(source, "Run classifier evaluation", goal)
     if goal == "hyperparameters_optimization":
@@ -70,5 +69,5 @@ def root_expectations(data: bytes) -> dict[Route, Expected]:
         header = f'make {goal}\nUse make help TARGET={goal} or make {goal} ARGS="--help" without operational options.\n'
         if goal != "help":
             header += f"Ordinary invocation: make {goal}\n"
-        pages[goal] = Expected(header + expected_body(source, goal), goal == "check-docstrings")
+        pages[goal] = Expected(header + expected_body(source, goal), goal in OPERATIONS)
     return {route: pages[route.target or "help"] for route in routes({("Makefile", name) for name in names})}
