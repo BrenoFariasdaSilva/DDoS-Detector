@@ -95,6 +95,7 @@ def test_checkout_pilot() -> None:
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     assets = ["website/public/copy.js", "website/public/motion.js"]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
+    paths.append("Scripts/make_check_help.py")
     paths += assets
     paths += [REGISTRY, "Scripts/zenodo_publish.py"]
     sources = {path: (root / path).read_bytes() for path in paths}
@@ -105,7 +106,11 @@ def test_checkout_pilot() -> None:
     ):
         result = check_checkout(root, "base")
     result.require_valid(final=False)
-    assert result.entries == (Coverage("check-docstrings", 9, 11), Coverage("python -B -m Scripts.check_help", 3, 4))
+    assert result.entries == (
+        Coverage("check-docstrings", 9, 11),
+        Coverage("check-help", 3, 4),
+        Coverage("python -B -m Scripts.check_help", 3, 4),
+    )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert result.pending

@@ -226,7 +226,8 @@ def check_checkout(root: Path, base: str) -> Rollout:
     arguments = documentation_check().arguments
     if not isinstance(arguments, Arguments):
         raise ValueError("missing documentation parser")
-    section, approved = reviewed_section((root / "Makefile").read_text(encoding="utf-8"))
+    makefile = (root / "Makefile").read_text(encoding="utf-8")
+    section, approved = reviewed_section(makefile)
     check = "check-docstrings"
     verified = Verified(
         verify_actions(check, arguments, section, approved),
@@ -244,4 +245,10 @@ def check_checkout(root: Path, base: str) -> Rollout:
         ),
         frozenset({"Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"}),
     )
-    return compare_sources(previous, current, {check: verified, entry: development})
+    target = "check-help"
+    published, pin = reviewed_section(makefile, target)
+    wrapper = Verified(
+        verify_actions(target, standalone, published, pin),
+        development.paths | {"Scripts/make_check_help.py"},
+    )
+    return compare_sources(previous, current, {check: verified, entry: development, target: wrapper})

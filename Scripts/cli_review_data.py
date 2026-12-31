@@ -3,21 +3,27 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/make_check_help.py",
+    "sha256": "df3c8c891bcb668e711c1003737fdc7d6e964af01e0878966ff52da142b88458",
+    "entries": ["check-help"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/check_help.py",
     "sha256": "f5bed23845259d3261666f34e569dfd2b4cc2a69bb8574c195b1e6359d83372b",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
     "path": "Scripts/help_options.py",
     "sha256": "3f79fda3a7e164838ea229c87239e7bfe634575ce49ee13a6eef2a289911487f",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
     "path": "Scripts/help_verification.py",
     "sha256": "bba314a934b73ca8d009287e872c094a87c6fd120d51b1151d344d8ed5e918fc",
-    "entries": ["python -B -m Scripts.check_help"],
+    "entries": ["python -B -m Scripts.check_help", "check-help"],
     "pending": ""
   },
   {
