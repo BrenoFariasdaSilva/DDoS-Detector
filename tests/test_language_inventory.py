@@ -23,7 +23,7 @@ def test_language_inventory() -> None:
         "website/replay.js": 3,
         "website/pipeline.js": 3,
         "website/atlas.js": 3,
-        "website/public/navigation.js": 12,
+        "website/public/navigation.js": 14,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,

@@ -79,6 +79,20 @@ export function page(pt) {
     </div>
     ${prism(pt)}
   </div>
+  <nav class="chapters" aria-label="${pt ? 'Capítulos' : 'Chapters'}">
+    <div class="wrap">
+      <a href="#overview" aria-label="${pt ? 'Início' : 'Back to top'}">↑</a>
+      <a href="#origin" class="long">${pt ? 'Origem' : 'Origins'}</a>
+      <a href="#map">${pt ? 'Mapa' : 'Map'}</a>
+      <a href="#methods">${pt ? 'Métodos' : 'Methods'}</a>
+      <a href="#rigor" class="long">${pt ? 'Validação' : 'Validation'}</a>
+      <a href="#results">${pt ? 'Dados' : 'Results'}</a>
+      <a href="#research" class="long">${pt ? 'Fontes' : 'Sources'}</a>
+      <a href="#pipeline" class="long">Pipeline</a>
+      <a href="#local">${pt ? 'Executar' : 'Replay'}</a>
+      <a href="#evaluation" class="long">${pt ? 'Verificar' : 'Verify'}</a>
+    </div>
+  </nav>
   <section class="chapter" id="origin"><div class="wrap split">
     <div class="eyebrow">01 &nbsp; / &nbsp; ${pt ? 'Origem' : 'Origins'}</div>
     <div><h2>${pt ? 'Um artigo pode mostrar o resultado. E o caminho?' : 'A paper can report a score. Can you rerun it?'}</h2>

@@ -156,3 +156,31 @@ field.addEventListener('input', filterMethods);
 document.querySelector('#clear').addEventListener('click', clearMethods);
 finder.hidden = false;
 filterMethods();
+
+const chapters = document.querySelector('.chapters');
+const jumps = chapters.querySelectorAll('a');
+let frame = 0;
+
+/** Mark the last visible destination above the reading line, excluding hidden links on narrow screens. */
+function markChapter() {
+  frame = 0;
+  let current = jumps[0];
+  const line = chapters.offsetHeight + 36;
+  for (const link of jumps) {
+    if (link.offsetWidth && document.querySelector(link.hash).getBoundingClientRect().top <= line) current = link;
+  }
+  for (const link of jumps) {
+    if (link === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+/** Coalesce layout and scrolling events without overriding native navigation or focus. */
+function queueChapter() {
+  if (!frame) frame = requestAnimationFrame(markChapter);
+}
+
+window.addEventListener('scroll', queueChapter, { passive: true });
+window.addEventListener('resize', queueChapter);
+if ('ResizeObserver' in window) new ResizeObserver(queueChapter).observe(document.body);
+markChapter();

@@ -392,3 +392,24 @@ h1 em { font-style: normal; color: var(--accent) }
   #finder label { width: 100% }
   #filter { flex-basis: 9rem; width: 100% }
 }
+
+/* In-page navigation follows the reading position without moving the document. */
+html { scroll-padding-top: 4.25rem }
+.chapters { position: sticky; top: 0; background: var(--paper); z-index: 4; border-block: 1px solid var(--line); display: block }
+.chapters .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap }
+.chapters a { display: block; padding: 1.05rem .25rem; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent }
+.chapters a[aria-current], .chapters a:hover { color: var(--accent); border-bottom-color: currentColor }
+.chapters a:focus-visible { outline-offset: -4px }
+.chapters + .chapter { border-top: none }
+#rigor h2 { margin-block: .45em }
+#rigor .sources { overflow-wrap: anywhere }
+#rigor .steps { min-width: 0 }
+.steps summary { font-family: inherit; font-weight: 550; letter-spacing: -.026em }
+@media (max-width:58rem) {
+  .chapters .long { display: none }
+  .chapters a { font-size: clamp(.77rem,3.15vw,.95rem); padding: .9rem .2rem }
+}
+@media (max-height:28rem), (max-width:19rem) {
+  .chapters { position: static }
+  html { scroll-padding-top: 0 }
+}
