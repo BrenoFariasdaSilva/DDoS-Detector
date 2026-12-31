@@ -64,6 +64,12 @@ def _candidates(path: str, host: str, mapped: set[Location], reviews: Mapping[Lo
                 raise ValueError(f"program needs a maintained source at {location}")
             if program and isinstance(expr, (ast.Constant, ast.JoinedStr)):
                 raise ValueError(f"program literal needs a language reader at {location}")
+        if isinstance(expr, ast.IfExp) and all(
+            isinstance(arm, (ast.Constant, ast.JoinedStr)) and Location(path, arm.lineno, arm.col_offset) in mapped
+            for arm in (expr.body, expr.orelse)
+        ):
+            # Both independently parsed literal alternatives account for the write.
+            return
         # A larger dynamic expression may start at the same byte as a mapped literal.
         if location not in mapped or not isinstance(expr, (ast.Constant, ast.JoinedStr)):
             found.add(location)
