@@ -1,4 +1,5 @@
 /** Exercise packaging against private disposable directories without starting a server. */
+import { gzipSync } from 'node:zlib';
 import { checks } from './checks.js';
 import { evaluation } from './evaluation.js';
 import { spawnSync } from 'node:child_process';
@@ -20,6 +21,7 @@ function reproducible() {
     const hashes = build('public', first);
     assert.deepEqual(build('public', join(root, 'second')), hashes);
     assert.deepEqual(inventory(first), Object.keys(hashes));
+    discovery(first, Object.keys(hashes));
     const english = readFileSync(join(first, 'en/index.html'), 'utf8');
     assert.equal(readFileSync(join(first, 'index.html'), 'utf8'), english);
     for (const lang of ['en', 'pt-BR']) {
@@ -240,3 +242,49 @@ function publications() {
   }
 }
 test('publication boundaries', publications);
+
+/** Enforce discovery, local link integrity and conservative gzip budgets on each localized build. */
+function discovery(root, paths) {
+  const headers = readFileSync(join(root, '_headers'), 'utf8');
+  assert.ok(headers.includes("default-src 'none'"));
+  assert.ok(headers.includes("frame-ancestors 'none'"));
+  assert.doesNotMatch(headers, /unsafe-|noindex/);
+  const missing = readFileSync(join(root, '404.html'), 'utf8');
+  assert.match(missing, /noindex/);
+  assert.match(missing, /href="\/en\/".*[\s\S]*href="\/pt-br\/"/);
+  const image = readFileSync(join(root, 'social.png'));
+  assert.equal(image.readUInt32BE(16), 1200);
+  assert.equal(image.readUInt32BE(20), 630);
+  const styles = readFileSync(join(root, 'site.css'), 'utf8');
+  let scripts = 0;
+  let assets = 0;
+  for (const path of paths) {
+    const data = readFileSync(join(root, path));
+    if (path.endsWith('.js')) scripts += gzipSync(data).length;
+    if (!path.endsWith('.html')) assets += path.endsWith('.png') ? data.length : gzipSync(data).length;
+  }
+  assert.ok(scripts <= 60 * 1024, 'Script budget exceeded');
+  const titles = new Set();
+  const descriptions = new Set();
+  for (const route of ['en', 'pt-br']) {
+    const html = readFileSync(join(root, route, 'index.html'), 'utf8');
+    assert.ok(assets + gzipSync(html).length <= 500 * 1024, 'Page budget exceeded');
+    titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
+    descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
+    assert.match(html, /rel="icon" href="\/mark.svg"/);
+    assert.match(html, /hreflang="en" href="\/en\/"/);
+    assert.match(html, /hreflang="pt-BR" href="\/pt-br\/"/);
+    assert.doesNotMatch(html, /rel="canonical"|property="og:url"|\.pages\.dev| style=|src="https?:/);
+    assert.ok(!paths.includes('sitemap.xml'));
+    for (const [, target] of html.matchAll(/href="([^"]+)"/g)) {
+      if (target.startsWith('#')) assert.ok(html.includes('id="' + target.slice(1) + '"'), target);
+      else if (target.startsWith('/')) assert.ok(paths.includes(target.slice(1) + (target.endsWith('/') ? 'index.html' : '')), target);
+      else assert.ok(target.startsWith('https://'), target);
+    }
+    for (const [, score] of html.matchAll(/data-accuracy="([\d.]+)"/g)) {
+      assert.ok(styles.includes(`[data-accuracy="${score}"] .axis i { left: ${Number(score) * 100}% }`));
+    }
+  }
+  assert.equal(titles.size, 2);
+  assert.equal(descriptions.size, 2);
+}
