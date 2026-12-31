@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from Scripts import language_inventory
+from Scripts.browser_inventory import browser_programs
 from Scripts.contract_evidence import contract_evidence
 from Scripts.documentation_mappings import mapping_line
 from Scripts.documentation_regressions import regressions
@@ -192,3 +193,43 @@ def test_inserted_occurrences() -> None:
     covered = summarize(expanded, mapping_line(second, "Anonymous binding.", "Return the original sample."))
     (gap,) = regressions(summarize(original), covered)
     assert (gap.code, gap.identity.ordinal) == ("ambiguous", 1)
+
+
+def test_inserted_browser_callback() -> None:
+    """Reject a new leading browser callback when only the displaced callback has a mapping."""
+
+    def browser(source: bytes) -> LanguageInventory:
+        """Attach parsed callback sites without invoking the browser."""
+        programs = browser_programs("example.py", source.decode())
+        return snapshot(source)._replace(embedded=Inventory((), tuple(programs), ()))
+
+    first = b'page.evaluate("() => 1")'
+    before = summarize(browser(first))
+    expanded = browser(b'page.evaluate("() => 2")\n' + first)
+    second = next(row for row in contract_evidence(expanded) if row.identity.program.endswith(":2.js"))
+    after = summarize(expanded, mapping_line(second, "Browser callback.", "Return the first value."))
+    (gap,) = regressions(before, after)
+    assert gap.code == "ambiguous" and gap.identity.program.endswith(":1.js")
+
+
+@pytest.mark.parametrize("prefix", ["fence", "regression", "2:RUN"])
+def test_inserted_program(prefix: str) -> None:
+    """Keep reader sequence numbers out of the decision to inherit unresolved gaps."""
+
+    def project(report: LanguageInventory) -> Summary:
+        """Model an ordered pair of projections where only the last one is documented."""
+        rows = contract_evidence(report)
+        mapping = mapping_line(rows[1], "Anonymous binding.", "Return the later value.") if len(rows) == 3 else ""
+        result = summarize(report, mapping)
+        details = []
+        for row in result.details:
+            if row.identity.kind == "Lambda":
+                key = row.identity._replace(program=f"example.py:{prefix}:{row.identity.ordinal}@0", ordinal=1)
+                row = row._replace(identity=key)
+            details.append(row)
+        return result._replace(details=tuple(details))
+
+    old = project(snapshot(b"x=lambda:1"))
+    new = project(snapshot(b"y=lambda:2\nx=lambda:1"))
+    (gap,) = regressions(old, new)
+    assert gap.code == "ambiguous"

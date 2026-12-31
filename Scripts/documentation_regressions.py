@@ -61,6 +61,16 @@ def _index(summary: Summary) -> dict[tuple[Identity, int], Detail]:
     return result
 
 
+def _family(identity: Identity) -> Identity:
+    """Ignore reader-assigned ordinals only when checking for ambiguous insertions.
+
+    Browser calls, fences, workflow steps and container commands carry their
+    own counters. Preserve method names, job names and instruction kinds.
+    """
+    program = re.sub(r":\d+(?=[:@.]|$)", ":ordinal", identity.program)
+    return identity._replace(program=program, ordinal=0)
+
+
 def _findings(row: Detail) -> Counter[tuple[str, str]]:
     """Compare duplicate wording by contract, independent of a shrinking group size."""
     issues = Counter((code, row.prose_digest if code == "duplicate" else message) for code, message in row.findings)
@@ -80,7 +90,7 @@ def regressions(base: Summary, candidate: Summary) -> tuple[Regression, ...]:
     produce one diagnostic. Raise ValueError on inconsistent counts or keys.
     """
     before, after = _index(base), _index(candidate)
-    expanded = {identity._replace(ordinal=0) for identity, _ in after.keys() - before.keys()}
+    expanded = {_family(identity) for identity, _ in after.keys() - before.keys()}
     changes = []
     for key in sorted(before.keys() | after.keys()):
         if key not in after:
@@ -93,7 +103,7 @@ def regressions(base: Summary, candidate: Summary) -> tuple[Regression, ...]:
         previous = before.get(key)
         problems = _findings(row)
         if previous is not None:
-            if key[0]._replace(ordinal=0) in expanded:
+            if _family(key[0]) in expanded:
                 if row.mode == previous.mode == "missing" and not problems:
                     problems["ambiguous", "uncovered occurrence in an expanded family"] += 1
             else:
