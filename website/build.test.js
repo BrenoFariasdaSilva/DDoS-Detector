@@ -273,6 +273,10 @@ function discovery(root, paths) {
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     assert.match(html, /id="theme" aria-label=/);
+    assert.match(html, /id="map"/);
+    assert.match(html, /id="original" name="path" checked/);
+    assert.match(html, /id="synthetic" name="path"/);
+    assert.match(html, /href="#map"/);
     assert.match(html, /class="photon"/);
     assert.match(html, /Breno Farias da Silva/);
     assert.match(html, /id="motion".*<\/button>/);

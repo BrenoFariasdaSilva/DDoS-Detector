@@ -24,7 +24,7 @@ export function page(pt) {
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
-    <a href="https://brenofariasdasilva.github.io/DDoS-Detector/">${pt ? 'Arquitetura' : 'Architecture'} ↗</a>
+    <a href="#map">${pt ? 'Arquitetura' : 'Architecture'} ↓</a>
     <a href="${collection}">Zenodo ↗</a>
     <a href="${repo}">GitHub ↗</a>`;
   return `<!doctype html>
