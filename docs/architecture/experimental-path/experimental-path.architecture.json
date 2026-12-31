@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "ff33157b64c7b985a2621a43f7063c8f29effbfd"
+      "revision": "dd8d23362969ebb9422ea1f7ed04e178e013c661"
     }
   },
   "layout": {
@@ -689,7 +689,7 @@
       "type": "backend",
       "label": "HPO scheduler",
       "sublabel": "CPU and memory limits",
-      "detail": "Plan a cohort before distributing spare slots. Retain running leases through each trial. Stop dispatch on failure and reconcile durable trials after draining.",
+      "detail": "Share CPU and memory across classifier processes. A per-classifier trial limit caps each batch. Reserve memory per fit and wait for the batch to drain before resizing.",
       "sources": [
         {
           "path": "utils/hpo_resources.py",
@@ -698,13 +698,13 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 410,
-          "end_line": 435
+          "line": 508,
+          "end_line": 537
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 496,
-          "end_line": 525
+          "line": 60,
+          "end_line": 90
         }
       ]
     },
@@ -713,22 +713,22 @@
       "type": "backend",
       "label": "Classifier worker",
       "sublabel": "Isolated process",
-      "detail": "Map shared numeric inputs read-only. Request a positive allocation before each trial and winning refit. Fit preprocessing only on training rows.",
+      "detail": "Read shared inputs without mutating them. Run opted-in trials such as Logistic Regression concurrently with one slot per fit. Each trial fits its folds sequentially. Request a separate lease for the winning refit.",
       "sources": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 75,
-          "end_line": 83
-        },
-        {
-          "path": "utils/hpo_worker.py",
-          "line": 113,
-          "end_line": 125
+          "line": 80,
+          "end_line": 88
         },
         {
           "path": "utils/hpo_search.py",
           "line": 260,
           "end_line": 294
+        },
+        {
+          "path": "utils/hpo_search.py",
+          "line": 601,
+          "end_line": 629
         }
       ]
     },
@@ -737,22 +737,22 @@
       "type": "database",
       "label": "HPO artifacts",
       "sublabel": "Trial scores · winner receipt",
-      "detail": "Lock each experiment and check recovered trials. Record validation scores and fold digests beside the table. A verified export can skip refitting. The CSV has its own writer lock.",
+      "detail": "Lock each experiment and reuse verified trials across worker changes. One writer saves each successful result by grid index. Compare all scores before publishing the winner and its receipt.",
       "sources": [
         {
           "path": "utils/hpo_search.py",
-          "line": 441,
-          "end_line": 469
+          "line": 449,
+          "end_line": 477
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 603,
-          "end_line": 632
+          "line": 639,
+          "end_line": 668
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 726,
-          "end_line": 757
+          "line": 762,
+          "end_line": 793
         }
       ]
     },
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 694,
-          "end_line": 696
+          "line": 703,
+          "end_line": 705
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 698,
-          "end_line": 717
+          "line": 707,
+          "end_line": 726
         },
         {
           "path": "ablation.py",
@@ -861,8 +861,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 534,
-          "end_line": 560
+          "line": 543,
+          "end_line": 569
         },
         {
           "path": "Scripts/reproduction.py",
@@ -933,8 +933,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 544,
-          "end_line": 545
+          "line": 553,
+          "end_line": 554
         },
         {
           "path": "demo_recovery.py",
@@ -957,8 +957,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 541,
-          "end_line": 542
+          "line": 550,
+          "end_line": 551
         },
         {
           "path": "Scripts/demo_dashboard_check.py",
@@ -1806,13 +1806,18 @@
       "citations": [
         {
           "path": "utils/hpo_controls.py",
-          "line": 105,
-          "end_line": 140
+          "line": 125,
+          "end_line": 151
         },
         {
           "path": "hyperparameters_optimization.py",
           "line": 3978,
           "end_line": 3992
+        },
+        {
+          "path": "utils/hpo_controls.py",
+          "line": 65,
+          "end_line": 82
         }
       ]
     },
@@ -1853,15 +1858,21 @@
       "citations": [
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 412,
-          "end_line": 430
+          "line": 420,
+          "end_line": 438
         },
         {
           "path": "utils/hpo_worker.py",
-          "line": 113,
-          "end_line": 125
+          "line": 117,
+          "end_line": 134
+        },
+        {
+          "path": "utils/hpo_scheduler.py",
+          "line": 458,
+          "end_line": 471
         }
-      ]
+      ],
+      "detail": "Grant up to the remaining trial count and configured limit. Stop after a failed batch. Preserve successful records for restart."
     },
     {
       "from": "study",
@@ -1870,13 +1881,13 @@
       "citations": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 85,
-          "end_line": 105
+          "line": 90,
+          "end_line": 110
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 460,
-          "end_line": 487
+          "line": 472,
+          "end_line": 499
         }
       ]
     },
@@ -1887,18 +1898,18 @@
       "citations": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 134,
-          "end_line": 145
+          "line": 141,
+          "end_line": 152
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 545,
-          "end_line": 556
+          "line": 561,
+          "end_line": 573
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 717,
-          "end_line": 731
+          "line": 753,
+          "end_line": 767
         }
       ]
     },
@@ -1914,13 +1925,13 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 284,
-          "end_line": 319
+          "line": 292,
+          "end_line": 327
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 447,
-          "end_line": 463
+          "line": 455,
+          "end_line": 471
         }
       ]
     },
@@ -2065,13 +2076,13 @@
       "citations": [
         {
           "path": "utils/hpo_search.py",
-          "line": 715,
-          "end_line": 723
+          "line": 751,
+          "end_line": 759
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 368,
-          "end_line": 382
+          "line": 376,
+          "end_line": 390
         },
         {
           "path": "utils/provenance.py",

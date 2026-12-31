@@ -39,7 +39,7 @@ def generated_sources(files: Mapping[str, bytes]) -> dict[str, str]:
     """
     # Reconcile the complete output and packaging logic after regeneration or payload changes.
     for path, expected in (
-        (_VIEWER, "1ba59d5ffe2ce7bbd4708a0d7db4dbfc5bb605b64a4f2f81b01f73a25cdc5dbc"),
+        (_VIEWER, "7dfcfba4b770e814429d65f483c76dd7e63f38f4ab6b33fb815584b3661e384d"),
         ("utils/reviewer.py", "71db4fdaaa5730d67018e778bde62056b41009873a54f579d256c1a1f19594bc"),
     ):
         if path not in files or sha256(files[path]).hexdigest() != expected:
