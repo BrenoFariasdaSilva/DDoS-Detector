@@ -1,0 +1,27 @@
+name: Documentation regressions
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install only inventory dependencies
+        run: |
+          python -m pip install --only-binary=:all: -c requirements.txt -c requirements-dev.txt PyYAML tree-sitter tree-sitter-bash tree-sitter-javascript
+      - name: Compare the proposed merge with the base commit
+        env:
+          ARGS: --base ${{ github.event.pull_request.base.sha }}
+        run: make check-docstrings PYTHON=python
