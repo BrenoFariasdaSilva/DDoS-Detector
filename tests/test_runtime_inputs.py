@@ -16,7 +16,7 @@ def test_runtime_inputs() -> None:
     evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
     assert not [location for location in result.unresolved if not location.path.startswith("tests/")]
-    assert len(result.unresolved) == 203
+    assert len(result.unresolved) == 151
     assert sum(site.kind == "Module" and not site.path.startswith("tests/") for site in result.python) == 8
 
 
@@ -72,3 +72,28 @@ def test_boot_fixture_evidence() -> None:
     ):
         with pytest.raises(ValueError, match="stale"):
             embedded_inventory({path: edit}, "checkout", mappings, evidence=evidence)
+
+
+def test_recovery_identity_origins() -> None:
+    """Require every source of the parameterized identity comparison to remain verified."""
+    root = Path(__file__).resolve().parents[1]
+    host = "tests/test_recovery_source_compatibility.py"
+    paths = {"main.py", "dataset_converter.py", "dataset_descriptor.py", "pca.py", "rfe.py"}
+    sources = {path: (root / path).read_bytes() for path in paths | {host}}
+    text = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if line.startswith(host + "\t")]
+    assert len(rows) == 2
+    for line in rows:
+        references = line.split("\t")[4].split("|")
+        assert len(references) == 8
+        assert {item.split(":")[0] for item in references} == paths | {host}
+    inputs = [line for line in text.splitlines() if line.partition("\t")[0] in paths]
+    evidence = "\n".join([*inputs, *rows])
+    embedded_inventory(sources, "checkout", "", evidence=evidence).require_complete()
+    with pytest.raises(ValueError, match="unresolved"):
+        partial = "\n".join([*inputs, rows[0]])
+        embedded_inventory(sources, "checkout", "", evidence=partial).require_complete()
+    for path in paths:
+        changed = {**sources, path: sources[path] + b"\nnew_program()\n"}
+        with pytest.raises(ValueError, match="stale"):
+            embedded_inventory(changed, "checkout", "", evidence=evidence)

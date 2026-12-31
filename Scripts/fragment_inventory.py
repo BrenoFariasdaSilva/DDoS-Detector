@@ -79,6 +79,8 @@ _DATA_ARGUMENTS = {
     "pathlib.Path": (0,),
     "sys.path.insert": (1,),
     "sys.exit": (0,),
+    "schedule_detached_restart": (0, 1),
+    "supervise": (0, 1),
     "oom_supervisor.supervise": (0, 1),
     "q.queue_paths": (0, 1),
     "q.worker_next_due": (0, 1),
@@ -151,13 +153,54 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
         raise ValueError(f"{where}: unsupported fragment mode")
     if not text.strip():
         raise ValueError(f"{where}: empty fragment")
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
-        cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
-        if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
-            raise ValueError(f"{where}: unsupported source encoding")
     if names:
         _check_operands(text, names, where)
     return text
+
+
+def _program_sites(where: str, program: str, revision: str) -> list[Declaration]:
+    """Include literal Python children in generated interpreter argument vectors."""
+    for line in program.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
+        cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
+        if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
+            raise ValueError(f"{where}: unsupported source encoding")
+    sites = list(declarations(where, program.encode(), revision))
+    for node in ast.walk(ast.parse(program, where)):
+        if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+            continue
+        interpreter, *args = node.elts
+        if ast.unparse(interpreter) != "sys.executable":
+            if isinstance(interpreter, ast.Constant) and isinstance(interpreter.value, str):
+                executable = interpreter.value.replace("\\", "/").rsplit("/", 1)[-1]
+                if not re.fullmatch(r"(?:pythonw?|py)(?:[23](?:\.\d+)?)?(?:\.exe)?", executable, re.I):
+                    continue
+            elif any(
+                isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.startswith("-c")
+                for arg in args
+            ):
+                raise ValueError(f"{where}:{node.lineno}: unresolved nested interpreter")
+            else:
+                continue
+        if len(args) == 1 and isinstance(args[0], ast.Starred) and ast.unparse(args[0].value) == "sys.argv":
+            continue  # Restart the same script with its original arguments.
+        for index, arg in enumerate(args):
+            if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
+                raise ValueError(f"{where}:{arg.lineno}: unresolved nested interpreter option")
+            if not arg.value.startswith("-") or arg.value in {"--", "-m", "-"}:
+                break
+            if arg.value in {"-B", "-I", "-s", "-S", "-u", "-O", "-OO", "-E"}:
+                continue
+            if not arg.value.startswith("-c"):
+                raise ValueError(f"{where}:{arg.lineno}: unsupported nested option")
+            child = arg if arg.value != "-c" else args[index + 1] if index + 1 < len(args) else None
+            if not isinstance(child, ast.Constant) or not isinstance(child.value, str):
+                raise ValueError(f"{where}:{arg.lineno}: unresolved nested command")
+            text = child.value[2:] if child is arg else child.value
+            if not text.strip() or "\x00" in text:
+                raise ValueError(f"{where}:{arg.lineno}: invalid nested command")
+            sites.extend(_program_sites(f"{where}:{child.lineno}:{child.col_offset}", text, revision))
+            break
+    return sites
 
 
 def reviewed_declarations(path: str, host: str, revision: str, review: Review) -> list[Declaration]:
@@ -170,4 +213,4 @@ def reviewed_declarations(path: str, host: str, revision: str, review: Review) -
     where = f"{path}:{key.line}:{key.column}"
     fragment = fragment_at(path, host, key.line, key.column)
     program = _program(fragment, review, where)
-    return list(declarations(where, program.encode(), revision))
+    return _program_sites(where, program, revision)

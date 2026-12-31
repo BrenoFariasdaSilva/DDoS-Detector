@@ -146,7 +146,7 @@ def _verify_origins(
     sources: Mapping[str, bytes], revision: str, reviews: Mapping[Location, Decision], mapped: set[Location]
 ) -> None:
     """Require maintained links to land on parsed programs or specific Python declarations."""
-    origins = {review.origin for review in reviews.values() if review.origin is not None}
+    origins = {origin for review in reviews.values() for origin in review.origins()}
     for path in sorted({origin.path for origin in origins - mapped}):
         for site in declarations(path, sources[path], revision):
             if site.kind != "Module":

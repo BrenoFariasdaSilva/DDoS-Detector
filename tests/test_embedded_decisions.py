@@ -17,7 +17,7 @@ def row(decision: Decision, sources: dict[str, bytes]) -> str:
     """Serialize one synthetic review, keeping the expected digest fixed across mutations."""
     path, line, column = decision.operand
     mode = "source" if decision.origin else "data"
-    target = ":".join(map(str, decision.origin)) if decision.origin else "-"
+    target = "|".join(":".join(map(str, location)) for location in decision.origins()) or "-"
     return f"{path}\t{line}\t{column}\t{mode}\t{target}\t{decision.reason}\t{fingerprint(decision, sources)}\n"
 
 
@@ -117,3 +117,22 @@ def test_joined_option(flag: bytes) -> None:
     text = row(Decision(operand, None, "Claimed option text."), sources)
     with pytest.raises(ValueError, match="program needs"):
         embedded_inventory(sources, "rev", "", evidence=text)
+
+
+def test_compound_decision() -> None:
+    """Verify every maintained declaration in a parameterized source selection."""
+    sources = {HOST: b"exec(code)", "first.py": b"x = lambda: 1", "other.py": b"y = lambda: 2"}
+    first = Location("first.py", 1, 4)
+    other = Location("other.py", 1, 4)
+    review = Decision(OPERAND, first, "Selection uses both maintained expressions.", (other,))
+    text = row(review, sources)
+    embedded_inventory(sources, "rev", "", evidence=text).require_complete()
+    with pytest.raises(ValueError, match="stale"):
+        decisions(text.replace("|other.py:1:4", ""), sources)
+    with pytest.raises(ValueError, match="duplicate origin"):
+        decisions(text.replace("other.py", "first.py"), sources)
+    with pytest.raises(ValueError, match="unverified maintained"):
+        bad = review._replace(additional=(other._replace(column=0),))
+        embedded_inventory(sources, "rev", "", evidence=row(bad, sources))
+    with pytest.raises(ValueError, match="stale"):
+        decisions(text, {**sources, "other.py": b"y = lambda: 3"})
