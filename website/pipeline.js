@@ -30,9 +30,9 @@ function pathNotes(pt) {
       'Antes da execução, limite processos por CPU e memória. Uma tarefa em GPU também requer espaço no dispositivo. Com pouca memória, uma tarefa menor pode avançar primeiro. Consulte os contadores de progresso. Retome o AG de um ponto compatível e confira a identidade do classificador no cache. Execuções parciais deixam lacunas.',
       ['Admission', 'Admissão', 'utils/stacking/run_budget.py#L334'], ['Queue', 'Fila', 'utils/stacking/run_scheduler.py#L917'], ['Progress', 'Progresso', 'utils/stacking/worker_status.py'], ['Checkpoint', 'Retomada', 'genetic_algorithm.py#L3520'], ['Cache', 'Cache', 'utils/stacking/cache_storage.py#L628']],
     ['xai', 'Read the outputs', 'Leia as saídas',
-      'Inspect metric tables and statistical comparisons of cached experiments. With explainability enabled, eligible original-only classifier results can have SHAP or LIME explanations. Augmented runs skip this dispatch. An attribution describes a prediction without proving cause.',
-      'Examine as tabelas de métricas e comparações estatísticas dos experimentos em cache. Com explicabilidade ativa, classificadores elegíveis do treino original podem ter explicações SHAP ou LIME. Execuções ampliadas ficam fora dessa etapa. A atribuição descreve uma previsão sem provar causa.',
-      ['CSV', 'CSV', 'utils/stacking/dataset_evaluation.py#L1269'], ['Statistics', 'Estatística', 'utils/stacking/statistics_analysis.py'], ['SHAP · LIME', 'SHAP · LIME', 'utils/stacking/explainability_pipeline.py#L1354-L1357']],
+      'Inspect metric tables and statistical comparisons of cached experiments. With explainability enabled, SHAP or LIME can explain test predictions for eligible classifiers trained without augmentation. Augmented runs skip this dispatch. An attribution describes a prediction without proving cause.',
+      'Examine as tabelas de métricas e comparações estatísticas dos experimentos em cache. Com explicabilidade ativa, SHAP ou LIME podem explicar previsões no teste de classificadores elegíveis treinados sem ampliação. Execuções ampliadas ficam fora dessa etapa. A atribuição descreve uma previsão sem provar causa.',
+      ['CSV', 'CSV', 'utils/stacking/dataset_evaluation.py#L1269'], ['Statistics', 'Estatística', 'utils/stacking/statistics_analysis.py'], ['SHAP · LIME', 'SHAP · LIME', 'utils/stacking/explainability_pipeline.py#L1354-L1399']],
   ];
   let notes = '';
   for (const [node, en, br, text, translation, ...links] of steps) {
@@ -50,8 +50,8 @@ export function pipeline(pt) {
     ? ['Tabela', 'Divisão', 'Treino', 'Teste', 'Métricas']
     : ['Table', 'Split', 'Training', 'Test', 'Metrics'];
   const choices = pt
-    ? ['', 'Seleção ou PCA', 'WGAN-GP no treino · Optuna · empilhamento', '', 'SHAP ou LIME no treino original']
-    : ['', 'Selection or PCA', 'Training-only WGAN-GP · Optuna · stacking', '', 'Original-only SHAP or LIME'];
+    ? ['', 'Seleção ou PCA', 'WGAN-GP no treino · Optuna · empilhamento', '', 'SHAP ou LIME no teste de modelos treinados sem ampliação']
+    : ['', 'Selection or PCA', 'Training-only WGAN-GP · Optuna · stacking', '', 'SHAP or LIME on test rows for models trained without augmentation'];
   let flow = '';
   for (const [index, label] of route.entries()) {
     const option = choices[index];

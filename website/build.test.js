@@ -24,6 +24,9 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.match(html, lang === 'en'
+        ? /SHAP or LIME on test rows for models trained without augmentation/
+        : /SHAP ou LIME no teste de modelos treinados sem ampliação/);
       for (const node of ['converter', 'preprocess', 'featurescripts', 'augment', 'train', 'resource', 'xai']) {
         assert.ok(html.includes('https://brenofariasdasilva.github.io/DDoS-Detector/#focus=' + node + '"'));
       }
