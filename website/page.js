@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { training } from './training.js';
 import { replay } from './replay.js';
 import { pipeline } from './pipeline.js';
 import { results } from './results.js';
@@ -61,6 +62,7 @@ export function page(pt) {
   ${results(pt)}
   ${pipeline(pt)}
   ${replay(pt)}
+  ${training(pt)}
 </main>
 <footer class="wrap">
   <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>

@@ -36,3 +36,7 @@ design changes. Older revisions retain their original images.
 | [copy-manual](copy-manual.png) | Clipboard denied with the Portuguese command selected at 390 × 844. |
 | [receipt](receipt.png) | English replay checks and input limits at 1440 × 1000. |
 | [receipt-phone](receipt-phone.png) | English synthetic output checks at 390 × 844. |
+| [training](training.png) | English first fit and Wine comparison at 1440 × 1000. |
+| [fit](fit.png) | Portuguese first and repeat counts at 390 × 844. |
+| [restart](restart.png) | English recovery and mismatch guidance at 1440 × 1000. |
+| [restart-mobile](restart-mobile.png) | English restart and clipboard confirmation at 390 × 844. |
