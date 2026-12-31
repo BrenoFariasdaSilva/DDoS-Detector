@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { evaluation } from './evaluation.js';
 import { training } from './training.js';
 import { replay } from './replay.js';
 import { pipeline } from './pipeline.js';
@@ -13,6 +14,7 @@ export function page(pt) {
   const lang = pt ? 'pt-BR' : 'en';
   const other = pt ? 'en' : 'pt-br';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
+    <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
     <a href="https://brenofariasdasilva.github.io/DDoS-Detector/">${pt ? 'Arquitetura' : 'Architecture'} ↗</a>
     <a href="${collection}">Zenodo ↗</a>
@@ -63,6 +65,7 @@ export function page(pt) {
   ${pipeline(pt)}
   ${replay(pt)}
   ${training(pt)}
+  ${evaluation(pt)}
 </main>
 <footer class="wrap">
   <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>

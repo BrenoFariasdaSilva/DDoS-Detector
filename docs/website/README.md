@@ -40,3 +40,9 @@ design changes. Older revisions retain their original images.
 | [fit](fit.png) | Portuguese first and repeat counts at 390 × 844. |
 | [restart](restart.png) | English recovery and mismatch guidance at 1440 × 1000. |
 | [restart-mobile](restart-mobile.png) | English restart and clipboard confirmation at 390 × 844. |
+| [verify-nav](verify-nav.png) | Verification link in English at 1440 × 1000. |
+| [proof](proof.png) | English availability evidence and package pins at 1440 × 1000. |
+| [proof-phone](proof-phone.png) | Portuguese availability evidence at 390 × 844. |
+| [offline](offline.png) | English offline preparation and limitations at 1440 × 1000. |
+| [offline-phone](offline-phone.png) | English verification entry at 390 × 844. |
+| [guard](guard.png) | Portuguese parity and Linux worker checks at 390 × 844. |
