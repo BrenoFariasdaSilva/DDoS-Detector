@@ -92,7 +92,15 @@ def scope(tmp_path, monkeypatch):
         return rows
 
     return SimpleNamespace(
-        run=run, lines=lines, processes=processes, paths=paths, execution=execution, data=data, rep=rep, plans=plans
+        models=models,
+        run=run,
+        lines=lines,
+        processes=processes,
+        paths=paths,
+        execution=execution,
+        data=data,
+        rep=rep,
+        plans=plans,
     )
 
 
@@ -268,3 +276,89 @@ def test_worker_accepts_prior_launcher(scope, monkeypatch):
 
     monkeypatch.setattr(scheduler.subprocess, "Popen", previous_launcher)
     assert len(scope.run()) == 2
+
+
+def test_logistic_parallel_resume(scope, monkeypatch):
+    """Interrupt after two parallel fits, resume serially and replay without rewriting any completed trial."""
+    from sklearn.linear_model import LogisticRegression
+
+    scope.models.clear()
+    scope.plans.clear()
+    name = "Logistic Regression"
+    scope.models[name] = (LogisticRegression(random_state=42), {})
+    scope.plans[name] = [{"C": value} for value in (0.1, 0.5, 1.0, 2.0)]
+    scope.execution.update(trial_workers_by_model={"logistic_regression": 8}, n_jobs=2)
+    grant = scheduler.StudyState.grant
+    leases = []
+
+    def interrupt(self, slots):
+        """Stop at the second batch boundary when both previous results must be durable."""
+        leases.append(slots)
+        if len(leases) == 2:
+            raise KeyboardInterrupt
+        grant(self, slots)
+
+    with monkeypatch.context() as context:
+        context.setattr(scheduler.StudyState, "grant", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            scope.run()
+    assert leases == [2, 2]
+    assert any("trial workers=2, estimator jobs=1" in line for line in scope.lines)
+    saved = {p: p.read_bytes() for p in scope.paths[0].glob("*/*[0-9].json")}
+    assert len(saved) == 2
+    del scope.execution["trial_workers_by_model"]
+    rows = scope.run()
+    assert all(p.read_bytes() == original for p, original in saved.items())
+    assert sum("[FOLD]" in line for line in scope.lines) == 40
+    scope.execution["trial_workers_by_model"] = {name: 3}
+    assert scope.run() == rows
+    assert len(scope.processes) == 2
+    assert len(list(scope.paths[0].glob("*/*[0-9].json"))) == 4
+
+
+def test_parallel_resume_serial_prefix(scope, monkeypatch):
+    """Keep the serial forest checkpoint when the two remaining trials run concurrently."""
+    scope.execution.update(classifier_workers=1, classifier_threads=-1)
+    grant = scheduler.StudyState.grant
+
+    def stop_after_first(self, slots):
+        """Interrupt before a second serial fit can start."""
+        if self.seen:
+            raise KeyboardInterrupt
+        grant(self, slots)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scheduler.StudyState, "grant", stop_after_first)
+        with pytest.raises(KeyboardInterrupt):
+            scope.run()
+    (saved,) = scope.paths[0].glob("*/*[0-9].json")
+    before = saved.read_bytes()
+    scope.execution["trial_workers_by_model"] = {"rf": 2}
+    scope.run()
+    assert saved.read_bytes() == before
+    assert sum("[FOLD]" in line for line in scope.lines) == 40
+    assert any("trial workers=2, estimator jobs=1" in line for line in scope.lines)
+
+
+def test_failed_batch_keeps_successful_sibling(scope):
+    """Drain the successful sibling before reporting failure and leave the next batch untouched."""
+    scope.execution.update(classifier_workers=1, classifier_threads=-1, trial_workers_by_model={"rf": 2})
+    scope.plans["Random Forest"][0]["criterion"] = "invalid"
+    with pytest.raises(RuntimeError, match="trial 1 failed"):
+        scope.run()
+    (saved,) = scope.paths[0].glob("*/*[0-9].json")
+    assert json.loads(saved.read_text())["index"] == 1
+    persisted = next(i for i, line in enumerate(scope.lines) if "[PERSISTED]" in line)
+    failed = next(i for i, line in enumerate(scope.lines) if "[FAILED]" in line)
+    assert persisted < failed
+    assert len(scope.processes) == 1 and not scope.paths[2].exists()
+
+
+def test_trial_memory_scales_with_slots():
+    """Reserve another full fit per slot and reduce dynamic parallelism under a memory ceiling."""
+    model = DecisionTreeClassifier(random_state=42)
+    name = "Decision Tree"
+    settings = {"classifier_threads_by_model": {}, "classifier_threads": None, "trial_workers_by_model": {name: 4}}
+    request = scheduler._request(name, model, [{}] * 4, settings, -1, 12, 200, 3)
+    assert request.memory(2) - request.memory(1) >= 384 + 10 * 12
+    assert plan({name: request}, {}, Limits(4, 1, request.memory(2))).grants == {name: 2}

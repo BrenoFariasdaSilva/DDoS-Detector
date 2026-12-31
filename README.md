@@ -578,6 +578,7 @@ To request the same fixed split in YAML, replace the execution block with the fo
 | `classifier_cpu_budget` | Logical CPU ceiling. `-1` uses effective capacity. `-2` leaves one slot free when possible. An omitted budget follows HPO `n_jobs`. |
 | `classifier_threads` | Positive fixed request per classifier or `-1` for dynamic sharing. Omission selects dynamic sharing when concurrency was requested. |
 | `classifier_threads_by_model` | Model-specific requests override the general setting. Use `-1` to join the dynamic pool. Repeat the CLI option once per model. |
+| `trial_workers_by_model` | Positive integer limits for simultaneous trials. Repeat `--trial-workers-by-model MODEL=COUNT` once per enabled classifier. |
 | `classifier_memory_budget_mb` | Optional positive ceiling in MiB for estimated shared and private memory. Available headroom can further reduce admission. |
 
 CLI overrides YAML by canonical model name. Use enabled catalog names or aliases such as
@@ -598,8 +599,17 @@ is impossible and the process can use one slot. The scheduler considers affinity
 quotas and scheduler limits. It rounds fractional quotas down, allowing one throttled task
 for a positive quota below one CPU. A zero allocation cannot run work. An explicit CPU budget
 replaces the legacy global reservation so `n_jobs: -2` does not reserve a second slot.
-Managed studies evaluate one trial and one fold at a time, even with
-`enable_parallel_for_non_n_jobs_classifiers` enabled. Sampling and fold assignment stay unchanged.
+Managed studies default to one trial per classifier. For example, append
+`--classifier-workers 3 --classifier-threads -1 --trial-workers-by-model logistic_regression=4 --trial-workers-by-model gradient_boosting=4 --trial-workers-by-model mlp=2`
+to the HPO command. The YAML equivalent for the limits is
+`hyperparameters_optimization.execution.trial_workers_by_model: {logistic_regression: 4, gradient_boosting: 4, mlp: 2}`
+under the corresponding nested keys. Adding a trial limit activates managed scheduling.
+The legacy parallel option applies only outside managed scheduling. With a limit above one,
+each fit consumes one CPU slot and its own memory estimate. Folds stay sequential.
+Classifier thread limits, positive `n_jobs`, remaining trials and live capacity can reduce
+batch size. Torch studies require a limit of one. Look for `trial workers=` to see actual grants.
+Restart with the same inputs, folds, grid, environment and cache paths. Verified completed
+trials survive worker changes. Unfinished trials start from fold one. Stop the previous writer first.
 Low-memory mode, also activated by verbose mode, halves the available headroom after the
 safety reserve. Memory admission is an estimate. Four workers might not fit in 4096 MiB.
 
@@ -619,7 +629,7 @@ contribute to admission. Allow extra headroom for native allocations and tempora
 Random Forest and Extra Trees use threaded fitting up to the number of trees.
 Prediction accumulates probabilities serially to keep tree order stable. XGBoost
 receives its lease through `n_jobs`. Managed execution rejects `gblinear` grids because
-their default shotgun updater is nondeterministic. Other classical models run with one slot,
+their default shotgun updater is nondeterministic. Other classical models use one slot per fit,
 including LightGBM, KNN and Gradient Boosting. Managed mode disables auxiliary
 prediction and stage pools. Neural studies run exclusively and require one Torch
 thread and no data loader subprocesses. Explicit GPU backends and ThunderSVM
@@ -627,7 +637,7 @@ without verified CPU isolation require the legacy path.
 
 `[HPO][SCHEDULE]` distinguishes desired shares from leases held by actual processes.
 A quota drop freezes new work above capacity. The coordinator reallocates only after
-a trial has returned and its result is durable, or before refitting. A failed study
+a trial or batch has returned and successful records are durable, or before refitting. A failed study
 stops dispatch. Restart with the same inputs to recover completed trials. A competing
 writer holding the same experiment lock causes a managed run to fail promptly.
 Verified complete exports can be reused with `--skip-train-if-model-exists` without
