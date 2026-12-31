@@ -415,3 +415,21 @@ html { scroll-padding-top: 4.25rem }
 }
 .shelf li.match { color: var(--paper); background: var(--ink); text-decoration: underline; text-underline-offset: .2em }
 .shelf h3 { font-family: inherit; font-weight: 600 }
+
+.domains { margin-top: 3rem; border: 0; min-width: 0; padding: 0 }
+.domains legend { font-size: 1.4rem; letter-spacing: -.04em; font-weight: 600; margin-bottom: 1rem }
+.domain { display: grid; align-items: center; grid-template-columns: 13% 1fr 1fr auto; gap: 1.5rem; background: var(--paper); margin-top: 1rem; padding: 1.6rem; border-radius: 1rem; font-weight: 550; font-size: clamp(1rem,1.65vw,1.6rem); letter-spacing: -.03em }
+.domain b { display: block; font: bold .75rem/1.4 monospace; color: var(--muted); text-transform: uppercase; margin-bottom: .5rem; letter-spacing: .06em }
+.domain a { font-size: 1rem }
+.domain svg { width: min(100%,7rem); color: var(--accent) }
+.domains:has(#traffic:checked) .domain:not(.traffic),
+.domains:has(#wine:checked) .domain:not(.wine),
+.domains:has(#sensors:checked) .domain:not(.sensors) { display: none }
+@keyframes sketch { from { stroke-dashoffset: 100 } to { stroke-dashoffset: 0 } }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-reduce=yes]) .arrived .domain path { stroke-dasharray: 100; animation: sketch .85s ease-out }
+}
+@media (max-width:48rem) {
+  .domain { grid-template-columns: 1fr; gap: 1rem; padding: 1.2rem }
+  .domain svg { width: 5rem }
+}

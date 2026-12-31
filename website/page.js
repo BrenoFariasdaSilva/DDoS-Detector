@@ -1,5 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
-import { atlas, rigor } from "./atlas.js";
+import { atlas, rigor, domains } from "./atlas.js";
 import { provenance } from './record.js';
 import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
@@ -99,7 +99,7 @@ export function page(pt) {
     <p>${pt ? 'Sem o código, a divisão dos dados e os parâmetros, um resultado publicado deixa decisões importantes em aberto. Breno Farias da Silva criou o DDoS-Detector como projeto individual de código aberto na UTFPR para tornar essas decisões verificáveis.' : 'When a paper omits the code, data split or model settings, reproducing a score becomes guesswork. Breno Farias da Silva built DDoS-Detector as a solo open-source project at UTFPR to make those decisions inspectable.'}</p>
     <p>${pt ? 'O primeiro desafio foi detectar ataques distribuídos de negação de serviço (DDoS), que sobrecarregam um serviço com tráfego de várias origens. Troque os fluxos por medições químicas e o alvo pela classe do vinho. A configuração muda, mas o processo continua. Para outro domínio, prepare uma tabela rotulada compatível e defina uma validação adequada.' : 'The first problem was detecting distributed denial-of-service (DDoS) attacks, where traffic from many sources overwhelms a service. Swap network flows for chemical measurements and predict a wine class instead. Change the configuration and keep the workflow. For a new domain, bring a compatible labeled table and choose a validation design that fits your question.'}</p>
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
-  </div></section>
+  </div>${domains(pt)}</section>
   ${mapExperiment(pt)}
   ${atlas(pt)}
   ${rigor(pt)}

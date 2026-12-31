@@ -274,6 +274,7 @@ function discovery(root, paths) {
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     assert.match(html, /id="theme" aria-label=/);
     assert.match(html, /id="map"/);
+    for (const key of ["traffic", "wine", "sensors"]) assert.ok(html.includes(`for="${key}"`));
     assert.equal(html.match(/class="shelf"/g).length, 7);
     for (const method of ["LightGBM", "Nearest Centroid", "PCA", "CTGAN", "xai_agreement"]) assert.ok(html.includes(method));
     const identifiers = [...html.matchAll(/ id="([^"]+)"/g)];

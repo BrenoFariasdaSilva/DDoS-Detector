@@ -106,3 +106,28 @@ export function rigor(pt) {
     <ol class="steps">${lines}</ol>
   </div></section>`;
 }
+
+/** Illustrate the input and target contract using three distinct examples without inventing observations. */
+export function domains(pt) {
+  const cases = [
+    ['traffic', pt ? 'Redes' : 'Traffic', pt ? 'Medições de fluxos rotulados' : 'Labeled flow measurements',
+      pt ? 'Classe de tráfego' : 'Traffic class', 'RESULTS.md', 'M12 18L44 40L12 62M44 40H80L112 18M80 40L112 62M12 40H44M80 40H112'],
+    ['wine', 'Wine', 'alcohol · malic_acid · …', pt ? 'Cultivar da uva' : 'Grape cultivar', 'examples/wine/README.md', 'M16 40L30 16H58L72 40L58 64H30ZM72 40L86 16H110M72 40L86 64H110M32 24H54'],
+    ['sensors', pt ? 'Sensores simulados' : 'Synthetic sensors', 'temperature · vibration',
+      pt ? 'Condição da máquina' : 'Machine condition', 'docs/sensor-example.md', 'M4 40H26L34 20L46 60L60 8L74 72L86 26L94 40H116'],
+  ];
+  let tabs = '';
+  let lenses = '';
+  for (const [key, name, features, target, path, shape] of cases) {
+    tabs += `<input type="radio" id="${key}" name="domain"${key === 'traffic' ? ' checked' : ''}><label for="${key}">${name}</label>`;
+    lenses += `<div class="domain ${key}">
+      <svg viewBox="0 0 120 80" aria-hidden="true"><path d="${shape}" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="3" pathLength="100"/></svg>
+      <div><b>${pt ? 'Entrada' : 'Input'} / ${name}</b>${features}</div>
+      <div><b>${pt ? 'Alvo' : 'Target'}</b>${target}</div>
+      <a href="${source}${path}">${pt ? 'Fonte' : 'Source'} ↗</a>
+    </div>`;
+  }
+  return `<fieldset class="domains wrap"><legend>${pt ? 'Troque o domínio' : 'Switch the domain'}</legend>
+    <div class="selector">${tabs}</div>${lenses}
+  </fieldset>`;
+}
