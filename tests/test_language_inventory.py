@@ -16,6 +16,7 @@ def test_language_inventory() -> None:
         "website/figure.js": 1,
         "website/page.js": 1,
         "website/dashboard.js": 2,
+        "website/record.js": 1,
         "website/evaluation.js": 4,
         "website/training.js": 2,
         "website/replay.js": 3,
