@@ -79,6 +79,8 @@ _DATA_ARGUMENTS = {
     "pathlib.Path": (0,),
     "sys.path.insert": (1,),
     "sys.exit": (0,),
+    "schedule_detached_restart": (0, 1),
+    "supervise": (0, 1),
     "oom_supervisor.supervise": (0, 1),
     "q.queue_paths": (0, 1),
     "q.worker_next_due": (0, 1),
@@ -160,6 +162,41 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
     return text
 
 
+def _program_sites(where: str, program: str, revision: str) -> list[Declaration]:
+    """Include literal Python children in generated interpreter argument vectors."""
+    sites = list(declarations(where, program.encode(), revision))
+    for node in ast.walk(ast.parse(program, where)):
+        if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+            continue
+        interpreter, *args = node.elts
+        if ast.unparse(interpreter) != "sys.executable" and not (
+            isinstance(interpreter, ast.Constant)
+            and isinstance(interpreter.value, str)
+            and re.fullmatch(r"(?:.*/)?python(?:[23](?:\.\d+)?)?", interpreter.value)
+        ):
+            continue
+        if len(args) == 1 and isinstance(args[0], ast.Starred) and ast.unparse(args[0].value) == "sys.argv":
+            continue  # Restart the same script with its original arguments.
+        for index, arg in enumerate(args):
+            if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
+                raise ValueError(f"{where}:{arg.lineno}: unresolved nested interpreter option")
+            if not arg.value.startswith("-") or arg.value in {"--", "-m", "-"}:
+                break
+            if arg.value in {"-B", "-I", "-s", "-S", "-u", "-O", "-OO", "-E"}:
+                continue
+            if not arg.value.startswith("-c"):
+                raise ValueError(f"{where}:{arg.lineno}: unsupported nested option")
+            child = arg if arg.value != "-c" else args[index + 1] if index + 1 < len(args) else None
+            if not isinstance(child, ast.Constant) or not isinstance(child.value, str):
+                raise ValueError(f"{where}:{arg.lineno}: unresolved nested command")
+            text = child.value[2:] if child is arg else child.value
+            if not text.strip() or "\x00" in text:
+                raise ValueError(f"{where}:{arg.lineno}: invalid nested command")
+            sites.extend(_program_sites(f"{where}:{child.lineno}:{child.col_offset}", text, revision))
+            break
+    return sites
+
+
 def reviewed_declarations(path: str, host: str, revision: str, review: Review) -> list[Declaration]:
     """Check the host bytes again before returning declarations local to the parsed template.
 
@@ -170,4 +207,4 @@ def reviewed_declarations(path: str, host: str, revision: str, review: Review) -
     where = f"{path}:{key.line}:{key.column}"
     fragment = fragment_at(path, host, key.line, key.column)
     program = _program(fragment, review, where)
-    return list(declarations(where, program.encode(), revision))
+    return _program_sites(where, program, revision)

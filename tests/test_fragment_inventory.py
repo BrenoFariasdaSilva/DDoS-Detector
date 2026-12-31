@@ -183,3 +183,21 @@ def test_exit_argument() -> None:
                 reviewed_declarations("host.py", host, "rev", review)
         else:
             assert len(reviewed_declarations("host.py", host, "rev", review)) == 1
+
+
+def test_nested_programs() -> None:
+    """Retain separate module identities for literal child programs in Python fixtures."""
+    host = repr('run([sys.executable, "-I", "-c", "pass"]); run(["python3", "-cpass"])')
+    review = Review(fragment_at("host.py", host, 1, 0).key)
+    sites = reviewed_declarations("host.py", host, "rev", review)
+    assert [site.kind for site in sites] == ["Module"] * 3
+    assert len({site.path for site in sites}) == 3
+
+
+@pytest.mark.parametrize("tail", ['"-c", variable', '"-c"', '"-Icpass"', '"-c", ""', '*unknown'])
+def test_unresolved_child(tail: str) -> None:
+    """Refuse dynamic or unsupported nested interpreter inputs."""
+    host = repr(f"run([sys.executable, {tail}])")
+    review = Review(fragment_at("host.py", host, 1, 0).key)
+    with pytest.raises(ValueError, match="nested"):
+        reviewed_declarations("host.py", host, "rev", review)
