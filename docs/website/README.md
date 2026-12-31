@@ -26,3 +26,4 @@ design changes. Older revisions retain their original images.
 | [trace-touch](trace-touch.png) | Portuguese stage controls at 390 × 844. |
 | [still](still.png) | Portuguese reduced motion at 320 × 844. |
 | [trace-tablet](trace-tablet.png) | English stacked reading order at 768 × 1024. |
+| [columns](columns.png) | Highlighted Portuguese predictors at 390 × 844. |
