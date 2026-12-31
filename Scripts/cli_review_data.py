@@ -3,6 +3,42 @@
 REVIEWS = r"""
 [
   {
+    "path": "main.py",
+    "sha256": "0ce315819cdc0e3a1863883f0127b8666e18c535b867139e6336ad4418c6fd78",
+    "entries": ["python main.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/baseline_cli.py",
+    "sha256": "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0",
+    "entries": ["python main.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_main.py",
+    "sha256": "9159df571bd1ee57d8a003f2ad0b480fe4bd54dede431c92de0015990676ab6b",
+    "entries": ["python main.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/boot_policy.py",
+    "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
+    "entries": ["python main.py"],
+    "pending": "Other boot policy consumers await review."
+  },
+  {
+    "path": "utils/oom_policy.py",
+    "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
+    "entries": ["python main.py"],
+    "pending": "Other restart policy consumers await review."
+  },
+  {
+    "path": "utils/provenance_options.py",
+    "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
+    "entries": ["python main.py"],
+    "pending": "Other producers and artifact consumers await review."
+  },
+  {
     "path": "Scripts/make_check_help.py",
     "sha256": "df3c8c891bcb668e711c1003737fdc7d6e964af01e0878966ff52da142b88458",
     "entries": ["check-help"],
