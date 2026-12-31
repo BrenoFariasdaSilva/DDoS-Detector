@@ -12,5 +12,9 @@ function groups(pt) {
       ['StackingClassifier', 'Optuna', 'AutoML', 'HPO'],
       pt ? 'O empilhamento pode aprender com previsões fora da dobra. O AutoML aceita 15 famílias, sem Nearest Centroid. A busca manual tem nove famílias padrão e sete opcionais. Confira o plano da execução.' : 'Stacking can learn from out-of-fold predictions. AutoML accepts 15 families, excluding Nearest Centroid. Manual search has nine default and seven optional families. Check the actual run plan.',
       ['classifiers/hpo_catalog.py', 'tests/test_automl_training_boundary.py', 'utils/stacking/dataset_evaluation.py']],
+    [pt ? 'Seleção e projeção' : 'Selection and projection',
+      [pt ? 'Todas as colunas' : 'Full set', pt ? 'Lista explícita' : 'Explicit columns', pt ? 'Algoritmo genético (GA)' : 'Genetic algorithm (GA)', 'RFE', 'Extra Trees', 'PCA'],
+      pt ? 'A seleção mantém colunas. A PCA cria componentes. Uma classificação de atributos importada fica fixa. A validação interna não repete a seleção externa. O modo estrito de ensemble exige todas as colunas ou uma lista explícita.' : 'Selection retains columns. PCA creates components. An imported ranking stays fixed. Inner validation does not repeat upstream selection. Strict ensemble mode requires full or explicit features.',
+      ['genetic_algorithm.py', 'rfe.py', 'extratrees.py', 'pca.py', 'utils/stacking/selection_validation.py']],
   ];
 }
