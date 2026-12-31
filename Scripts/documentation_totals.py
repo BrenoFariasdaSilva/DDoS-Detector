@@ -138,6 +138,16 @@ class Summary(NamedTuple):
     exclusions: dict[str, str]
     generated: dict[str, str]
 
+    def verify_counts(self) -> None:
+        """Raise ValueError if stored totals disagree with the full or per-language detail rows."""
+        if not self.revision or _counts(self.details) != self.totals:
+            raise ValueError(f"{self.revision}: inconsistent documentation summary")
+        groups: dict[str, list[Detail]] = defaultdict(list)
+        for row in self.details:
+            groups[row.identity.language].append(row)
+        if {name: _counts(rows) for name, rows in groups.items()} != self.languages:
+            raise ValueError(f"{self.revision}: inconsistent language totals")
+
 
 def _exclusions(report: LanguageInventory) -> dict[str, str]:
     """Recheck ownership and require complete Python module and source evidence."""
