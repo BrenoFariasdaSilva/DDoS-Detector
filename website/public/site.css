@@ -433,3 +433,8 @@ html { scroll-padding-top: 4.25rem }
   .domain { grid-template-columns: 1fr; gap: 1rem; padding: 1.2rem }
   .domain svg { width: 5rem }
 }
+
+/* Reserve control space before deferred scripts expose the buttons. */
+:root[data-controls] .mast button[hidden] { display: inline-block; visibility: hidden }
+#motion { min-width: 7.3rem }
+:lang(pt-BR) #motion { min-width: 9rem }
