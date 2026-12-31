@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 from typing import Literal, NamedTuple
 
+from Scripts.documentation_history import local_git_environment
 from Scripts.source_inventory import classify, register_path
 
 Status = Literal["documented", "missing", "anonymous"]
@@ -102,9 +103,14 @@ def revision_sources(root: Path, revision: str, *, all_files: bool = False) -> t
     """
 
     def git(*arguments: str, data: bytes | None = None) -> bytes:
-        """Read repository metadata or object contents and propagate Git failures."""
+        """Read local metadata and objects without fetching missing blobs. Propagate Git failures."""
         return subprocess.run(
-            ["git", "--no-replace-objects", *arguments], cwd=root, input=data, stdout=subprocess.PIPE, check=True
+            ["git", "--no-replace-objects", *arguments],
+            cwd=root,
+            env=local_git_environment(),
+            input=data,
+            stdout=subprocess.PIPE,
+            check=True,
         ).stdout
 
     commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode("ascii").strip()

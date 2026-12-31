@@ -141,7 +141,7 @@ tests/test_make_inventory.py	58	13	data	-	Synthetic Make rules for literal and t
 tests/test_make_inventory.py	70	68	data	-	Expected extracted literal in an assertion.	93b4a988d57f86d993c59838dbbc24c09cd0332f35b02b124825c0916222d954
 tests/test_make_inventory.py	136	24	data	-	Unsupported Make flags for a diagnostic test.	9051a6ca9cde8306ca61384d2da3c4fb34dcabaa2c6ed7d61739bc98391b418b
 tests/test_markdown_inventory.py	68	35	data	-	Unsupported nested fence prefix for a diagnostic test.	5bd429ed94ba8882b6c85e02c4602c3de4b5c43307bd201de9495ef5ac564357
-tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	db77826d1bee67b70c1015d3eaeaabaa07523d3a0b54f220a0b57ebb5e61af71
+tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	a7a6ea2962bb6317ba9f7cc8c75fa0f2d63084919163983f07e869e08e180ab4
 tests/test_quality_targets.py	214	28	data	-	Formatting input for fix-style, checked by reading back the formatted assignment.	aedd55bb3f0510e218f7868c341093863b425641d2f9cc15505db9d406372b61
 tests/test_shell_inventory.py	58	13	data	-	Here documents for shell and Python input detection.	fdcd3810fa5cdf0c3aab1f1f893b52647446e19c2604b43b761548ea18ab46be
 tests/test_shell_inventory.py	68	27	data	-	Expected literal text in the heredoc assertion.	668b2b483b1f6066dbd99d2c771bb38d5f2dbefb9960fceaac72016fb5f773f4
@@ -253,3 +253,5 @@ tests/test_program_locations.py	10	11	data	-	Synthetic shell and Python text for
 tests/test_python_contracts.py	8	9	data	-	Synthetic Python source for signature and contract diagnostics, parsed without execution.	31ef91486c3f75db630b614cdad0bf8bc45063b29c27d49834e122dbd6fef1b5
 tests/test_contract_evidence.py	47	46	data	-	Static example input with a deliberately stale field for documentation projection tests.	e33c36a5a6a9e69370eedcf1eac3ace913c3c55d300ada538bb562adf5fadf53
 tests/test_documentation_totals.py	20	13	data	-	Inert module and callback text used to check coverage and review arithmetic.	e51f221ef68d874fcfb14354723b9f8d1510a1ddb5dac19968533e0ffa64efd1
+tests/test_documentation_history.py	23	26	data	-	Git configuration argument setting the fixture author name.	20b11ea0086921cc9758fc2ffa746139040e5b0984585191b2f083ecc046d52c
+tests/test_documentation_history.py	23	53	data	-	Git configuration argument setting the fixture email.	ed9c0d00e1b037d2e117acb379a302dd0a729385907319fd43735c852916f554
