@@ -26,10 +26,11 @@ class Review(NamedTuple):
     entries: tuple[str, ...]
     pending: str
     browser: str = ""
+    module: str = ""
 
 
 class Exclusion(NamedTuple):
-    """Report the exact browser bytes and their reason separately from verified commands."""
+    """Report the exact non-command bytes and their reason separately from verified commands."""
 
     path: str
     digest: str
@@ -40,7 +41,17 @@ class Exclusion(NamedTuple):
 # before approving new bytes. Never derive approvals from a checkout at runtime.
 _BROWSER = {
     "website/public/copy.js": "2cd0aa024409b20a8e86277610dc2c17b15b791a6e3670722bcbe8c1d6a67ece",
-    "website/public/motion.js": "427cf4e944599ee320a3ce1a42d1f91f0755f0ae1dfb9293db3921d75b56a701",
+    "website/public/motion.js": "ea0621d91cd88341bb5e2c28deff40632478f54de4ed2a77e52c3eef29a87d21",
+}
+
+
+# Independently reviewed modules with imports, computed DOM access or test fixtures.
+# Only these exact bytes qualify. Keep standalone DOM scripts under the stricter filter below.
+_MODULES = {
+    "website/build.test.js": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
+    "website/page.js": "3598f17a8804258cec1f0f6f8a39bdebb3398f4df684306c8e3c8f898e834917",
+    "website/public/navigation.js": "e9da6d7c5561caa7ffae2a655a5468a35ef69ebbfee52936c818764bc43ace90",
+    "website/public/trace.js": "9e78fb604f293df00ad95a66c4cb09f0f9e96e25a3c9f119820f18172fb391c0",
 }
 
 
@@ -121,6 +132,7 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
         if not isinstance(row, dict) or set(row) not in (
             {"path", "sha256", "entries", "pending"},
             {"path", "sha256", "browser"},
+            {"path", "sha256", "module"},
         ):
             raise ValueError("invalid review fields")
         path = row["path"]
@@ -128,11 +140,15 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
             raise ValueError("unknown or duplicate reviewed source")
         if sha256(files[path]).hexdigest() != row["sha256"]:
             raise ValueError(f"stale source review {path}")
-        if "browser" in row:
-            reason = row["browser"]
+        if "browser" in row or "module" in row:
+            kind = "browser" if "browser" in row else "module"
+            reason = row[kind]
             if not isinstance(reason, str) or not reason.strip() or not reason.isprintable():
-                raise ValueError(f"invalid browser reason {path}")
-            result[path] = Review((), "", reason.strip())
+                raise ValueError(f"invalid {kind} reason {path}")
+            if kind == "browser":
+                result[path] = Review((), "", browser=reason.strip())
+            else:
+                result[path] = Review((), "", module=reason.strip())
             continue
         entries, pending = row["entries"], row["pending"]
         if (
@@ -177,6 +193,12 @@ def compare_sources(
             problems.append(f"removed CLI source {path}")
         if path in prior and (not review or not set(previous.entries) <= set(review.entries)):
             problems.append(f"lost review {path}")
+        if review and review.module:
+            digest = sha256(current[path]).hexdigest()
+            if _MODULES.get(path) != digest:
+                raise ValueError(f"unapproved module exclusion {path}")
+            excluded.append(Exclusion(path, digest, review.module))
+            continue
         if review and review.browser:
             excluded.append(_browser(path, current[path], review.browser))
             continue

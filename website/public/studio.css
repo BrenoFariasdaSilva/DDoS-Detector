@@ -108,6 +108,5 @@ main {
   .mast { width: 94%; gap: .4rem }
   .mast .brand { font-size: 1rem; gap: .25rem }
   .mast .brand img { width: 28px; height: 28px }
-  .mast #motion { padding-inline: .5rem }
   .mast .compact:not([open]) summary { padding-block: .6rem }
 }
