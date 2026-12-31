@@ -92,6 +92,8 @@ for (const id of ['prev', 'next']) panel.querySelector('#' + id).addEventListene
 scrub.addEventListener('input', select);
 play.addEventListener('click', toggle);
 document.addEventListener('visibilitychange', pause);
+document.addEventListener('freeze', pause);
+window.addEventListener('blur', pause);
 window.addEventListener('pagehide', pause);
 window.addEventListener('popstate', restore);
 window.addEventListener('hashchange', pause);
