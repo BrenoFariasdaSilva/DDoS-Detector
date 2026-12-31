@@ -36,6 +36,6 @@ export function plot(pair, pt) {
     </div>
     <div role="status" aria-atomic="true"><p id="selection"></p>
       <p id="delta">${explanation(pair, state, pt)}</p></div>
-    <p class="note">${pt ? 'Na comparação completa, subtraímos a acurácia original da obtida com treino ampliado. Grau B, um par e cobertura do plano desconhecida. Excluir uma observação elimina a comparação. Este exemplo não demonstra um ganho geral.' : 'The full contrast subtracts original accuracy from augmented accuracy. Grade B, one pair and unknown plan coverage. Excluding either observation removes the comparison. This example cannot establish a general improvement.'}</p>
+    <p class="note">${pt ? 'Acurácia com treino ampliado menos a original. Excluir uma linha desfaz o único par. Grau B indica dados de pareamento incompletos. Não se pode atribuir a diferença ao treino. Sem plano, a cobertura é desconhecida.' : 'Augmented accuracy minus original accuracy. Excluding either row breaks the only pair. Grade B means matching evidence is incomplete, so the difference cannot establish causation. Without a plan, coverage is unknown.'}</p>
   </section>`;
 }

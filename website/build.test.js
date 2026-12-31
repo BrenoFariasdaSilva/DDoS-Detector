@@ -24,6 +24,8 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.match(html, lang === 'en' ? /Grade B means matching evidence is incomplete/ : /Grau B indica dados de pareamento incompletos/);
+      assert.match(html, lang === 'en' ? /Without a plan, coverage is unknown/ : /Sem plano, a cobertura é desconhecida/);
       assert.equal(revision, '9ccd8334b3443df8429e9b26b20d44ffd8f94d6c');
       const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision;
       for (const line of [2, 3, 4]) {
