@@ -84,3 +84,26 @@ footer a:first-child { margin-right: auto }
   .plate { margin: .5rem 0 }
   footer { flex-direction: column; align-items: start }
 }
+.lab { padding-block: clamp(3rem, 7vw, 7rem) }
+.lab h2 { margin: .45em 0 }
+.lab p { max-width: 66ch }
+.records { list-style: none; display: flex; flex-wrap: wrap; padding: 0; margin: 2rem 0; gap: 1.5rem }
+.records li { display: flex; gap: .8rem; align-items: center }
+.records a { background: var(--ink); color: white; font: bold 1rem monospace; padding: .65rem }
+.records li:last-child a { background: transparent; color: var(--ink); border: 1px dashed }
+.scroll { overflow-x: auto; margin-bottom: 1.5rem }
+.hint { display: none }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+#counts { font-size: 1rem; margin-bottom: 0; font-weight: bold; text-align: left; padding: 1rem 0; border-top: 2px solid }
+th, td { text-align: right; padding: 1rem .8rem; border-bottom: 1px solid var(--line); white-space: nowrap }
+th:first-child { text-align: left; padding-left: 0 }
+thead { color: var(--muted); font-size: .88rem }
+.missing { color: #8c3b0b }
+.lab .note { margin-bottom: .9rem; font-size: 1rem }
+@media (max-width: 48rem) {
+  .hint { display: block; font-size: .9rem }
+  .records { flex-direction: column; gap: .5rem }
+  th, td { padding: .8rem .55rem }
+  th:first-child { position: sticky; left: 0; background: var(--paper); white-space: normal; min-width: 7rem; width: 7rem }
+  table { font-size: .9rem }
+}
