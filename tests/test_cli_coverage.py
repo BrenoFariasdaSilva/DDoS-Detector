@@ -1,6 +1,7 @@
 """Verify end-to-end argument evidence and keep partial rollout counts explicit."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -119,3 +120,34 @@ def test_section_boundaries() -> None:
         reviewed_section(makefile + makefile)
     with pytest.raises(ValueError, match="invalid"):
         reviewed_section(makefile.replace("\nArguments\n", "\nendef\nArguments\n"))
+
+
+def test_ablation_verbosity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep analysis display overrides outside science settings and the restricted test runner."""
+    import ablation
+    from utils.ablation.configuration import parser, resolve
+
+    monkeypatch.chdir(tmp_path)
+    cli = parser()
+    groups = registration_groups(cli, "ablation.py", (), {})
+    assert ("--verbose", "--no-verbose") in groups and ("--quiet",) in groups
+    assert not resolve([]).verbose and resolve(["--verbose"]).verbose
+    (tmp_path / "config.yaml").write_text("ablation: {execution: {verbose: true}}", encoding="utf-8")
+    assert resolve([]).verbose
+    for flag in ("--quiet", "--no-verbose"):
+        settings = resolve([flag])
+        assert not settings.verbose and "verbose" not in settings.config["execution"]
+    with pytest.raises(SystemExit) as conflict:
+        cli.parse_args(["--verbose", "--quiet"])
+    assert conflict.value.code == 2
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_ablation_fixture.py").touch()
+    monkeypatch.setenv("ARGS", "-k sample -q -x")
+    with patch("subprocess.run") as runner:
+        runner.return_value.returncode = 0
+        assert ablation.make_pytest() == 0
+        assert runner.call_args.args[0][-4:-1] == ["-k=sample", "-q", "-x"]
+    monkeypatch.setenv("ARGS", "--verbose")
+    with patch("subprocess.run", side_effect=AssertionError), pytest.raises(SystemExit) as invalid:
+        ablation.make_pytest()
+    assert invalid.value.code == 2
