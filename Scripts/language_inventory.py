@@ -92,7 +92,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 accepted.update(
                     {
                         "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",  # #793
-                    "b05fd0aa85dc3b578e91820f098eda0c7d03151f9f5d02a236085363683553c2",  # #794
+                        "b05fd0aa85dc3b578e91820f098eda0c7d03151f9f5d02a236085363683553c2",  # #794
                     }
                 )
             if sha256(data).hexdigest() not in accepted:
