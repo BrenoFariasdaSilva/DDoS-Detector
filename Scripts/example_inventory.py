@@ -11,7 +11,27 @@ from Scripts.python_declarations import Declaration, declarations
 from Scripts.shell_inventory import ShellSite, shell_sites
 from Scripts.workflow_inventory import WorkflowProgram
 
-Example = Fence | WorkflowProgram | ContainerCommand
+
+class Program(NamedTuple):
+    """Anchor a standalone or embedded program at its first physical source byte."""
+
+    path: str
+    language: str
+    source: str
+    line: int = 1
+    column: int = 0
+
+    def position(self, offset: int) -> tuple[int, int]:
+        """Map a byte in the unindented program, applying the column offset only on the first row."""
+        data = self.source.encode()
+        if self.line < 1 or self.column < 0 or not 0 <= offset < len(data):
+            raise ValueError(f"{self.path}: invalid program position {offset}")
+        row = data.count(b"\n", 0, offset)
+        column = offset - data.rfind(b"\n", 0, offset) - 1
+        return self.line + row, column if row else self.column + column
+
+
+Example = Fence | WorkflowProgram | ContainerCommand | Program
 
 
 class ExampleSite(NamedTuple):
@@ -61,6 +81,8 @@ def example_sites(
     found: list[ExampleSite] = []
     if isinstance(example, WorkflowProgram):
         where = f"{example.path}:{example.job}:{example.step}"
+    elif isinstance(example, Program):
+        where = f"{example.path}:{example.line}:{example.column}"
     elif isinstance(example, Fence):
         where = f"{example.path}:fence:{example.ordinal}"
     else:
@@ -98,6 +120,8 @@ def example_sites(
         read(example.shell, example.analysis_source(), (0,))
     elif isinstance(example, ContainerCommand):
         read("shell", _container_source(example, where), (0,))
+    elif isinstance(example, Program):
+        read(example.language, example.source, (0,))
     elif example.language not in {"text", "yaml", "yml", "bibtex", "json", "dotenv"}:
         read(example.language, example.source, (0,))
     return found

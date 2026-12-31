@@ -1,0 +1,98 @@
+"""Reconcile first-party declarations across tracked languages without importing application code."""
+
+from hashlib import sha256
+from pathlib import Path
+from typing import NamedTuple
+
+from Scripts.build_programs import build_sites, workflow_sites
+from Scripts.container_inventory import container_commands
+from Scripts.embedded_inventory import Inventory, embedded_inventory
+from Scripts.example_inventory import ExampleSite, Program, example_sites
+from Scripts.generated_sources import generated_sources
+from Scripts.javascript_inventory import JavaScriptSite, javascript_sites
+from Scripts.make_inventory import MakeSite
+from Scripts.make_rules import REVIEWER, reviewer_template
+from Scripts.markdown_examples import markdown_sites
+from Scripts.python_declarations import Declaration, declarations, revision_sources
+from Scripts.source_inventory import NON_SOURCE, classify, tracked_paths
+from Scripts.workflow_inventory import workflow_programs
+
+
+class LanguageInventory(NamedTuple):
+    """Keep direct declarations, projected sites and generated copies separate for coverage reports."""
+
+    revision: str
+    categories: dict[str, str]
+    generated: dict[str, str]
+    python: list[Declaration]
+    javascript: list[JavaScriptSite]
+    bindings: list[MakeSite]
+    examples: list[ExampleSite]
+    embedded: Inventory
+
+
+def language_inventory(root: Path, revision: str | None = None) -> LanguageInventory:
+    """Read all tracked paths at one commit or in the checkout and fail on unreconciled inputs.
+
+    Direct Python includes stubs. Shell definitions and nested build programs
+    retain physical locations in examples. Embedded Python and browser callbacks
+    retain their own host evidence. No documentation quality is inferred.
+    """
+    if revision is None:
+        label = "checkout"
+        categories = {path: classify(path) for path in tracked_paths(root)}
+        files = {path: (root / path).read_bytes() for path, kind in categories.items() if kind != "media"}
+    else:
+        label, files = revision_sources(root, revision, all_files=True)
+        categories = {path: classify(path) for path in files}
+    generated = generated_sources(files)
+    bindings, examples = build_sites(REVIEWER, reviewer_template(files["utils/reviewer.py"].decode()), label)
+    javascript: list[JavaScriptSite] = []
+    modules: dict[str, bytes] = {}
+    documents: dict[str, bytes] = {}
+    for path, kind in sorted(categories.items()):
+        if kind in NON_SOURCE or kind == "media":
+            continue
+        data = files[path]
+        if kind in {"Python", "Python stub"}:
+            modules[path] = data
+        elif kind == "Markdown":
+            documents[path] = data
+        elif kind in {"JavaScript", "HTML", "SVG"}:
+            javascript.extend(javascript_sites(path, data.decode()))
+        elif kind == "Shell":
+            examples.extend(example_sites(Program(path, "shell", data.decode()), label))
+        elif kind == "Workflow":
+            for step in workflow_programs(path, data.decode()):
+                examples.extend(workflow_sites(step, label))
+        elif kind == "Dockerfile":
+            for command in container_commands(path, data.decode()):
+                examples.extend(example_sites(command, label))
+        elif kind == "Make":
+            definitions, programs = build_sites(path, data.decode(), label)
+            bindings.extend(definitions)
+            examples.extend(programs)
+        elif kind == "CSS":
+            # The reviewed dashboard stylesheet contains only style rules and media queries.
+            if (
+                path != "Dashboards/research/augmentation.css"
+                or sha256(data).hexdigest() != "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
+            ):
+                raise ValueError(f"{path}: review unsupported stylesheet")
+        else:
+            raise ValueError(f"{path}: unsupported source category {kind}")
+    examples.extend(markdown_sites(documents, label))
+    python = [site for path, data in modules.items() for site in declarations(path, data, label)]
+    if not python or "Makefile" not in files:
+        raise ValueError(f"{label}: missing Python inventory or Makefile")
+    try:
+        embedded = embedded_inventory(
+            modules,
+            label,
+            files["Scripts/embedded_sources.tsv"].decode(),
+            evidence=files["Scripts/embedded_decisions.tsv"].decode(),
+        )
+    except KeyError as error:
+        raise ValueError(f"{label}: missing inventory input {error}") from error
+    embedded.require_complete()
+    return LanguageInventory(label, categories, generated, python, javascript, bindings, examples, embedded)

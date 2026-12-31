@@ -145,7 +145,7 @@ def public_rules(source: str, path: str) -> set[str]:
 REVIEWER = "utils/reviewer.py:MAKE"
 
 
-def _reviewer(source: str) -> str:
+def reviewer_template(source: str) -> str:
     """Read the reviewer template as one literal byte string without imports."""
     tree = ast.parse(source, filename=REVIEWER)
     writes = [
@@ -178,7 +178,7 @@ def repository_rules(files: Mapping[str, str]) -> set[tuple[str, str]]:
             raise ValueError(f"{path}: unclassified Make fragment")
     if "Makefile" not in visited or not rules:
         raise ValueError("Missing repository Makefile or commands")
-    template = _reviewer(files["utils/reviewer.py"])
+    template = reviewer_template(files["utils/reviewer.py"])
     reviewer = public_rules(template, REVIEWER)
     if not reviewer:
         raise ValueError(f"{REVIEWER}: empty Makefile")
