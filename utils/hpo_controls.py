@@ -21,7 +21,8 @@ _HELP = {
     _THREADS: "Slots per classifier (-1 shared dynamically, the default with concurrency)",
     _MEMORY: "Estimated total memory ceiling in MiB (positive integer)",
 }
-FIELDS = frozenset(_HELP).union(MAP_FIELDS)
+_ADAPTIVE = "adaptive_trials"
+FIELDS = frozenset(_HELP).union(MAP_FIELDS, {_ADAPTIVE})
 _ALIASES = {
     "Random Forest": ("rf",),
     "SVM": ("support_vector_machine",),
@@ -65,6 +66,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("HPO classifier scheduling")
     for key, help_text in _HELP.items():
         group.add_argument("--" + key.replace("_", "-"), type=partial(_parse_count, key), help=help_text)
+    group.add_argument(
+        "--adaptive-trials",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Enable rolling replenishment for managed CPU trial limits above one. "
+            "Adapt memory estimates for Logistic Regression, Gradient Boosting and MLP. "
+            "Default off. Last flag wins over hyperparameters_optimization.execution.adaptive_trials. "
+            "Requires --trial-workers-by-model or equivalent YAML limits."
+        ),
+    )
     group.add_argument(
         "--trial-workers-by-model",
         type=partial(_parse_override, _TRIALS),
@@ -126,6 +138,11 @@ def _layer(execution: Mapping[str, Any], field: str = _OVERRIDES) -> dict[str, i
 
 def apply_overrides(execution: dict, args: argparse.Namespace) -> None:
     """Validate each layer independently before merging canonical model keys."""
+    if _ADAPTIVE in execution and type(execution[_ADAPTIVE]) is not bool:
+        raise ValueError("adaptive_trials must be a boolean")
+    adaptive = getattr(args, _ADAPTIVE, None)
+    if adaptive is not None:
+        execution[_ADAPTIVE] = adaptive
     for field in MAP_FIELDS:
         file_values = _layer(execution, field)
         cli_values = getattr(args, field, None)
@@ -142,13 +159,18 @@ def controls(config: dict, enabled_names: Iterable[str]) -> dict[str, Any] | Non
     execution = config.get("hyperparameters_optimization", {}).get("execution", {})
     if not isinstance(execution, dict):
         raise ValueError("hyperparameters_optimization.execution must be a mapping")
-    if FIELDS.isdisjoint(execution):
+    adaptive = execution.get(_ADAPTIVE, False)
+    if type(adaptive) is not bool:
+        raise ValueError("adaptive_trials must be a boolean")
+    if not adaptive and (FIELDS - {_ADAPTIVE}).isdisjoint(execution):
         return None
     overrides = _layer(execution)
     trials = _layer(execution, _TRIALS)
     disabled = (overrides.keys() | trials.keys()) - set(enabled_names)
     if disabled:
         raise ValueError(f"Scheduling requests for disabled classifiers: {sorted(disabled)}")
+    if adaptive and not any(value > 1 for value in trials.values()):
+        raise ValueError("adaptive_trials requires a trial_workers_by_model limit above one")
     workers = execution.get(_WORKERS, 1)
     threads = execution.get(_THREADS, None if workers == 1 else -1)
     budget = execution.get(_CPU)
@@ -161,5 +183,6 @@ def controls(config: dict, enabled_names: Iterable[str]) -> dict[str, Any] | Non
         _THREADS: threads,
         _OVERRIDES: overrides,
         **({_TRIALS: trials} if trials else {}),
+        **({_ADAPTIVE: True} if adaptive else {}),
         _MEMORY: execution.get(_MEMORY),
     }

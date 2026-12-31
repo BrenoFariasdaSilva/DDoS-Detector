@@ -362,3 +362,178 @@ def test_trial_memory_scales_with_slots():
     request = scheduler._request(name, model, [{}] * 4, settings, -1, 12, 200, 3)
     assert request.memory(2) - request.memory(1) >= 384 + 10 * 12
     assert plan({name: request}, {}, Limits(4, 1, request.memory(2))).grants == {name: 2}
+
+
+def test_measured_memory_warmup_and_pressure():
+    """Require spaced samples, bound savings and immediately restore missing or larger charges."""
+    from utils.hpo_adaptive import TrialMemory
+
+    memory = TrialMemory()
+    assert [memory.estimate(3392, 3000, 4, t) for t in (1, 2, 6, 10, 11)] == [3392] * 4 + [2036]
+    assert memory.estimate(3392, None, 4, 12) == 3392
+    assert memory.estimate(3392, 3000, 4, 20) == 3392
+    assert memory.estimate(3392, 8000, 4, 21) == 4000
+    assert memory.estimate(3392, 1000, 4, 40) == 4000
+
+
+def test_rolling_budget_grows_and_drains():
+    """Model a 20-slot host under warm estimates, delayed returns, CPU loss and memory pressure."""
+    from utils.hpo_adaptive import renewal
+
+    requests = {k: Request(-1, n, 384, 2036) for k, n in zip("LGM", (6, 20, 2))}
+    capacity = Limits(20, 3, 48282)
+    leased = {"L": 5, "G": 6, "M": 2}
+    for _ in range(8):
+        for key in requests:
+            target = plan(requests, leased, capacity, resident=set(requests)).target
+            before = leased[key]
+            leased[key] = renewal(key, before, target[key], requests, leased, set(requests), capacity)
+            assert leased[key] <= before + 1 and sum(leased.values()) <= 20
+    assert leased == {"L": 6, "G": 12, "M": 2}
+    for smaller in (Limits(10, 3, 48282), Limits(20, 3, 12000)):
+        assert renewal("G", 9, 12, requests, leased, set(requests), smaller) == 9
+    assert renewal("G", 9, 12, requests, leased, set(requests), capacity) == 12
+    with pytest.raises(ValueError, match="running"):
+        renewal("G", 13, 12, requests, leased, set(requests), capacity)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_rolling_fit_avoids_a_sibling_barrier(fail):
+    """Commit a fast fit, reuse its slot before a slow fit ends and drain successes after failure."""
+    from threading import Event
+
+    from utils.hpo_adaptive import run_window
+
+    release = Event()
+    saved: list[int] = []
+    failed: list[int] = []
+
+    def acquire(phase, index, active):
+        """Permit two fits and verify the prior completion is durable before renewal."""
+        assert phase == "batch" and active <= 2
+        if index == 2 and active == 1 and not release.is_set():
+            assert saved == [1]
+        return 2
+
+    def fit(index):
+        """Block the first fit until a replacement starts or a sibling fails."""
+        if index == 0:
+            assert release.wait(10)
+        if index == 2:
+            release.set()
+            if fail:
+                raise MemoryError("allocation")
+        return {"index": index}
+
+    def save(index, record):
+        """Observe each successful record once on the calling thread."""
+        assert record["index"] == index
+        saved.append(index)
+
+    def allocation(error):
+        """Identify the simulated allocation failure."""
+        return isinstance(error, MemoryError)
+
+    if fail:
+        with pytest.raises(MemoryError, match="allocation"):
+            run_window([0, 1, 2], 2, acquire, fit, save, failed.append, print, allocation)
+        assert failed == [2] and sorted(saved) == [0, 1]
+    else:
+        run_window([0, 1, 2], 2, acquire, fit, save, failed.append, print, allocation)
+        assert saved[0] == 1 and sorted(saved) == [0, 1, 2] and not failed
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_adaptive_worker_checkpoint_replay(scope, monkeypatch, retry):
+    """Verify real managed Gradient Boosting fits, reduced retry leases and unchanged cold replay."""
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    name = "Gradient Boosting"
+    scope.models.clear()
+    scope.plans.clear()
+    scope.models[name] = (GradientBoostingClassifier(random_state=42), {})
+    scope.plans[name] = [{"n_estimators": count} for count in (1, 2, 3, 4)]
+    scope.execution.update(adaptive_trials=True, trial_workers_by_model={name: 64})
+    monkeypatch.setenv(scheduler.AUTO_RESTART_ATTEMPT_ENV, str(int(retry)))
+    rows = scope.run()
+    expected = 1 if retry else 2
+    assert any(f"trial workers={expected}," in line for line in scope.lines)
+    if retry:
+        assert not any("trial workers=2," in line for line in scope.lines)
+    records = {p: p.read_bytes() for p in scope.paths[0].glob("*/*[0-9].json")}
+    assert len(records) == 4
+    scope.execution.pop("adaptive_trials")
+    scope.execution.pop("trial_workers_by_model")
+    assert scope.run() == rows
+    assert len(scope.processes) == 1 and all(p.read_bytes() == data for p, data in records.items())
+
+
+def test_rolling_tail_releases_capacity_on_stop():
+    """Return the last idle slot and save the remaining sibling on a coordinator stop."""
+    from threading import Event
+
+    from utils.hpo_adaptive import run_window
+
+    release = Event()
+    saved: list[int] = []
+
+    def acquire(phase, index, active):
+        """Request shutdown at the tail with one running fit and no further pending work."""
+        if active == 1:
+            release.set()
+            return 0
+        return 2
+
+    def fit(index):
+        """Let the last fit complete only after the worker reports its reduced demand."""
+        if index:
+            assert release.wait(10)
+        return {}
+
+    def persist(index, record):
+        """Record commit order for the interrupted window."""
+        saved.append(index)
+
+    def fail(index):
+        """Flag unexpected trial failures in a normal stop."""
+        pytest.fail(f"Unexpected failure for trial {index}")
+
+    with pytest.raises(SystemExit):
+        run_window([0, 1], 2, acquire, fit, persist, fail, print, bool)
+    assert saved == [0, 1]
+
+
+def test_rolling_timeout_can_expand_before_first_completion(monkeypatch):
+    """The periodic renewal can start a second trial while the first one is still running."""
+    from threading import Event
+
+    from utils import hpo_adaptive
+
+    monkeypatch.setattr(hpo_adaptive, "POLL_SECONDS", 0.05)
+    release = Event()
+    saved: list[int] = []
+
+    def acquire(phase, index, active):
+        """Start with a single slot and expand only on the timeout heartbeat."""
+        if index == 0 and active == 0:
+            return 1
+        return 2
+
+    def fit(index):
+        """Wait for a concurrent trial to demonstrate expansion before a completion."""
+        if index == 0:
+            assert release.wait(5)
+        else:
+            release.set()
+        return {}
+
+    def persist(index, record):
+        """Keep the indices submitted to the synchronous writer."""
+        saved.append(index)
+
+    def fail(index):
+        """Reject a timeout waiting for the second trial."""
+        pytest.fail(f"Unexpected failure for trial {index}")
+
+    hpo_adaptive.run_window([0, 1], 2, acquire, fit, persist, fail, print, bool)
+    assert sorted(saved) == [0, 1]

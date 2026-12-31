@@ -121,6 +121,9 @@ $(info make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv 
 $(info --trial-workers-by-model MODEL=COUNT selects managed CPU trials. Repeat once per enabled classifier.)
 $(info Use a positive integer. Managed default 1. CLI replaces hyperparameters_optimization.execution.trial_workers_by_model by name.)
 $(info Quote names with spaces. Duplicate aliases fail. Torch requires 1. CPU and memory can reduce grants.)
+$(info --adaptive-trials refills freed CPU slots while other trials run. Requires a trial limit above 1.)
+$(info --no-adaptive-trials restores fixed batches. Default off. Last switch overrides hyperparameters_optimization.execution.adaptive_trials.)
+$(info Logistic Regression, Gradient Boosting and MLP can reduce estimates after private memory sampling. Automatic OOM retries run serially.)
 $(info Parallel fits use one job each. Stop the previous writer first. Unchanged studies resume completed trials.)
 $(info See README.md for scheduling and output paths. Use python hyperparameters_optimization.py --help for all options.)
 endif

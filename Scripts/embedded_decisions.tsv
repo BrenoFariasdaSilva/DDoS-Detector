@@ -32,7 +32,7 @@ telegram_bot.py	1315	22	data	-	Platform audio player and sound path form a playb
 utils/boot_context.py	274	32	source	utils/boot_context.py:268:8	The enrolled interpreter reports installed distributions from code.	72085b57bb127a9cbbdd706c7f6d5b0a703378b1f45f26a2114037d73f894034
 utils/boot_context.py	781	32	source	utils/boot_context.py:768:11	The runtime check launches the CUDA availability probe assigned to code.	44461e17501655fff2b4ab8f7d4f581204da8ea757dcb3aec980a88e540265f3
 utils/ga_execution.py	342	27	data	-	The caller supplies a fitness callback for a mask. No browser script is evaluated.	039c76ec85e9389a2f86fb613665286a49276815053f9e0e6488636ee52e708d
-utils/hpo_search.py	591	39	source	utils/hpo_search.py:536:12	The local evaluate closure calls evaluate_trial for the selected index.	d17f9cb6f681fddb195cc372864adec1bc26efab3964f05fc6668777287539aa
+utils/hpo_search.py	611	39	source	utils/hpo_search.py:537:12	The local evaluate closure calls evaluate_trial for the selected index.	1d923ebcb2d4adc24c1cc5e0e2167207d0d4d3a59e24d4e3ab1bba45b2965f80
 utils/run_metadata.py	34	42	data	-	Fixed WMIC CPU query, with no embedded function or script definition.	8146c28c1d2dc5c1abdbeda1601ac8ea19301accf057c2a03e801b382fce9388
 utils/skip_combinations.py	520	8	data	-	Startup text reporting the source or count of combination rules.	64219b583b7ddae8e825e9547d631b63298f77d160bf0213ca6605d30ec92610
 utils/skip_combinations.py	521	8	data	-	Startup text reporting the source or count of combination rules.	7d35b62b6279501c561c80a244531b99fa0d6a372358def423b270ce272d2398
