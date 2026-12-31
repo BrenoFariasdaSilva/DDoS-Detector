@@ -93,6 +93,8 @@ def test_checkout_pilot() -> None:
     """Read the published pilot and real dynamic source with a controlled history boundary."""
     root = Path(__file__).resolve().parents[1]
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
+    assets = ["website/public/copy.js", "website/public/motion.js"]
+    paths += assets
     paths += [REGISTRY, "Scripts/zenodo_publish.py"]
     sources = {path: (root / path).read_bytes() for path in paths}
     with (
@@ -103,7 +105,10 @@ def test_checkout_pilot() -> None:
         result = check_checkout(root, "base")
     result.require_valid(final=False)
     assert result.entries == (Coverage("check-docstrings", 9, 11),)
+    assert [item.path for item in result.excluded] == assets
+    assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert result.pending
+    assert all(path not in message for path in assets for message in result.pending)
 
 
 def test_pending_context() -> None:
