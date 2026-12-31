@@ -71,3 +71,53 @@ function toggleMotion() {
 button.addEventListener('click', toggleMotion);
 system.addEventListener('change', describeMotion);
 describeMotion();
+
+const palette = document.querySelector('#theme');
+const dark = matchMedia('(prefers-color-scheme: dark)');
+
+/** Reflect the active color scheme, including system changes until a visitor overrides it. */
+function showPalette() {
+  const night = root.dataset.theme ? root.dataset.theme === 'dark' : dark.matches;
+  palette.setAttribute('aria-pressed', String(night));
+  palette.textContent = night ? '☀︎' : '☾';
+  palette.title = root.lang === 'pt-BR' ? (night ? 'Usar tema claro' : 'Usar tema escuro') : (night ? 'Use light theme' : 'Use dark theme');
+  palette.hidden = false;
+}
+
+/** Apply a manual theme even if browser storage rejects the preference. */
+function switchPalette() {
+  root.dataset.theme = palette.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark';
+  showPalette();
+  try {
+    localStorage.setItem('theme', root.dataset.theme);
+  } catch {
+    // The visitor can still switch colors in this document.
+  }
+}
+
+showPalette();
+palette.addEventListener('click', switchPalette);
+dark.addEventListener('change', showPalette);
+
+/** Start a brief entrance once per section and suspend signal movement outside the viewport. */
+function reveal(entries, observer) {
+  for (const entry of entries) {
+    if (entry.target.matches('.prism')) entry.target.classList.toggle('running', entry.isIntersecting);
+    else if (entry.isIntersecting) {
+      entry.target.classList.add('arrived');
+      observer.unobserve(entry.target);
+    }
+  }
+}
+
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(reveal);
+  for (const item of document.querySelectorAll('.prism, main > section, .instrument')) observer.observe(item);
+}
+
+/** Suspend the decorative animation while this document is in the background. */
+function visibility() {
+  root.toggleAttribute('data-background', document.hidden);
+}
+document.addEventListener('visibilitychange', visibility);
+visibility();

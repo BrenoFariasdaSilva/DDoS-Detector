@@ -14,7 +14,7 @@ def test_language_inventory() -> None:
     assert set(report.categories) == set(tracked_paths(root))
     assert report.categories["website/public/social.png"] == "media"
     assert Counter(site.path for site in report.javascript) == {
-        "website/figure.js": 1,
+        "website/figure.js": 2,
         "website/page.js": 1,
         "website/dashboard.js": 2,
         "website/record.js": 1,
@@ -22,7 +22,7 @@ def test_language_inventory() -> None:
         "website/training.js": 2,
         "website/replay.js": 3,
         "website/pipeline.js": 2,
-        "website/public/navigation.js": 5,
+        "website/public/navigation.js": 9,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,

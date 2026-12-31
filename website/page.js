@@ -6,7 +6,7 @@ import { training } from './training.js';
 import { replay } from './replay.js';
 import { pipeline } from './pipeline.js';
 import { results } from './results.js';
-import { plate } from './figure.js';
+import { plate, prism } from './figure.js';
 
 export const origin = 'https://ddos-detector.pages.dev';
 const repo = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
@@ -17,10 +17,10 @@ export function page(pt) {
   const lang = pt ? 'pt-BR' : 'en';
   const other = pt ? 'en' : 'pt-br';
   const canonical = `${origin}/${lang.toLowerCase()}/`;
-  const title = `DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}`;
+  const title = `DDoS-Detector · ${pt ? 'Aprendizado de máquina de ponta a ponta' : 'End-to-end machine learning'}`;
   const description = pt
-    ? 'Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
-    : 'Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
+    ? 'Use um pipeline de aprendizado de máquina de ponta a ponta em diferentes domínios. Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
+    : 'Run an end-to-end machine learning pipeline across domains. Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
@@ -60,28 +60,32 @@ export function page(pt) {
 <header><div class="wrap mast">
   <a class="brand" href="/${lang.toLowerCase()}/"><img width="36" height="36" src="/mark.svg" alt="">DDoS-Detector</a>
   <nav class="wide">${links}</nav>
+  <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
+  <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>
   <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/" aria-label="${pt ? 'EN — English' : 'PT-BR — Português do Brasil'}">${pt ? 'EN' : 'PT-BR'}</a>
   <details class="compact"><summary>Menu</summary><nav>${links}</nav></details>
 </div></header>
 <main id="overview" tabindex="-1">
   <div class="wrap intro">
     <div>
-      <div class="eyebrow">UTFPR &nbsp; / &nbsp; ${pt ? 'Pesquisa aberta' : 'Open research'}</div>
-      <h1 aria-label="${pt ? 'Do resultado ao experimento.' : 'Trace a result back to the experiment.'}">${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
-      <p>${pt ? 'O DDoS-Detector é um framework de código aberto que cobre todas as etapas de experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source, end-to-end machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
+      <div class="eyebrow beacon">${pt ? 'Aprendizado de máquina de ponta a ponta' : 'End-to-end machine learning'}</div>
+      <h1>${pt ? 'Novos domínios. <br><em>Um pipeline.</em>' : 'Many domains. <br><em>One pipeline.</em>'}</h1>
+      <p>${pt ? 'De fluxos de rede à química de vinhos. Selecione atributos, compare modelos e explique previsões com o DDoS-Detector. Compartilhe um experimento que outra pessoa possa repetir.' : 'From network traffic to wine chemistry. Select features, compare models and explain predictions with DDoS-Detector. Give other researchers an experiment they can rerun.'}</p>
       <div class="actions">
         <a class="primary" href="#results">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↓</span></a>
         <a href="#local">${pt ? 'Executar localmente' : 'Run locally'} <span>↓</span></a>
       </div>
     </div>
-    ${plate(pt)}
+    ${prism(pt)}
   </div>
   <section class="chapter" id="origin"><div class="wrap split">
     <div class="eyebrow">01 &nbsp; / &nbsp; ${pt ? 'Origem' : 'Origins'}</div>
-    <div><h2>${pt ? 'Dos fluxos de rede a outras tabelas' : 'From network flows to other tables'}</h2>
-    <p>${pt ? 'Um ataque distribuído de negação de serviço (DDoS) sobrecarrega um serviço com tráfego de várias origens. Na UTFPR, o projeto começou com a classificação de fluxos de rede. O exemplo Wine mostra como aplicar o mesmo processo a outro domínio.' : 'A distributed denial-of-service attack overwhelms a service with traffic from many sources. At UTFPR, the project began by classifying network flows. The Wine example shows how the same approach travels to another domain.'}</p>
+    <div><h2>${pt ? 'Um artigo pode mostrar o resultado. E o caminho?' : 'A paper can report a score. Can you rerun it?'}</h2>
+    <p>${pt ? 'Sem o código, a divisão dos dados e os parâmetros, um resultado publicado deixa decisões importantes em aberto. Breno Farias da Silva criou o DDoS-Detector como projeto individual de código aberto na UTFPR para tornar essas decisões verificáveis.' : 'When a paper omits the code, data split or model settings, reproducing a score becomes guesswork. Breno Farias da Silva built DDoS-Detector as a solo open-source project at UTFPR to make those decisions inspectable.'}</p>
+    <p>${pt ? 'O primeiro desafio foi detectar ataques distribuídos de negação de serviço (DDoS), que sobrecarregam um serviço com tráfego de várias origens. Troque os fluxos por medições químicas e o alvo pela classe do vinho. A configuração muda, mas o processo continua. Para outro domínio, prepare uma tabela rotulada compatível e defina uma validação adequada.' : 'The first problem was detecting distributed denial-of-service (DDoS) attacks, where traffic from many sources overwhelms a service. Swap network flows for chemical measurements and predict a wine class instead. Change the configuration and keep the workflow. For a new domain, bring a compatible labeled table and choose a validation design that fits your question.'}</p>
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
+  <div class="wrap instrument">${plate(pt)}</div>
   ${results(pt)}
   ${provenance(pt, collection)}
   ${pipeline(pt)}
@@ -95,7 +99,6 @@ export function page(pt) {
   <a href="${repo}/blob/main/LICENSE">${pt ? 'Licença' : 'License'}</a>
   <a href="${repo}/blob/main/CONTRIBUTING.md">${pt ? 'Contribuir' : 'Contribute'}</a>
   <a href="${repo}/issues">${pt ? 'Relatar problemas' : 'Issues'}</a>
-  <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
 </footer>
 </body></html>`;
 }
@@ -109,6 +112,7 @@ export const missing = `<!doctype html>
   <meta name="robots" content="noindex">
   <title>Page not found · DDoS-Detector</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <script src="/motion.js"></script>
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>

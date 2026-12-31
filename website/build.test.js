@@ -272,6 +272,10 @@ function discovery(root, paths) {
     titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
     assert.match(html, /rel="icon" href="\/mark.svg"/);
+    assert.match(html, /id="theme" aria-label=/);
+    assert.match(html, /class="photon"/);
+    assert.match(html, /Breno Farias da Silva/);
+    assert.match(html, /id="motion".*<\/button>/);
     const origin = 'https://ddos-detector.pages.dev';
     const url = origin + '/' + route + '/';
     if (existsSync('../.github/workflows/website.yml')) {
