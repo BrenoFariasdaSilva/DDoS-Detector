@@ -209,6 +209,19 @@ def _check_references(manifest, training, originals, config):
     return digest
 
 
+def allow_legacy_source(manifest, enabled):
+    """Warn and permit a known source match only for pre-population manifests.
+
+    :param manifest: Validated synthetic sidecar whose source resolves to an original CSV.
+    :param enabled: Explicit exploratory consent under compatibility provenance.
+    :return: Whether to waive only the source-path rejection.
+    """
+    if not enabled or "training_input_population" in manifest or "population" in manifest:
+        return False
+    print("[WARNING] Generator training source includes the classification holdout. Exploratory use only.")
+    return True
+
+
 def _verify_input(manifest, originals, scan, config):
     training = manifest.get("training_input_population", {})
     if not isinstance(training, dict):
@@ -246,6 +259,9 @@ def _verify_input(manifest, originals, scan, config):
     requested = Path(location)
     source = requested.resolve()
     if source in originals:
+        enabled = config.get("stacking", {}).get("_allow_generator_holdout") is True
+        if allow_legacy_source(manifest, enabled and config.get("provenance", {}).get("policy") != "strict"):
+            return
         raise ValueError("Generator training source includes the classification holdout")
     # A sidecar must never act as authority to open arbitrary files on the host.
     if (

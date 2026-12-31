@@ -115,6 +115,13 @@ $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by sc
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
 $(info Ordinary invocation: make $(HELP_PAGE))
+ifneq ($(filter stacking stacking-full,$(HELP_PAGE)),)
+$(info Run classifier evaluation with an existing dataset and synthetic samples, for example:)
+$(info make $(HELP_PAGE) ARGS='--dataset-path "Datasets/Example" --enable-augmentation --test-augmentation --allow-generator-holdout')
+$(info --allow-generator-holdout is a CLI switch, default off, with no value. Requires compatibility provenance.)
+$(info Accept legacy generators trained on the original CSV for exploratory use. Scores may be optimistic.)
+$(info Results and caches use a GeneratorHoldout subdirectory. Repeat the switch on resume. See docs/augmentation.md.)
+endif
 ifneq ($(filter $(ABLATION_TARGETS),$(HELP_PAGE)),)
 # Keep the existing ablation parser surface available offline, including from -f.
 # The parser comparison in test_make_help.py checks every invocation and description.
