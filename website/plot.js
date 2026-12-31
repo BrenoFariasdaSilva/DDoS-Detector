@@ -11,7 +11,7 @@ export function plot(pair, pt) {
   for (const row of pair) {
     const label = row.id === 'original' ? original : augmented;
     tracks += `<button type="button" class="track" disabled data-id="${row.id}" data-accuracy="${row.accuracy}" data-f1="${row.f1 ?? ''}">
-      <span>${label}</span><span class="axis"><i style="left:${100 * row.accuracy}%"></i></span>
+      <span>${label}</span><span class="axis"><i></i></span>
       <b>${row.accuracy.toFixed(3).replace('.', pt ? ',' : '.')}</b></button>`;
   }
   return `<section id="contrast" aria-labelledby="compare">

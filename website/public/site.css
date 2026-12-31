@@ -223,3 +223,13 @@ footer a { text-wrap: pretty }
 #dashboard details p { margin: .75rem 0 1.5rem }
 #dashboard summary:focus-visible { padding-inline-start: .7rem }
 #dashboard .command { max-width: 48rem }
+
+/* Match the two verified fixture values before script load and without scripting. */
+.track[data-accuracy="0.5"] .axis i { left: 50% }
+.track[data-accuracy="0.625"] .axis i { left: 62.5% }
+@media (forced-colors: active) {
+  .axis { border-top: 2px solid CanvasText }
+  .axis i { border: .5rem solid Highlight }
+  [aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -3px }
+  [aria-pressed=true]:focus-visible { outline: 3px double CanvasText; outline-offset: 2px }
+}
