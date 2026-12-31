@@ -141,3 +141,17 @@ def test_intermediary() -> None:
     del files["bridge.py"]
     with pytest.raises(ValueError, match="missing command source"):
         reconcile(files, expected, reviews)
+
+
+def test_manual_python_helper() -> None:
+    """Accept a pinned site-free Python dependency only with independent command evidence."""
+    files = {"run.sh": b'echo "$1"; python helper.py', "helper.py": b"from generic import run\nrun()"}
+    expected = {"run": "run.sh"}
+    entry = Entry("run", "manual", "Shell positional input", ("helper.py",))
+    reviews = [(entry, fingerprint(entry, expected, files))]
+    reconcile(files, expected, reviews).require_complete()
+    parser = entry._replace(mode="parser")
+    with pytest.raises(ValueError, match="unsupported entries"):
+        reconcile(files, expected, [(parser, fingerprint(parser, expected, files))]).require_complete()
+    with pytest.raises(SyntaxError):
+        reconcile(files | {"helper.py": b"run("}, expected, reviews)

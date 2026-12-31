@@ -105,7 +105,7 @@ def reconcile(
         if not name.strip() or not path.strip() or path not in sources:
             raise ValueError(f"invalid public entry {name}")
     python = {path: data for path, data in sources.items() if path.endswith(".py")}
-    sites = set(discover(python)) if python else set()
+    sites = set(discover(python, allow_empty=True))
     entries = {}
     decisions = {}
     for record, stamp in reviews:
