@@ -15,8 +15,9 @@ def coverage_check() -> Operation:
             " Windows."
         ),
         prerequisites=(
-            "No prerequisites in Make. Use a trusted repository root, Python 3.12 development environment, "
-            "complete local Git history and GNU Make on POSIX for probes."
+            "No prerequisites in Make. Use a trusted repository root, Python 3.12 development environment, PyYAML,"
+            " tree-sitter, tree-sitter-bash, tree-sitter-javascript, complete local Git history and GNU Make on POSIX"
+            " for probes."
         ),
         presets="Rollout mode by default. No positional arguments, subcommands or option abbreviations.",
         make="PYTHON is an interpreter path. VENV is a directory, default venv. Set both outside ARGS.",

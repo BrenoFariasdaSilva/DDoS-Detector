@@ -219,7 +219,7 @@ Purpose: Check public Make help and exposed argument documentation against local
 Invocation: make check-help
 Unix: venv/bin/python3 -B -W error -m Scripts.make_check_help
 Windows: venv/Scripts/python.exe -B -W error -m Scripts.make_check_help. POSIX probes unavailable on native Windows.
-Prerequisites: No prerequisites in Make. Use a trusted repository root, Python 3.12 development environment, complete local Git history and GNU Make on POSIX for probes.
+Prerequisites: No prerequisites in Make. Use a trusted repository root, Python 3.12 development environment, PyYAML, tree-sitter, tree-sitter-bash, tree-sitter-javascript, complete local Git history and GNU Make on POSIX for probes.
 Presets: Rollout mode by default. No positional arguments, subcommands or option abbreviations.
 Make variables: PYTHON is an interpreter path. VENV is a directory, default venv. Set both outside ARGS.
 Environment: OS selects the launcher. ARGS defaults to empty. Command-line ARGS overrides inherited ARGS.
