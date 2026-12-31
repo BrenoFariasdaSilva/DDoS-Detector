@@ -44,3 +44,24 @@ def test_review_required(host: str) -> None:
     assert len(inventory.unresolved) == 1
     with pytest.raises(ValueError, match="host.py"):
         inventory.require_complete()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        'output = root / "job.py"\noutput.write_text(payload)',
+        'source = f"def {name}(): pass"',
+        'page.evaluate("x => x")',
+        'subprocess.run(cmd, shell=True)',
+        'os.system(command)',
+    ],
+)
+def test_dynamic_boundaries(host: str) -> None:
+    """Expose unresolved program boundaries beyond the original fixture files."""
+    assert embedded_inventory({"new.py": host.encode()}, "rev", "").unresolved
+
+
+def test_non_programs() -> None:
+    """Distinguish model evaluation and compression options from Python inputs."""
+    host = b'model.eval()\nrun(["zstd", "-c", filename])'
+    embedded_inventory({"host.py": host}, "rev", "").require_complete()

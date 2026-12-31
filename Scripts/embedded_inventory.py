@@ -63,31 +63,63 @@ def _candidates(path: str, host: str) -> set[Location]:
         """Keep one diagnostic per physical operand even when several rules match."""
         found.add(Location(path, expr.lineno, expr.col_offset))
 
+    scripts = {
+        target.id
+        for statement in parents
+        if isinstance(statement, ast.Assign) and ".py" in ast.unparse(statement.value)
+        for target in statement.targets
+        if isinstance(target, ast.Name)
+    }
     for node, parent in parents.items():
         if isinstance(node, (ast.Constant, ast.JoinedStr)) and not isinstance(parent, (ast.JoinedStr, ast.Expr)):
             parts = node.values if isinstance(node, ast.JoinedStr) else [node]
-            text = "".join(p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else " " for p in parts)
-            if re.search(r"\b(?:lambda\b|(?:def|class)\s+\w+\s*[(\[:])", text):
+            text = "".join(
+                p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else "INPUT" for p in parts
+            )
+            if re.search(r"\b(?:lambda(?=\s|:)|(?:def|class)\s+\w+\s*[(\[:])", text):
                 record(node)
         if isinstance(node, (ast.List, ast.Tuple)):
+            if node.elts and isinstance(node.elts[0], ast.Constant) and node.elts[0].value == "zstd":
+                continue
             for index, word in enumerate(node.elts[:-1]):
                 if isinstance(word, ast.Constant) and word.value == "-c":
                     record(node.elts[index + 1])
         if not isinstance(node, ast.Call):
             continue
-        name = ast.unparse(node.func).split(".")[-1]
-        if name in {"exec", "eval", "compile"} and ast.unparse(node.func) != "re.compile":
+        function = ast.unparse(node.func)
+        name = function.split(".")[-1]
+        if function.removeprefix("builtins.") in {"exec", "eval", "compile"}:
             if node.args:
                 record(node.args[0])
             else:
                 record(next((kw.value for kw in node.keywords if kw.arg == "source"), node))
         if name in {"write_text", "write_bytes"} and isinstance(node.func, ast.Attribute):
             target = ast.unparse(node.func.value)
-            if ".py" in target or re.search("script|runner|worker|controller|experiment", target, re.I):
+            if (
+                target in scripts
+                or ".py" in target
+                or re.search("script|runner|worker|controller|experiment", target, re.I)
+            ):
                 data = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "data"), node)
                 if isinstance(data, ast.Call) and ast.unparse(data.func) == "textwrap.dedent" and data.args:
                     data = data.args[0]
                 record(data)
+        if name in {"run", "Popen", "check_call", "check_output", "call", "system"}:
+            command = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+            if command and not isinstance(command, (ast.List, ast.Tuple)):
+                if function == "os.system" or any(kw.arg == "shell" for kw in node.keywords):
+                    record(command)
+        if not path.startswith(("Dashboards/", "Scripts/")) and name in {
+            "evaluate",
+            "evaluate_handle",
+            "evaluate_all",
+            "wait_for_function",
+            "add_script_tag",
+            "add_init_script",
+            "eval_on_selector",
+            "eval_on_selector_all",
+        }:
+            record(node)
     return found
 
 
