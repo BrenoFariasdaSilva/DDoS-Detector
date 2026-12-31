@@ -1,4 +1,4 @@
-/** Enhance locale continuity, keyboard navigation and the persistent motion preference. */
+/** Enhance locale continuity, keyboard navigation and system motion preferences. */
 const locale = document.querySelector('#locale');
 const base = locale.href;
 const searchable = /^[\p{L}\p{N} _().-]{1,96}$/u;
@@ -34,56 +34,44 @@ window.addEventListener('hashchange', updateLocale);
 window.addEventListener('popstate', updateLocale);
 const menu = document.querySelector('.compact');
 
-/** Dismiss the navigation and restore the opening control when the reader presses Escape. */
+const language = document.querySelector('.language');
+
+/** Close open header menus on outside interaction. Escape returns focus to the trigger. */
 function dismiss(event) {
-  if (menu.open && event.key === 'Escape') {
-    menu.open = false;
-    menu.querySelector('summary').focus();
+  const escape = event.type === 'keydown';
+  if (escape && event.key !== 'Escape') return;
+  for (const panel of [menu, language]) {
+    if (!panel.open || (!escape && panel.contains(event.target))) continue;
+    panel.open = false;
+    if (escape) panel.querySelector('summary').focus();
   }
 }
 
-/** Collapse the mobile list after a destination has been selected. */
+/** Collapse navigation after selecting a destination, including same-page anchors. */
 function collapse() {
   menu.open = false;
+  language.open = false;
 }
 
 document.addEventListener('keydown', dismiss);
+document.addEventListener('click', dismiss);
+document.addEventListener('focusin', dismiss);
 menu.querySelector('nav').addEventListener('click', collapse);
+locale.addEventListener('click', collapse);
 
-const button = document.querySelector('#motion');
 const system = matchMedia('(prefers-reduced-motion: reduce)');
 const root = document.documentElement;
-const label = button.textContent;
 let frame = 0;
 
-/** Expose the effective preference even when the operating system requires reduced motion. */
-function describeMotion() {
-  const enabled = !system.matches && root.dataset.reduce !== 'yes';
-  if (!enabled) {
+/** Clear entrance effects on system opt-out and resample the reading position on return. */
+function syncMotion() {
+  if (system.matches) {
     for (const item of document.querySelectorAll('.arrived')) item.classList.remove('arrived');
-  }
-  button.setAttribute('aria-pressed', String(enabled));
-  button.disabled = system.matches;
-  const pt = root.lang === 'pt-BR';
-  button.textContent = label + ' · ' + (enabled ? (pt ? 'sim' : 'on') : (pt ? 'não' : 'off'));
-  button.hidden = false;
-  if (enabled) queueChapter();
+  } else queueChapter();
 }
 
-/** Toggle optional transitions for this page and persist the choice when permitted. */
-function toggleMotion() {
-  root.dataset.reduce = root.dataset.reduce === 'yes' ? 'no' : 'yes';
-  describeMotion();
-  try {
-    localStorage.setItem('reduce', root.dataset.reduce);
-  } catch {
-    // The page keeps its in-memory preference.
-  }
-}
-
-button.addEventListener('click', toggleMotion);
-system.addEventListener('change', describeMotion);
-describeMotion();
+system.addEventListener('change', syncMotion);
+syncMotion();
 
 const palette = document.querySelector('#theme');
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -125,7 +113,7 @@ function reveal(entries, observer) {
       if (entry.isIntersecting) visible.add(item);
       else visible.delete(item);
     } else if (entry.isIntersecting) {
-      if (button.getAttribute('aria-pressed') === 'true') item.classList.add('arrived');
+      if (!system.matches) item.classList.add('arrived');
       observer.unobserve(item);
     }
   }
@@ -293,7 +281,7 @@ const jumps = chapters.querySelectorAll('a');
  * The prism uses its stationary container. Entrances keep their top edge fixed to avoid feedback.
  */
 function paintReading(height) {
-  if (button.getAttribute('aria-pressed') !== 'true' || document.hidden) return;
+  if (system.matches || document.hidden) return;
   const viewport = root.clientHeight;
   const range = Math.max(1, root.scrollHeight - viewport);
   const progress = Math.max(0, Math.min(1, window.scrollY / range));
