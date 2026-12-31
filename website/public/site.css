@@ -192,3 +192,7 @@ tbody th button:focus-visible { outline-offset: -3px }
   .guide .split { grid-template-columns: minmax(0, 1fr); gap: 2.5rem }
   .steps summary { font-size: 1.25rem }
 }
+.steps summary:focus-visible { outline-offset: -2px; padding-left: .6rem }
+.steps summary:focus-visible::after { right: .7rem }
+.guide p + p { margin-top: .9rem }
+footer a { text-wrap: pretty }
