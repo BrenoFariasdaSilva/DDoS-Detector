@@ -73,6 +73,8 @@ def test_ambiguous_names(repo: Path) -> None:
         ("Dashboards/research/augmentation.js", "JavaScript"),
         ("docs/architecture/experimental-path/index.html", "generated viewer"),
         ("docs/figure.png", "media"),
+        ("website/public/effect.png", "media"),
+        ("website/public/records.png", "media"),
         ("docs/interactive.svg", "SVG"),
         (".assets/Icons/Bash.svg", "SVG"),
         ("requirements.txt", "dependency specification"),
@@ -84,7 +86,15 @@ def test_ownership(name: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["tests/example.rb", "vendor/library.py", "utils/vendor/copy.py", "unknown", "src/unknown.json"]
+    "name",
+    [
+        "tests/example.rb",
+        "vendor/library.py",
+        "utils/vendor/copy.py",
+        "unknown",
+        "src/unknown.json",
+        "website/public/other.png",
+    ],
 )
 def test_unknown_ownership(name: str) -> None:
     """New languages and unreviewed source roots require classification."""
