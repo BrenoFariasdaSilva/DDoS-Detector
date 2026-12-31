@@ -9,6 +9,7 @@ for first-party declarations and external inputs before updating a decision.
 from collections.abc import Mapping
 from hashlib import sha256
 
+from Scripts.example_inventory import ExampleSite, example_sites
 from Scripts.markdown_inventory import Fence, markdown_fences
 
 # Five commit message templates contain placeholders, not programs. The Windows
@@ -72,3 +73,40 @@ def reviewed_fences(documents: Mapping[str, bytes]) -> list[tuple[Fence, str | N
     if pending:
         raise ValueError(f"missing reviewed fences: {sorted(pending)}")
     return result
+
+
+# Replace only these external invocations, retaining the surrounding shell
+# commands. Activation files come from the virtual environment. The variable
+# Archify path names the installed CLI, whose source is outside the repository.
+_EXTERNAL_LINES = {
+    "dashboard-activation": 1,
+    "reviewer-activation": 2,
+    "homebrew-installer": 1,
+    "archify-draft": 1,
+    "archify-finalize": 3,
+}
+
+
+def _analyze(fence: Fence, action: str | None, revision: str) -> list[ExampleSite]:
+    """Apply a reviewed boundary without changing original example bytes or offsets."""
+    if action is None:
+        return example_sites(fence, revision)
+    if action == "python-alias":
+        return example_sites(fence, revision, aliases={"$py": "python"})
+    if action == "commit-template" and not fence.language:
+        return []
+    if action == "windows-launcher" and fence.language == "powershell":
+        return []
+    if action not in _EXTERNAL_LINES or fence.language not in {"sh", "bash"}:
+        raise ValueError(f"{fence.path}:{fence.line}: unsupported disposition {action!r}")
+
+    lines = fence.source.split("\n")
+    index = _EXTERNAL_LINES[action] - 1
+    lines[index] = ":".ljust(len(lines[index].encode()))
+    projected = fence._replace(source="\n".join(lines))
+    return [site._replace(example=fence) for site in example_sites(projected, revision)]
+
+
+def markdown_sites(documents: Mapping[str, bytes], revision: str) -> list[ExampleSite]:
+    """Inspect a complete tracked Markdown snapshot with strict defaults for new blocks."""
+    return [site for fence, action in reviewed_fences(documents) for site in _analyze(fence, action, revision)]
