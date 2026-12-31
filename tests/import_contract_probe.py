@@ -118,6 +118,54 @@ def _exports() -> tuple[ModuleType, ...]:
     return gradient_boosting, knn, random_forest, selection_evidence, matrices, run_metrics
 
 
+def _identities(facades: tuple[ModuleType, ...]) -> None:
+    """Compare public aliases to their original objects and local declarations to their defining modules."""
+    gradient, knn, forest, selection, matrices, metrics = facades
+    sources = {
+        gradient: {
+            "fit_exact": ("classifiers._gradient_training", "fit_gradient_training"),
+            "gradient_prediction_rows": ("classifiers._gradient_prediction", "gradient_prediction_rows"),
+            "predict_gradient_bounded": ("classifiers._gradient_prediction", "predict_gradient_bounded"),
+        },
+        knn: {"predict_exact": ("classifiers._knn_prediction", "predict_knn")},
+        forest: {"predict_exact": ("classifiers._random_forest_prediction", "predict_random_forest")},
+        selection: {name: ("utils.selection_publication", name) for name in ("publication", "recover_publication")},
+        matrices: {"metric_audit": ("utils.ablation.metric_recovery", "metric_audit")},
+        metrics: {},
+    }
+    for name in (
+        "RUN_METRICS_FILENAME",
+        "discover_logical_cache_runs",
+        "group_logical_cache_runs",
+        "parse_logical_run_filename",
+        "read_logical_cache_dataframe",
+        "statistics_root",
+        "strip_known_cache_suffix",
+    ):
+        sources[metrics][name] = ("utils.stacking.statistics_cache", name)
+    for name in (
+        "AGGREGATED_METRICS",
+        "EXPERIMENT_CONFIGURATION_COLUMNS",
+        "build_run_metrics_header",
+        "build_summary_rows",
+        "calculate_metric_statistics",
+        "finite_number",
+        "format_summary_value",
+        "student_t_critical",
+    ):
+        sources[metrics][name] = ("utils.stacking.statistics_summary", name)
+    for module, aliases in sources.items():
+        public = vars(module)["__all__"]
+        assert aliases.keys() <= set(public)
+        for name in public:
+            item = vars(module)[name]
+            if name in aliases:
+                origin, symbol = aliases[name]
+                assert item is vars(sys.modules[origin])[symbol], (module.__name__, name)
+            else:
+                assert (item.__module__, item.__name__) == (module.__name__, name)
+
+
 if __name__ == "__main__":
     assert sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode and not sys.flags.optimize
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -125,7 +173,9 @@ if __name__ == "__main__":
     _packages()
     _stub("pandas")
     if sys.argv[1] == "exports":
-        for facade in _exports():
+        facades = _exports()
+        _identities(facades)
+        for facade in facades:
             print(facade.__name__, *vars(facade)["__all__"])
     else:
         assert sys.argv[1] in ("forward", "reverse")
