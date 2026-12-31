@@ -88,15 +88,15 @@ def _candidates(path: str, host: str, mapped: set[Location], reviews: Mapping[Lo
         if isinstance(node, (ast.List, ast.Tuple)):
             if node.elts and isinstance(node.elts[0], ast.Constant) and node.elts[0].value == "zstd":
                 continue
+            interpreter = ast.unparse(node.elts[0]) if node.elts else ""
+            python = bool(re.search(r"python|sys\.executable", interpreter, re.I))
             for index, word in enumerate(node.elts):
                 if isinstance(word, ast.Constant) and word.value == "-c":
-                    interpreter = ast.unparse(node.elts[0])
-                    python = bool(re.search(r"python|sys\.executable", interpreter, re.I))
                     record(node.elts[index + 1] if index + 1 < len(node.elts) else word, program=python)
                 elif isinstance(word, ast.Constant) and isinstance(word.value, str) and word.value.startswith("-c"):
-                    record(word)
+                    record(word, program=python)
                 elif isinstance(word, (ast.BinOp, ast.JoinedStr)) and "-c" in ast.unparse(word):
-                    record(word)
+                    record(word, program=python)
         if not isinstance(node, ast.Call):
             continue
         function = ast.unparse(node.func)

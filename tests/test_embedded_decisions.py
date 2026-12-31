@@ -86,3 +86,34 @@ def test_program_as_data(host: bytes) -> None:
     text = row(Decision(operand, None, "Invalid data claim."), sources)
     with pytest.raises(ValueError, match="program needs"):
         embedded_inventory(sources, "rev", "", evidence=text)
+
+
+def test_python_origin() -> None:
+    """Allow a link to a specific maintained declaration without inventing another site."""
+    sources = {HOST: b"exec(code)", "owned.py": b"factory = lambda: 1"}
+    origin = Location("owned.py", 1, 10)
+    review = Decision(OPERAND, origin, "The fixture copies the maintained lambda.")
+    result = embedded_inventory(sources, "rev", "", evidence=row(review, sources))
+    result.require_complete()
+    assert not result.python
+    with pytest.raises(ValueError, match="unverified maintained"):
+        embedded_inventory(sources, "rev", "", evidence=row(review._replace(origin=ORIGIN), sources))
+
+
+def test_overlapping_operand() -> None:
+    """Prevent a decision from clearing a suffix outside a mapped literal."""
+    sources = {HOST: b'exec("pass" + extra)'}
+    review = Decision(OPERAND, None, "This claim overlaps the mapped literal.")
+    mapping = "host.py\t1\t5\tpython\t" + sha256(b'"pass"').hexdigest()
+    with pytest.raises(ValueError, match="ambiguous"):
+        embedded_inventory(sources, "rev", mapping, evidence=row(review, sources))
+
+
+@pytest.mark.parametrize("flag", [b'"-cprint(1)"', b'"-c" + extra', b'f"-c{value}"'])
+def test_joined_option(flag: bytes) -> None:
+    """Treat joined Python command strings as program inputs, including interpolations."""
+    sources = {HOST: b"run([sys.executable, " + flag + b"])"}
+    (operand,) = embedded_inventory(sources, "rev", "").unresolved
+    text = row(Decision(operand, None, "Claimed option text."), sources)
+    with pytest.raises(ValueError, match="program needs"):
+        embedded_inventory(sources, "rev", "", evidence=text)
