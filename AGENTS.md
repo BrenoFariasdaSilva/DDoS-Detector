@@ -37,6 +37,34 @@ Check the repository's templates, enabled issue types, labels and applicable pro
 
 Preserve unrelated branches, worktrees and files, including the `image-data` branch. Never discard unmerged commits or unsaved work to finish cleanup. If cleanup is unsafe, preserve the affected work and report the specific blocker.
 
+## Documentation and safe command help for every change
+
+Apply these rules to new and changed first-party code in the same PR. When behavior changes, update the affected callers, examples, configuration guidance and tests together.
+
+### Source contracts
+
+- Require 100% documentation of eligible modules, classes, functions and methods. Include private and nested definitions, constructors, properties, decorators, overloads, async code, callbacks, CLI entry points, maintenance scripts, tests, fixtures and maintained examples or embedded programs.
+- Write a real first-statement Python docstring wherever valid. Follow PEP 257 and local conventions. Start with a concise English summary of observable behavior. For a test, identify the scenario and invariant. For a fixture, explain what it supplies and what it owns or restores.
+- For nontrivial code, describe applicable parameters, types, shapes, units, defaults, return or yield values, errors, ordering, mutation, I/O, resource lifetime, concurrency, randomness and scientific assumptions. Follow the module’s field style. Where it uses reStructuredText, write `:param name:`, `:return:` and `:raises ErrorType:` as applicable. Match the signature exactly. Reject placeholders, copied boilerplate and summaries that only repeat the name.
+- Use native documentation in other languages. For lambdas, stubs and source-sensitive constructs, document the binding or enclosing call with an unambiguous adjacent contract or a [verified mapping](Scripts/documentation_mappings.py). Identify each occurrence separately. Never substitute a mapping for a required docstring. Inspect changed host bytes and call sites before renewing source evidence.
+- Apply SOLID, DRY and KISS. Keep responsibilities cohesive and dependencies explicit. Prefer a small function when it suffices. Reuse behavior only when the semantics match. Preserve public interfaces, numerical precision, data splits, random draw order, historical results, serialized names, cache identities, checkpoints and recovery. Check source-dependent hashes even for prose-only edits.
+
+### Public commands and arguments
+
+- Document every public Make target and alias, across included files, generated rules, conditions and supported platforms. Group them by purpose in `make help`. Support `make <target> help`, `make help <target>`, `make help TARGET=<target>` and `make <target> ARGS="--help"`. Support `ARGS="-h"` where unambiguous. GNU Make handles bare `-h` and `--help`. Preserve existing help commands and the default goal.
+- Derive help from the actual parser or verify generated metadata against it. Cover every exposed script, nested subcommand, positional argument, flag and alias. Explain purpose, type, accepted values, ranges, units, defaults including computed values, required inputs, conflicts, repetition, ordering, quoting and presets. Put script arguments inside `ARGS` and Make assignments outside it.
+- Explain related YAML keys, environment and Make variables, actual precedence including explicit false and zero, prerequisites, outputs, logs, background execution, side effects, common errors and practical examples. For parameterless targets, say so and describe the operation. Keep secrets, personal paths and live values out of help.
+- Detect help before operational expansion, include remakes, prerequisites or recipes. Route the whole request to offline, read-only help, even under parallel Make. Reject unknown, ambiguous and conflicting requests with nonzero status before any work. Preserve ordinary values containing help-like text. Standalone script help must also be safe.
+- Never let help start training, install dependencies, scan datasets, access the network, send notifications, launch services, deploy, clean up, control processes or write files. Require no credentials, data, accelerator or running service.
+
+### Verification before merge
+
+- Compare the merge base and final head using the [source inventory](Scripts/language_inventory.py) and [documentation totals](Scripts/documentation_totals.py). Report direct and indirect numerators and denominators separately. Check meaning against behavior. Distinguish missing, flagged, inaccurate, corrected, blocked and excluded items. Explain each exclusion. Include new sites immediately and investigate removed ones.
+- Require automated verification of 100% public target help and 100% exposed script argument documentation. Discover targets and options independently of help text. Test all five forms, aliases, standalone help, invalid requests, mixed goals and parallel execution in isolation. Check exact content and use sentinels to prove no operational work ran.
+- During rollout, compare against the verified baseline and block new gaps or regressions. Record remaining gaps explicitly. Full enforcement requires 100% coverage across the repository. Never count routing alone as detailed help or text presence alone as correctness.
+- With development dependencies available, run `python -m pytest -W error tests/test_documentation_mappings.py tests/test_documentation_totals.py tests/test_make_rules.py tests/test_make_help.py` for focused regression checks. These fixtures alone cannot establish repository-wide coverage.
+- Run applicable tests and static checks. Record commands, results, skips and limitations in the PR. Obtain independent technical review of the final diff, resolve confirmed findings and repeat validation and review after changes. Preserve existing tests, warnings and coverage checks.
+
 ## Public citations and dataset reporting
 
 - Before releasing results, inspect the exact snapshot for source datasets and cross-dataset comparisons. Verify redistribution rights, cite the original dataset and required papers in the public Zenodo metadata, and check the preview against [the publication guide](docs/zenodo.md). Keep the bibliography current. Cite the software and exact public version DOI in papers using the results.
