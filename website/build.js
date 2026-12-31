@@ -20,8 +20,9 @@ export function inventory(root, prefix = '') {
   return names.sort();
 }
 
-/** Write reviewed files to a fresh destination and return SHA-256 digests by route. Existing outputs are preserved on refusal. */
-export function build(source, destination) {
+/** Write reviewed files to a fresh destination and return SHA-256 digests by route. Use an optional lowercase 40-hex Git revision for revision.txt. Reject malformed revisions before writing. */
+export function build(source, destination, revision) {
+  if (revision !== undefined && !/^[0-9a-f]{40}$/.test(revision)) throw new Error('Invalid source revision');
   const names = inventory(source);
   if (JSON.stringify(names) !== JSON.stringify(files)) throw new Error('Unexpected public inventory: ' + names);
   const documents = new Map([
@@ -37,6 +38,7 @@ export function build(source, destination) {
     ['en/index.html', page(false)],
     ['pt-br/index.html', page(true)],
   ]);
+  if (revision !== undefined) documents.set('revision.txt', revision + '\n');
   const hashes = {};
   mkdirSync(destination);
   for (const name of [...names, ...documents.keys()].sort()) {
@@ -54,9 +56,9 @@ export function build(source, destination) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.length === 0) console.log(JSON.stringify(build('public', 'dist')));
+  if (args.length === 0) console.log(JSON.stringify(build('public', 'dist', process.env.CF_PAGES_COMMIT_SHA)));
   else if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
-    console.log('From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.');
+    console.log('From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build. Optional CF_PAGES_COMMIT_SHA adds revision.txt with the 40 lowercase hexadecimal Git commit. Omit it for an unmarked local build. Invalid values fail before writing.');
   } else {
     console.error('Expected no arguments or --help.');
     process.exitCode = 2;

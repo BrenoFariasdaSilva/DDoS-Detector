@@ -115,7 +115,7 @@ function isolated() {
 function offlineHelp() {
   const root = mkdtempSync(join(tmpdir(), 'site-help-'));
   const script = fileURLToPath(new URL('./build.js', import.meta.url));
-  const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.';
+  const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build. Optional CF_PAGES_COMMIT_SHA adds revision.txt with the 40 lowercase hexadecimal Git commit. Omit it for an unmarked local build. Invalid values fail before writing.';
   try {
     cpSync('public', join(root, 'public'), { recursive: true });
     const sentinel = join(root, 'public/site.css');
