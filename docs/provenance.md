@@ -104,3 +104,41 @@ try the exact current configuration first, then its equivalent unset spelling.
 The alternate lookup never applies to a named target. Hybrid GA snapshots
 still require the expected source, software, manifest checksums and array
 identities. New writes use the requested spelling and leave older files intact.
+
+### Reviewing cross-run source identities
+
+The [recovery reader](../utils/oom_artifact.py) looks up an exact pair of
+script basename and raw SHA-256 digest. An unknown pair retains its raw
+digest. A reviewed pair resolves directly to the scientific identity that
+owns the compatible results. A path in another directory with the same
+basename and bytes has the same identity. This lookup never authorizes
+execution or proves that a file came from a trusted location.
+
+For every PR changing a mapped script or its identity calculation, including
+a documentation edit, complete these steps before merging.
+
+1. Compare the base and final committed bytes. Record the full revisions,
+   basenames, raw digests and resolved scientific identities. Trace callers,
+   imports and configuration. Check whether documentation is read at runtime.
+   Compare numerical outputs, splits, random draw order, saved formats and
+   ownership using trusted, isolated fixtures appropriate to the change.
+2. Have an independent reviewer verify the exact diff and evidence. Stop if
+   equivalence is uncertain. A matching syntax tree alone cannot authorize
+   reuse. Preserve distinct identities for changes to fitting or sampling,
+   including the historical PCA and RFE selector boundaries.
+3. For a verified equivalent edit, add only the final basename and raw
+   digest to `_SCIENTIFIC_SOURCE_COMPATIBILITY`. Map directly to the prior
+   resolved identity. Retain earlier entries. Never chain aliases, substitute
+   wildcards or normalize source text. Keep artifact checksums, live launch
+   checks, GA semantic identities and reviewer package pins independent.
+4. Review the [expected pairs](../tests/test_reviewed_source_identities.py)
+   and historical assertions in [the compatibility tests](../tests/test_recovery_source_compatibility.py).
+   Update only the affected current expectations. Preserve the historical
+   fixture constants. Independently confirm the digest of the sorted JSON
+   triples before changing the map expectation. Never refresh it automatically.
+5. Compare checkpoint reads before and after the edit. Test a wrong basename,
+   an unknown hash, changed code and corrupt output. Run
+   `python -W error -m pytest -q tests/test_reviewed_source_identities.py tests/test_recovery_source_compatibility.py tests/test_legacy_recovery_identities.py tests/test_live_launch_guards.py`
+   with local Git history and support for `--no-lazy-fetch`. Repeat review and
+   verification if any input changes. Revert a faulty alias with the source
+   change and retain the original artifacts.
