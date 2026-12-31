@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { missing, page } from './page.js';
 
+export const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const files = ['contrast.js', 'copy.js', 'effect.png', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'site.css', 'social.png', 'trace.js'];
 
 /** Return sorted relative file names under a real directory. Reject links and special files before reading their contents. */
@@ -28,7 +29,7 @@ export function build(source, destination, revision) {
   const documents = new Map([
     ['404.html', missing],
     ['_headers', `/*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: ${policy}
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()

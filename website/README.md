@@ -14,7 +14,10 @@ No Python environment, credentials, package downloads or research data are neede
    successful build are eligible for later publication.
 
 Use `npm run build -- --help` or `node build.js -h` for offline usage.
-The build takes no parameters or configuration variables. Keep the sorted list
+The build takes no arguments. Set the optional `CF_PAGES_COMMIT_SHA` to the
+full 40-character lowercase hexadecimal Git commit to emit `revision.txt`.
+Omit it for an unmarked local build. Invalid values fail before writing.
+Keep the sorted list
 in `build.js` in sync with reviewed regular files in `public/`. Do not place
 private material, generated source maps, server code or research data there.
 The workflow prints the inventory without publishing anything. The architecture

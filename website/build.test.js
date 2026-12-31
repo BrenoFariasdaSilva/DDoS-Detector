@@ -317,7 +317,9 @@ async function deployment() {
     const headers = {
       'Content-Type': { html: 'text/html', js: 'text/javascript', css: 'text/css',
         png: 'image/png', svg: 'image/svg+xml', txt: 'text/plain' }[file.split('.').pop()],
-      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': fault === 'policy'
+        ? "default-src 'none'; frame-ancestors 'none'"
+        : readFileSync(join(output, '_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1],
       'X-Content-Type-Options': 'nosniff',
     };
     return new Response(readFileSync(join(output, file)), { headers, status: missing ? 404 : 200 });
@@ -335,6 +337,8 @@ async function deployment() {
     await smoke(origin, revision, serve);
     for (const route of ['/', '/en/', '/pt-br/', '/revision.txt', '/social.png', '/_headers']) assert.ok(seen.has(route));
     await assert.rejects(smoke(origin, 'b'.repeat(40), serve), /revision\.txt/);
+    fault = 'policy';
+    await assert.rejects(smoke(origin, revision, serve), /Unexpected response/);
     fault = '/pt-br/index.html';
     await assert.rejects(smoke(origin, revision, serve), /pt-br/);
     const script = fileURLToPath(new URL('./smoke.js', import.meta.url));

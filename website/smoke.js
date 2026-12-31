@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build } from './build.js';
+import { build, policy } from './build.js';
 
 const usage = `From website/ with Node 24.22.3, run node smoke.js ORIGIN REVISION
 or node smoke.js -h or --help for offline help. Supply both positional strings once, in order.
@@ -50,14 +50,14 @@ export async function smoke(origin, revision, request = fetch) {
     const response = await request(new URL(path, base), {
       redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(15000),
     });
-    const policy = response.headers.get('content-security-policy') ?? '';
+    const actualPolicy = response.headers.get('content-security-policy') ?? '';
     const type = response.headers.get('content-type')?.split(';')[0].trim();
     const expected = { html: 'text/html', css: 'text/css', png: 'image/png',
       svg: 'image/svg+xml', txt: 'text/plain', js: 'application/javascript' }[name.split('.').pop()];
     if (response.status !== (name === '404.html' ? 404 : 200)
         || (type !== expected && !(name.endsWith('.js') && type === 'text/javascript'))
         || response.headers.get('x-content-type-options') !== 'nosniff'
-        || !policy.includes("frame-ancestors 'none'") || !policy.includes("default-src 'none'")
+        || actualPolicy !== policy
         || await digest(response) !== hashes[name]) throw new Error('Unexpected response at ' + path);
   }
 }
