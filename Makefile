@@ -5,7 +5,24 @@ ifneq ($(filter-out default undefined,$(origin MAKECMDGOALS)),)
 $(error MAKECMDGOALS is reserved for GNU Make)
 endif
 override HELP_FLAGS := --help -h '--help' '-h' "--help" "-h"
-override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS)) $(filter $(HELP_FLAGS),$(value ARGS))
+override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS))
+ifneq ($(filter $(HELP_FLAGS),$(value ARGS)),)
+# Inspect only potential argument help. Keep complete flags intact and isolate
+# quotes in other words so a path like "saved --help results" remains data.
+override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(subst \",x,$(1)))))
+override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(filter $(HELP_FLAGS),$(w)),$(w),$(call help_quotes,$(w))))
+# Walk the remaining tokens with the open quote as argument two. A matching
+# quote closes it. Treat incomplete quoting around a possible flag as ambiguous.
+override define scan_help
+$(if $(1),$(call scan_token,$(firstword $(1)),$(2),$(wordlist 2,$(words $(1)),$(1))),$(2))
+endef
+override define scan_token
+$(if $(2),$(call scan_help,$(3),$(filter-out $(1),$(2))),$(if $(filter $(HELP_FLAGS),$(1)),yes,$(call scan_help,$(3),$(1))))
+endef
+override HELP_REQUEST += $(call scan_help,$(HELP_TOKENS))
+endif
+# Register new public goals here and place their normal rules below the help
+# branch. Keep the help graph free of includes, shell probes and prerequisites.
 override PUBLIC_COMMANDS := reproduction-package reproduction-verify benchmark-pipeline demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run demo-verify demo-lock demo-lock-check provenance-verify $(value ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
 
 ifneq ($(strip $(HELP_REQUEST)),)
@@ -27,19 +44,11 @@ ifneq ($(word 3,$(MAKECMDGOALS))$(word 2,$(HELP_GOALS)),)
 $(error Request help for one target at a time)
 endif
 ifneq ($(HELP_ARGS),)
-ifneq ($(MAKECMDGOALS),ablation-help)
 ifneq ($(words $(MAKECMDGOALS) $(HELP_ARGS)),2)
 $(error Do not combine argument help with other goals or options)
 endif
 ifeq ($(filter $(HELP_FLAGS),$(HELP_ARGS)),)
 $(error Do not pass operational arguments to help)
-endif
-else
-ifneq ($(filter $(HELP_FLAGS),$(HELP_ARGS)),)
-ifneq ($(words $(HELP_ARGS)),1)
-$(error Do not mix ablation help flags and options)
-endif
-endif
 endif
 endif
 ifeq ($(MAKECMDGOALS),zenodo-publish)
@@ -63,6 +72,9 @@ override HELP_PAGE := $(or $(HELP_GOALS),help)
 $(info make $(HELP_PAGE))
 $(info Use make help TARGET=$(HELP_PAGE) or make $(HELP_PAGE) ARGS="--help" without operational options.)
 ifeq ($(HELP_PAGE),help)
+$(info Ask about one command with make stacking-full help or make help clean.)
+$(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for target help.)
+$(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
 $(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)

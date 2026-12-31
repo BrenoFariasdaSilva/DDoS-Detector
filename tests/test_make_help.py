@@ -88,6 +88,8 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         ("clean", "help", "TARGET=clean"),
         ("clean", "help", "MAKECMDGOALS=clean"),
         ("ablation-help", "clean"),
+        ("ablation-help", "ARGS=--cleanup"),
+        ("main", 'ARGS=--config "with spaces" --help'),
         ("clean", "ARGS=--help --force"),
         ("main", "ARGS=--verbose -h"),
         ("help", "ARGS=--quiet"),
@@ -105,6 +107,8 @@ def test_ordinary_dry_runs(checkout: Path) -> None:
     """Retain non-help substrings and registry destinations on the ordinary graph."""
     for goal, option, recipe in (
         ("clean", "ARGS=--helpful", "rm -rf"),
+        ("clean", 'ARGS=--dataset-path "saved --help results"', "rm -rf"),
+        ("clean", "ARGS=--config 'file -h name'", "rm -rf"),
         ("telegram-registry", "TARGET=user@host", "utils.telegram_registry serve"),
     ):
         result = invoke(checkout, "-n", "OS=Windows_NT", goal, option)
