@@ -124,9 +124,9 @@ tests/test_ablation_workflow.py	206	52	source	tests/test_ablation_workflow.py:14
 tests/test_container_inventory.py	18	55	data	-	Expected shell option in a command metadata assertion.	4bd637aee94bf755b3a4ea9581915529f6bf6395671ce2bba1a2bdffea823693
 tests/test_container_inventory.py	72	74	data	-	Expected shell option in a command metadata assertion.	eadf78203007ea83d3e95aad9daa5f2ec8bcff15d6e7e431ff82bd010da0c319
 tests/test_container_inventory.py	73	38	data	-	Expected shell option in a command metadata assertion.	c978629785f590eff98053946c3a82e01641c6b34ce470b3922a7b90fc8aa485
-tests/test_embedded_inventory.py	33	8	data	-	Synthetic host for unreviewed declaration detection.	7bd08d08735860864ceb287a9b8de27be5e97a6a9f53101bd4544d9a5221a3cd
-tests/test_embedded_inventory.py	34	8	data	-	Synthetic host for an unresolved class template.	70818d229dcc3f8031d0370954b0f0107fd363e0cdbf158cf430f2ffc5a106ac
-tests/test_embedded_inventory.py	36	8	data	-	Synthetic host for detecting an evaluation operand.	bf0ca6dd0ec33e5b49c98ed0f8e62fc08652483889f9183aa04c8e254dea2684
+tests/test_embedded_inventory.py	33	8	data	-	Synthetic host for unreviewed declaration detection.	bb071ffbe2cb643f740088cdcd99d6883843c87cc5a3fba8a0adc2f8d59ec0be
+tests/test_embedded_inventory.py	34	8	data	-	Synthetic host for an unresolved class template.	bec95741572103bd94e39cec4dfdb43a739ac8251fd35f283016a436b08f37db
+tests/test_embedded_inventory.py	36	8	data	-	Synthetic host for detecting an evaluation operand.	e6dd86aa1269299079b8ee0b773474315c955b2cc38a46303fc1c2c3995bd0f9
 tests/test_example_inventory.py	14	11	data	-	Markdown input for the nested shell example reader.	a0600a406b478aacf4e9413692d8e0da0d37da0c189ae0e3087871e2eb8c1be9
 tests/test_example_inventory.py	45	13	data	-	Workflow input for line and expression mapping.	bc23cbb1889a53d9f902c54fa217ee292519eb7d54500f0d25d2a802f3ce5e27
 tests/test_example_inventory.py	95	9	data	-	Container JSON input for position mapping.	6f7ef99432f22507b5942ffb4a67583335c2e63bd961b3161a0738883e905462
@@ -255,3 +255,5 @@ tests/test_contract_evidence.py	50	46	data	-	Static example input with a deliber
 tests/test_documentation_totals.py	20	13	data	-	Inert module and callback text used to check coverage and review arithmetic.	e51f221ef68d874fcfb14354723b9f8d1510a1ddb5dac19968533e0ffa64efd1
 tests/test_documentation_history.py	23	26	data	-	Git configuration argument setting the fixture author name.	20b11ea0086921cc9758fc2ffa746139040e5b0984585191b2f083ecc046d52c
 tests/test_documentation_history.py	23	53	data	-	Git configuration argument setting the fixture email.	ed9c0d00e1b037d2e117acb379a302dd0a729385907319fd43735c852916f554
+tests/test_stacking_preamble.py	61	19	source	tests/test_stacking_preamble.py:13:12	Both guarded statements must match the reviewed program syntax before compilation and execution with inert imports.	dc185d50a51259daf1ceda2b450f6db3d3ba6b87e26fc32544ac831bd778df36
+tests/test_stacking_preamble.py	104	9	source	tests/test_stacking_preamble.py:13:12	Both guarded statements must match the reviewed program syntax before compilation and execution with inert imports.	bf05e60a5d3e00c6c800cf12742fa41637063fc6c41dab81b661094cd8997df9
