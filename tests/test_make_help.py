@@ -68,6 +68,43 @@ def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.Compl
     return result
 
 
+def _legacy_lines(source: str, opening: str, goal: str) -> str:
+    """Extract consecutive literal lines by content without trusting their routing condition."""
+    lines = source[source.index("$(info " + opening) :].splitlines()
+    result = []
+    for line in lines:
+        if not line.startswith("$(info "):
+            break
+        assert line.endswith(")")
+        result.append(line[7:-1].replace("$(HELP_PAGE)", goal))
+    return "\n".join(result) + "\n"
+
+
+def _expected_body(goal: str) -> str:
+    """Bind each current family to its own body independently of the Make selectors."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    if goal == "help":
+        menu = _legacy_lines(source, "Ask about one command", goal)
+        names = sorted(public_rules(source, "Makefile"))
+        return menu.replace("$(sort $(PUBLIC_COMMANDS))", " ".join(names))
+    if goal == "check-docstrings":
+        from Scripts.help_documentation import documentation_check
+        from Scripts.help_pages import render_page
+
+        return render_page(goal, documentation_check()) + "\n"
+    if goal in {"stacking", "stacking-full"}:
+        return _legacy_lines(source, "Run classifier evaluation", goal)
+    if goal == "hyperparameters_optimization":
+        return _legacy_lines(source, "make hyperparameters_optimization ARGS=", goal)
+    if goal in {"demo-bootstrap", "demo-smoke", "demo-assets"}:
+        return _legacy_lines(source, "Use --demo-parent", goal)
+    if goal == "ablation" or (goal.startswith("ablation-") and goal != "ablation-test"):
+        usage = source.split("override define ABLATION_USAGE\n")[1].split("\nendef")[0]
+        return _legacy_lines(source, "Analyze published experiment results", goal) + usage + "\n"
+    # Still awaiting a family page. Do not silently accept another command's help.
+    return ""
+
+
 @pytest.mark.parametrize("goal", sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile")))
 def test_help_routes(checkout: Path, goal: str) -> None:
     """Resolve all spellings identically without evaluating operational variables."""
@@ -81,7 +118,7 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         assert "Public commands: " + " ".join(names) in menu.stdout.splitlines()
     else:
         header += f"Ordinary invocation: make {goal}\n"
-    assert baseline.stdout.startswith(header)
+    assert baseline.stdout == header + _expected_body(goal), "unexpected help content"
     for args in (
         (goal, "help"),
         ("help", goal),
@@ -342,3 +379,14 @@ exit 0
     assert result.returncode == 0 and not result.stderr
     assert result.stdout == f'"./sentinel" -m {operation} --config "folder with spaces/file.yaml"\n'
     assert _state(checkout) == before
+
+
+def test_reject_wrong_body(checkout: Path) -> None:
+    """Require the route check to catch unrelated help even when every spelling agrees."""
+    path = checkout / "Makefile"
+    condition = "$(filter $(ABLATION_TARGETS),$(HELP_PAGE))"
+    source = path.read_text(encoding="utf-8")
+    assert source.count(condition) == 1
+    path.write_text(source.replace(condition, "$(filter $(ABLATION_TARGETS) clean,$(HELP_PAGE))"), encoding="utf-8")
+    with pytest.raises(AssertionError, match="unexpected help content"):
+        test_help_routes(checkout, "clean")
