@@ -283,7 +283,26 @@ h1 em { font-style: normal; color: var(--accent) }
 @media (prefers-reduced-motion:no-preference) {
   :root:not([data-reduce=yes]) .photon { animation-name: transit; animation-duration: 5s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused }
   :root:not([data-reduce=yes]):not([data-background]) .running .photon { animation-play-state: running }
-  :root:not([data-reduce=yes]) :is(.arrived, .intro > div) { animation: arrival .55s ease-out }
+  :root:not([data-reduce=yes]) .instrument.arrived { animation: arrival .55s ease-out }
+  :root:not([data-reduce=yes]) header::after {
+    content: ""; position: absolute; inset: auto 0 -1px; height: 3px; pointer-events: none;
+    background: linear-gradient(90deg, var(--violet), var(--accent) 54%, var(--lower));
+    transform-origin: left; transform: scaleX(var(--reading, 0));
+  }
+  :root:not([data-reduce=yes]) .prism svg {
+    transform: translateY(calc(-1 * min(3vw, 32px) * var(--depth, 0))) scale(calc(1 - .05 * var(--depth, 0)));
+  }
+  :root:not([data-reduce=yes]) .prism::before {
+    transform: translateY(calc(min(2vw, 18px) * var(--depth, 0)));
+  }
+  :root:not([data-reduce=yes]) main h2 {
+    transform-origin: left top;
+    transform: translateX(calc(-1 * min(3vw, 28px) * var(--entry, 0))) scale(calc(1 - .05 * var(--entry, 0)));
+  }
+  :root:not([data-reduce=yes]) .shelf > summary svg {
+    transform-origin: center top;
+    transform: scale(calc(1 - .45 * var(--entry, 0)));
+  }
   :root:not([data-reduce=yes]) .actions a:hover { translate: 0 -2px }
 }
 @media (max-width:58rem) {
@@ -442,9 +461,6 @@ button.star { font-family: inherit; line-height: inherit }
 .domains:has(#wine:checked) .domain:not(.wine),
 .domains:has(#sensors:checked) .domain:not(.sensors) { display: none }
 @keyframes sketch { from { stroke-dashoffset: 100 } to { stroke-dashoffset: 0 } }
-@media (prefers-reduced-motion:no-preference) {
-  :root:not([data-reduce=yes]) .arrived .domain path { stroke-dasharray: 100; animation: sketch .85s ease-out }
-}
 @media (max-width:48rem) {
   .domain { grid-template-columns: 1fr; gap: 1rem; padding: 1.2rem }
   .domain svg { width: 5rem }
