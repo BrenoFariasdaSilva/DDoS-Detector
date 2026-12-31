@@ -117,3 +117,17 @@ def test_bound_types_and_significant_spaces() -> None:
     assert "Converter: builtins.float" in text
     assert 'quote "group  one"' in text
     assert 'Parser default: "group  one"' in text
+
+
+def test_parent_options_precede_child_scope() -> None:
+    """Show top-level flags before commands and hide suppressed summary markers."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    commands = cli.add_subparsers(help="Select an action")
+    cli.add_argument("--root", help="Global count")
+    run = commands.add_parser("run", help=argparse.SUPPRESS, add_help=False)
+    run.add_argument("--local", help="Local count")
+    notes = [_note("--root"), _note("run", "--local")]
+    text = render_arguments(cli, snapshot(cli), notes)
+    assert "Select an action" in text and argparse.SUPPRESS not in text
+    assert "top level / options" in text and "run / options" in text
+    assert text.index("--root") < text.index("Command run") < text.index("--local")

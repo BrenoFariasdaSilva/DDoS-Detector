@@ -99,29 +99,40 @@ def _command(
 ) -> list[str]:
     """Walk one verified command in registration order and consume each matching note once."""
     formatter = argparse.HelpFormatter(cli.prog, width=100)
+    scope = " ".join(path) if path else "top level"
     lines = []
+    children = []
     for conflict in record["conflicts"]:
         names = [_name(cli._actions[i]) for i in conflict["members"]]
         rule = "Exactly one" if conflict["required"] else "At most one"
-        lines.append(f"{rule} of " + ", ".join(_line(name) for name in names))
+        lines.append(f"{scope} / {rule} of " + ", ".join(_line(name) for name in names))
     for group in record["groups"]:
         if not group["members"]:
             continue
-        lines.append(_line(group["title"]))
+        lines.append(f"{scope} / {_line(group['title'])}")
         if group["description"]:
             lines.append(_line(group["description"]))
         for index in group["members"]:
             action = cli._actions[index]
             if isinstance(action, argparse._SubParsersAction):
                 lines.append("Required command" if action.required else "Optional command")
+                if action.help and action.help != argparse.SUPPRESS:
+                    lines.append(_line(formatter._expand_help(action)))
                 for child in record["actions"][index]["commands"]:
                     names = child["names"]
                     primary = names[0]
-                    summary = child["summary"] or child["parser"]["description"]
+                    summary = next(
+                        (
+                            text
+                            for text in (child["summary"], child["parser"]["description"])
+                            if text and text != argparse.SUPPRESS
+                        ),
+                        "",
+                    )
                     label = " ".join((*path, primary))
                     aliases = f" (aliases: {', '.join(names[1:])})" if names[1:] else ""
-                    lines.append("Command " + _line(label + aliases) + ("  " + _line(summary) if summary else ""))
-                    lines.extend(_command(action.choices[primary], child["parser"], (*path, primary), pending))
+                    children.append("Command " + _line(label + aliases) + ("  " + _line(summary) if summary else ""))
+                    children.extend(_command(action.choices[primary], child["parser"], (*path, primary), pending))
                 continue
             key = (*path, _name(action))
             note = pending.pop(key, None)
@@ -131,7 +142,7 @@ def _command(
             converter = record["actions"][index]["effective_converter"]
             if action.nargs != 0 and converter != "argparse.ArgumentParser.__init__.<locals>.identity":
                 lines.append("  Converter: " + _line(converter))
-    return lines
+    return lines + children
 
 
 def render_arguments(cli: argparse.ArgumentParser, expected: str, notes: Iterable[Note]) -> str:
