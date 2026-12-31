@@ -128,6 +128,7 @@ hyperparameters_optimization:
     # classifier_cpu_budget: -2  # Positive ceiling, -1 all usable slots, -2 reserve one if possible
     # classifier_threads: -1  # Dynamic shares or a positive fixed request
     # classifier_threads_by_model: {"Random Forest": 3, "XGBoost": 3}  # -1 joins the dynamic pool
+    # trial_workers_by_model: {logistic_regression: 4, gradient_boosting: 4, mlp: 2}  # Managed CPU trial caps
     # classifier_memory_budget_mb: 4096  # Positive estimate ceiling in MiB
     skip_train_if_model_exists: true
     sample_fraction: null # Optional float fraction for grid-search subsampling (null = use full training set; set to e.g. 0.05 for 5%)

@@ -57,12 +57,13 @@ def _request(name, model, grid, controls, jobs, size, rows, classes):
             raise ValueError(f"{name}: accelerator isolation is unavailable for managed HPO")
         if "random_state" in effective and effective["random_state"] is None:
             raise ValueError(f"{name}: managed studies require a deterministic random_state")
+    trials = controls.get("trial_workers_by_model", {}).get(name, 1)
     threads = controls["classifier_threads_by_model"].get(name, controls["classifier_threads"])
     if threads is None:
         # Single-worker legacy default retains a smaller inner reservation.
         from utils.hpo_search import available_jobs
 
-        threads = available_jobs(jobs)
+        threads = -1 if trials > 1 else available_jobs(jobs)
     scalable = name in {"Random Forest", "Extra Trees", "XGBoost"}
     cap = jobs if jobs > 0 else sys.maxsize
     private = 384 + 10 * size
@@ -80,6 +81,12 @@ def _request(name, model, grid, controls, jobs, size, rows, classes):
         if params.get("torch_threads", 1) != 1 or params.get("data_loader_workers", 0):
             raise ValueError(f"{name}: managed HPO requires torch_threads=1 and data_loader_workers=0")
         private += 1024
+    if trials > 1:
+        if neural:
+            raise ValueError(f"{name}: Torch requires one trial per process")
+        # Each parallel fit owns the same fold copies and estimator as a serial fit.
+        # Keep idle process overhead reserved between batches.
+        return Request(threads, min(trials, len(grid), jobs if jobs > 0 else trials), 384, private + 16 + size)
     return Request(threads, cap if scalable else 1, private, 16 + size, neural)
 
 
@@ -135,7 +142,7 @@ class StudyState:
         """Restore the local state before delivering a single ordered event."""
         execution.active = execution.studies[self.index]
         execution.seen, execution.failed, execution.samples = self.seen, self.failed, self.samples
-        execution.workers = 1
+        execution.workers = max(1, min(self.slots, self.options.get("trial_limit", 1)))
         successor = next((s for s in queued if s.done != s.total), None)
         execution.next_name = "none"
         if successor is not None:
@@ -273,6 +280,7 @@ def run_scope(
         options = dict(
             representation=representation,
             model_name=name,
+            trial_limit=controls.get("trial_workers_by_model", {}).get(name, 1),
             model=model,
             combinations=plans[name],
             cache_root=paths[0],
@@ -450,7 +458,11 @@ def _coordinate(runtime, execution, states, requests, descriptor, controls, budg
             state.activate(execution, queued)
             if kind == "ready":
                 del leased[name]
-                if name in {"Random Forest", "Extra Trees"}:
+                if state.options.get("trial_limit", 1) > 1:
+                    remaining = len(state.options["combinations"]) - len(state.seen)
+                    cap = min(requests[name].cap, remaining) if args[0] == "batch" else 1
+                    pending[name] = replace(requests[name], cap=max(1, cap))
+                elif name in {"Random Forest", "Extra Trees"}:
                     choice = state.options["combinations"][args[1]]
                     trees = choice.get("n_estimators", state.options["model"].n_estimators)
                     pending[name] = replace(requests[name], cap=min(requests[name].cap, trees))

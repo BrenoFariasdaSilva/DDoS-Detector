@@ -640,11 +640,11 @@ class _HPOLoader(yaml.SafeLoader):
                 if key.value in seen:
                     raise ValueError(f"Duplicate HPO setting: {key.value}")
                 seen.add(key.value)
-                if key.value == "classifier_threads_by_model" and isinstance(value, yaml.MappingNode):
+                if key.value in hpo_controls.MAP_FIELDS and isinstance(value, yaml.MappingNode):
                     self.flatten_mapping(value)
                     names = [name.value for name, _ in value.value if isinstance(name, yaml.ScalarNode)]
                     if len(names) != len(set(names)):
-                        raise ValueError("Duplicate classifier_threads_by_model entry")
+                        raise ValueError(f"Duplicate {key.value} entry")
         return super().construct_mapping(node, deep=deep)
 
 

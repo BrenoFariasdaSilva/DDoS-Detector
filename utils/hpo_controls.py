@@ -12,6 +12,8 @@ _WORKERS = "classifier_workers"
 _CPU = "classifier_cpu_budget"
 _THREADS = "classifier_threads"
 _OVERRIDES = "classifier_threads_by_model"
+_TRIALS = "trial_workers_by_model"
+MAP_FIELDS = (_OVERRIDES, _TRIALS)
 _MEMORY = "classifier_memory_budget_mb"
 _HELP = {
     _WORKERS: "Maximum simultaneous classifiers (default 1, -1 automatic)",
@@ -19,7 +21,7 @@ _HELP = {
     _THREADS: "Slots per classifier (-1 shared dynamically, the default with concurrency)",
     _MEMORY: "Estimated total memory ceiling in MiB (positive integer)",
 }
-FIELDS = frozenset(_HELP) | {_OVERRIDES}
+FIELDS = frozenset(_HELP).union(MAP_FIELDS)
 _ALIASES = {
     "Random Forest": ("rf",),
     "SVM": ("support_vector_machine",),
@@ -33,6 +35,8 @@ _ALIASES = {
 
 def _count(key: str, value: Any) -> int:
     """Reject bool, null, fractions and sentinels outside the field's domain."""
+    if key == _TRIALS and (type(value) is not int or value < 1):
+        raise ValueError(f"{key} requires a positive integer")
     minimum = -2 if key == _CPU else 1 if key == _MEMORY else -1
     if type(value) is not int or value == 0 or value < minimum:
         raise ValueError(f"Invalid {key} value {value!r}. {_HELP.get(key, _HELP[_THREADS])}")
@@ -45,11 +49,15 @@ def _parse_count(key: str, raw: str) -> int:
     return _count(key, int(raw))
 
 
-def _parse_override(raw: str) -> tuple[str, int]:
+def _parse_override(field: str, raw: str) -> tuple[str, int]:
+    """Parse a single model assignment using its own scheduling limits."""
     name, _, count = raw.partition("=")
     if not name.strip():
         raise ValueError("Expected MODEL=COUNT")
-    return name.strip(), _parse_count(_OVERRIDES, count.strip())
+    try:
+        return name.strip(), _parse_count(field, count.strip())
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -58,8 +66,20 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     for key, help_text in _HELP.items():
         group.add_argument("--" + key.replace("_", "-"), type=partial(_parse_count, key), help=help_text)
     group.add_argument(
+        "--trial-workers-by-model",
+        type=partial(_parse_override, _TRIALS),
+        action="append",
+        metavar="MODEL=COUNT",
+        help=(
+            "Enable managed HPO and cap concurrent trials for one enabled CPU classifier. "
+            "Repeat once per model, e.g. logistic_regression=4. Positive integers only. "
+            "Overrides execution.trial_workers_by_model by name. Default one in managed mode. "
+            "Subject to CPU and memory leases. Each parallel fit uses one job. Torch requires one trial."
+        ),
+    )
+    group.add_argument(
         "--classifier-threads-by-model",
-        type=_parse_override,
+        type=partial(_parse_override, _OVERRIDES),
         action="append",
         metavar="MODEL=COUNT",
         help="Override one classifier with a positive slot request or -1 for dynamic sharing (repeatable)",
@@ -82,32 +102,35 @@ def _canonical(name: str) -> str:
     return matches[0]
 
 
-def _overrides(entries: Iterable[tuple[str, int]]) -> dict[str, int]:
+def _overrides(entries: Iterable[tuple[str, int]], field: str = _OVERRIDES) -> dict[str, int]:
+    """Resolve names once per layer and reject duplicate aliases or invalid trial counts."""
     result = {}
     for key, count in entries:
         model = _canonical(key)
         if model in result:
-            raise ValueError(f"Duplicate {_OVERRIDES} entry for {model}")
-        result[model] = _count(_OVERRIDES, count)
+            raise ValueError(f"Duplicate {field} entry for {model}")
+        result[model] = _count(field, count)
     return result
 
 
-def _layer(execution: Mapping[str, Any]) -> dict[str, int]:
+def _layer(execution: Mapping[str, Any], field: str = _OVERRIDES) -> dict[str, int]:
+    """Validate scalar settings and return a canonical per-model mapping for one control."""
     for key in _HELP:
         if key in execution:
             _count(key, execution[key])
-    mapping = execution.get(_OVERRIDES, {})
+    mapping = execution.get(field, {})
     if not isinstance(mapping, Mapping):
-        raise ValueError(f"{_OVERRIDES} must be a mapping")
-    return _overrides(mapping.items())
+        raise ValueError(f"{field} must be a mapping")
+    return _overrides(mapping.items(), field)
 
 
 def apply_overrides(execution: dict, args: argparse.Namespace) -> None:
     """Validate each layer independently before merging canonical model keys."""
-    file_values = _layer(execution)
-    cli_values = getattr(args, _OVERRIDES, None)
-    if cli_values or _OVERRIDES in execution:
-        execution[_OVERRIDES] = file_values | _overrides(cli_values or ())
+    for field in MAP_FIELDS:
+        file_values = _layer(execution, field)
+        cli_values = getattr(args, field, None)
+        if cli_values or field in execution:
+            execution[field] = file_values | _overrides(cli_values or (), field)
     for key in _HELP:
         value = getattr(args, key, None)
         if value is not None:
@@ -122,9 +145,10 @@ def controls(config: dict, enabled_names: Iterable[str]) -> dict[str, Any] | Non
     if FIELDS.isdisjoint(execution):
         return None
     overrides = _layer(execution)
-    disabled = overrides.keys() - set(enabled_names)
+    trials = _layer(execution, _TRIALS)
+    disabled = (overrides.keys() | trials.keys()) - set(enabled_names)
     if disabled:
-        raise ValueError(f"Thread requests for disabled classifiers: {sorted(disabled)}")
+        raise ValueError(f"Scheduling requests for disabled classifiers: {sorted(disabled)}")
     workers = execution.get(_WORKERS, 1)
     threads = execution.get(_THREADS, None if workers == 1 else -1)
     budget = execution.get(_CPU)
@@ -136,5 +160,6 @@ def controls(config: dict, enabled_names: Iterable[str]) -> dict[str, Any] | Non
         _CPU: budget,
         _THREADS: threads,
         _OVERRIDES: overrides,
+        **({_TRIALS: trials} if trials else {}),
         _MEMORY: execution.get(_MEMORY),
     }

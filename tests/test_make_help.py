@@ -58,7 +58,17 @@ def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize(
-    "goal", ["clean", "stop-experiments", "main", "ablation-help", "help", "stacking", "stacking-full"]
+    "goal",
+    [
+        "clean",
+        "stop-experiments",
+        "main",
+        "ablation-help",
+        "help",
+        "hyperparameters_optimization",
+        "stacking",
+        "stacking-full",
+    ],
 )
 def test_help_routes(checkout: Path, goal: str) -> None:
     """Resolve all spellings identically without evaluating operational variables."""
@@ -74,6 +84,8 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         result = invoke(checkout, "VENV=$(shell echo probe)", "DETACH=True", *args)
         assert result.returncode == 0, result.stderr
         assert result.stdout.splitlines()[0] == f"make {goal}"
+        if goal == "hyperparameters_optimization":
+            assert "--trial-workers-by-model MODEL=COUNT" in result.stdout
         if goal in {"stacking", "stacking-full"}:
             assert "--allow-generator-holdout is a CLI switch, default off" in result.stdout
             assert "GeneratorHoldout subdirectory" in result.stdout

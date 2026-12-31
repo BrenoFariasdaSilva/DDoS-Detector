@@ -99,6 +99,10 @@ def test_yaml_and_cli_merge_after_canonicalization(tmp_path):
         "classifier_cpu_budget: '2'",
         "classifier_memory_budget_mb: 0",
         "classifier_memory_budget_mb: -1",
+        "trial_workers_by_model: {MLP: -1}",
+        "trial_workers_by_model: {MLP: false}",
+        "trial_workers_by_model: {MLP: 2, MLP: 3}",
+        "trial_workers_by_model: {MLP: 1, neural_net: 2}",
         "classifier_threads_by_model: []",
         "classifier_threads_by_model: {KNN: false}",
         "classifier_threads_by_model: {KNN: -2}",
@@ -120,6 +124,9 @@ def test_invalid_yaml(tmp_path, setting):
 @pytest.mark.parametrize(
     "args",
     [
+        "--trial-workers-by-model MLP=-1",
+        "--trial-workers-by-model MLP=0",
+        "--trial-workers-by-model MLP=1.5",
         "--classifier-workers -2",
         "--classifier-cpu-budget=0",
         "--classifier-threads -2",
@@ -209,3 +216,18 @@ def test_make_passes_quoted_classifier_names(tmp_path):
     assert script == "./hyperparameters_optimization.py"
     assert forwarded == shlex.split(args)
     assert resolved(shlex.join(forwarded))["classifier_threads_by_model"] == {"Random Forest": 3, "XGBoost": 3}
+
+
+def test_trial_caps_merge_by_classifier():
+    """CLI aliases replace only matching YAML caps and leave thread controls independent."""
+    key = "trial_workers_by_model"
+    cfg = {SECTION: {"execution": {key: {"MLP": 2, "Logistic Regression": 3}}}}
+    result = resolved("--trial-workers-by-model logistic_regression=4 --trial-workers-by-model knn=1", cfg)
+    assert result[key] == {"Logistic Regression": 4, "MLP (Neural Net)": 2, "KNN": 1}
+
+
+@pytest.mark.parametrize("value", ["unknown=3", "MLP=2 --trial-workers-by-model neural_net=1"])
+def test_invalid_trial_caps(value):
+    """Reject unknown classifiers and duplicate canonical names."""
+    with pytest.raises(ValueError):
+        resolved("--trial-workers-by-model " + value)

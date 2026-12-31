@@ -1,4 +1,4 @@
-"""Isolated HPO study with a synchronous lease at each trial boundary."""
+"""Isolated HPO study with a synchronous lease for each fit or trial batch."""
 
 import json
 import os
@@ -7,6 +7,7 @@ from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any, cast
 from pathlib import Path
+from threading import Lock
 from functools import partial
 
 
@@ -15,8 +16,12 @@ def main() -> None:
     pipe = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
 
+    output_lock = Lock()
+
     def send(kind, *values):
-        print(json.dumps([kind, *values], allow_nan=False), file=pipe, flush=True)
+        """Serialize complete protocol lines from concurrent trial reporters."""
+        with output_lock:
+            print(json.dumps([kind, *values], allow_nan=False), file=pipe, flush=True)
 
     try:
         from utils import hpo_titles
@@ -111,6 +116,7 @@ def run(send) -> None:
         previous = 0
 
         def acquire(self, phase, index):
+            """Request one lease for a serial fit, a full trial batch or a refit."""
             send("ready", phase, index)
             slots = int(stream.readline())
             if slots < 1:
@@ -118,12 +124,13 @@ def run(send) -> None:
             pools = [(p["internal_api"], p["num_threads"]) for p in threadpool_info()]
             if any(n != 1 for _, n in pools):
                 raise RuntimeError(f"Unbounded native pools: {pools}")
-            if slots != self.previous:
+            if slots != self.previous or phase == "batch":
                 send("effective", slots, pools)
-                self.previous = slots
+                self.previous = 1 if phase == "batch" else slots
             return slots
 
         def verify(self, estimator):
+            """Reject estimators that exceed or ignore their per-fit CPU share."""
             if getattr(estimator, "n_jobs", 1) != self.previous:
                 raise RuntimeError("Estimator did not honor the CPU lease")
 

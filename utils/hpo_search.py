@@ -392,6 +392,7 @@ def run_search(
     svm_max_iter=-1,
     n_jobs=1,
     parallel_trials=False,
+    trial_limit=1,
     skip_existing=False,
     progress=print,
     hardware=None,
@@ -399,6 +400,13 @@ def run_search(
     metric_uses_config=False,
     progress_callback: ProgressCallback | None = None,
 ):
+    """Resume verified trial records and publish the winner after the entire grid succeeds.
+
+    In a managed classifier process, trial_limit caps concurrent fits (default one).
+    The coordinator grants CPU and memory for one batch at a time. Only this
+    calling thread commits records, including successful siblings of a failed fit.
+    Scheduling never changes trial indices, folds, selection order or cache identity.
+    """
     started = time.monotonic()
     if hardware is None:
         hardware = current_hardware()
@@ -523,8 +531,16 @@ def run_search(
             sequence_metadata = dataset.sequence_metadata.iloc[dataset.sample] if sequence_mode else None
             sequence_classes = np.arange(len(dataset.identity['classes'])) if sequence_mode else None
 
+            batch_mode = worker is not None and trial_limit > 1
+
             def evaluate(i):
-                trial_jobs = inner_jobs if worker is None else worker.acquire("trial", i)
+                """Fit a pending index under its own lease or one slot of a preleased batch."""
+                if batch_mode:
+                    # These threads belong only to this batch. ContextVars are not inherited.
+                    managed_worker.set(worker)
+                    trial_jobs = 1
+                else:
+                    trial_jobs = inner_jobs if worker is None else worker.acquire("trial", i)
                 return evaluate_trial(
                     X,
                     y,
@@ -546,6 +562,7 @@ def run_search(
                 )
 
             def persist(i, record):
+                """Commit the indexed record before publishing completion to observers."""
                 record.update(experiment=experiment, index=i, params=jsonable(combinations[i]), Hardware=hardware)
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
@@ -568,7 +585,7 @@ def run_search(
             failures = []
             memory_failures = []
             with threadpool_limits(limits=1):
-                if workers == 1:
+                if workers == 1 and not batch_mode:
                     for i in pending:
                         try:
                             persist(i, evaluate(i))
@@ -582,18 +599,37 @@ def run_search(
                     from utils.stacking.process_titles import base_title
 
                     trial = hpo_titles.thread(base_title(), "Trial", model_name)(evaluate)
-                    with ThreadPoolExecutor(max_workers=workers) as pool:
-                        futures = {pool.submit(trial, i): i for i in pending}
-                        for future in as_completed(futures):
-                            i = futures[future]
-                            try:
-                                persist(i, future.result())
-                            except Exception as exc:
-                                execution.failure(i)
-                                if is_memory_exhaustion(exc):
-                                    memory_failures.append(exc)
-                                    continue
-                                failures.append((i, repr(exc)))
+                    offset = 0
+                    while offset < len(pending):
+                        batch = pending
+                        if batch_mode:
+                            slots = worker.acquire("batch", pending[offset])
+                            workers = min(slots, trial_limit, len(pending) - offset)
+                            batch = pending[offset : offset + workers]
+                            progress(f"{prefix}: trial workers={workers}, estimator jobs=1, leased slots={slots}")
+                        offset += len(batch)
+                        failed_indices = []
+                        with ThreadPoolExecutor(max_workers=workers) as pool:
+                            futures = {pool.submit(trial, i): i for i in batch}
+                            for future in as_completed(futures):
+                                i = futures[future]
+                                try:
+                                    persist(i, future.result())
+                                except Exception as exc:
+                                    if batch_mode:
+                                        failed_indices.append(i)
+                                    else:
+                                        execution.failure(i)
+                                    if is_memory_exhaustion(exc):
+                                        memory_failures.append(exc)
+                                        continue
+                                    failures.append((i, repr(exc)))
+                        # The coordinator starts a timed shutdown on the first failure.
+                        # Let successful siblings commit before starting that countdown.
+                        for i in failed_indices:
+                            execution.failure(i)
+                        if failures or memory_failures:
+                            break
             if memory_failures:
                 raise memory_failures[0]
             if failures:
