@@ -1,9 +1,16 @@
 """Collect parallel help evidence only from reviewed Makefiles in disposable fixtures."""
 
+from collections.abc import Mapping
+from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
+from typing import NamedTuple
+
+from Scripts.help_evidence import Observation, Outcome, Route, routes
+from Scripts.make_rules import public_rules
 
 
 def prepare(parent: Path, source: bytes) -> Path:
@@ -51,3 +58,73 @@ def guarded(root: Path, *args: str, executable: str = "make") -> subprocess.Comp
     if state(root) != before:
         raise AssertionError("unexpected shell invocation or fixture mutation")
     return result
+
+
+# Review all Make expansions and recipes before renewing this pin.
+_REVIEWED = "00da6058b5e8fa34ab8e903bed19a431dcc77a79a00ff18dddcbd64b617f3ac6"
+
+
+class Expected(NamedTuple):
+    """Supply independent exact stdout and whether semantic review is complete."""
+
+    text: str
+    reviewed: bool
+
+
+def _negative_controls(root: Path) -> None:
+    """Require explicit rejection of unknown selectors and multiple operational goals."""
+    for arguments, diagnostic in (
+        (("help", "TARGET=unknown"), "Unknown help target"),
+        (("clean", "help", "main"), "Request help for one target"),
+        (("clean", "ARGS=--help --force"), "Do not combine argument help"),
+    ):
+        result = guarded(root, *arguments)
+        if result.returncode != 2 or diagnostic not in result.stderr or result.stdout:
+            raise ValueError("failed invalid or mixed help control")
+
+
+def observe(
+    source: bytes,
+    expected: Mapping[Route, Expected],
+    revision: str,
+    platform: str,
+) -> tuple[Observation, ...]:
+    """Probe only reviewed root routes in an empty POSIX fixture with a trusted GNU Make.
+
+    Supply the actual host identity, revision and independently assembled
+    expectations. Reconcile with the full rule inventory separately. Other
+    entry points, including the reviewer template, remain untested. Never
+    execute caller-selected goals or refresh the source pin automatically.
+    Any timeout, mutation or failed safety control invalidates the run.
+    """
+    data = source.replace(b"\r\n", b"\n")
+    if sha256(data).hexdigest() != _REVIEWED:
+        raise ValueError("review Makefile safety before probing")
+    required = routes({("Makefile", name) for name in public_rules(data.decode(), "Makefile")})
+    if set(expected) - set(required):
+        raise ValueError("unexpected root route")
+    if os.name != "posix" or not shutil.which("make"):
+        return tuple(
+            Observation(revision, platform, route, Outcome.UNTESTED, "POSIX Make unavailable") for route in required
+        )
+    results = []
+    with TemporaryDirectory() as directory:
+        root = prepare(Path(directory).resolve(), data)
+        try:
+            _negative_controls(root)
+            for route in required:
+                page = expected.get(route)
+                if not page or not page.text.strip():
+                    outcome, reason = Outcome.UNTESTED, "missing expected output"
+                else:
+                    result = guarded(root, *route.arguments())
+                    if result.returncode != 0 or result.stderr or result.stdout != page.text:
+                        outcome, reason = Outcome.FAILED, "unexpected status, diagnostics or help content"
+                    elif page.reviewed is True:
+                        outcome, reason = Outcome.VERIFIED, ""
+                    else:
+                        outcome, reason = Outcome.ROUTED, "pending content review"
+                results.append(Observation(revision, platform, route, outcome, reason))
+        except (AssertionError, OSError, subprocess.TimeoutExpired, ValueError) as error:
+            raise ValueError(f"unsafe or incomplete Make probe ({type(error).__name__})") from error
+    return tuple(results)
