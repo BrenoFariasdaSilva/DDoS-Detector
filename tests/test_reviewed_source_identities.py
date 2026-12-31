@@ -1,0 +1,62 @@
+"""Distinguish reviewed cross-run compatibility from raw source and checkpoint integrity."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import pytest
+
+from utils import oom_artifact
+
+ROOT = Path(__file__).resolve().parents[1]
+PCA_SELECTOR = "e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c"
+
+
+def test_reviewed_aliases_require_exact_names_and_bytes() -> None:
+    """Pin the reviewed triples and reject cross-file, chained and unknown lookups."""
+    mapping = oom_artifact._SCIENTIFIC_SOURCE_COMPATIBILITY
+    rows = sorted((name, digest, target) for (name, digest), target in mapping.items())
+    assert (
+        sha256(json.dumps(rows).encode()).hexdigest()
+        == "d3278ffc0c3c1d0d6652c2ba9df7c7e0079019d2307ef2e3bb49fa76790d722c"
+    )
+    for name, digest, target in rows:
+        assert digest != target
+        assert oom_artifact.compatible_source_digest(Path(name), digest) == target
+        assert (name, target) not in mapping
+        assert oom_artifact.compatible_source_digest(Path("other.py"), digest) == digest
+        assert oom_artifact.compatible_source_digest(Path(name), "0" * 64) == "0" * 64
+
+
+@pytest.mark.parametrize(
+    ("name", "raw", "identity"),
+    [
+        (
+            "dataset_converter.py",
+            "9ea4f5bcf58ae71d6927e20aad05b97bfd2fda66ae95ee1d8b35af6e164a64be",
+            "0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c",
+        ),
+        (
+            "dataset_descriptor.py",
+            "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203",
+            "60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc",
+        ),
+        (
+            "main.py",
+            "e56b0e9e7a7bc795ebbf8504eba87abf5f3ee1aa782c737072178753db4efc3e",
+            "e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d",
+        ),
+        ("pca.py", PCA_SELECTOR, PCA_SELECTOR),
+        (
+            "rfe.py",
+            "02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04",
+            "02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04",
+        ),
+    ],
+)
+def test_current_source_pair(name: str, raw: str, identity: str) -> None:
+    """Require explicit review of final file bytes and the corresponding scientific identity."""
+    path = ROOT / name
+    assert sha256(path.read_bytes()).hexdigest() == oom_artifact.file_sha256(path) == raw
+    assert oom_artifact.scientific_source_sha256(path) == identity
+    assert oom_artifact.compatible_source_digest(path, raw) == identity
