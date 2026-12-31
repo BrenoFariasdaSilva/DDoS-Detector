@@ -103,9 +103,10 @@ def test_revision_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     blob = b"abc blob %d\n" % len(source) + source + b"\n"
     entries = b"100644 blob abc\tapp.py\x00100644 blob abc\twith spaces.pyi\x00"
 
-    def read(args, *, cwd, input, stdout, check):
+    def read(args, *, cwd, env, input, stdout, check):
         """Model immutable Git replies and require resolution before reading content."""
         assert cwd == tmp_path and check and stdout == subprocess.PIPE
+        assert env["GIT_NO_LAZY_FETCH"] == "1"
         assert args[:2] == ["git", "--no-replace-objects"]
         if args[2] == "rev-parse":
             assert args[-2:] == ["--end-of-options", "HEAD^{commit}"]

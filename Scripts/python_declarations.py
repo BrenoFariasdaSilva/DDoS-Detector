@@ -4,6 +4,7 @@ import ast
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+import os
 import subprocess
 from typing import Literal, NamedTuple
 
@@ -102,9 +103,14 @@ def revision_sources(root: Path, revision: str, *, all_files: bool = False) -> t
     """
 
     def git(*arguments: str, data: bytes | None = None) -> bytes:
-        """Read repository metadata or object contents and propagate Git failures."""
+        """Read local metadata and objects without fetching missing blobs. Propagate Git failures."""
         return subprocess.run(
-            ["git", "--no-replace-objects", *arguments], cwd=root, input=data, stdout=subprocess.PIPE, check=True
+            ["git", "--no-replace-objects", *arguments],
+            cwd=root,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            input=data,
+            stdout=subprocess.PIPE,
+            check=True,
         ).stdout
 
     commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode("ascii").strip()

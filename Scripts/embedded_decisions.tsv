@@ -141,7 +141,7 @@ tests/test_make_inventory.py	58	13	data	-	Synthetic Make rules for literal and t
 tests/test_make_inventory.py	70	68	data	-	Expected extracted literal in an assertion.	93b4a988d57f86d993c59838dbbc24c09cd0332f35b02b124825c0916222d954
 tests/test_make_inventory.py	136	24	data	-	Unsupported Make flags for a diagnostic test.	9051a6ca9cde8306ca61384d2da3c4fb34dcabaa2c6ed7d61739bc98391b418b
 tests/test_markdown_inventory.py	68	35	data	-	Unsupported nested fence prefix for a diagnostic test.	5bd429ed94ba8882b6c85e02c4602c3de4b5c43307bd201de9495ef5ac564357
-tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	db77826d1bee67b70c1015d3eaeaabaa07523d3a0b54f220a0b57ebb5e61af71
+tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	1c3f1f5fdc2f2fceb1fa5b85b34b4b760f5cab8c9c79d96e5d468055da1704dd
 tests/test_quality_targets.py	214	28	data	-	Formatting input for fix-style, checked by reading back the formatted assignment.	aedd55bb3f0510e218f7868c341093863b425641d2f9cc15505db9d406372b61
 tests/test_shell_inventory.py	58	13	data	-	Here documents for shell and Python input detection.	fdcd3810fa5cdf0c3aab1f1f893b52647446e19c2604b43b761548ea18ab46be
 tests/test_shell_inventory.py	68	27	data	-	Expected literal text in the heredoc assertion.	668b2b483b1f6066dbd99d2c771bb38d5f2dbefb9960fceaac72016fb5f773f4

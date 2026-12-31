@@ -1,0 +1,41 @@
+"""Resolve the unique local comparison point without checking out or fetching either history."""
+
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+def merge_base(root: Path, base: str, revision: str | None = None) -> str:
+    """Find the common commit of two full SHA-1 commit IDs in the repository at root.
+
+    Use HEAD for a checkout comparison. Reject grafted, shallow, unrelated or
+    ambiguous histories. Ignore object replacements and disable lazy fetch.
+    Raise ValueError on invalid evidence and propagate OS errors for unavailable Git.
+    """
+
+    def git(*args: str) -> str:
+        """Read one local Git result without consulting interactive input."""
+        result = subprocess.run(
+            ["git", "--no-replace-objects", *args],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        )
+        if result.returncode:
+            raise ValueError(f"cannot verify local Git history with {args[0]}")
+        return result.stdout.decode().removesuffix("\n")
+
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        raise ValueError("comparison requires complete Git history")
+    if "GIT_GRAFT_FILE" in os.environ or (root / git("rev-parse", "--git-path", "info/grafts")).exists():
+        raise ValueError("cannot verify grafted Git history")
+    candidate = git("rev-parse", "--verify", "HEAD") if revision is None else revision
+    for commit in (base, candidate):
+        if not re.fullmatch("[a-fA-F0-9]{40}", commit) or git("cat-file", "-t", commit) != "commit":
+            raise ValueError("expected a full local Git commit SHA")
+    common = git("merge-base", "--all", base, candidate)
+    if not re.fullmatch("[0-9a-f]{40}", common):
+        raise ValueError("comparison requires a unique merge base")
+    return common
