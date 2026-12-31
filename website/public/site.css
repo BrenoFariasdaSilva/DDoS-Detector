@@ -1,0 +1,86 @@
+:root {
+  --ink: #102c4c;
+  --muted: #425771;
+  --paper: #fbfaf5;
+  --accent: #1751b5;
+  --line: #c3cdd3;
+  --lower: #007a78;
+  font: 100%/1.55 Arial, Helvetica, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body, h1, h2, p, figure { margin: 0 }
+a { color: inherit; text-underline-offset: .26em }
+a:hover { color: var(--accent) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
+.wrap { width: min(88%, 1312px); margin-inline: auto }
+.skip { position: absolute; top: -8em; padding: .75rem; background: var(--paper); z-index: 5 }
+.skip:focus { top: 1rem; left: 1rem }
+header { border-bottom: 1px solid var(--line) }
+.mast, nav, .brand, .actions, .rule, footer { display: flex; align-items: center }
+.mast { min-height: 84px; gap: 3vw; position: relative }
+.mast a, .actions a { text-decoration: none }
+.brand { gap: .55rem; margin-right: auto; font-size: 1.25rem; font-weight: 700; letter-spacing: -.045em }
+nav, footer { gap: 2vw; font-size: .92rem; font-weight: 600 }
+#locale, summary, button { font: 600 .8rem/1.4 Arial, sans-serif; cursor: pointer }
+#locale, button { border: 1px solid var(--line); padding: .55rem .8rem; border-radius: 2rem; background: transparent; color: inherit }
+.compact { display: none }
+.intro { display: grid; grid-template-columns: 46fr 51fr; gap: 5%; align-items: center; padding-block: clamp(5rem, 8vw, 9rem) }
+.eyebrow, .rule, figcaption { font: 600 .76rem/1.5 'Courier New', monospace; letter-spacing: .09em; text-transform: uppercase }
+.eyebrow { color: var(--accent) }
+h1, h2 { font: 400 clamp(3.25rem, 5.8vw, 5.8rem)/.99 Georgia, serif; letter-spacing: -.056em; text-wrap: balance }
+h1 { margin: .34em 0 }
+em { color: var(--accent) }
+p { max-width: 52ch; font-size: clamp(1.06rem, 1.4vw, 1.27rem); color: var(--muted); text-wrap: pretty }
+.actions { gap: .7rem; flex-wrap: wrap; margin-top: 2rem }
+.actions a { font-size: .95rem; font-weight: 600; border: 1px solid var(--ink); border-radius: 5px; padding: .9rem 1.2rem }
+.actions span { margin-left: .6rem }
+.actions .primary { background: var(--ink); color: var(--paper) }
+.actions a:hover { background: var(--accent); color: var(--paper); border-color: var(--accent) }
+.rule { justify-content: space-between; gap: .75rem; border-top: 1px solid; padding-top: .9rem }
+.rule span + span { color: var(--muted) }
+.plate { width: 100%; display: block; margin: .8rem 0 }
+.plate g path { fill: none; stroke-width: 1.25 }
+.upper { stroke: var(--accent) }
+.lower { stroke: var(--lower) }
+.plate .signal { stroke: var(--ink); stroke-width: 3 }
+figcaption { text-transform: none; letter-spacing: 0; border-top: 1px solid var(--line); padding-top: .9rem; font-size: .9rem }
+.chapter { border-block: 1px solid var(--line); padding: 5rem 0; background: #eef2f3; color: #102c4c }
+.split { display: grid; grid-template-columns: 1fr 2fr; gap: 2rem }
+h2 { font-size: clamp(2rem, 4vw, 4rem); line-height: 1.06 }
+.chapter p { margin: 1.5rem 0; color: #425771 }
+footer { padding-block: 3rem; flex-wrap: wrap; gap: 1.5rem }
+footer a:first-child { margin-right: auto }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce="yes"]) .actions a { transition: background-color .18s, color .18s }
+}
+@media (max-width: 58rem) {
+  .wide { display: none }
+  .compact { display: block }
+  .mast:has(.compact[open]) { flex-wrap: wrap; padding-top: .85rem }
+  .compact[open] { flex: 1 0 100% }
+  .compact[open] summary { text-align: right }
+  summary { padding: .75rem 0 .75rem .25rem }
+  .compact nav { padding: .5rem 1rem; background: var(--paper); border: 1px solid var(--line); flex-direction: column; align-items: stretch; gap: 0 }
+  .compact a { padding: .75rem }
+  .intro, .split { grid-template-columns: minmax(0, 1fr); gap: 2rem }
+  .intro { padding-block: 3.5rem }
+  .mast { min-height: 68px }
+  .chapter { padding-block: 3rem }
+  h1 { font-size: clamp(3rem, 9vw, 4.8rem) }
+  .plate { max-height: 22rem }
+}
+@media (max-width: 32rem) {
+  .wrap { width: 90% }
+  .brand { font-size: 1rem; gap: .2rem }
+  .brand img { width: 26px; height: 26px }
+  #locale { padding: .48rem }
+  .intro { padding-block: 2.6rem; gap: 2.75rem }
+  .actions { margin-top: 1.4rem; gap: .5rem }
+  .actions a { padding: .8rem .75rem; font-size: .85rem }
+  .actions span { margin-left: .15rem }
+  .rule { font-size: .66rem }
+  .plate { margin: .5rem 0 }
+  footer { flex-direction: column; align-items: start }
+}
