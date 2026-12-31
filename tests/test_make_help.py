@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from Scripts.make_rules import public_rules
 from utils.ablation.configuration import parser
 
 MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
@@ -40,12 +41,22 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _state(root: Path) -> dict[str, tuple[int, int, int, int]]:
+    """Detect new, removed or rewritten fixture entries, including transient directory changes."""
+    result = {}
+    for path in (root, *root.rglob("*")):
+        stat = path.lstat()
+        result[str(path.relative_to(root))] = (stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns)
+    return result
+
+
+def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.CompletedProcess[str]:
     """Run with no executable search path outside the fixture and fail on shell use."""
-    make = shutil.which("make")
+    make = shutil.which(executable)
     assert make
+    before = _state(root)
     result = subprocess.run(
-        [make, "-j4", "SHELL=./sentinel", *args],
+        [make, "-j4", "SHELL=./sentinel", "MAKE=./sentinel", *args],
         cwd=root,
         env={"HOME": str(root), "PATH": str(root)},
         capture_output=True,
@@ -53,27 +64,61 @@ def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         timeout=10,
         check=False,
     )
-    assert sorted(p.name for p in root.iterdir()) == ["Makefile", "sentinel"]
+    assert _state(root) == before, "unexpected shell invocation or fixture mutation"
     return result
 
 
-@pytest.mark.parametrize(
-    "goal",
-    [
-        "check-docstrings",
-        "clean",
-        "stop-experiments",
-        "main",
-        "ablation-help",
-        "help",
-        "hyperparameters_optimization",
-        "stacking",
-        "stacking-full",
-    ],
-)
+def _legacy_lines(source: str, opening: str, goal: str) -> str:
+    """Extract consecutive literal lines by content without trusting their routing condition."""
+    lines = source[source.index("$(info " + opening) :].splitlines()
+    result = []
+    for line in lines:
+        if not line.startswith("$(info "):
+            break
+        assert line.endswith(")")
+        result.append(line[7:-1].replace("$(HELP_PAGE)", goal))
+    return "\n".join(result) + "\n"
+
+
+def _expected_body(goal: str) -> str:
+    """Bind each current family to its own body independently of the Make selectors."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    if goal == "help":
+        menu = _legacy_lines(source, "Ask about one command", goal)
+        names = sorted(public_rules(source, "Makefile"))
+        return menu.replace("$(sort $(PUBLIC_COMMANDS))", " ".join(names))
+    if goal == "check-docstrings":
+        from Scripts.help_documentation import documentation_check
+        from Scripts.help_pages import render_page
+
+        return render_page(goal, documentation_check()) + "\n"
+    if goal in {"stacking", "stacking-full"}:
+        return _legacy_lines(source, "Run classifier evaluation", goal)
+    if goal == "hyperparameters_optimization":
+        return _legacy_lines(source, "make hyperparameters_optimization ARGS=", goal)
+    if goal in {"demo-bootstrap", "demo-smoke", "demo-assets"}:
+        return _legacy_lines(source, "Use --demo-parent", goal)
+    if goal == "ablation" or (goal.startswith("ablation-") and goal != "ablation-test"):
+        usage = source.split("override define ABLATION_USAGE\n")[1].split("\nendef")[0]
+        return _legacy_lines(source, "Analyze published experiment results", goal) + usage + "\n"
+    # Still awaiting a family page. Do not silently accept another command's help.
+    return ""
+
+
+@pytest.mark.parametrize("goal", sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile")))
 def test_help_routes(checkout: Path, goal: str) -> None:
     """Resolve all spellings identically without evaluating operational variables."""
-    outputs = set()
+    baseline = invoke(checkout, "help", f"TARGET={goal}")
+    assert baseline.returncode == 0 and not baseline.stderr
+    header = f"make {goal}\n" f'Use make help TARGET={goal} or make {goal} ARGS="--help" without operational options.\n'
+    if goal == "help":
+        menu = invoke(checkout, "help")
+        assert menu.returncode == 0 and not menu.stderr and menu.stdout == baseline.stdout
+        names = sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile"))
+        assert "Public commands: " + " ".join(names) in menu.stdout.splitlines()
+    else:
+        header += f"Ordinary invocation: make {goal}\n"
+    assert baseline.stdout == header + _expected_body(goal), "unexpected help content"
     for args in (
         (goal, "help"),
         ("help", goal),
@@ -82,17 +127,24 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         (goal, "ARGS=-h"),
         (goal, 'ARGS="--help"'),
     ):
-        result = invoke(checkout, "VENV=$(shell echo probe)", "DETACH=True", *args)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.splitlines()[0] == f"make {goal}"
+        result = invoke(
+            checkout,
+            "VENV=$(shell echo probe)",
+            "DETACH=True",
+            "LOG_FILE=missing directory/log file.txt",
+            "PYTHON=./sentinel",
+            "PIP=./sentinel",
+            "OS=Windows_NT",
+            *args,
+        )
+        assert result.returncode == 0 and not result.stderr, result.stderr
+        assert result.stdout == baseline.stdout
         if goal == "hyperparameters_optimization":
             assert "--trial-workers-by-model MODEL=COUNT" in result.stdout
             assert "--adaptive-trials refills" in result.stdout and "--no-adaptive-trials" in result.stdout
         if goal in {"stacking", "stacking-full"}:
             assert "--allow-generator-holdout is a CLI switch, default off" in result.stdout
             assert "GeneratorHoldout subdirectory" in result.stdout
-        outputs.add(result.stdout)
-    assert len(outputs) == 1
 
 
 @pytest.mark.parametrize(
@@ -107,6 +159,11 @@ def test_help_routes(checkout: Path, goal: str) -> None:
         ("clean", "help", "TARGET=clean"),
         ("clean", "help", "MAKECMDGOALS=clean"),
         ("ablation-help", "clean"),
+        ("clean", "ablation-help"),
+        ("ablation-help", "TARGET=main"),
+        ("help", "ablation-help", "ARGS=--help"),
+        ("unknown", "ARGS=-h"),
+        ("main", "ARGS=--help --", "DETACH=True"),
         ("ablation-help", "ARGS=--cleanup"),
         ("main", 'ARGS=--config "with spaces" --help'),
         ("clean", "ARGS=--help --force"),
@@ -252,3 +309,84 @@ def test_synthetic_dispatch(checkout: Path) -> None:
     assert "Precedence: CLI over YAML" in result.stdout and "Windows: Unsupported" in result.stdout
     assert "Target: check-docstrings" not in result.stdout
     assert invoke(checkout, "fixture", "help", "ARGS=--unknown").returncode != 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "probe: prerequisite\nprerequisite:\n\t@python train.py",
+        "probe:\n\t@$(MAKE) child",
+        "probe:\n\t@curl invalid.example",
+        "probe:\n\t@pip install dummy",
+        "probe:\n\t@echo cleanup",
+        "probe:\n\t@$(shell echo early)",
+    ],
+)
+def test_block_operations(checkout: Path, command: str) -> None:
+    """Prove that prerequisite, recursive, network and process attempts hit the sentinel."""
+    (checkout / "Makefile").write_text(command + "\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="fixture mutation"):
+        invoke(checkout, "probe")
+    assert (checkout / "marker").read_text().strip() == "attempted"
+
+
+def test_detect_make_write(checkout: Path) -> None:
+    """Detect a write by Make itself even when no process is launched."""
+    source = "$(file >written,unexpected)\nprobe: ;\n"
+    (checkout / "Makefile").write_text(source, encoding="utf-8")
+    executable = "gmake" if shutil.which("gmake") else "make"
+    version = subprocess.check_output([executable, "--version"], text=True).splitlines()[0]
+    if version.startswith("GNU Make 3."):
+        pytest.skip("GNU Make 3 lacks the file function")
+    with pytest.raises(AssertionError, match="fixture mutation"):
+        invoke(checkout, "probe", executable=executable)
+    assert (checkout / "written").read_bytes() == b"unexpected\n"
+
+
+@pytest.mark.parametrize(
+    ("target", "operation"),
+    [
+        ("telegram-queue-status", "utils.telegram_delivery status"),
+        ("telegram-queue-logs", "utils.telegram_delivery logs"),
+    ],
+)
+def test_normal_recipe_stub(checkout: Path, target: str, operation: str) -> None:
+    """Confirm ordinary forwarding with a stub shell that only prints the requested command."""
+    make = shutil.which("make")
+    assert make
+    probe = checkout / "probe"
+    probe.write_bytes(b"""#!/bin/sh
+printf '%s\\n' "$2"
+exit 0
+""")
+    probe.chmod(0o700)
+    before = _state(checkout)
+    result = subprocess.run(
+        [
+            make,
+            "OS=Windows_NT",
+            "SHELL=./probe",
+            "PYTHON=./sentinel",
+            target,
+            'ARGS=--config "folder with spaces/file.yaml"',
+        ],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0 and not result.stderr
+    assert result.stdout == f'"./sentinel" -m {operation} --config "folder with spaces/file.yaml"\n'
+    assert _state(checkout) == before
+
+
+def test_reject_wrong_body(checkout: Path) -> None:
+    """Require the route check to catch unrelated help even when every spelling agrees."""
+    path = checkout / "Makefile"
+    condition = "$(filter $(ABLATION_TARGETS),$(HELP_PAGE))"
+    source = path.read_text(encoding="utf-8")
+    assert source.count(condition) == 1
+    path.write_text(source.replace(condition, "$(filter $(ABLATION_TARGETS) clean,$(HELP_PAGE))"), encoding="utf-8")
+    with pytest.raises(AssertionError, match="unexpected help content"):
+        test_help_routes(checkout, "clean")
