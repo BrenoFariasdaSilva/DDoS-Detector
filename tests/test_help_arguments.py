@@ -46,9 +46,10 @@ def test_nested_conflicts_and_aliases() -> None:
     flags.add_argument("--fast", action="store_true", help="Fast path")
     flags.add_argument("--slow", action="store_true", help="Slow path")
     run.add_argument("items", nargs="+", help="Counts")
-    notes = [_note("run", name) for name in ("--fast", "--slow", "items")]
+    notes = [Note(("run", name), "switch", "false", "once", "none", "CLI only") for name in ("--fast", "--slow")]
+    notes.append(_note("run", "items"))
     text = render_arguments(cli, snapshot(cli), notes)
-    assert "Required command\nCommand run, go  Run groups" in text
+    assert "Required command\nCommand run (aliases: go)  Run groups" in text
     assert "Exactly one of --fast, --slow" in text
     assert "items  Counts" in text and "Parser default: false" in text
 
@@ -65,3 +66,40 @@ def test_complete_unique_notes() -> None:
     cli.set_defaults(count=9)
     with pytest.raises(ValueError, match="metadata differs"):
         render_arguments(cli, expected, [count])
+
+
+def test_documentation_parser_keeps_native_syntax() -> None:
+    """Match real option syntax and report effective behavior without evaluating a config."""
+    from Scripts.documentation_report import parser
+
+    cli = parser(check=True)
+    notes = []
+    for action in cli._actions:
+        name = action.option_strings[0]
+        notes.append(Note((name,), "fixture type", "fixture default", "fixture order", "fixture key", "CLI over YAML"))
+    before = cli.format_help()
+    text = render_arguments(cli, snapshot(cli), notes)
+    formatter = cli._get_formatter()
+    for action in cli._actions:
+        assert f"{formatter._format_action_invocation(action)}  {action.help}" in text.splitlines()
+    assert "--details, --no-details" in text and "enable or disable" in text
+    assert "show help and exit" in text and "CLI over YAML" in text
+    assert argparse.SUPPRESS not in text
+    assert cli.format_help() == before
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\x1b[31mhidden"])
+def test_invalid_operational_details(value: str) -> None:
+    """Refuse blank or terminal-dependent supplemental content."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    cli.add_argument("--count", help="Count")
+    note = Note(("--count",), value, "0", "once", "none", "CLI only")
+    with pytest.raises(ValueError, match="argument detail"):
+        render_arguments(cli, snapshot(cli), [note])
+
+
+def test_empty_parser_is_not_an_optionless_declaration() -> None:
+    """Require the target owner to classify an operation without exposed arguments."""
+    cli = argparse.ArgumentParser(prog="empty", add_help=False)
+    with pytest.raises(ValueError, match="empty"):
+        render_arguments(cli, snapshot(cli), [])

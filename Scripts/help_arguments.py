@@ -39,6 +39,22 @@ def _line(text: str) -> str:
     return line
 
 
+_ACTIONS = {
+    "_StoreAction": "store value",
+    "_StoreTrueAction": "enable",
+    "_StoreFalseAction": "disable",
+    "_StoreConstAction": "store constant",
+    "_AppendAction": "append",
+    "_AppendConstAction": "append constant",
+    "_CountAction": "count occurrences",
+    "_ExtendAction": "extend list",
+    "_HelpAction": "show help and exit",
+    "_VersionAction": "show version and exit",
+    "BooleanOptionalAction": "enable or disable",
+}
+_ARITY = {"?": "zero or one", "+": "one or more", "*": "zero or more", "...": "remaining arguments"}
+
+
 def _argument(formatter: argparse.HelpFormatter, action: argparse.Action, note: Note) -> list[str]:
     """Render an already verified action, keeping aliases and native help on the first line."""
     visible = bool(action.help and action.help != argparse.SUPPRESS)
@@ -48,14 +64,19 @@ def _argument(formatter: argparse.HelpFormatter, action: argparse.Action, note: 
     invocation = formatter._format_action_invocation(action)
     required = "required" if action.required else "optional"
     arity = 1 if action.nargs is None else action.nargs
+    kind = type(action).__name__
+    behavior = _ACTIONS.get(kind, f"custom action {kind}")
     lines = [
         f"{_line(invocation)}  {_line(description)}",
-        f"  {required.capitalize()} / values per occurrence {arity} / {_line(note.values)}",
+        f"  {required.capitalize()} / {behavior} / values per occurrence {_ARITY.get(str(arity), str(arity))}",
+        f"  Values: {_line(note.values)}",
         f"  Default: {_line(note.default)}",
         f"  Usage: {_line(note.usage)}",
         f"  YAML: {_line(note.yaml)}",
         f"  Precedence: {_line(note.precedence)}",
     ]
+    if isinstance(action, argparse._VersionAction) and action.version:
+        lines.append('  Version: ' + _line(action.version.replace('%(prog)s', formatter._prog)))
     if action.choices is not None:
         lines.append("  Choices: " + ", ".join(json.dumps(item, ensure_ascii=False) for item in action.choices))
     if action.default != argparse.SUPPRESS:
@@ -82,7 +103,7 @@ def _command(
     for conflict in record["conflicts"]:
         names = [_name(cli._actions[i]) for i in conflict["members"]]
         rule = "Exactly one" if conflict["required"] else "At most one"
-        lines.append(f"{rule} of " + ", ".join(names))
+        lines.append(f"{rule} of " + ", ".join(_line(name) for name in names))
     for group in record["groups"]:
         if not group["members"]:
             continue
@@ -97,7 +118,9 @@ def _command(
                     names = child["names"]
                     primary = names[0]
                     summary = child["summary"] or child["parser"]["description"]
-                    lines.append("Command " + ", ".join(names) + ("  " + _line(summary) if summary else ""))
+                    label = " ".join((*path, primary))
+                    aliases = f" (aliases: {', '.join(names[1:])})" if names[1:] else ""
+                    lines.append("Command " + _line(label + aliases) + ("  " + _line(summary) if summary else ""))
                     lines.extend(_command(action.choices[primary], child["parser"], (*path, primary), pending))
                 continue
             key = (*path, _name(action))
@@ -125,4 +148,6 @@ def render_arguments(cli: argparse.ArgumentParser, expected: str, notes: Iterabl
     lines = _command(cli, json.loads(expected)["parser"], (), pending)
     if pending:
         raise ValueError(f"unused argument note for {next(iter(pending))}")
+    if not lines:
+        raise ValueError("empty argument page")
     return "\n".join(lines)
