@@ -6,7 +6,7 @@ import { existsSync, cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { digest, file, observations, score } from './fixture.js';
+import { digest, file, observations, revision, score } from './fixture.js';
 import { build, inventory } from './build.js';
 
 /** Compare independent builds and check that the emitted smoke document is usable. */
@@ -23,6 +23,12 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.equal(revision, '9ccd8334b3443df8429e9b26b20d44ffd8f94d6c');
+      const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision;
+      for (const line of [2, 3, 4]) {
+        const link = source + '/examples/demo-analysis/' + file + '?plain=1#L' + line;
+        assert.equal(html.split(`href="${link}">R${line - 1}</a>`).length, 3);
+      }
       assert.match(html, /<td>100<\/td><td>40<\/td>/);
       assert.match(html, /<td>137<\/td><td>40<\/td>/);
       assert.ok(html.includes(lang === 'en' ? '0.625' : '0,625'));
@@ -102,11 +108,14 @@ function evidence() {
   assert.throws(observations.bind(null, 'changed schema'), /drift/);
   // A standalone website copy verifies the embedded snapshot. The full checkout also verifies its source.
   const root = '../examples/demo-analysis';
-  if (existsSync('../Scripts/source_inventory.py')) {
+  if (process.env.GITHUB_ACTIONS === 'true' || existsSync('../examples')) {
     const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
     assert.equal(manifest.schema, 'demo-results-v1');
     assert.equal(manifest.dataset, 'Synthetic');
     assert.deepEqual(manifest.files, { [file]: digest });
+    assert.deepEqual(manifest.expected, {
+      records: 3, observations: 2, duplicates: 1, effects: 1, missing_weighted_f1: 1,
+    });
     const raw = readFileSync(join(root, file), 'utf8');
     assert.deepEqual(observations(raw), pair);
     assert.throws(observations.bind(null, raw.replace('0.625', '0.624')), /drift/);

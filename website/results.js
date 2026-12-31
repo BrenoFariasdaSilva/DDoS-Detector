@@ -11,7 +11,7 @@ function metric(value, pt) {
 
 /** Link one numbered record to its exact CSV line, accounting for the header. */
 function record(line) {
-  return `<a href="${source + file}#L${line}">R${line - 1}</a>`;
+  return `<a href="${source + file}?plain=1#L${line}">R${line - 1}</a>`;
 }
 
 /** Show the original rows, deduplicated sample sizes and metric limitations without running any models. */
