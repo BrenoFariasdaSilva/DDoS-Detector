@@ -4,7 +4,8 @@ import argparse
 
 import pytest
 
-from Scripts.help_arguments import Note, _argument
+from Scripts.help_arguments import Note, _argument, render_arguments
+from Scripts.parser_metadata import snapshot
 
 
 def _note(*key: str, description: str = "") -> Note:
@@ -34,3 +35,33 @@ def test_description_ownership() -> None:
     action.help = "Item count"
     with pytest.raises(ValueError, match="duplicate"):
         _argument(cli._get_formatter(), action, _note("items", description="Other count"))
+
+
+def test_nested_conflicts_and_aliases() -> None:
+    """Follow canonical command paths while displaying aliases and required conflicts."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    commands = cli.add_subparsers(required=True)
+    run = commands.add_parser("run", aliases=["go"], help="Run groups", add_help=False)
+    flags = run.add_mutually_exclusive_group(required=True)
+    flags.add_argument("--fast", action="store_true", help="Fast path")
+    flags.add_argument("--slow", action="store_true", help="Slow path")
+    run.add_argument("items", nargs="+", help="Counts")
+    notes = [_note("run", name) for name in ("--fast", "--slow", "items")]
+    text = render_arguments(cli, snapshot(cli), notes)
+    assert "Required command\nCommand run, go  Run groups" in text
+    assert "Exactly one of --fast, --slow" in text
+    assert "items  Counts" in text and "Parser default: false" in text
+
+
+def test_complete_unique_notes() -> None:
+    """Reject stale, missing, extraneous and repeated records before returning a page."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    cli.add_argument("--count", help="Count")
+    expected = snapshot(cli)
+    count = _note("--count")
+    for notes in ([], [count, count], [count, _note("--removed")]):
+        with pytest.raises(ValueError, match="argument note"):
+            render_arguments(cli, expected, notes)
+    cli.set_defaults(count=9)
+    with pytest.raises(ValueError, match="metadata differs"):
+        render_arguments(cli, expected, [count])

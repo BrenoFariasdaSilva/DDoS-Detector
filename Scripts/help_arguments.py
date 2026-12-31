@@ -1,8 +1,12 @@
 """Render checked argparse declarations and reviewed operational notes during development."""
 
 import argparse
+from collections.abc import Iterable
 from dataclasses import dataclass
 import json
+from typing import Any
+
+from Scripts.parser_metadata import verify_snapshot
 
 
 @dataclass(frozen=True)
@@ -59,3 +63,66 @@ def _argument(formatter: argparse.HelpFormatter, action: argparse.Action, note: 
     if action.const is not None:
         lines.append("  Constant: " + json.dumps(action.const, ensure_ascii=False))
     return lines
+
+
+def _name(action: argparse.Action) -> str:
+    """Use the canonical spelling for supplement lookup and conflict messages."""
+    return action.option_strings[0] if action.option_strings else action.dest
+
+
+def _command(
+    cli: argparse.ArgumentParser,
+    record: dict[str, Any],
+    path: tuple[str, ...],
+    pending: dict[tuple[str, ...], Note],
+) -> list[str]:
+    """Walk one verified command in registration order and consume each matching note once."""
+    formatter = argparse.HelpFormatter(cli.prog, width=100)
+    lines = []
+    for conflict in record["conflicts"]:
+        names = [_name(cli._actions[i]) for i in conflict["members"]]
+        rule = "Exactly one" if conflict["required"] else "At most one"
+        lines.append(f"{rule} of " + ", ".join(names))
+    for group in record["groups"]:
+        if not group["members"]:
+            continue
+        lines.append(_line(group["title"]))
+        if group["description"]:
+            lines.append(_line(group["description"]))
+        for index in group["members"]:
+            action = cli._actions[index]
+            if isinstance(action, argparse._SubParsersAction):
+                lines.append("Required command" if action.required else "Optional command")
+                for child in record["actions"][index]["commands"]:
+                    names = child["names"]
+                    primary = names[0]
+                    summary = child["summary"] or child["parser"]["description"]
+                    lines.append("Command " + ", ".join(names) + ("  " + _line(summary) if summary else ""))
+                    lines.extend(_command(action.choices[primary], child["parser"], (*path, primary), pending))
+                continue
+            key = (*path, _name(action))
+            note = pending.pop(key, None)
+            if note is None:
+                raise ValueError(f"missing argument note for {key}")
+            lines.extend(_argument(formatter, action, note))
+    return lines
+
+
+def render_arguments(cli: argparse.ArgumentParser, expected: str, notes: Iterable[Note]) -> str:
+    """Verify a trusted development parser and return plain lines without a trailing newline.
+
+    Compare the current declarations with the reviewed canonical JSON before
+    formatting. Use only stable public values. Each argument needs one note.
+    Reject stale snapshots, ambiguous keys, incomplete notes and unused notes
+    with ValueError. No CLI arguments are parsed or validators called.
+    """
+    verify_snapshot(cli, expected)
+    pending = {}
+    for note in notes:
+        if note.key in pending:
+            raise ValueError(f"duplicate argument note for {note.key}")
+        pending[note.key] = note
+    lines = _command(cli, json.loads(expected)["parser"], (), pending)
+    if pending:
+        raise ValueError(f"unused argument note for {next(iter(pending))}")
+    return "\n".join(lines)
