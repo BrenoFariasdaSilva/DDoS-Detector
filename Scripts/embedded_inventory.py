@@ -8,7 +8,8 @@ from typing import NamedTuple
 
 from Scripts.browser_inventory import BrowserProgram, browser_programs, is_browser_method
 from Scripts.embedded_decisions import Decision, Location as Location, decisions
-from Scripts.fragment_inventory import FragmentKey, Hole, Review, fragment_at, reviewed_declarations
+from Scripts.fragment_inventory import FragmentKey, Hole, Review, fragment_at, reviewed_contracts
+from Scripts.python_contracts import Contract
 from Scripts.python_declarations import Declaration, declarations
 
 
@@ -18,6 +19,7 @@ class Inventory(NamedTuple):
     python: tuple[Declaration, ...]
     browsers: tuple[BrowserProgram, ...]
     unresolved: tuple[Location, ...]
+    contracts: tuple[Contract, ...] = ()
 
     def require_complete(self) -> None:
         """Block coverage claims while any potential source lacks a disposition."""
@@ -167,7 +169,7 @@ def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: s
     entries = _catalogue(catalogue)
     mapped = set(entries)
     reviews = decisions(evidence, sources)
-    python: list[Declaration] = []
+    python: list[Contract] = []
     browsers: list[BrowserProgram] = []
     pending: set[Location] = set()
     for path in sorted(sources):
@@ -185,10 +187,12 @@ def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: s
             fragment = fragment_at(path, host, key.line, key.column)
             inputs = tuple(part for part in fragment.parts if isinstance(part, Hole))
             review = Review(FragmentKey(*key, expected), inputs, mode)
-            python.extend(reviewed_declarations(path, host, revision, review))
+            python.extend(reviewed_contracts(path, host, revision, review))
     if entries:
         raise ValueError(f"missing host for {sorted(entries)}")
     if unknown := reviews.keys() - pending:
         raise ValueError(f"decision outside pending inputs: {sorted(unknown)}")
     _verify_origins(sources, revision, reviews, mapped)
-    return Inventory(tuple(python), tuple(browsers), tuple(sorted(pending - reviews.keys())))
+    return Inventory(
+        tuple(c.site for c in python), tuple(browsers), tuple(sorted(pending - reviews.keys())), tuple(python)
+    )

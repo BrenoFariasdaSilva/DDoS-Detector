@@ -7,7 +7,8 @@ from typing import NamedTuple
 from Scripts.container_inventory import ContainerCommand
 from Scripts.javascript_inventory import JavaScriptSite, javascript_sites
 from Scripts.markdown_inventory import Fence
-from Scripts.python_declarations import Declaration, declarations
+from Scripts.python_contracts import Contract, contracts
+from Scripts.python_declarations import Declaration
 from Scripts.shell_inventory import ShellSite, shell_sites
 from Scripts.workflow_inventory import WorkflowProgram
 
@@ -42,6 +43,7 @@ class ExampleSite(NamedTuple):
     site: Declaration | JavaScriptSite | ShellSite
     line: int
     column: int
+    contract: Contract | None = None
 
 
 def _offset(source: str, line: int, column: int) -> int:
@@ -95,8 +97,11 @@ def example_sites(
         if not source.strip():
             raise ValueError(f"{path}: empty program")
         records: list[Declaration | JavaScriptSite | ShellSite] = []
+        evidence: dict[Declaration, Contract] = {}
         if language in {"python", "python3", "py"}:
-            records.extend(declarations(path, source.encode(), revision))
+            for item in contracts(path, source.encode(), revision):
+                records.append(item.site)
+                evidence[item.site] = item
         elif language in {"javascript", "js"}:
             records.extend(javascript_sites(path + ".js", source))
         elif language in {"sh", "bash", "shell"}:
@@ -114,7 +119,8 @@ def example_sites(
                 if isinstance(example, WorkflowProgram) and site.kind == "Module":
                     # AST modules have no token. YAML spans exclude leading blank lines.
                     offset += len(source.encode()) - len(source.lstrip().encode())
-                found.append(ExampleSite(example, offsets, site, *example.position(offset)))
+                contract = evidence[site] if isinstance(site, Declaration) else None
+                found.append(ExampleSite(example, offsets, site, *example.position(offset), contract))
 
     if isinstance(example, WorkflowProgram):
         read(example.shell, example.analysis_source(), (0,))
