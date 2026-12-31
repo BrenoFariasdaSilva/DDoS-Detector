@@ -66,6 +66,15 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help='Disable data augmentation testing',
     )
     parser.add_argument(
+        "--allow-generator-holdout",
+        action="store_true",
+        help=(
+            "Exploratory augmentation only (CLI switch, default off, no value). Permit a legacy generator "
+            "whose recorded source is an original classification CSV. Test scores may be optimistic. "
+            "Requires compatibility provenance. Writes separate GeneratorHoldout results and caches."
+        ),
+    )
+    parser.add_argument(
         "--augmentation-selection",
         choices=("legacy", NESTED_SELECTION),
         help="Override the reproducible synthetic row selection policy",

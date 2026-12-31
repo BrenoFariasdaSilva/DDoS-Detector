@@ -75,3 +75,18 @@ def test_stage_names_above_partitions_and_custom_paths(tmp_path: Path) -> None:
     assert set(selected.datasets) == {site}
     explicit = discover([site, partitions[0]], recursive=False, stage_names=["custom/out"])
     assert set(explicit.datasets) == {site, partitions[0]}
+
+
+def test_exploratory_holdout_is_excluded_from_disk_and_archive_discovery(tmp_path: Path) -> None:
+    """Keep exploratory cache and comparison results out of ordinary ablation datasets."""
+    from utils.ablation.discovery import artifact_root
+
+    for name in (
+        "Stacking/GeneratorHoldout/Cache_Results/Cache-z_Results_Run_1.csv",
+        "Feature_Analysis/GeneratorHoldout-Data_Augmentation_Comparison_Results_Run_1.csv",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        assert artifact_root(Path("Example") / name) is None
+    assert not discover([tmp_path]).datasets

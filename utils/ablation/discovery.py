@@ -19,7 +19,20 @@ STAGES = frozenset(
         "explainability",
     }
 )
-PRUNED = frozenset({".git", "venv", ".venv", "__pycache__", "ablation", "models", "array_cache", "samples", "plots"})
+PRUNED = frozenset(
+    {
+        ".git",
+        "venv",
+        ".venv",
+        "__pycache__",
+        "ablation",
+        "models",
+        "array_cache",
+        "samples",
+        "plots",
+        "generatorholdout",
+    }
+)
 RESULT = re.compile(
     r"(?:.*_results(?:_run_\d+)?\.csv(?:\.bak)?|.*_feature_summary\.csv|.*_metrics_history\.json"
     r"|experiment_metrics_metadata\.json|class_label_mapping\.json|.*confusion[-_ ]matrix.*\.csv)",
@@ -39,7 +52,8 @@ def artifact_root(relative: Path, stages: frozenset[str] = STAGES) -> Path | Non
     """Locate the outer result directory, including legacy nested stage layouts."""
     parts = relative.parts
     folders = [name.casefold() for name in parts[:-1]]
-    if any(name in PRUNED for name in folders):
+    # Exploratory comparison files live alongside ordinary feature analysis outputs.
+    if relative.name.casefold().startswith("generatorholdout-") or any(name in PRUNED for name in folders):
         return None
     # Prefer the deepest matching suffix. A stage name may also occur above a dataset.
     patterns = sorted((Path(name).parts for name in stages if Path(name).parts), key=len, reverse=True)

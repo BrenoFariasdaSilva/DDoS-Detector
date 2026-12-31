@@ -673,6 +673,10 @@ The same measurement now includes the execution plan and the next pending classi
 
 ### Stacking training augmentation
 
+For exploratory use of existing synthetic samples whose legacy generator used the complete original CSV,
+see [the explicit `--allow-generator-holdout` option](docs/augmentation.md#exploratory-reuse-of-an-existing-generator).
+It separates outputs because the generator saw the test population and scores may be optimistic.
+
 Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore
 accounts for 20% of the resulting training set. The proportional allocation and `legacy` row-selection policy are
 the defaults. To isolate augmentation quantity across otherwise identical runs, use `--augmentation-selection

@@ -1457,6 +1457,8 @@ def parse_cli_args():
         cli_config.register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
 
         parsed_args = parser.parse_args()  # Parse CLI arguments before cross-option validation.
+        if parsed_args.allow_generator_holdout and "--allow-generator-holdout" not in sys.argv[1:]:
+            parser.error("Spell --allow-generator-holdout in full to acknowledge generator exposure")
         if parsed_args.cache_statistics_only and not parsed_args.dataset_path:
             parser.error("--cache-statistics-only requires an explicit --dataset-path")
         if parsed_args.prune_completed_models and not parsed_args.dataset_path:

@@ -28,7 +28,7 @@ DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification
 # Target resolution, header validation and AutoML exports change the scientific AST.
 # Retain the exact allocation escape counts and every fallback check.
 ALLOCATION_GUARDS = {
-    'stacking.py': ('46251fc991598cc2c897259e537d8202c19b7a4086f5089d084335018bc88616', 5),
+    'stacking.py': ('6dce6c1258959eb62c99fd4f5f6402a547985a6eb8abfa0edfb992fba00f4463', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('74f14dcb8c07950be245c20f8948b7c81b41a7b25860fa82ade18f7181b88df2', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),

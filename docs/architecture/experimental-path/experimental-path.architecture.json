@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "158e7e25a49b09c450a74091429e2fd972b130c5"
+      "revision": "ff33157b64c7b985a2621a43f7063c8f29effbfd"
     }
   },
   "layout": {
@@ -23,18 +23,18 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11948,
-          "end_line": 11954
+          "line": 11950,
+          "end_line": 11956
         },
         {
           "path": "utils/stacking/cli_config.py",
-          "line": 53,
-          "end_line": 57
+          "line": 68,
+          "end_line": 76
         },
         {
-          "path": "utils/stacking/target_resolution.py",
-          "line": 42,
-          "end_line": 60
+          "path": "utils/stacking/run_configuration.py",
+          "line": 367,
+          "end_line": 372
         }
       ]
     },
@@ -60,8 +60,8 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11788,
-          "end_line": 11798
+          "line": 11790,
+          "end_line": 11800
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -175,18 +175,18 @@
       "sources": [
         {
           "path": "stacking.py",
-          "line": 11935,
-          "end_line": 11974
+          "line": 11937,
+          "end_line": 11976
         },
         {
           "path": "stacking.py",
-          "line": 11484,
-          "end_line": 11527
+          "line": 11486,
+          "end_line": 11529
         },
         {
           "path": "stacking.py",
-          "line": 11724,
-          "end_line": 11728
+          "line": 11726,
+          "end_line": 11730
         }
       ]
     },
@@ -265,23 +265,23 @@
       "id": "augment",
       "type": "backend",
       "label": "Training augmentation",
-      "sublabel": "Check sources before training",
-      "detail": "Compare generator inputs with the original split. Check selected samples against held-out predictors. Distinguish natural duplicates from new overlap. Strict mode rejects unverifiable history.",
+      "sublabel": "Reject exposure by default",
+      "detail": "Check generator inputs and selected samples against the original split. Only --allow-generator-holdout in compatibility mode permits a legacy generator that names the original CSV. Treat its scores as exploratory. Strict mode rejects the override.",
       "sources": [
         {
           "path": "utils/stacking/synthetic_lineage.py",
-          "line": 276,
-          "end_line": 310
+          "line": 212,
+          "end_line": 222
         },
         {
           "path": "utils/stacking/synthetic_lineage.py",
-          "line": 68,
-          "end_line": 86
+          "line": 259,
+          "end_line": 265
         },
         {
-          "path": "utils/stacking/dataset_training_data.py",
-          "line": 207,
-          "end_line": 214
+          "path": "utils/stacking/synthetic_cache.py",
+          "line": 23,
+          "end_line": 41
         }
       ]
     },
@@ -322,8 +322,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 8141,
-          "end_line": 8167
+          "line": 8143,
+          "end_line": 8169
         }
       ]
     },
@@ -346,8 +346,8 @@
         },
         {
           "path": "stacking.py",
-          "line": 11830,
-          "end_line": 11832
+          "line": 11832,
+          "end_line": 11834
         }
       ]
     },
@@ -698,13 +698,13 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 399,
-          "end_line": 424
+          "line": 410,
+          "end_line": 435
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 485,
-          "end_line": 514
+          "line": 496,
+          "end_line": 525
         }
       ]
     },
@@ -717,13 +717,13 @@
       "sources": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 66,
-          "end_line": 74
+          "line": 75,
+          "end_line": 83
         },
         {
           "path": "utils/hpo_worker.py",
-          "line": 104,
-          "end_line": 116
+          "line": 113,
+          "end_line": 125
         },
         {
           "path": "utils/hpo_search.py",
@@ -746,13 +746,13 @@
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 599,
-          "end_line": 628
+          "line": 603,
+          "end_line": 632
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 722,
-          "end_line": 753
+          "line": 726,
+          "end_line": 757
         }
       ]
     },
@@ -813,8 +813,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 493,
-          "end_line": 495
+          "line": 694,
+          "end_line": 696
         },
         {
           "path": "Scripts/provenance_verify.py",
@@ -837,8 +837,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 497,
-          "end_line": 516
+          "line": 698,
+          "end_line": 717
         },
         {
           "path": "ablation.py",
@@ -861,8 +861,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 299,
-          "end_line": 325
+          "line": 534,
+          "end_line": 560
         },
         {
           "path": "Scripts/reproduction.py",
@@ -909,7 +909,7 @@
       "sources": [
         {
           "path": "utils/reviewer.py",
-          "line": 16,
+          "line": 17,
           "end_line": 38
         },
         {
@@ -933,8 +933,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 309,
-          "end_line": 310
+          "line": 544,
+          "end_line": 545
         },
         {
           "path": "demo_recovery.py",
@@ -957,8 +957,8 @@
       "sources": [
         {
           "path": "Makefile",
-          "line": 306,
-          "end_line": 307
+          "line": 541,
+          "end_line": 542
         },
         {
           "path": "Scripts/demo_dashboard_check.py",
@@ -1005,8 +1005,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11948,
-          "end_line": 11954
+          "line": 11950,
+          "end_line": 11956
         },
         {
           "path": "utils/stacking/target_resolution.py",
@@ -1107,8 +1107,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11788,
-          "end_line": 11798
+          "line": 11790,
+          "end_line": 11800
         }
       ]
     },
@@ -1120,8 +1120,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11823,
-          "end_line": 11828
+          "line": 11825,
+          "end_line": 11830
         },
         {
           "path": "utils/stacking/path_orchestration.py",
@@ -1242,7 +1242,7 @@
     {
       "from": "synthetic",
       "to": "augment",
-      "label": "Optional source",
+      "label": "Check generator exposure",
       "variant": "dashed",
       "citations": [
         {
@@ -1251,17 +1251,17 @@
           "end_line": 112
         },
         {
-          "path": "utils/synthetic_integrity.py",
-          "line": 148,
-          "end_line": 177
+          "path": "utils/stacking/synthetic_cache.py",
+          "line": 151,
+          "end_line": 182
         },
         {
           "path": "utils/stacking/synthetic_cache.py",
-          "line": 122,
-          "end_line": 149
+          "line": 195,
+          "end_line": 204
         }
       ],
-      "detail": "Validate class allocation, schema and values. Verify the evidence again before admitting cached results."
+      "detail": "Verify schema, quality and allocation. Require the same holdout policy on cache replay. Exploratory results use a separate GeneratorHoldout directory."
     },
     {
       "from": "plan",
@@ -1402,8 +1402,8 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 8170,
-          "end_line": 8187
+          "line": 8172,
+          "end_line": 8189
         },
         {
           "path": "utils/stacking/explainability_pipeline.py",
@@ -1449,13 +1449,13 @@
       "citations": [
         {
           "path": "stacking.py",
-          "line": 11757,
-          "end_line": 11758
+          "line": 11759,
+          "end_line": 11760
         },
         {
           "path": "stacking.py",
-          "line": 11819,
-          "end_line": 11821
+          "line": 11821,
+          "end_line": 11823
         }
       ]
     },
@@ -1717,17 +1717,17 @@
           "end_line": 79
         },
         {
-          "path": "utils/ablation/observations.py",
-          "line": 141,
-          "end_line": 159
-        },
-        {
           "path": "utils/ablation/metric_recovery.py",
           "line": 61,
           "end_line": 82
+        },
+        {
+          "path": "utils/ablation/discovery.py",
+          "line": 51,
+          "end_line": 57
         }
       ],
-      "detail": "Read saved measurements from directories or ZIP members. Reconcile duplicates within the target namespace. Check experiment identity before filling a gap. No training or model loading."
+      "detail": "Skip exploratory GeneratorHoldout outputs on disk and in ZIP files. Reconcile duplicates within the target namespace and check experiment identity before filling gaps."
     },
     {
       "from": "config",
@@ -1736,13 +1736,13 @@
       "citations": [
         {
           "path": "utils/ablation/configuration.py",
-          "line": 297,
-          "end_line": 319
+          "line": 300,
+          "end_line": 322
         },
         {
           "path": "utils/ablation/configuration.py",
-          "line": 393,
-          "end_line": 411
+          "line": 399,
+          "end_line": 417
         },
         {
           "path": "utils/ablation/runner.py",
@@ -1759,8 +1759,8 @@
       "citations": [
         {
           "path": "utils/ablation/incremental.py",
-          "line": 60,
-          "end_line": 84
+          "line": 61,
+          "end_line": 85
         },
         {
           "path": "utils/ablation/combined.py",
@@ -1853,13 +1853,13 @@
       "citations": [
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 401,
-          "end_line": 419
+          "line": 412,
+          "end_line": 430
         },
         {
           "path": "utils/hpo_worker.py",
-          "line": 104,
-          "end_line": 116
+          "line": 113,
+          "end_line": 125
         }
       ]
     },
@@ -1870,13 +1870,13 @@
       "citations": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 76,
-          "end_line": 96
+          "line": 85,
+          "end_line": 105
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 449,
-          "end_line": 476
+          "line": 460,
+          "end_line": 487
         }
       ]
     },
@@ -1887,8 +1887,8 @@
       "citations": [
         {
           "path": "utils/hpo_worker.py",
-          "line": 125,
-          "end_line": 136
+          "line": 134,
+          "end_line": 145
         },
         {
           "path": "utils/hpo_search.py",
@@ -1897,8 +1897,8 @@
         },
         {
           "path": "utils/hpo_search.py",
-          "line": 713,
-          "end_line": 727
+          "line": 717,
+          "end_line": 731
         }
       ]
     },
@@ -1914,8 +1914,8 @@
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 279,
-          "end_line": 308
+          "line": 284,
+          "end_line": 319
         },
         {
           "path": "utils/hpo_search.py",
@@ -2065,13 +2065,13 @@
       "citations": [
         {
           "path": "utils/hpo_search.py",
-          "line": 711,
-          "end_line": 719
+          "line": 715,
+          "end_line": 723
         },
         {
           "path": "utils/hpo_scheduler.py",
-          "line": 357,
-          "end_line": 371
+          "line": 368,
+          "end_line": 382
         },
         {
           "path": "utils/provenance.py",
@@ -2156,8 +2156,8 @@
       "citations": [
         {
           "path": "utils/ablation/configuration.py",
-          "line": 393,
-          "end_line": 414
+          "line": 399,
+          "end_line": 420
         },
         {
           "path": "utils/ablation/inventory_comparison.py",
@@ -2228,8 +2228,8 @@
         },
         {
           "path": "utils/ablation/incremental.py",
-          "line": 87,
-          "end_line": 120
+          "line": 88,
+          "end_line": 121
         },
         {
           "path": "utils/ablation/runner.py",
