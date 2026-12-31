@@ -118,3 +118,18 @@ def test_indirect_input(host: str) -> None:
     """Carry annotated paths and inline command construction into unresolved evidence."""
     with pytest.raises(ValueError, match="unresolved"):
         embedded_inventory({"host.py": host.encode()}, "rev", "").require_complete()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        'subprocess.run(["python", "-cpass"])',
+        "subprocess.run([cmd], shell=True)",
+        "subprocess.Popen(args=(script, arg), shell=enabled)",
+        "subprocess.check_call([cmd], **options)",
+    ],
+)
+def test_shell_commands(host: str) -> None:
+    """Inspect joined flags and the first sequence argument passed to a shell."""
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory({"host.py": host.encode()}, "rev", "").require_complete()

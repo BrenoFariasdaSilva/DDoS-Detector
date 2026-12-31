@@ -89,6 +89,8 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
             for index, word in enumerate(node.elts):
                 if isinstance(word, ast.Constant) and word.value == "-c":
                     record(node.elts[index + 1] if index + 1 < len(node.elts) else word)
+                elif isinstance(word, ast.Constant) and isinstance(word.value, str) and word.value.startswith("-c"):
+                    record(word)
                 elif isinstance(word, (ast.BinOp, ast.JoinedStr)) and "-c" in ast.unparse(word):
                     record(word)
         if not isinstance(node, ast.Call):
@@ -117,9 +119,14 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
                 if node.args
                 else next((kw.value for kw in node.keywords if kw.arg in {"args", "command"}), None)
             )
-            if command and not isinstance(command, (ast.List, ast.Tuple)):
-                if function == "os.system" or any(kw.arg == "shell" for kw in node.keywords):
-                    record(command)
+            shell = any(
+                kw.arg in {"shell", None} and not (isinstance(kw.value, ast.Constant) and kw.value.value is False)
+                for kw in node.keywords
+            )
+            if command and (function == "os.system" or shell):
+                if isinstance(command, (ast.List, ast.Tuple)) and command.elts:
+                    command = command.elts[0]
+                record(command)
         if not path.startswith(("Dashboards/", "Scripts/")) and name in {
             "evaluate",
             "evaluate_handle",
