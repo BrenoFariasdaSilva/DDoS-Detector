@@ -1,4 +1,5 @@
 /** Exercise packaging against private disposable directories without starting a server. */
+import './star.test.js';
 import { gzipSync } from 'node:zlib';
 import { checks } from './checks.js';
 import { evaluation } from './evaluation.js';
@@ -248,6 +249,8 @@ function discovery(root, paths) {
   const headers = readFileSync(join(root, '_headers'), 'utf8');
   assert.ok(headers.includes("default-src 'none'"));
   assert.ok(headers.includes("frame-ancestors 'none'"));
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '_routes.json'), 'utf8')), { version: 1, include: ['/api/star'], exclude: [] });
+  assert.ok(headers.includes("form-action 'self' https://github.com; connect-src https://api.github.com;"));
   assert.doesNotMatch(headers, /unsafe-|noindex/);
   const missing = readFileSync(join(root, '404.html'), 'utf8');
   assert.match(missing, /noindex/);
@@ -274,7 +277,11 @@ function discovery(root, paths) {
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     const header = html.split('<header>')[1].split('</header>')[0];
     assert.match(header, /class="brand"[^>]*><img[^>]*>DDoS-Detector<\/a>/);
-    assert.equal(header.split('class="star"').length, 2);
+    assert.equal(header.split('id="star-count"').length, 2);
+    assert.ok(header.includes('action="/api/star"'));
+    assert.match(header, /method="post"/i);
+    assert.ok(header.includes('name="lang" value="' + route + '"'));
+    assert.ok(html.includes('src="/stars.js"'));
     assert.ok(header.includes('class="star" href="https://github.com/BrenoFariasdaSilva/DDoS-Detector" target="_blank" rel="noopener noreferrer"'));
     assert.match(header, route === 'en' ? /Star on GitHub.*Choose Star/ : /Dar estrela no GitHub.*Escolha Star/);
     assert.match(html, /id="theme" aria-label=/);

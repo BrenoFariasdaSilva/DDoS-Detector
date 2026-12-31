@@ -42,7 +42,7 @@ export async function smoke(origin, revision, request = fetch) {
   }
   const routes = new Map([['/revision.txt', 'revision.txt']]);
   for (const name of Object.keys(hashes)) {
-    if (name === '_headers' || name === '404.html') continue;
+    if (name === '_headers' || name === '_routes.json' || name === '404.html') continue;
     routes.set('/' + name.replace(/(^|\/)index\.html$/, '$1'), name);
   }
   for (const path of ['/missing/nested-page', '/_headers', '/build.js']) routes.set(path, '404.html');

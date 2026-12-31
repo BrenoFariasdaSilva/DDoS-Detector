@@ -38,6 +38,9 @@ export function page(pt) {
     <a href="#map">${pt ? 'Arquitetura' : 'Architecture'}</a>
     <a href="${collection}">Zenodo ↗</a>`;
   const star = pt ? 'Dar estrela no GitHub' : 'Star on GitHub';
+  const authorize = pt
+    ? 'O GitHub abre em outra aba. Após o login e a autorização, o projeto recebe sua estrela automaticamente. Se a autorização estiver indisponível, escolha Star no GitHub.'
+    : 'GitHub opens in a new tab. After sign-in and authorization, the project receives your star automatically. If authorization is unavailable, choose Star on GitHub.';
   const confirm = pt
     ? 'Abre uma nova aba. Escolha Star no GitHub para dar uma estrela ao projeto.'
     : 'Opens a new tab. Choose Star on GitHub to star the project.';
@@ -70,6 +73,7 @@ export function page(pt) {
   <link rel="stylesheet" href="/interaction.css">
   <link rel="stylesheet" href="/evidence.css">
   <script type="module" src="/navigation.js"></script>
+  <script type="module" src="/stars.js"></script>
   <script type="module" src="/lab.js"></script>
   <script type="module" src="/copy.js"></script>
   <script type="module" src="/trace.js"></script>
@@ -80,12 +84,17 @@ export function page(pt) {
   <a class="brand" href="/${lang.toLowerCase()}/"><img width="36" height="36" src="/mark.svg" alt="">DDoS-Detector</a>
   <nav class="wide">${links}</nav>
   <a class="star" href="${repo}" target="_blank" rel="noopener noreferrer"
-    aria-label="${star}. ${confirm}" title="${confirm}">
+    aria-label="${star}. ${confirm}" title="${confirm}" aria-describedby="star-count">
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 2 15 8.5 22 9.4 16.9 14.3 18.2 21.5 12 18 5.8 21.5 7.1 14.3 2 9.4 9 8.5Z"/>
     </svg>
-    <span>${star}</span><span class="short">GitHub</span>
+    <span>${star}</span><span class="short">${pt ? 'Estrela' : 'Star'}</span>
+    <span id="star-count" role="img" aria-label="${pt ? 'Contagem indisponível' : 'Star count unavailable'}">—</span>
   </a>
+  <form id="star-form" method="post" action="/api/star" target="_blank" rel="noopener" hidden>
+    <input type="hidden" name="lang" value="${lang.toLowerCase()}">
+    <button class="star" type="submit" disabled aria-label="${star}. ${authorize}" title="${authorize}" aria-describedby="star-count"></button>
+  </form>
   <div class="tools">
     <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
     <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>

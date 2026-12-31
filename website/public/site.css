@@ -365,6 +365,11 @@ h1 em { font-style: normal; color: var(--accent) }
 .star svg { fill: light-dark(#956100, #ffd370) }
 .star:hover, .star:focus-visible { background: var(--tint); color: var(--ink); border-color: var(--accent) }
 .star .short { display: none }
+#star-count {
+  border-inline-start: 1px solid var(--line); padding-inline-start: .55rem;
+  min-width: 3.5ch; text-align: center; font-variant-numeric: tabular-nums;
+}
+button.star { font-family: inherit; line-height: inherit }
 .mast .compact nav {
   position: absolute; right: 0; top: 100%; width: min(100%, 22rem);
   flex-flow: column nowrap; align-items: stretch; gap: 0;
@@ -373,7 +378,7 @@ h1 em { font-style: normal; color: var(--accent) }
   overflow-y: auto; overscroll-behavior: contain;
 }
 .mast .compact nav a { padding: .75rem }
-@media (max-width: 89rem) {
+@media (max-width: 92rem) {
   .wide { display: none }
   .compact { display: block }
   .compact summary { padding: .65rem 0 }
@@ -386,13 +391,20 @@ h1 em { font-style: normal; color: var(--accent) }
   .tools #motion { padding-inline: .5rem }
   .star { padding: .5rem .75rem; gap: .4rem }
 }
-@media (max-width: 24rem), (min-width: 34rem) and (max-width: 53rem) {
+@media (max-width: 28rem), (min-width: 34rem) and (max-width: 56rem) {
   .star span:first-of-type { display: none }
   .star .short { display: inline }
 }
-@media (min-width: 34rem) and (max-width: 41rem) {
-  .star { width: 44px; justify-content: center }
+@media (max-width: 22rem), (min-width: 34rem) and (max-width: 41rem) {
+  .star { padding-inline: .45rem; gap: .25rem }
+  #star-count { padding-inline-start: .25rem; min-width: 2.5ch }
   .star .short { display: none }
+}
+@media (min-width: 34rem) and (max-width: 37rem) {
+  .mast { width: 98%; gap: .2rem }
+  .mast .brand img { display: none }
+  .tools { gap: .2rem }
+  .tools #motion { padding-inline: .2rem; min-width: auto }
 }
 @media (width < 34rem) {
   :root { --mast-height: 6.5rem }
