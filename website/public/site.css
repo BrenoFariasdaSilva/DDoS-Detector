@@ -283,25 +283,47 @@ h1 em { font-style: normal; color: var(--accent) }
 @media (prefers-reduced-motion:no-preference) {
   :root .photon { animation-name: transit; animation-duration: 5s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused }
   :root:not([data-background]) .running .photon { animation-play-state: running }
-  :root .instrument.arrived { animation: arrival .55s ease-out }
   :root header::after {
     content: ""; position: absolute; inset: auto 0 -1px; height: 3px; pointer-events: none;
     background: linear-gradient(90deg, var(--violet), var(--accent) 54%, var(--lower));
     transform-origin: left; transform: scaleX(var(--reading, 0));
   }
+  :root { scroll-behavior: smooth }
   :root .prism svg {
-    transform: translateY(calc(-1 * min(3vw, 32px) * var(--depth, 0))) scale(calc(1 - .05 * var(--depth, 0)));
+    transform: translateY(calc(-1 * min(12vw, 92px) * var(--depth, 0)))
+      scale(calc(1 - .18 * var(--depth, 0))) rotate(calc(-6deg * var(--depth, 0)));
   }
   :root .prism::before {
-    transform: translateY(calc(min(2vw, 18px) * var(--depth, 0)));
+    transform: translateY(calc(min(8vw, 56px) * var(--depth, 0))) scale(calc(1 + .1 * var(--depth, 0)));
   }
+
+  /* Mirror the entrance at the sticky rail. Measured elements keep a fixed vertical center. */
   :root main h2 {
-    transform-origin: left top;
-    transform: translateX(calc(-1 * min(3vw, 28px) * var(--entry, 0))) scale(calc(1 - .05 * var(--entry, 0)));
+    transform: translateX(calc(min(7vw, 84px) * var(--entry, 0))) scale(calc(1 - .16 * var(--edge, 0)));
+    opacity: calc(1 - .34 * var(--edge, 0));
+  }
+  :root main .eyebrow {
+    transform: translateX(calc(min(4vw, 50px) * var(--entry, 0))) scale(calc(1 - .1 * var(--edge, 0)));
+  }
+  :root .readout:not(:focus-within), :root .domain svg {
+    transform: translateX(calc(-1 * min(5vw, 50px) * var(--entry, 0))) scale(calc(1 - .14 * var(--edge, 0)));
+  }
+  :root :is(.volume, .shelf, .steps details) > summary:not(:focus-visible) {
+    transform: translateX(calc(min(5vw, 68px) * var(--entry, 0))) scale(calc(1 - .11 * var(--edge, 0)));
+  }
+  :root :is(.volume, .shelf) > summary::after {
+    transform: scale(calc(1 - .28 * var(--edge, 0)));
   }
   :root .shelf > summary svg {
-    transform-origin: center top;
-    transform: scale(calc(1 - .45 * var(--entry, 0)));
+    transform: rotate(calc(-30deg * var(--entry, 0))) scale(calc(1 - .35 * var(--edge, 0)));
+  }
+  :root :is(.rails, .flow, .instrument):not(:focus-within) {
+    transform: scale(calc(1 - .09 * var(--edge, 0)));
+  }
+  :root .back-top::before {
+    content: ""; position: absolute; inset: -5px; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(var(--violet), var(--lower) calc(1turn * var(--reading, 0)), var(--line) 0);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px));
   }
   :root .actions a:hover { translate: 0 -2px }
 }
