@@ -63,11 +63,6 @@ def test_ambiguous_names(repo: Path) -> None:
 @pytest.mark.parametrize(
     "name, expected",
     [
-        ("website/build.js", "JavaScript"),
-        ("website/public/index.html", "HTML"),
-        ("website/package.json", "dependency specification"),
-        ("website/package-lock.json", "dependency specification"),
-        ("website/.node-version", "configuration"),
         ("tests/example.py", "Python"),
         ("deploy/launch.sh", "Shell"),
         ("Makefile", "Make"),
@@ -89,8 +84,7 @@ def test_ownership(name: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
-    ["tests/example.rb", "vendor/library.py", "utils/vendor/copy.py", "unknown", "src/unknown.json", "website/data.json"],
+    "name", ["tests/example.rb", "vendor/library.py", "utils/vendor/copy.py", "unknown", "src/unknown.json"]
 )
 def test_unknown_ownership(name: str) -> None:
     """New languages and unreviewed source roots require classification."""
@@ -136,3 +130,14 @@ def test_incomplete_report(repo: Path) -> None:
     git(repo, "add", "example.rs")
     result = run_inventory(repo)
     assert result.returncode and not result.stdout and "example.rs" in result.stderr
+
+
+def test_website_ownership() -> None:
+    """Count maintained website programs while rejecting arbitrary public data files."""
+    assert source_inventory.classify("website/build.js") == "JavaScript"
+    assert source_inventory.classify("website/public/index.html") == "HTML"
+    assert source_inventory.classify("website/package.json") == "dependency specification"
+    assert source_inventory.classify("website/package-lock.json") == "dependency specification"
+    assert source_inventory.classify("website/.node-version") == "configuration"
+    with pytest.raises(ValueError, match="Unclassified"):
+        source_inventory.classify("website/data.json")
