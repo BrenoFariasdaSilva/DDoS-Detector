@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+from Scripts import help_options
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -232,4 +233,15 @@ def check_checkout(root: Path, base: str) -> Rollout:
         frozenset({"Scripts/check_docstrings.py", "Scripts/documentation_report.py"}),
         complete=False,
     )
-    return compare_sources(previous, current, {check: verified})
+    standalone = help_options.options()
+    entry = help_options.ENTRY
+    development = Verified(
+        verify_actions(
+            entry,
+            standalone,
+            help_options.section(standalone),
+            "747ca810752807af9540c24e9a38ac247d0e3bbf93d10ce44657f748045efe8c",
+        ),
+        frozenset({"Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"}),
+    )
+    return compare_sources(previous, current, {check: verified, entry: development})
