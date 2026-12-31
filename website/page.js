@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { replay } from './replay.js';
 import { pipeline } from './pipeline.js';
 import { results } from './results.js';
 import { plate } from './figure.js';
@@ -45,7 +46,7 @@ export function page(pt) {
       <p>${pt ? 'O DDoS-Detector é um framework de código aberto que cobre todas as etapas de experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source, end-to-end machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
       <div class="actions">
         <a class="primary" href="#results">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↓</span></a>
-        <a href="${repo}/blob/main/docs/reviewer-quickstart.md">${pt ? 'Executar localmente' : 'Run locally'} <span>↗</span></a>
+        <a href="#local">${pt ? 'Executar localmente' : 'Run locally'} <span>↓</span></a>
       </div>
     </div>
     ${plate(pt)}
@@ -58,6 +59,7 @@ export function page(pt) {
   </div></section>
   ${results(pt)}
   ${pipeline(pt)}
+  ${replay(pt)}
 </main>
 <footer class="wrap">
   <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>

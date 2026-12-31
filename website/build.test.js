@@ -24,6 +24,15 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.match(html, /href="#local"/);
+      const sequence = ['make demo-bootstrap PYTHON_CMD=python3.12', 'DEMO="/path/from/environment"',
+        'test -x "$DEMO/bin/python" &amp;&amp;', 'export PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers"',
+        'HOME="$(mktemp -d)" &amp;&amp;', 'export HOME &amp;&amp;', 'make demo-analysis PYTHON_CMD="$DEMO/bin/python"', 'verified.json'];
+      let previous = -1;
+      for (const token of sequence) {
+        assert.ok(html.indexOf(token) > previous, token);
+        previous = html.indexOf(token);
+      }
       assert.match(html, lang === 'en'
         ? /SHAP or LIME on test rows for models trained without augmentation/
         : /SHAP ou LIME no teste de modelos treinados sem ampliação/);
