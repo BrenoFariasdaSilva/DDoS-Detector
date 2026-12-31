@@ -427,6 +427,19 @@ make help TARGET=check-help
 make check-help ARGS="--help"
 ```
 
+Try these requests to inspect specific commands without starting a job.
+The first asks about the full stacking preset. The second passes the help
+flag for hyperparameter search. The third selects the generation target.
+The last two ask about cleanup and the demo.
+
+```bash
+make stacking-full help
+make hyperparameters_optimization ARGS="--help"
+make help TARGET=wgangp
+make help clean
+make demo help
+```
+
 These requests print text without running prerequisites or recipes. They need
 only GNU Make and the Makefile. During migration, some targets show only an
 invocation. Check the recipe before running a command with incomplete help.
