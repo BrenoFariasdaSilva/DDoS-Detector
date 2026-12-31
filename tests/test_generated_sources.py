@@ -31,3 +31,45 @@ def test_generated_inputs() -> None:
     changed = files[generator].replace(b"    return files", b"    files['extra.py'] = b'pass'\n    return files")
     with pytest.raises(ValueError, match="reviewer.py"):
         generated_sources({**files, generator: changed})
+
+
+def test_revision_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Accept only reviewed pin files and retain independent artifact and checkout checks."""
+    from hashlib import sha256
+
+    from Scripts import generated_sources as evidence
+
+    root = Path(__file__).resolve().parents[1]
+    files = {p: (root / p).read_bytes() for p in tracked_paths(root) if classify(p) != "media"}
+    origins = generated_sources(files)
+    assert generated_sources(files, revision=True) == origins
+    module = "Scripts/generated_pins.py"
+    checker = "Scripts/generated_sources.py"
+    for path in (checker, module, "utils/reviewer.py", "docs/architecture/experimental-path/index.html"):
+        with pytest.raises(ValueError, match=path):
+            generated_sources({k: v for k, v in files.items() if k != path}, revision=True)
+        with pytest.raises(ValueError, match=path):
+            generated_sources({**files, path: b""}, revision=True)
+
+    for value in (files[module] * 2, b"raise AssertionError", files[module].replace(b"VIEWER", b"OTHER")):
+        with pytest.raises(ValueError, match="unreviewed"):
+            generated_sources({**files, module: value}, revision=True)
+    for value in (b"(", b"if False:\n    from Scripts import generated_pins", b"raise AssertionError"):
+        with pytest.raises(ValueError, match=checker):
+            generated_sources({**files, checker: value}, revision=True)
+
+    legacy = b"raise AssertionError"
+    digest = sha256(legacy).hexdigest()
+    monkeypatch.setitem(evidence._INLINE, digest, evidence._CURRENT)
+    files[checker] = legacy
+    with pytest.raises(ValueError, match="duplicate"):
+        generated_sources(files, revision=True)
+    del files[module]
+    assert generated_sources(files, revision=True) == origins
+    monkeypatch.setitem(evidence._INLINE, digest, ("0" * 64, evidence._CURRENT[1]))
+    with pytest.raises(ValueError, match="index.html"):
+        generated_sources(files, revision=True)
+    assert generated_sources(files) == origins
+    files[checker] += b" "
+    with pytest.raises(ValueError, match=module):
+        generated_sources(files, revision=True)
