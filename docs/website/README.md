@@ -70,3 +70,13 @@ design changes. Older revisions retain their original images.
 | [live805pt-br390](live805pt-br390.png) | Verified production homepage before metadata integration at 7a596096 · Portuguese 390 × 844. |
 | [livepreviewen1440](livepreviewen1440.png) | Preview with final metadata at 346aa3e0 · English 1440 × 1000. |
 | [livepreviewpt-br390](livepreviewpt-br390.png) | Preview with final metadata at 346aa3e0 · Portuguese 390 × 844. |
+
+## Cross-domain opening and methods
+
+Chromium 160 at device scale 1, source 505938cd with the desktop and tablet search captures refreshed at 003d4548. Check the [desktop](hero-en-dark-1440.png)
+and [phone](hero-pt-br-light-390.png) openings. Select Wine with the
+[desktop](wine-en-dark-1440.png) and [phone](wine-pt-br-light-390.png) controls.
+Search for lightGBM in the [tablet](index-en-light-768.png) and
+[desktop](index-en-dark-1440.png) views. Compare the [dark](index-pt-br-dark-390.png)
+and [light](index-pt-br-light-390.png) phone results. The illustration is schematic.
+The sharing card uses the same opening at rest without controls.

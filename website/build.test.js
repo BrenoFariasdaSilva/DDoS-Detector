@@ -274,6 +274,9 @@ function discovery(root, paths) {
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     assert.match(html, /id="theme" aria-label=/);
     assert.match(html, /id="map"/);
+    for (const key of ["traffic", "wine", "sensors"]) assert.ok(html.includes(`for="${key}"`));
+    assert.equal(html.match(/class="shelf"/g).length, 7);
+    for (const method of ["LightGBM", "Nearest Centroid", "PCA", "CTGAN", "xai_agreement"]) assert.ok(html.includes(method));
     const identifiers = [...html.matchAll(/ id="([^"]+)"/g)];
     const names = new Set();
     for (const [, id] of identifiers) names.add(id);
@@ -295,6 +298,11 @@ function discovery(root, paths) {
     assert.equal(html.split('rel="canonical"').length, 2);
     assert.ok(html.includes(`rel="canonical" href="${url}"`));
     assert.ok(html.includes(`property="og:url" content="${url}"`));
+    const description = route === 'en' ? 'Traces cross three panels' : 'Traços atravessam três painéis';
+    for (const key of ['og:image:alt', 'twitter:image:alt']) {
+      const entry = html.split(key + '" content="')[1];
+      assert.ok(entry && entry.split('"')[0].includes(description));
+    }
     assert.ok(html.includes(`property="og:image" content="${origin}/social.png"`));
     assert.ok(html.includes(`hreflang="en" href="${origin}/en/"`));
     assert.ok(html.includes(`hreflang="pt-BR" href="${origin}/pt-br/"`));
