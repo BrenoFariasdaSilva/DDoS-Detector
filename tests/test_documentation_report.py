@@ -7,6 +7,11 @@ from pathlib import Path
 import pytest
 
 from Scripts import language_inventory
+from Scripts.browser_inventory import browser_programs
+from Scripts.contract_evidence import contract_evidence
+from Scripts.documentation_mappings import mapping_line
+from Scripts.documentation_regressions import regressions
+from Scripts.documentation_totals import Summary, summarize
 from Scripts.documentation_report import Options, main, options, parser
 from Scripts.embedded_inventory import Inventory
 from Scripts.language_inventory import LanguageInventory
@@ -86,3 +91,145 @@ def test_command(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[
     with pytest.raises(SystemExit) as stop:
         main([])
     assert stop.value.code == 2
+
+
+def test_balanced_regressions() -> None:
+    """Detect a lost nested contract even when another fix preserves total coverage."""
+    old = b'"""Describe this module."""\ndef outer():\n def inner():\n  """Read the record."""'
+    new = b'"""Describe this module."""\ndef outer():\n """Run the reader."""\n def inner(): pass'
+    before, after = summarize(snapshot(old)), summarize(snapshot(new))
+    assert before.totals == after.totals
+    (loss,) = regressions(before, after)
+    assert (loss.identity.name, loss.line, loss.code) == ("outer.inner", 4, "missing")
+    assert not regressions(before, summarize(snapshot(b"\n\n" + old)))
+    assert not regressions(before, summarize(snapshot(old.replace(b" def inner", b' """Run."""\n def inner'))))
+
+
+def test_lexical_replacements() -> None:
+    """Reject shrinking inventories and renames independently of newly covered additions."""
+    source = b"def f(): pass\ndef f(): pass\n"
+    before = summarize(snapshot(source))
+    after = summarize(snapshot(b'def f(): pass\ndef g(): """Describe input."""'))
+    (removed,) = regressions(before, after)
+    assert (removed.identity.name, removed.identity.ordinal, removed.code) == ("f", 2, "removed")
+    assert regressions(before, summarize(snapshot(b"def f(): pass"))) == (removed,)
+    replaced = summarize(snapshot(source.replace(b"f()", b"_private()")))
+    changes = regressions(before, replaced)
+    assert [item.code for item in changes] == ["missing", "missing", "removed", "removed"]
+    assert changes == regressions(before, replaced._replace(details=replaced.details[::-1]))
+
+
+def test_new_structural_findings() -> None:
+    """Report new placeholders and parameter defects while allowing smaller duplicate groups."""
+    before = summarize(snapshot(b'"""Read samples."""'))
+    after = summarize(snapshot(b'"""TODO."""\ndef parse(x):\n """Read a row.\n :param y: Sample.\n """'))
+    assert {item.code for item in regressions(before, after)} == {"placeholder", "parameters"}
+    repeated = b'"""Read samples."""\ndef f(): """Read samples."""\ndef g(): """Read samples."""'
+    smaller = repeated.replace(b'def g(): """Read samples.', b'def g(): """Parse values.')
+    assert not regressions(summarize(snapshot(repeated)), summarize(snapshot(smaller)))
+    (change,) = regressions(summarize(snapshot(smaller)), summarize(snapshot(repeated)))
+    assert change.identity.name == "g" and change.code == "duplicate"
+
+
+def test_indirect_losses() -> None:
+    """Keep anonymous ordinals distinct and detect deletion of an indirect mapping."""
+    report = snapshot(b"a = lambda: 1\nb = lambda: 2")
+    second = next(row for row in contract_evidence(report) if row.identity.ordinal == 2)
+    covered = summarize(report, mapping_line(second, "No direct slot.", "Return the second sample."))
+    (lost,) = regressions(covered, summarize(report))
+    assert lost.code == "missing" and lost.identity == second.identity
+
+
+def test_projection_order() -> None:
+    """Keep repeated projection ranks across digit boundaries and preserve nesting depth."""
+    report = snapshot(b"a = lambda: 1\nb = lambda: 2")
+    first_site = next(row for row in contract_evidence(report) if row.identity.kind == "Lambda")
+    original = summarize(report, mapping_line(first_site, "Expression binding.", "Return one."))
+
+    def relocate(first: int, second: int, nested: str = "") -> Summary:
+        """Project anonymous rows into separate programs in one physical host."""
+        rows = []
+        for row in original.details:
+            if row.identity.kind == "Lambda":
+                line = (first, second)[row.identity.ordinal - 1]
+                key = row.identity._replace(program=f"example.py:{line}:4{nested}@{line}", ordinal=1)
+                row = row._replace(identity=key, line=line)
+            rows.append(row)
+        return original._replace(details=tuple(rows))
+
+    before = relocate(9, 10)
+    assert not regressions(before, relocate(10, 11))
+    changes = regressions(before, relocate(10, 11, ":1:5"))
+    assert sorted(change.code for change in changes) == ["missing", "removed", "removed"]
+
+
+def test_invalid_comparison_inputs() -> None:
+    """Fail closed on empty, inconsistent, duplicate or unsupported program identities."""
+    base = summarize(snapshot(b"def f(): pass"))
+    left, right = base.details
+    for invalid in (
+        base._replace(details=()),
+        base._replace(languages={}),
+        base._replace(details=(left, left)),
+        base._replace(details=(left, right._replace(identity=right.identity._replace(program="other.py")))),
+    ):
+        with pytest.raises(ValueError):
+            regressions(base, invalid)
+
+
+def test_inserted_occurrences() -> None:
+    """Prevent an inserted declaration from inheriting the displaced definition's gap."""
+    before = summarize(snapshot(b"def f(x): return x"))
+    added = b'def f(x,y): return y\ndef f(x):\n """Return x unchanged."""\n return x'
+    after = summarize(snapshot(added))
+    (gap,) = regressions(before, after)
+    assert (gap.code, gap.identity.ordinal) == ("missing", 1)
+    complete = added.replace(b" return y", b' """Return the second input."""')
+    assert not regressions(before, summarize(snapshot(complete)))
+
+    original = snapshot(b"old = lambda: 1")
+    expanded = snapshot(b"new = lambda: 2\nold = lambda: 1")
+    second = next(row for row in contract_evidence(expanded) if row.identity.ordinal == 2)
+    covered = summarize(expanded, mapping_line(second, "Anonymous binding.", "Return the original sample."))
+    (gap,) = regressions(summarize(original), covered)
+    assert (gap.code, gap.identity.ordinal) == ("ambiguous", 1)
+
+
+def test_inserted_browser_callback() -> None:
+    """Reject a new leading browser callback when only the displaced callback has a mapping."""
+
+    def browser(source: bytes) -> LanguageInventory:
+        """Attach parsed callback sites without invoking the browser."""
+        programs = browser_programs("example.py", source.decode())
+        return snapshot(source)._replace(embedded=Inventory((), tuple(programs), ()))
+
+    first = b'page.evaluate("() => 1")'
+    before = summarize(browser(first))
+    expanded = browser(b'page.evaluate("() => 2")\n' + first)
+    second = next(row for row in contract_evidence(expanded) if row.identity.program.endswith(":2.js"))
+    after = summarize(expanded, mapping_line(second, "Browser callback.", "Return the first value."))
+    (gap,) = regressions(before, after)
+    assert gap.code == "ambiguous" and gap.identity.program.endswith(":1.js")
+
+
+@pytest.mark.parametrize("prefix", ["fence", "regression", "2:RUN"])
+def test_inserted_program(prefix: str) -> None:
+    """Keep reader sequence numbers out of the decision to inherit unresolved gaps."""
+
+    def project(report: LanguageInventory) -> Summary:
+        """Model an ordered pair of projections where only the last one is documented."""
+        rows = contract_evidence(report)
+        mapping = mapping_line(rows[1], "Anonymous binding.", "Return the later value.") if len(rows) == 3 else ""
+        result = summarize(report, mapping)
+        details = []
+        for row in result.details:
+            if row.identity.kind == "Lambda":
+                key = row.identity._replace(program=f"example.py:{prefix}:{row.identity.ordinal}@0", ordinal=1)
+                row = row._replace(identity=key)
+            details.append(row)
+        return result._replace(details=tuple(details))
+
+    old = project(snapshot(b"x=lambda:1"))
+    new = project(snapshot(b"y=lambda:2\nx=lambda:1"))
+    (gap,) = regressions(old, new)
+    assert gap.code == "ambiguous"
