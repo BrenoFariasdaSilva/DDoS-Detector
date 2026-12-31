@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { atlas } from "./atlas.js";
 import { provenance } from './record.js';
 import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
@@ -23,7 +24,7 @@ export function page(pt) {
     : 'Run an end-to-end machine learning pipeline across domains. Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
-    <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
+    <a href="#methods">${pt ? 'Métodos' : 'Methods'}</a>
     <a href="#map">${pt ? 'Arquitetura' : 'Architecture'} ↓</a>
     <a href="${collection}">Zenodo ↗</a>
     <a href="${repo}">GitHub ↗</a>`;
@@ -86,6 +87,7 @@ export function page(pt) {
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
   ${mapExperiment(pt)}
+  ${atlas(pt)}
   <div class="wrap instrument">${plate(pt)}</div>
   ${results(pt)}
   ${provenance(pt, collection)}

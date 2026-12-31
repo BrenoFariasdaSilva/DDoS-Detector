@@ -34,3 +34,42 @@ function groups(pt) {
       ['utils/ablation/studies.py', 'utils/ablation/matching.py', 'utils/ablation/statistics.py', 'docs/ablation/README.md']],
   ];
 }
+
+/** Render a complete static index. Filtering only hides unrelated groups after the controls initialize. */
+export function atlas(pt) {
+  let cards = '';
+  const icons = [
+    'M6 6h12v12H6z M30 6h12v12H30z M6 30h12v12H6z M30 30h12v12H30z',
+    'M4 8C26 8 22 24 44 24 M4 24H44 M4 40C26 40 22 24 44 24',
+    'M6 8v32 M18 16v16 M30 20v8 M42 4v40',
+    'M3 24h12l6-14 8 28 5-14h11 M36 8h10 M41 3v10',
+    'M4 40h40 M8 32v-8 M20 32V8 M32 32V16 M44 32V4',
+    'M6 24Q24-4 42 24Q24 52 6 24Z M18 24a6 6 0 1 0 12 0a6 6 0 1 0-12 0',
+    'M4 9h40 M4 24h17 M32 24h12 M4 39h9 M24 39h20',
+  ];
+  for (const [index, [name, methods, note, paths]] of groups(pt).entries()) {
+    let list = '';
+    let links = '';
+    for (const item of methods) list += `<li>${item}</li>`;
+    for (const path of paths) links += `<a href="${source}${path}">${path.split('/').at(-1)} ↗</a>`;
+    cards += `<article class="shelf">
+      <div><svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true"><path d="${icons[index]}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>${name}</h3></div>
+      <div><ul>${list}</ul><p>${note}</p>
+        <details><summary>${pt ? 'Inspecionar fontes' : 'Inspect sources'}</summary><div class="sources">${links}</div></details>
+      </div></article>`;
+  }
+  return `<section class="wrap guide" id="methods" aria-labelledby="index-title">
+    <div class="eyebrow">${pt ? 'Catálogo de métodos' : 'Method catalog'} / db7d80a7</div>
+    <h2 id="index-title">${pt ? 'Qual decisão você quer testar?' : 'Which decision do you want to test?'}</h2>
+    <p>${pt ? 'Explore 16 famílias de classificadores e 22 estudos de ablação. Cada grupo aponta para o código. A disponibilidade de uma técnica não comprova que foi avaliada em um conjunto de dados.' : 'Explore 16 classifier families and 22 ablation studies. Each group links to code. Availability alone does not establish that a method was evaluated on a particular dataset.'}</p>
+    <div id="finder" hidden>
+      <label for="filter">${pt ? 'Buscar métodos' : 'Find methods'}</label>
+      <input id="filter" type="search" placeholder="LightGBM, SHAP, PCA…" maxlength="96">
+      <button id="clear">${pt ? 'Limpar' : 'Clear'}</button>
+      <output for="filter" id="matches"></output>
+    </div>
+    ${cards}
+    <a href="#methods">↑ ${pt ? 'Voltar à busca' : 'Back to search'}</a>
+  </section>`;
+}

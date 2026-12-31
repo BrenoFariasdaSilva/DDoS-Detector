@@ -121,3 +121,38 @@ function visibility() {
 }
 document.addEventListener('visibilitychange', visibility);
 visibility();
+
+const finder = document.querySelector('#finder');
+const field = document.querySelector('#filter');
+const groups = document.querySelectorAll('.shelf');
+
+/** Compare accent-insensitive labels, treating study separators like spaces. */
+function normalize(value) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[_-]/g, ' ').trim();
+}
+
+/** Retain the complete context and source links of every matching family. */
+function filterMethods() {
+  const query = normalize(field.value);
+  let count = 0;
+  for (const group of groups) {
+    group.hidden = !normalize(group.textContent).includes(query);
+    if (!group.hidden) count++;
+  }
+  const pt = root.lang === 'pt-BR';
+  document.querySelector('#matches').textContent = count
+    ? count + " / " + groups.length + (pt ? " grupos" : " groups")
+    : (pt ? 'Nenhum grupo encontrado. Limpe a busca.' : 'No matching groups. Clear the search.');
+}
+
+/** Restore the full index and keep keyboard focus at the search field. */
+function clearMethods() {
+  field.value = '';
+  filterMethods();
+  field.focus();
+}
+
+field.addEventListener('input', filterMethods);
+document.querySelector('#clear').addEventListener('click', clearMethods);
+finder.hidden = false;
+filterMethods();
