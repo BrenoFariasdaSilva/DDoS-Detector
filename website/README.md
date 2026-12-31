@@ -92,3 +92,5 @@ Capture lossless views after layout settles at 1440 × 1000 and 390 × 844,
 including keyboard focus and a failed route. For the sharing card use the
 1200 × 630 English opening at rest without controls. Check for private data
 and record the source revision. Keep reference captures outside the build.
+
+See the [Pages release and recovery procedure](RELEASE.md) before connecting hosting.
