@@ -356,7 +356,7 @@ def test_strict_generator_requires_identity_and_uniqueness(population):
         verify(manifest, {})
 
 
-def test_generator_holdout_opt_in_is_cli_only(monkeypatch):
+def test_generator_holdout_opt_in_is_cli_only(monkeypatch, capsys):
     """Only an explicit compatibility invocation may use the exploratory output tree."""
     import stacking
 
@@ -364,6 +364,9 @@ def test_generator_holdout_opt_in_is_cli_only(monkeypatch):
     args = stacking.parse_cli_args()
     config = stacking.merge_configs(stacking.get_default_config(), {}, args)
     settings = config["stacking"]
+    printed = capsys.readouterr()
+    assert "Exploratory results only" in printed.err
+    assert "Exploratory results only" not in printed.out
     assert settings["_allow_generator_holdout"] is True
     assert settings["results_dir"] == "Custom/GeneratorHoldout"
     assert settings["augmentation_comparison_filename"].startswith("GeneratorHoldout-")
@@ -373,6 +376,9 @@ def test_generator_holdout_opt_in_is_cli_only(monkeypatch):
     )
     assert "_allow_generator_holdout" not in ordinary["stacking"]
     assert ordinary["stacking"]["results_dir"] == "Stacking"
+    monkeypatch.setattr("sys.argv", ["stacking.py", "--allow-generator"])
+    with pytest.raises(SystemExit, match="2"):
+        stacking.parse_cli_args()
 
 
 def test_generator_holdout_legacy_replay(population, capsys):

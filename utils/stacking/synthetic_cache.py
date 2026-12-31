@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import sys
 from pathlib import Path
 
 from utils.stacking.artifact_inputs import describe_source_bytes
@@ -35,7 +36,8 @@ def configure_exploration(config):
     settings["augmentation_comparison_filename"] = str(filename.with_name("GeneratorHoldout-" + filename.name))
     print(
         "[WARNING] --allow-generator-holdout enabled. Exploratory results only. "
-        "The generator may have seen the test rows. Scores may be optimistic."
+        "The generator may have seen the test rows. Scores may be optimistic.",
+        file=sys.stderr,
     )
 
 

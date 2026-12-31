@@ -33,7 +33,7 @@ be optimistic and cannot establish performance on an independent holdout.
 make stacking-full ARGS='--dataset-path "Datasets/Example" --allow-generator-holdout'
 ```
 
-The switch takes no value, defaults to off and has no YAML or environment
+Spell the switch in full. It takes no value, defaults to off and has no YAML or environment
 equivalent. Repeating it has the same effect. Pass it again on every resume.
 Use compatibility provenance. Strict provenance rejects this option.
 The switch leaves augmentation settings unchanged. With `make stacking` or
@@ -46,7 +46,7 @@ The invocation writes results and caches under `GeneratorHoldout/` inside the
 configured Stacking results directory. Its augmentation comparison filename
 starts with `GeneratorHoldout-`. Augmented cache rows record
 `effective_training_configuration.generator_holdout_allowed` in their
-hyperparameters. The log warns about exploratory use. Omit the flag to use the
+hyperparameters. A warning goes to stderr. Ordinary ablation discovery skips these outputs. Omit the flag to use the
 ordinary output tree and restore the default rejection.
 
 ## Options
