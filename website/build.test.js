@@ -274,6 +274,11 @@ function discovery(root, paths) {
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     const origin = 'https://ddos-detector.pages.dev';
     const url = origin + '/' + route + '/';
+    if (existsSync('../.github/workflows/website.yml')) {
+      const header = readFileSync('../README.md', 'utf8').split('</div>')[0];
+      assert.ok(header.includes(`**[Official website](${origin}/)**`));
+      assert.ok(header.includes('.assets/Images/ddos-detector.svg'));
+    }
     assert.equal(html.split('rel="canonical"').length, 2);
     assert.ok(html.includes(`rel="canonical" href="${url}"`));
     assert.ok(html.includes(`property="og:url" content="${url}"`));
