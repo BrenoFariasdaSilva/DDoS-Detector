@@ -48,21 +48,4 @@ jobs:
             *) exit 2 ;;
           esac
           make check-help PYTHON=python ARGS="$args" |
-            jq -es --arg head "$GITHUB_SHA" --arg base "$BASE" --arg host "$HOST_PLATFORM" --arg policy "$POLICY" '
-              if length != 1 then error("expected exactly one report") else .[0] end |
-              ., (
-                .revision == $head and .base == $base and .requested_base == $base and
-                .policy == $policy and .failures == [] and
-                (.make.platforms | keys) == [$host] and
-                (.make.observations | length) > 0 and
-                (.make.observations | length) == .make.platforms[$host].safe_routes[1] and
-                all(.make.observations[]; .revision == $head and .platform == $host) and
-                all(.make.observations[];
-                  .outcome == "verified" or .outcome == "routed" or
-                  (.outcome == "untested" and .route.path == "utils/reviewer.py:MAKE")) and
-                any(.cli.entries[]; .entry == "check-help" and .problem == "") and
-                ($policy == "rollout" or (
-                  .pending_pages == [] and .cli.pending == [] and .cli.totals != null and
-                  all(.make.observations[]; .outcome == "verified")
-                ))
-              )'
+            python -B -W error -c '"Check the proposed merge against independent help inventories."; from Scripts.help_ci import enforce; enforce()'

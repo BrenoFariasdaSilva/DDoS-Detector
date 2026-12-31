@@ -34,38 +34,26 @@ def test_help_matrix() -> None:
     assert _STEP["env"]["POLICY"] in {"rollout", "final"}
 
 
-@pytest.mark.skipif(os.name != "posix" or not shutil.which("jq") or not shutil.which("bash"), reason="POSIX CI tools")
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("bash"), reason="POSIX CI tools")
 def test_report_gate(tmp_path: Path) -> None:
-    """Keep Make failures visible through the JSON pipeline and reject stale, partial or unsafe success."""
+    """Exercise the workflow pipeline with a successful reader to detect swallowed Make failures."""
     make = tmp_path / "make"
     make.write_text(
         '#!/bin/sh\n[ "$1" != "--version" ] || exit 0\nprintf "%s\\n" "$@" > invocation\n'
         'printf "%s\\n" "$REPORT"\nexit "$STATUS"\n'
     )
     make.chmod(0o700)
-    observation = {"platform": "linux", "revision": _HEAD, "outcome": "verified"}
-    summary = {"platforms": {"linux": {"safe_routes": [1, 1]}}, "observations": [observation]}
-    cli = {"entries": [{"entry": "check-help", "problem": ""}], "pending": [], "totals": {"actions": 3, "spellings": 4}}
-    valid = {
-        "revision": _HEAD,
-        "requested_base": _BASE,
-        "base": _BASE,
-        "make": summary,
-        "cli": cli,
-        "pending_pages": [],
-        "failures": [],
-    }
+    reader = tmp_path / "python"
+    reader.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > reader\ncat\n')
+    reader.chmod(0o700)
 
-    def execute(policy: str, status: int = 0, **updates: object) -> bool:
-        """Run the actual gate with inert Make output and an isolated environment."""
-        report = json.dumps({**valid, "policy": policy, **updates})
+    def execute(policy: str, status: int = 0) -> bool:
+        """Run the exact shell gate with a harmless producer and a reader that always succeeds."""
         env = {
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
             "BASE": _BASE,
-            "GITHUB_SHA": _HEAD,
-            "HOST_PLATFORM": "linux",
             "POLICY": policy,
-            "REPORT": report,
+            "REPORT": "{}",
             "STATUS": str(status),
         }
         result = subprocess.run(
@@ -77,19 +65,9 @@ def test_report_gate(tmp_path: Path) -> None:
         assert execute(mode)
         args = f"ARGS=--base {_BASE}" + (" --final" if mode == "final" else "")
         assert (tmp_path / "invocation").read_text().splitlines() == ["check-help", "PYTHON=python", args]
+        assert "from Scripts.help_ci import enforce; enforce()" in (tmp_path / "reader").read_text()
         assert not execute(mode, status=2)
-        assert not execute(mode, revision=_BASE)
-        assert not execute(mode, requested_base=_HEAD)
-        assert not execute(mode, failures=["missing target"])
-        assert not execute(mode, make={**summary, "observations": []})
-        for field in ({"platform": "darwin"}, {"revision": _BASE}, {"outcome": "failed"}):
-            assert not execute(mode, make={**summary, "observations": [{**observation, **field}]})
-        assert not execute(mode, cli={**cli, "entries": []})
     assert not execute("unknown")
-    pending = {**cli, "totals": None, "pending": ["pending source"]}
-    assert execute("rollout", cli=pending)
-    assert not execute("final", cli=pending)
-    assert not execute("final", pending_pages=[["Makefile", "tool"]])
 
 
 def test_reconstruct_report(tmp_path: Path) -> None:
