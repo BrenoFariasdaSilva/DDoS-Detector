@@ -15,6 +15,10 @@ const collection = 'https://zenodo.org/communities/brenofariasdasilva/records?q=
 export function page(pt) {
   const lang = pt ? 'pt-BR' : 'en';
   const other = pt ? 'en' : 'pt-br';
+  const title = `DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}`;
+  const description = pt
+    ? 'Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
+    : 'Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
@@ -26,7 +30,13 @@ export function page(pt) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}</title>
+  <title>${title}</title>
+  <meta name="description" content="${description}">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:locale" content="${pt ? 'pt_BR' : 'en_US'}">
   <link rel="alternate" hreflang="en" href="/en/">
   <link rel="alternate" hreflang="pt-BR" href="/pt-br/">
   <script src="/motion.js"></script>
@@ -48,7 +58,7 @@ export function page(pt) {
   <div class="wrap intro">
     <div>
       <div class="eyebrow">UTFPR &nbsp; / &nbsp; ${pt ? 'Pesquisa aberta' : 'Open research'}</div>
-      <h1>${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
+      <h1 aria-label="${pt ? 'Do resultado ao experimento.' : 'Trace a result back to the experiment.'}">${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
       <p>${pt ? 'O DDoS-Detector é um framework de código aberto que cobre todas as etapas de experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source, end-to-end machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
       <div class="actions">
         <a class="primary" href="#results">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↓</span></a>
@@ -80,3 +90,27 @@ export function page(pt) {
 </footer>
 </body></html>`;
 }
+
+/** Provide direct language choices even when the requested path and scripts are unavailable. */
+export const missing = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Page not found · DDoS-Detector</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<main class="wrap"><div class="guide">
+  <div class="eyebrow">DDoS-Detector ⁄ 404</div>
+  <h1 aria-label="Page not found.">Page not <em>found.</em></h1>
+  <div class="actions"><a class="primary" href="/en/">Open the English site</a></div>
+  </div>
+  <section lang="pt-BR" class="guide">
+    <h2>Página não encontrada.</h2>
+    <a href="/pt-br/">Abrir o site em português</a>
+  </section>
+</main>
+</body></html>`;

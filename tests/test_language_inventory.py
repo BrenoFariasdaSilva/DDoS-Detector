@@ -12,6 +12,7 @@ def test_language_inventory() -> None:
     root = Path(__file__).resolve().parents[1]
     report = language_inventory(root)
     assert set(report.categories) == set(tracked_paths(root))
+    assert report.categories["website/public/social.png"] == "media"
     assert Counter(site.path for site in report.javascript) == {
         "website/figure.js": 1,
         "website/page.js": 1,
@@ -25,7 +26,7 @@ def test_language_inventory() -> None:
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,
-        "website/build.test.js": 7,
+        "website/build.test.js": 8,
         "website/plot.js": 1,
         "website/public/contrast.js": 3,
         "website/public/lab.js": 3,

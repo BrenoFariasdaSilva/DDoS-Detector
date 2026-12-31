@@ -62,3 +62,33 @@ and the SHA-256 of the UTF-8 JSON.stringify(record) in record.js in one PR.
 The digest detects drift, not authenticity. Matching files require a fresh
 review of row identities, splits, support, experiment revision and metric
 definitions before any score can be considered for display.
+
+### Release checks for both languages
+
+The build tests enforce a 60 KiB gzip budget for all JavaScript and 500 KiB for
+one page plus all shared resources, even the social card. They also check the
+two descriptions, icons, locale links, error page, header policy and internal
+destinations. Before the production origin is verified, reject canonical tags
+and sitemaps. At integration require the proven HTTPS origin on both canonical
+links, reciprocal alternates, the social image URL and every sitemap location.
+Keep preview pages out of the index. Check the actual HTTP status of a missing
+nested URL. An error message with a successful status fails the check.
+
+For each release, serve a clean build with the emitted headers. Test both
+languages in Chrome, Firefox and WebKit from 320 to 1920 CSS pixels, including
+landscape, native 200% and 400% zoom, blocked external requests, delayed styles,
+keyboard and touch. Check the skip target, menu dismissal, state after history
+and locale changes, copy failure, motion controls and the script-free plot.
+Expand all sections. Compare accessible names and announcements with the
+visible table. Confirm that optional scrolling stays inside labeled regions.
+
+Use a fresh profile for each of three mobile Lighthouse runs per language.
+Record browser and tool versions, transfer, LCP and CLS. Investigate medians
+below 90 performance or 95 accessibility, above 2.5 s LCP or above 0.1 CLS.
+Block release for serious or critical axe findings or unresolved manual access
+problems. These measurements cannot establish field performance or compliance.
+
+Capture lossless views after layout settles at 1440 × 1000 and 390 × 844,
+including keyboard focus and a failed route. For the sharing card use the
+1200 × 630 English opening at rest without controls. Check for private data
+and record the source revision. Keep reference captures outside the build.
