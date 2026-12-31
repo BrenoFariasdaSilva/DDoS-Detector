@@ -100,6 +100,15 @@ def _check_operands(text: str, names: list[str], where: str) -> None:
             values = [arg for i, arg in enumerate(node.args) if i in _DATA_ARGUMENTS.get(name, ())]
             if name == "enroll":
                 values.extend(key.value for key in node.keywords if key.arg == "boot")
+        elif isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+            call = node.exc
+            if (
+                isinstance(call.func, ast.Name)
+                and call.func.id == "SystemExit"
+                and len(call.args) == 1
+                and not call.keywords
+            ):
+                values = call.args
         elif isinstance(node, (ast.Assign, ast.Return)) and node.value is not None:
             values = [node.value]
         elif isinstance(node, ast.Compare):

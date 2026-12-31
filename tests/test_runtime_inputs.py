@@ -16,7 +16,7 @@ def test_runtime_inputs() -> None:
     evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
     assert not [location for location in result.unresolved if not location.path.startswith("tests/")]
-    assert len(result.unresolved) == 151
+    assert len(result.unresolved) == 109
     assert sum(site.kind == "Module" and not site.path.startswith("tests/") for site in result.python) == 8
 
 
@@ -97,3 +97,32 @@ def test_recovery_identity_origins() -> None:
         changed = {**sources, path: sources[path] + b"\nnew_program()\n"}
         with pytest.raises(ValueError, match="stale"):
             embedded_inventory(changed, "checkout", "", evidence=evidence)
+
+
+@pytest.mark.parametrize("host", ["ablation_cli", "example_inventory", "quality_targets"])
+def test_parser_and_ablation_inputs(host: str) -> None:
+    """Keep parser data distinct from programs and invalidate edits to either kind of host."""
+    root = Path(__file__).resolve().parents[1]
+    path = f"tests/test_{host}.py"
+    sources = {path: (root / path).read_bytes()}
+
+    def select(name: str) -> str:
+        """Limit the input to complete rows for the selected fixture."""
+        text = (root / "Scripts" / name).read_text(encoding="utf-8")
+        return "\n".join(row for row in text.splitlines() if row.startswith(path + "\t"))
+
+    mappings = select("embedded_sources.tsv")
+    evidence = select("embedded_decisions.tsv")
+    result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
+    result.require_complete()
+    assert len(result.python) == {"ablation_cli": 1, "example_inventory": 0, "quality_targets": 2}[host]
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory(sources, "checkout", mappings).require_complete()
+    with pytest.raises(ValueError, match="duplicate"):
+        embedded_inventory(sources, "checkout", mappings, evidence=evidence + "\n" + evidence)
+    for suffix in (b"\n", b"\nexec(payload)\n"):
+        with pytest.raises(ValueError, match="stale"):
+            embedded_inventory({path: sources[path] + suffix}, "checkout", mappings, evidence=evidence)
+    if host == "ablation_cli":
+        with pytest.raises(ValueError, match="unverified maintained sources"):
+            embedded_inventory(sources, "checkout", "", evidence=evidence)
