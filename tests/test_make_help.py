@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from Scripts.help_expectations import expected_body, legacy_lines
 from Scripts.help_probe import guarded, prepare, state
 from Scripts.make_rules import public_rules
 from utils.ablation.configuration import parser
@@ -48,39 +49,21 @@ def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.Compl
 
 def _legacy_lines(source: str, opening: str, goal: str) -> str:
     """Extract consecutive literal lines by content without trusting their routing condition."""
-    lines = source[source.index("$(info " + opening) :].splitlines()
-    result = []
-    for line in lines:
-        if not line.startswith("$(info "):
-            break
-        assert line.endswith(")")
-        result.append(line[7:-1].replace("$(HELP_PAGE)", goal))
-    return "\n".join(result) + "\n"
+    return legacy_lines(source, opening, goal)
 
 
 def _expected_body(goal: str) -> str:
-    """Bind each current family to its own body independently of the Make selectors."""
-    source = MAKEFILE.read_text(encoding="utf-8")
-    if goal == "help":
-        menu = _legacy_lines(source, "Ask about one command", goal)
-        names = sorted(public_rules(source, "Makefile"))
-        return menu.replace("$(sort $(PUBLIC_COMMANDS))", " ".join(names))
-    if goal == "check-docstrings":
-        from Scripts.help_documentation import documentation_check
-        from Scripts.help_pages import render_page
+    """Use the offline checker for family text while asserting headers independently."""
+    return expected_body(MAKEFILE.read_text(encoding="utf-8"), goal)
 
-        return render_page(goal, documentation_check()) + "\n"
-    if goal in {"stacking", "stacking-full"}:
-        return _legacy_lines(source, "Run classifier evaluation", goal)
-    if goal == "hyperparameters_optimization":
-        return _legacy_lines(source, "make hyperparameters_optimization ARGS=", goal)
-    if goal in {"demo-bootstrap", "demo-smoke", "demo-assets"}:
-        return _legacy_lines(source, "Use --demo-parent", goal)
-    if goal == "ablation" or (goal.startswith("ablation-") and goal != "ablation-test"):
-        usage = source.split("override define ABLATION_USAGE\n")[1].split("\nendef")[0]
-        return _legacy_lines(source, "Analyze published experiment results", goal) + usage + "\n"
-    # Still awaiting a family page. Do not silently accept another command's help.
-    return ""
+
+def test_legacy_blocks() -> None:
+    """Reject missing, repeated and unterminated content anchors independently of Make."""
+    line = "$(info Example $(HELP_PAGE))\n"
+    assert _legacy_lines(line, "Example", "clean") == "Example clean\n"
+    for malformed in ("", line + line, line + "$(info broken"):
+        with pytest.raises(ValueError):
+            _legacy_lines(malformed, "Example", "clean")
 
 
 @pytest.mark.parametrize("goal", sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile")))
