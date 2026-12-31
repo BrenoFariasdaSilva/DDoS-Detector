@@ -61,3 +61,11 @@ design changes. Older revisions retain their original images.
 | [forced803](forced803.png) | English comparison at 640 × 1000 with forced colors and a selected row. |
 | [lost1440](lost1440.png) | Bilingual missing page at 1440 × 1000 with two return routes. |
 | [lost390](lost390.png) | Bilingual missing page at 390 × 844. |
+| [beforegh1440](beforegh1440.png) | GitHub README before the link at 7a596096 · 1440 × 1000. |
+| [aftergh1440](aftergh1440.png) | GitHub README with the verified website at 346aa3e0 · 1440 × 1000. |
+| [beforegh390](beforegh390.png) | GitHub mobile README before the link at 7a596096 · 390 × 844. |
+| [aftergh390](aftergh390.png) | GitHub mobile README with the centered link at 346aa3e0 · 390 × 844. |
+| [live805en1440](live805en1440.png) | Verified production homepage before metadata integration at 7a596096 · English 1440 × 1000. |
+| [live805pt-br390](live805pt-br390.png) | Verified production homepage before metadata integration at 7a596096 · Portuguese 390 × 844. |
+| [livepreviewen1440](livepreviewen1440.png) | Preview with final metadata at 346aa3e0 · English 1440 × 1000. |
+| [livepreviewpt-br390](livepreviewpt-br390.png) | Preview with final metadata at 346aa3e0 · Portuguese 390 × 844. |
