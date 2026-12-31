@@ -25,6 +25,7 @@ export function page(pt) {
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/navigation.js"></script>
   <script type="module" src="/lab.js"></script>
+  <script type="module" src="/trace.js"></script>
 </head>
 <body>
 <a class="skip" href="#overview">${pt ? 'Ir ao conteúdo' : 'Skip to content'}</a>
