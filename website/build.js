@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { page } from './page.js';
+import { missing, page } from './page.js';
 
-const files = ['contrast.js', 'copy.js', 'effect.png', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'site.css', 'trace.js'];
+const files = ['contrast.js', 'copy.js', 'effect.png', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'site.css', 'social.png', 'trace.js'];
 
 /** Return sorted relative file names under a real directory. Reject links and special files before reading their contents. */
 export function inventory(root, prefix = '') {
@@ -25,6 +25,14 @@ export function build(source, destination) {
   const names = inventory(source);
   if (JSON.stringify(names) !== JSON.stringify(files)) throw new Error('Unexpected public inventory: ' + names);
   const documents = new Map([
+    ['404.html', missing],
+    ['_headers', `/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cache-Control: public, max-age=0, must-revalidate
+`],
     ['index.html', page(false)],
     ['en/index.html', page(false)],
     ['pt-br/index.html', page(true)],

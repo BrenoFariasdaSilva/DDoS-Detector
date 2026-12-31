@@ -54,3 +54,10 @@ design changes. Older revisions retain their original images.
 | [research-phone](research-phone.png) | Portuguese mobile at 390 px with the static deposit and collection links. |
 | [lineage](lineage.png) | English at 1440 px after opening the comparison with Enter. |
 | [lineage-phone](lineage-phone.png) | Portuguese at 390 px with the comparison expanded and keyboard focus visible. |
+| [prior1440](prior1440.png) | Before at 68f1ce19 · English opening at 1440 × 1000. |
+| [skip803](skip803.png) | English skip link in focus at 1440 × 1000. |
+| [prior390](prior390.png) | Before at 68f1ce19 · Portuguese opening at 390 × 844. |
+| [mobile803](mobile803.png) | Portuguese menu focus restored after Escape at 390 × 844. |
+| [forced803](forced803.png) | English comparison at 640 × 1000 with forced colors and a selected row. |
+| [lost1440](lost1440.png) | Bilingual missing page at 1440 × 1000 with two return routes. |
+| [lost390](lost390.png) | Bilingual missing page at 390 × 844. |
