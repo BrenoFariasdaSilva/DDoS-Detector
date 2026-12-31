@@ -354,3 +354,65 @@ def test_strict_generator_requires_identity_and_uniqueness(population):
     manifest["population"]["generator_sha256"] = "invalid"
     with pytest.raises(ValueError, match="digest"):
         verify(manifest, {})
+
+
+def test_generator_holdout_opt_in_is_cli_only(monkeypatch):
+    """Only an explicit compatibility invocation may use the exploratory output tree."""
+    import stacking
+
+    monkeypatch.setattr("sys.argv", ["stacking.py", "--allow-generator-holdout", "--stacking-results-dir", "Custom"])
+    args = stacking.parse_cli_args()
+    config = stacking.merge_configs(stacking.get_default_config(), {}, args)
+    settings = config["stacking"]
+    assert settings["_allow_generator_holdout"] is True
+    assert settings["results_dir"] == "Custom/GeneratorHoldout"
+    assert settings["augmentation_comparison_filename"].startswith("GeneratorHoldout-")
+    monkeypatch.setattr("sys.argv", ["stacking.py"])
+    ordinary = stacking.merge_configs(
+        stacking.get_default_config(), {"stacking": {"_allow_generator_holdout": True}}, stacking.parse_cli_args()
+    )
+    assert "_allow_generator_holdout" not in ordinary["stacking"]
+    assert ordinary["stacking"]["results_dir"] == "Stacking"
+
+
+def test_generator_holdout_legacy_replay(population, capsys):
+    """Legacy full-source training requires renewed consent even after a sidecar disappears."""
+    from utils.stacking import synthetic_cache
+
+    _, original, _, generated, _, verify = population
+    identity = {"source_path": str(original), "settings": {"seed": 42}}
+    manifest = {"identity": identity, "sha256": sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()}
+    with pytest.raises(ValueError, match="includes the classification holdout"):
+        verify(manifest, {})
+    with pytest.raises(ValueError, match="strict provenance"):
+        synthetic_cache.configure_exploration({**STRICT, "stacking": {}})
+    config = {"stacking": {}}
+    synthetic_cache.configure_exploration(config)
+    row, replay, scoped = _cached_grid(config, original, generated)
+    verify(manifest, scoped)
+    synthetic_cache.attach(row, scoped)
+    audit = json.loads(row["hyperparameters"])["effective_training_configuration"]
+    assert audit["generator_holdout_allowed"] is True
+    assert replay(config) is row
+    assert "Exploratory use only" in capsys.readouterr().out
+    generated.with_suffix(".provenance.json").unlink()
+    for policy in ({}, STRICT):
+        with pytest.raises(ValueError, match="holdout policy"):
+            replay(policy)
+
+
+def test_generator_holdout_keeps_integrity_guards(population):
+    """Explicit consent cannot waive modern evidence, corruption or selected-row checks."""
+    from utils.stacking import synthetic_cache
+
+    _, original, training, _, bind, verify = population
+    config = {"stacking": {}}
+    synthetic_cache.configure_exploration(config)
+    training.write_bytes(original.read_bytes())
+    with pytest.raises(ValueError, match="complete classification"):
+        verify(bind(), config)
+    with pytest.raises(ValueError, match="descriptor"):
+        verify({"identity": {"source_path": str(original)}, "sha256": "0" * 64}, config)
+    test = np.arange(10).reshape(5, 2)
+    with pytest.raises(ValueError, match="complete holdout"):
+        lineage.check_selected(test + 10, test, test, config)

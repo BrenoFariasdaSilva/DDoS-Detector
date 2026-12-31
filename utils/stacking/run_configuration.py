@@ -249,6 +249,8 @@ def merge_configs(
 
         from utils.provenance_options import resolve
 
+        # A saved configuration must never grant consent on a subsequent invocation.
+        config["stacking"].pop("_allow_generator_holdout", None)
         policy = resolve(config, cli_args).policy
         if policy == "strict" or "provenance" in config:
             config.setdefault("provenance", {})["policy"] = policy
@@ -363,6 +365,10 @@ def merge_configs(
         )  # Parse allowlist rules once before datasets load.
         resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
         configure_target(config, cli_args)
+        if getattr(cli_args, "allow_generator_holdout", False):
+            from utils.stacking.synthetic_cache import configure_exploration
+
+            configure_exploration(config)
         return config  # Return final merged configuration
     except run_selection.RunSelectionError:
         raise

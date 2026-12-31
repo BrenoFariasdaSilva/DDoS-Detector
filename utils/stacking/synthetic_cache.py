@@ -19,11 +19,32 @@ class ScopedConfig(dict):
 _MODE = "original_training_augmented_training"
 
 
+def configure_exploration(config):
+    """Separate this invocation's exploratory output from ordinary results and recovery.
+
+    :param config: Merged runtime configuration, mutated after target and output overrides.
+    :raises ValueError: If strict provenance requires an independent holdout.
+    """
+    if config.get("provenance", {}).get("policy") == "strict":
+        raise ValueError("--allow-generator-holdout conflicts with strict provenance")
+    settings = config["stacking"]
+    settings["_allow_generator_holdout"] = True
+    settings["results_dir"] = str(Path(settings.get("results_dir", "Stacking")) / "GeneratorHoldout")
+    settings["model_export_base"] = str(Path(settings["results_dir"]) / "Models")
+    filename = Path(settings.get("augmentation_comparison_filename", "Data_Augmentation_Comparison_Results.csv"))
+    settings["augmentation_comparison_filename"] = str(filename.with_name("GeneratorHoldout-" + filename.name))
+    print(
+        "[WARNING] --allow-generator-holdout enabled. Exploratory results only. "
+        "The generator may have seen the test rows. Scores may be optimistic."
+    )
+
+
 def scope(config, originals, samples):
     """Keep the current destination separate from other datasets and historical run snapshots."""
     return {
         "originals": [str(p) for p in originals],
         "samples": [str(p) for p in samples if p],
+        "allow_generator_holdout": config.get("stacking", {}).get("_allow_generator_holdout", False),
         "strict": config.get("provenance", {}).get("policy") == "strict",
         "seed": int(config.get("evaluation", {}).get("random_state", 42)),
         "metadata_only": bool(config.get("execution", {}).get("cache_recovery_only")),
@@ -83,7 +104,8 @@ def validated(config, originals, manifests, snapshots):
 def attach(row, config):
     """Reuse the existing non-estimator audit field without changing resume identities."""
     proof = getattr(config, "synthetic_scope", {}).get("validated")
-    if not proof or row.get("experiment_mode") != _MODE:
+    exploratory = config.get("stacking", {}).get("_allow_generator_holdout", False)
+    if (not proof and not exploratory) or row.get("experiment_mode") != _MODE:
         return
     raw = row.get("hyperparameters")
     parameters = json.loads(raw) if isinstance(raw, str) else raw
@@ -92,7 +114,12 @@ def attach(row, config):
     audit = parameters.get("effective_training_configuration", {})
     if not isinstance(audit, dict):
         return
-    updated = {**parameters, "effective_training_configuration": {**audit, "synthetic_lineage": proof}}
+    audit = dict(audit)
+    if proof:
+        audit["synthetic_lineage"] = proof
+    if exploratory:
+        audit["generator_holdout_allowed"] = True
+    updated = {**parameters, "effective_training_configuration": audit}
     row["hyperparameters"] = json.dumps(updated) if isinstance(raw, str) else updated
 
 
@@ -123,13 +150,17 @@ def admit(row, context):
     """Check matched rows only. A later manifest cannot certify an earlier fit."""
     if not context or row.get("experiment_mode") != _MODE:
         return
-    from utils.stacking.synthetic_lineage import _check_references
+    from utils.stacking.synthetic_lineage import _check_references, allow_legacy_source
 
     parameters = row.get("hyperparameters") or {}
     if isinstance(parameters, str):
         parameters = json.loads(parameters)
     audit = parameters.get("effective_training_configuration") or {}
     proof = audit.get("synthetic_lineage") if isinstance(audit, dict) else None
+    exploratory = context.get("allow_generator_holdout", False) and not context["strict"]
+    marked = isinstance(audit, dict) and audit.get("generator_holdout_allowed") is True
+    if marked != exploratory:
+        raise ValueError("Cached generator holdout policy differs from this invocation")
     paths = context["samples"]
     originals = [Path(path).resolve() for path in context["originals"]]
     if proof is not None:
@@ -162,7 +193,7 @@ def admit(row, context):
         location = manifest.get("identity", {}).get("source_path")
         if location is not None and not isinstance(location, str):
             raise ValueError("Invalid cached generator source path")
-        if location and Path(location).resolve() in originals:
+        if location and Path(location).resolve() in originals and not allow_legacy_source(manifest, exploratory):
             raise ValueError("Cached generator input includes the classification holdout")
         training = manifest.get("training_input_population", {})
         if not isinstance(training, dict):

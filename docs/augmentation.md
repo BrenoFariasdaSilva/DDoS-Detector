@@ -22,10 +22,37 @@ Keep the training file under the dataset directory for source verification
 and select only the intended evaluation files. Keep each sample CSV with
 its matching `.quality.json` and `.provenance.json`.
 
+## Exploratory reuse of an existing generator
+
+Use this only when the legacy `.provenance.json` names the original evaluation
+CSV as `identity.source_path` and has neither `population` nor
+`training_input_population`. The generator had access to test data. Scores may
+be optimistic and cannot establish performance on an independent holdout.
+
+```sh
+make stacking-full ARGS='--dataset-path "Datasets/Example" --allow-generator-holdout'
+```
+
+The switch takes no value, defaults to off and has no YAML or environment
+equivalent. Repeating it has the same effect. Pass it again on every resume.
+Use compatibility provenance. Strict provenance rejects this option.
+The switch leaves augmentation settings unchanged. With `make stacking` or
+`stacking.py`, include `--enable-augmentation --test-augmentation` to run
+the augmented grid. Existing samples and metadata stay in place.
+The option does not run WGAN-GP, change the split, relax HPO checks or waive
+checks on sample integrity, adaptive validation or selected rows.
+
+The invocation writes results and caches under `GeneratorHoldout/` inside the
+configured Stacking results directory. Its augmentation comparison filename
+starts with `GeneratorHoldout-`. Augmented cache rows record
+`effective_training_configuration.generator_holdout_allowed` in their
+hyperparameters. The log warns about exploratory use. Omit the flag to use the
+ordinary output tree and restore the default rejection.
+
 ## Options
 
 Explicit CLI arguments override the selected YAML. Omitted arguments retain
-profile settings. The integrity checks are mandatory.
+profile settings. Integrity checks still apply to exploratory runs.
 
 | Make target | CLI | YAML | Default and meaning |
 | --- | --- | --- | --- |
