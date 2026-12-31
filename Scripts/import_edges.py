@@ -165,6 +165,11 @@ def _prefixes(name: str) -> Iterator[str]:
         yield ".".join(parts[:stop])
 
 
+def local_modules(name: str, modules: Mapping[str, str]) -> tuple[str, ...]:
+    """Select tracked package prefixes and implementations for a dotted request in load order."""
+    return tuple(part for part in _prefixes(name) if part in modules)
+
+
 def _origin(node: ast.ImportFrom, package: str, path: str) -> str:
     """Resolve a relative import in its containing package or report an invalid ascent."""
     if not node.level:
@@ -196,5 +201,5 @@ def static_imports(sources: Mapping[str, bytes]) -> Iterator[Edge]:
                 module = origin or item.name
                 member = item.name if origin else None
                 candidate = f"{module}.{member}" if member else module
-                local = tuple(part for part in _prefixes(candidate) if part in modules)
+                local = local_modules(candidate, modules)
                 yield Edge(source, path, item.lineno, item.col_offset, module, member, item.asname, local, context)

@@ -70,14 +70,34 @@ def _calls(node: ast.AST, context: Context) -> Iterator[tuple[ast.Call, Context]
                 yield from _calls(child, inner)
 
 
+def _builtin_targets(call: ast.Call, name: str) -> tuple[str, ...]:
+    """Resolve literal child requests and retain unsupported fromlists for explicit review."""
+    if any(isinstance(arg, ast.Starred) for arg in call.args):
+        return ()
+    keys = {k.arg: k.value for k in call.keywords}
+    members = call.args[3] if len(call.args) == 4 else keys.get("fromlist")
+    if members is None:
+        return (name,)
+    if not isinstance(members, (ast.List, ast.Tuple)):
+        return ()
+    targets = []
+    for item in members.elts:
+        if not isinstance(item, ast.Constant) or not isinstance(item.value, str) or not item.value.isidentifier():
+            return ()
+        targets.append(f"{name}.{item.value}")
+    return tuple(targets) or (name,)
+
+
 def _target(call: ast.Call, loader: str) -> tuple[str, ...]:
-    """Keep absolute literal names and leave relative, computed and file loads unresolved."""
+    """Expand literal fromlist members and leave relative, computed and file loads unresolved."""
     if loader == _FILE or any(k.arg is None for k in call.keywords):
         return ()
     if loader == _BUILTIN and (len(call.args) >= 5 or any(k.arg == "level" for k in call.keywords)):
         return ()
     name = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "name"), None)
     if isinstance(name, ast.Constant) and isinstance(name.value, str) and name.value and not name.value.startswith("."):
+        if loader == _BUILTIN:
+            return _builtin_targets(call, name.value)
         return (name.value,)
     return ()
 
