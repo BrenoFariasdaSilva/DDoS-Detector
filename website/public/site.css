@@ -344,7 +344,7 @@ h1 em { font-style: normal; color: var(--accent) }
 .fork::after { left: 100% }
 .score::before { right: 100% }
 @keyframes advance { from { left: 1% } to { left: 98% } }
-@media (prefers-reduced-motion:no-preference) and (min-width:64rem) {
+@media (prefers-reduced-motion:no-preference) and (width > 64rem) {
   :root:not([data-reduce=yes]) #map.arrived .rails::after {
     content: ""; position: absolute; width: .55rem; height: .55rem; border-radius: 50%;
     top: 2.76rem; background: var(--accent); box-shadow: 0 0 9px var(--accent); animation: advance 2.8s linear forwards; z-index: 0;
