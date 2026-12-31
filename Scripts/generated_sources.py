@@ -53,9 +53,13 @@ _INLINE = {
     ),
 }
 _MANIFEST = "Scripts/generated.sha256"
-_CURRENT_DIGEST = "ef7cf7d8c964cba13f66b143dd377dfafc4f8e6faa306ab8e83f6e4f241a8544"
+_CURRENT_DIGEST = "bb7a3daada650ab7c5247243700240a6794a35a0552b36d4ce81c2b0b3be8fb6"
 # Retain historical digests here when reviewing a new manifest.
 _STANDALONE = {
+    "bb7a3daada650ab7c5247243700240a6794a35a0552b36d4ce81c2b0b3be8fb6": (
+        "0f9dfd984177654aba3ae5118cc24e4e1912f6a0d76138c4a4c78aa606aefd9e",
+        _LATE_REVIEWER,
+    ),
     "ef7cf7d8c964cba13f66b143dd377dfafc4f8e6faa306ab8e83f6e4f241a8544": (
         "7dfcfba4b770e814429d65f483c76dd7e63f38f4ab6b33fb815584b3661e384d",
         _LATE_REVIEWER,
