@@ -94,3 +94,21 @@ def test_executable_substitutions(source: str) -> None:
     review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
     with pytest.raises(ValueError, match="operands"):
         reviewed_declarations("host.py", host, "rev", review)
+
+
+@pytest.mark.parametrize("prefix", ["", "#!python\n", "#!python\r\n"])
+def test_encoding(prefix: str) -> None:
+    """Reject coding directives that would reinterpret the reviewed template bytes."""
+    host = repr(prefix + "# coding: unicode_escape\n# \\ndef hidden(): pass\n")
+    key = fragment_at("host.py", host, 1, 0).key
+    with pytest.raises(ValueError, match="unsupported source encoding"):
+        reviewed_declarations("host.py", host, "rev", Review(key))
+
+
+def test_duplicate_program_names() -> None:
+    """Keep repeated bindings separate even under a UTF-8 coding directive."""
+    host = repr("# coding: utf-8\ndef check(): pass\ndef check(): pass")
+    key = fragment_at("host.py", host, 1, 0).key
+    _, first, second = reviewed_declarations("host.py", host, "rev", Review(key))
+    assert first.name == second.name == "check"
+    assert (first.ordinal, second.ordinal) == (1, 2)

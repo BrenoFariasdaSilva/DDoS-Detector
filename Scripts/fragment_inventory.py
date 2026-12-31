@@ -2,6 +2,7 @@
 
 import ast
 from hashlib import sha256
+import re
 from textwrap import dedent
 from typing import NamedTuple
 
@@ -123,6 +124,10 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
         raise ValueError(f"{where}: unsupported fragment mode")
     if not text.strip():
         raise ValueError(f"{where}: empty fragment")
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
+        cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
+        if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
+            raise ValueError(f"{where}: unsupported source encoding")
     if names:
         _check_operands(text, names, where)
     return text
