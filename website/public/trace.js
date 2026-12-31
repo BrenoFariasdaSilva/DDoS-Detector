@@ -53,7 +53,7 @@ function select(event) {
 
 /** Schedule a single passage with no looping or automatic start. */
 function advance() {
-  if (document.hidden || reduced.matches || document.documentElement.dataset.reduce === 'yes') return pause();
+  if (document.hidden || reduced.matches) return pause();
   show(index === 3 ? 0 : index + 1, true);
   if (index === 3) return pause();
   play.textContent = play.dataset.pause;
@@ -78,10 +78,10 @@ function observe(entries) {
   if (!entries.at(-1).isIntersecting) pause();
 }
 
-/** Disable timed reading under either motion preference. */
+/** Disable timed reading when the system requests reduced motion. */
 function preference() {
   pause();
-  play.hidden = reduced.matches || document.documentElement.dataset.reduce === 'yes';
+  play.hidden = reduced.matches;
 }
 
 for (const item of panel.querySelectorAll('li')) {
@@ -101,7 +101,6 @@ window.addEventListener('pagehide', pause);
 window.addEventListener('popstate', restore);
 window.addEventListener('hashchange', pause);
 reduced.addEventListener('change', preference);
-document.querySelector('#motion').addEventListener('click', preference);
 new IntersectionObserver(observe).observe(panel);
 restore();
 preference();

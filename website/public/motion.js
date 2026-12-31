@@ -1,10 +1,4 @@
-/** Respect the operating system before paint and fall back safely if storage is unavailable. */
-try {
-  if (localStorage.getItem('reduce') === 'yes') document.documentElement.dataset.reduce = 'yes';
-} catch {
-  document.documentElement.dataset.reduce = 'yes';
-}
-
+/** Apply the saved palette before paint and keep system colors when storage is blocked. */
 try {
   const saved = localStorage.getItem('theme');
   if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
