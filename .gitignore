@@ -40,6 +40,8 @@ Icon? # match Icon<CR>
 # Ignore the Data Files
 *.csv
 *.json
+!website/package.json
+!website/package-lock.json
 !Scripts/zenodo_references.json
 !docs/architecture/experimental-path/experimental-path.architecture.json
 !tests/fixtures/telegram_notification_source_edits.json
