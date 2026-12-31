@@ -61,6 +61,8 @@ SPECIAL_SOURCES = {"Makefile": "Make", "containers/demo.Dockerfile": "Dockerfile
 NON_SOURCE = {
     "generated viewer": {"docs/architecture/experimental-path/index.html"},
     "dependency specification": {
+        "website/package.json",
+        "website/package-lock.json",
         "requirements.txt",
         "requirements-dev.txt",
         "requirements-dashboard.txt",
@@ -69,6 +71,7 @@ NON_SOURCE = {
         "requirements-demo.lock",
     },
     "configuration": {
+        "website/.node-version",
         ".env.example",
         ".flake8",
         ".gitattributes",
@@ -128,6 +131,7 @@ def classify(name: str) -> str:
         "examples",
         "tests",
         "utils",
+        "website",
     }:
         if path.suffix in LANGUAGES:
             return LANGUAGES[path.suffix]

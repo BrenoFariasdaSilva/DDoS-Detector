@@ -149,7 +149,7 @@ tests/test_shell_inventory.py	113	36	data	-	Indented invalid Python input for sh
 tests/test_shell_inventory.py	114	53	data	-	Expected whitespace in the heredoc assertion.	da50ac4e3b6e1172386cf3c52a21389a0ce9bc5767f479cb7adf7f46775ca7be
 tests/test_shell_inventory.py	120	36	data	-	Shell input for environment wrapper detection.	69d9dfd0c8859f05368b66ffc9376f5ede2593977354f289d50f8e57156c7315
 tests/test_shell_inventory.py	121	26	data	-	Expected literal body in a wrapper assertion.	1a603e4166b4083b90fd5e3a749fb6e06d83c02b492540fc7e200c282800d636
-tests/test_source_inventory.py	107	34	data	-	Indexed path sentinel that must never run during source reporting.	a90bd316ec8084aca100a94d809eb25b3b68ebe0c0591a40a1145379d653dbf9
+tests/test_source_inventory.py	107	34	data	-	Indexed path sentinel that must never run during source reporting.	f9b0a747f5878008507a255b32db5b40149e144b18fda85e4da81d2950fbe908
 tests/test_runtime_requirements.py	22	15	data	-	The package marker evaluates a platform dictionary to decide dependency selection.	635d6d7273326d92431e18fcb708fa4c33e37d01beb4ce21c1352ce51cbd34c8
 tests/test_service_setup.py	430	25	source	utils/boot_backend.py:51:0|utils/boot_backend.py:282:4	The inherited bootstrap_text embeds the maintained host guard and invokes it with configuration data.	1620986a4edb8c5f7f45d106972ff8e072dd078b4083f71b6e836e7d8e10be9e
 tests/test_shared_runtime_helpers.py	50	9	source	dataset_descriptor.py:877:0|dataset_descriptor.py:969:0|dataset_descriptor.py:920:0|dataset_descriptor.py:1337:0|dataset_descriptor.py:996:0	The descriptor reader fixture compiles only these five top-level CSV helpers.	f790544e7754dd0c3f3f27b70b9c12ff1d5e64b32c1019bd56d64b3104f0bdcf
