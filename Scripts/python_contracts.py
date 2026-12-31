@@ -2,7 +2,7 @@
 
 import ast
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from enum import Enum, auto
 import re
 from typing import NamedTuple
@@ -106,7 +106,7 @@ def _field_names(text: str) -> Iterator[str | Field]:
         if section == "numpy" and re.fullmatch(r"-{3,}", field):
             continue
         indent = len(line) - len(line.lstrip())
-        if (section == "google" and not indent) or (
+        if (section == "google" and not indent and (level or field.endswith(":"))) or (
             section == "numpy" and index + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[index + 1].strip())
         ):
             section = None
@@ -156,3 +156,57 @@ def parameter_problems(contract: Contract) -> Iterator[str]:
     for name in contract.signature.names:
         if name != contract.signature.receiver and name not in fields:
             yield f"undocumented parameter {name}"
+
+
+class Diagnostic(NamedTuple):
+    """Identify a structural finding by lexical occurrence, category and review detail."""
+
+    site: Declaration
+    code: str
+    detail: str
+
+
+def _normalize(text: str) -> str:
+    """Compare contract wording independently of indentation, line wrapping and case."""
+    return " ".join(text.casefold().split())
+
+
+def diagnostics(entries: Iterable[Contract]) -> Iterator[Diagnostic]:
+    """Flag missing, placeholder, repeated and structurally stale prose in lexical order.
+
+    Supply a single revision. Identical wording is a review finding on every
+    occurrence, even if later semantic review justifies the shared description.
+    Anonymous sites require separate binding evidence. No finding certifies accuracy.
+    """
+    ordered = sorted(entries, key=lambda item: item.site)
+    seen = set()
+    for item in ordered:
+        site = item.site
+        identity = site.path, site.name, site.kind, site.ordinal
+        if identity in seen or site.revision != ordered[0].site.revision:
+            raise ValueError(f"{site.path}:{site.line}: duplicate site or mixed revisions for {site.name}")
+        seen.add(identity)
+    texts = Counter(_normalize(item.text) for item in ordered if item.text and item.text.strip())
+    for item in ordered:
+        site = item.site
+        if site.status == "anonymous":
+            continue
+        if item.text is None:
+            yield Diagnostic(site, "missing", "no first-statement docstring")
+            continue
+        normalized = _normalize(item.text)
+        if not normalized:
+            yield Diagnostic(site, "blank", "empty docstring")
+            continue
+        summary = _normalize(item.text.strip().splitlines()[0])
+        name = site.name.rsplit(".", 1)[-1].strip("_").casefold()
+        if (
+            re.match(r"^(?:todo|tbd|fixme|placeholder|not implemented|insert docstring)\b", summary)
+            or summary in {"...", "…", "?", "pass"}
+            or summary.rstrip(".") in {name, name.replace("_", " "), name + "()", name + " function"}
+        ):
+            yield Diagnostic(site, "placeholder", "replace placeholder or restated name")
+        if texts[normalized] > 1:
+            yield Diagnostic(site, "duplicate", f"same wording at {texts[normalized]} sites")
+        for detail in parameter_problems(item):
+            yield Diagnostic(site, "parameters", detail)
