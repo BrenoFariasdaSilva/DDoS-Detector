@@ -1,13 +1,14 @@
-/** Draw the framework's illustrative signal as a print-ready SVG with no measured values. */
+/** Draw an illustrative workflow and the fixed Wine output distribution. */
+import { predictions } from './wine.js';
 
-/** Project a table of parallel traces into a pulse and two outcome bands for the localized introduction. */
+/** Project a table of parallel traces into a feature bottleneck and two schematic outcome bands. */
 export function plate(pt) {
   let paths = '';
   for (let row = -17; row <= 17; row++) {
     const y = 172 + row * 5;
     const tail = row > 0 ? 237 : 108;
     const path = `M12 ${y} H90 C165 ${y} 148 ${172 + row} 217 ${172 + row}
-      L258 ${58 + row * 2} L311 ${278 + row * 2} L359 ${172 + row}
+      C260 ${172 + row} 308 ${172 + row * 4} 359 ${172 + row}
       C410 ${172 + row} 428 ${tail + row * 3} 493 ${tail + row * 3} H546`;
     paths += `<path d="${path}" class="${row === 0 ? 'signal' : row > 0 ? 'lower' : 'upper'}"/>`;
     for (let col = 0; col < 5; col++) {
@@ -55,7 +56,7 @@ export function plate(pt) {
   </div>`;
 }
 
-/** Construct a deterministic illustration of observations crossing three planes and separating into classes. No empirical values are encoded. */
+/** Construct a deterministic illustration of observations crossing three planes and separating into classes. Only the final marks encode the pinned held-out predictions. */
 export function prism(pt) {
   let field = '';
   for (let row = 0; row < 52; row++) {
@@ -63,7 +64,7 @@ export function prism(pt) {
     const inlet = Math.round(230 + 135 * Math.sin(t * 5) - 48 * t);
     const focus = Math.round(235 + 75 * (t - .5));
     const exit = Math.round(95 + (row % 3) * 138 + (t - .5) * 60);
-    const curve = `M-12 ${inlet} C100 ${inlet - 200 + row * 7} 145 ${430 - row * 7} 275 ${focus} S410 ${280 - row * 2} 454 230 C550 230 565 ${exit} 714 ${exit}`;
+    const curve = `M-12 ${inlet} C100 ${inlet - 200 + row * 7} 145 ${430 - row * 7} 275 ${focus} S410 ${280 - row * 2} 454 230 C520 230 530 ${exit} 566 ${exit}`;
     field += `<path d="${curve}" opacity="${.2 + (row % 6) * .075}"/>`;
     if (row % 4 === 0) field += `<path class="photon" pathLength="100" stroke-dasharray="3 97" stroke-dashoffset="0" d="${curve}"/>`;
   }
@@ -84,7 +85,8 @@ export function prism(pt) {
         <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1.2" fill="currentColor" opacity=".44"/></pattern>
       </defs>
       ${glass}<g fill="none" stroke="url(#spectrum)">${field}</g>
+      <g class="outcomes">${predictions()}</g>
     </svg>
-    <figcaption>${pt ? 'Dados' : 'Data'} <i></i> ${pt ? 'Aprendizado' : 'Learning'} <i></i> Classes</figcaption>
+    <figcaption>UCI Wine <i></i> ${pt ? '45 previsões' : '45 predictions'} <i></i> <span>◆ ${pt ? '1 erro' : '1 error'}</span></figcaption>
   </figure>`;
 }
