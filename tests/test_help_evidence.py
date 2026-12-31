@@ -21,13 +21,14 @@ def _observations() -> list[Observation]:
 def test_required_forms() -> None:
     """Keep overlapping names separate by path and count each global index once."""
     expected = routes(_RULES)
-    assert len(expected) == 14
+    assert len(expected) == 17
     assert [route.arguments() for route in expected if not route.target] == [("help",), ("help",)]
     assert {route.arguments() for route in expected if route.target == "run"} == {
         ("run", "help"),
         ("help", "run"),
         ("help", "TARGET=run"),
         ("run", "ARGS=--help"),
+        ("run", "ARGS=-h"),
     }
     assert len([route for route in expected if route.arguments() == ("help", "help")]) == 2
 
@@ -39,7 +40,7 @@ def test_verified_matrix(capsys: pytest.CaptureFixture[str]) -> None:
     matrix.require_complete()
     assert matrix.report() == reconcile_routes(_RULES, _HOSTS, _REVISION, reversed(rows)).report()
     data = json.loads(matrix.report())
-    assert len(data["observations"]) == 28
+    assert len(data["observations"]) == 34
     assert all(row["revision"] == _REVISION for row in data["observations"])
     assert data["platforms"]["host-b"]["pages"] == [3, 3]
     assert data["platforms"]["host-b"]["indexes"] == [2, 2]
@@ -51,9 +52,9 @@ def test_missing_host() -> None:
     rows = [row for row in _observations() if row.platform == "host-b"]
     matrix = reconcile_routes(_RULES, _HOSTS, _REVISION, rows)
     hosts = json.loads(matrix.report())["platforms"]
-    assert hosts["host-a"]["untested"] == 14
-    assert hosts["host-a"]["verified"] == [0, 14]
-    assert hosts["host-b"]["verified"] == [14, 14]
+    assert hosts["host-a"]["untested"] == 17
+    assert hosts["host-a"]["verified"] == [0, 17]
+    assert hosts["host-b"]["verified"] == [17, 17]
     with pytest.raises(ValueError, match="incomplete"):
         matrix.require_complete()
 
@@ -69,8 +70,8 @@ def test_partial_routes() -> None:
     assert summary == {
         "indexes": [1, 2],
         "pages": [2, 3],
-        "safe_routes": [11, 14],
-        "verified": [10, 14],
+        "safe_routes": [14, 17],
+        "verified": [13, 17],
         "untested": 2,
         "failed": 1,
     }
@@ -101,3 +102,14 @@ def test_empty_denominators() -> None:
         reconcile_routes(_RULES, set(), _REVISION, ())
     with pytest.raises(ValueError, match="revision"):
         reconcile_routes(_RULES, _HOSTS, "main", ())
+
+
+def test_missing_short_help() -> None:
+    """Block full coverage if only the short spelling is missing on one host."""
+    rows = _observations()
+    missing = Route("Makefile", "run", "short")
+    partial = [row for row in rows if not (row.platform == "host-a" and row.route == missing)]
+    matrix = reconcile_routes(_RULES, _HOSTS, _REVISION, partial)
+    assert [row.route for row in matrix.rows if row.outcome is Outcome.UNTESTED] == [missing]
+    with pytest.raises(ValueError, match="incomplete"):
+        matrix.require_complete()

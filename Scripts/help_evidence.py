@@ -24,6 +24,7 @@ class Route(NamedTuple):
             "prefix": ("help", self.target),
             "selector": ("help", "TARGET=" + self.target),
             "argument": (self.target, "ARGS=--help"),
+            "short": (self.target, "ARGS=-h"),
         }[self.form]
 
 
@@ -52,12 +53,12 @@ class Observation(NamedTuple):
 
 
 def routes(rules: set[Rule]) -> tuple[Route, ...]:
-    """Require one global menu per entry point and four detailed forms per rule."""
+    """Require one global menu per entry point and five detailed forms per rule."""
     if not rules or any(not path.strip() or not target.strip() for path, target in rules):
         raise ValueError("missing public rule identity")
     expected = {Route(path, "", "index") for path, _ in rules}
     for path, target in rules:
-        for form in ("suffix", "prefix", "selector", "argument"):
+        for form in ("suffix", "prefix", "selector", "argument", "short"):
             expected.add(Route(path, target, form))
     return tuple(sorted(expected))
 
