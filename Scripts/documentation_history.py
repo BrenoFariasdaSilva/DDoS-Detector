@@ -48,3 +48,21 @@ def merge_base(root: Path, base: str, revision: str | None = None) -> str:
     if not re.fullmatch("[0-9a-f]{40}", common):
         raise ValueError("comparison requires a unique merge base")
     return common
+
+
+def main_tip(root: Path) -> str:
+    """Resolve the local origin/main tracking branch without fetching it.
+
+    Raise ValueError if the branch is unavailable. The comparison still
+    verifies ancestry and object type through merge_base.
+    """
+    result = subprocess.run(
+        ["git", "--no-replace-objects", "show-ref", "--verify", "--hash", "refs/remotes/origin/main"],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env=local_git_environment(),
+    )
+    if result.returncode or not re.fullmatch(rb"[0-9a-f]{40}\n?", result.stdout):
+        raise ValueError("missing origin/main, provide --base with a local commit SHA")
+    return result.stdout.decode("ascii").strip()

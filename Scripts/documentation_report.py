@@ -29,18 +29,28 @@ class Options(NamedTuple):
     base_mappings: str | None = None
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(*, check: bool = False) -> argparse.ArgumentParser:
     """Build the offline help surface without importing YAML or any inventory parser."""
     command = argparse.ArgumentParser(
-        prog="python -B -m Scripts.documentation_report",
-        description="Read the tracked checkout and report documentation gaps on stdout.",
+        prog="make check-docstrings" if check else "python -B -m Scripts.documentation_report",
+        description=(
+            "Compare documentation against the merge base and report regressions on stdout."
+            if check
+            else "Read the tracked checkout and report documentation gaps on stdout."
+        ),
         epilog=(
-            "Explicit options override the same keys under documentation in the selected YAML, then defaults. "
-            "Paths are relative to the current repository root. Example: %(prog)s --format json --limit 10. "
-            "Use %(prog)s --base $(git rev-parse origin/main) to check regressions only. "
-            "Use base_mappings for --base-mappings in YAML. No checkout or fetch is performed. "
-            "Exit 0 for no mechanical gaps (no regressions with --base), 1 for findings, "
-            "2 for invalid inputs. Semantic review remains manual."
+            "Pass options inside ARGS. Example: make check-docstrings ARGS='--format json --limit 10'. "
+            "Explicit options override documentation keys in selected YAML, then defaults. "
+            "Use base_mappings for --base-mappings. Exit 0 for no regressions, 1 for regressions, 2 for errors."
+            if check
+            else (
+                "Explicit options override the same keys under documentation in the selected YAML, then defaults. "
+                "Paths are relative to the current repository root. Example: %(prog)s --format json --limit 10. "
+                "Use %(prog)s --base $(git rev-parse origin/main) to check regressions only. "
+                "Use base_mappings for --base-mappings in YAML. No checkout or fetch is performed. "
+                "Exit 0 for no mechanical gaps (no regressions with --base), 1 for findings, "
+                "2 for invalid inputs. Semantic review remains manual."
+            )
         ),
         allow_abbrev=False,
         argument_default=argparse.SUPPRESS,
@@ -57,11 +67,14 @@ def parser() -> argparse.ArgumentParser:
         "--base",
         help=(
             "Compare with the unique merge base of this full local commit SHA and HEAD or --revision. "
-            "Requires complete history. Omit for the full report."
+            "Requires complete history. "
+            + ("Default: local origin/main." if check else "Omit for the full report.")
         ),
     )
     command.add_argument(
-        "--base-mappings", help="Path to reviewed JSON lines for the merge base only (requires --base, default none)."
+        "--base-mappings",
+        help="Path to reviewed JSON lines for the merge base only (default none)."
+        + ("" if check else " Requires --base."),
     )
     return command
 
@@ -83,7 +96,7 @@ def _validate(values: dict[str, object]) -> None:
         raise ValueError(f"invalid documentation option {key}")
 
 
-def options(args: argparse.Namespace) -> Options:
+def options(args: argparse.Namespace, *, check: bool = False) -> Options:
     """Apply explicit command-line values over a selected profile, preserving false and zero."""
     overrides = vars(args).copy()
     path = overrides.pop("config", None)
@@ -103,6 +116,10 @@ def options(args: argparse.Namespace) -> Options:
         _validate(selected)
     _validate(overrides)
     settings = Options(**(selected | overrides))
+    if check and not settings.base:
+        from Scripts.documentation_history import main_tip
+
+        settings = settings._replace(base=main_tip(Path.cwd()))
     if settings.base_mappings and not settings.base:
         raise ValueError("base_mappings requires a comparison base")
     return settings
@@ -192,12 +209,16 @@ def _snapshot(revision: str | None, mappings: str | None) -> "Summary":
     return summarize(inventory, content)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Print the static report and distinguish incomplete coverage from invalid inputs."""
-    command = parser()
+def main(argv: Sequence[str] | None = None, *, check: bool = False) -> int:
+    """Print a snapshot report or compare against the selected base.
+
+    Pass check for the Make interface to default to the local origin/main tip.
+    Return 0 for success or 1 for findings. Invalid inputs exit with status 2.
+    """
+    command = parser(check=check)
     args = command.parse_args(argv)
     try:
-        settings = options(args)
+        settings = options(args, check=check)
         if settings.base:
             from Scripts.documentation_history import merge_base
             from Scripts.documentation_regressions import regressions

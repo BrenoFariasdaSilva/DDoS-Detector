@@ -28,7 +28,7 @@ override HELP_REQUEST += $(call scan_help,$(HELP_TOKENS))
 endif
 # Register new public goals here and place their normal rules below the help
 # branch. Keep the help graph free of includes, shell probes and prerequisites.
-override PUBLIC_COMMANDS := reproduction-package reproduction-verify benchmark-pipeline demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run demo-verify demo-lock demo-lock-check provenance-verify $(value ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+override PUBLIC_COMMANDS := reproduction-package reproduction-verify benchmark-pipeline demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run demo-verify demo-lock demo-lock-check provenance-verify $(value ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-docstrings check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
 
 ifneq ($(strip $(HELP_REQUEST)),)
 # No include, shell, prerequisites, implicit recipes or recursive Make here.
@@ -81,6 +81,7 @@ $(info Ask about one command with make stacking-full help or make help clean.)
 $(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for target help.)
 $(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
+$(info make check-docstrings  Check for new documentation gaps against local origin/main)
 $(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
 $(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)
 $(info make ablation-cleanup-dry-run / ablation-cleanup / ablation-pin / ablation-unpin  Manage generations)
@@ -116,6 +117,34 @@ $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by sc
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
 $(info Ordinary invocation: make $(HELP_PAGE))
+ifeq ($(HELP_PAGE),check-docstrings)
+$(info Compare documentation against the merge base and report regressions on stdout.)
+$(info Run at the repository root with GNU Make, Git, Python 3.12, PyYAML and the development tree-sitter packages.)
+$(info Runs PYTHON -B -W error -m Scripts.check_docstrings. No prerequisites, setup, fetch, training, logs or background jobs.)
+$(info PYTHON defaults to venv/bin/python3 on Unix or venv/Scripts/python.exe on Windows. Override PYTHON or VENV outside ARGS.)
+$(info Scans tracked files, including working edits by default. New files must be indexed. Existing gaps alone do not fail.)
+$(info Removals, new gaps, new structural findings and ambiguous gaps in expanded groups fail the check.)
+$(info Pass options in ARGS as shell-style words with quoted paths. No positional arguments or subcommands.)
+$(info All options are optional. Use -h or --help alone. Otherwise the last value for a repeated option wins.)
+$(info -h, --help  show this help message and exit)
+$(info --config CONFIG  Read the documentation section of this YAML file only if given.)
+$(info --format {text,json}  Output encoding (default text).)
+$(info --details, --no-details  Include site diagnostics (boolean, default true).)
+$(info --limit LIMIT  Maximum reported sites, integer 0 or higher (default 0 for all).)
+$(info --revision REVISION  Analyze a local commit by full hexadecimal SHA instead of the checkout.)
+$(info --mappings MAPPINGS  Read reviewed JSON lines for this snapshot (default no mappings).)
+$(info --base BASE  Compare with the unique merge base of this full local commit SHA and HEAD or --revision. Requires complete history. Default: local origin/main.)
+$(info --base-mappings BASE_MAPPINGS  Path to reviewed JSON lines for the merge base only (default none).)
+$(info Commit IDs are 40 hexadecimal digits. Missing or shallow history and malformed inputs fail. No automatic repair.)
+$(info Paths are relative to the repository root unless absolute. --config selects one YAML file. None is loaded by default.)
+$(info CLI overrides YAML documentation keys, then defaults. YAML keys: format, details, limit, revision, mappings, base, base_mappings.)
+$(info Use YAML strings for paths, format and quoted commit IDs, a boolean for details and a nonnegative integer for limit.)
+$(info False suppresses details. Limit 0 shows all findings. Neither changes the result. Supply separate verified mapping files.)
+$(info Python exits 0 for success, 1 for regressions or 2 for invalid input. GNU Make reports recipe failure with nonzero status.)
+$(info Example: make check-docstrings ARGS='--format json --limit 10')
+$(info Example: make check-docstrings ARGS='--config "profiles/quality checks.yaml" --no-details')
+$(info Example: make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66')
+endif
 ifeq ($(HELP_PAGE),hyperparameters_optimization)
 $(info make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv --classifier-workers 2 --trial-workers-by-model logistic_regression=4 --trial-workers-by-model mlp=2')
 $(info --trial-workers-by-model MODEL=COUNT selects managed CPU trials. Repeat once per enabled classifier.)
@@ -243,7 +272,7 @@ else
 
 # Freeze literal arguments before GNU Make exports them to the first shell probe.
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify demo demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run benchmark-pipeline reproduction-package reproduction-verify,$(MAKECMDGOALS)),)
+ifneq ($(filter $(ABLATION_TARGETS) ablation-test check-docstrings provenance-verify demo demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run benchmark-pipeline reproduction-package reproduction-verify,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
 endif
@@ -448,6 +477,9 @@ TRACKED_PYTHON = [p for p in subprocess.check_output(['git', 'ls-files', '-z', '
 define CHECK_PYTHON
 	"$(PYTHON)" -W error -c "import subprocess, sys; subprocess.check_call([sys.executable, '-W', 'error', '-m', '$(1)' $(2)] + $(TRACKED_PYTHON))"
 endef
+
+check-docstrings:
+	@"$(PYTHON)" -B -W error -m Scripts.check_docstrings
 
 check-build: check-syntax check-lint check-format check-types check-dependencies
 
