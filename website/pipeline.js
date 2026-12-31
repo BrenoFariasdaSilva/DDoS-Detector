@@ -62,6 +62,7 @@ export function pipeline(pt) {
     <h2>${pt ? 'O que pode entrar no experimento?' : 'What can enter the experiment?'}</h2>
     <div class="split">
       <div><p>${pt ? 'No exemplo sintético, temperatura e vibração ajudam a prever a condição de uma máquina. A condição é o alvo.' : 'In the synthetic example, temperature and vibration help predict a machine’s condition. The condition is the target.'}</p>
+        <p><strong>${pt ? 'Linha ilustrativa' : 'Illustrative row'}</strong><br>temperature 12 · vibration 18 → condition <code>normal</code></p>
         <div class="sources"><a href="${base}docs/sensor-example.md">${pt ? 'Sensores simulados' : 'Synthetic sensors'}</a>
           <a href="${base}examples/wine/README.md">${pt ? 'Outro domínio' : 'Another domain'} · UCI Wine</a></div>
         <label class="switch"><input type="checkbox"> ${pt ? 'Mostrar caminhos opcionais' : 'Show optional paths'}</label>
