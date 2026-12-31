@@ -83,3 +83,69 @@ def test_bootstrap_preserves_exact_source_and_checks_previous_copy(tmp_path: Pat
             with pytest.raises(boot_backend.BackendError, match="dispatcher changed"):
                 backend._owned_bootstrap({})
     runner.assert_not_called()
+
+
+@pytest.mark.parametrize("bundle", [False, True], ids=["single", "bundle"])
+def test_completion_record_round_trip_and_corruption(tmp_path: Path, bundle: bool) -> None:
+    """Both completion schemas require the expected identity and every recorded byte."""
+    output = tmp_path / "result"
+    extra = tmp_path / "metrics"
+    output.write_bytes(b"model")
+    extra.write_bytes(b"0.83")
+    record: dict[str, object] = {"schema_version": 2 if bundle else 1, "identity": "fixture"}
+    if bundle:
+        record["artifacts"] = {
+            str(output.resolve()): hashlib.sha256(b"model").hexdigest(),
+            str(extra.resolve()): hashlib.sha256(b"0.83").hexdigest(),
+        }
+        matches = oom_artifact.bundle_completed_matches
+    else:
+        record["sha256"] = hashlib.sha256(b"model").hexdigest()
+        matches = oom_artifact.completed_matches
+
+    sidecar = tmp_path / "result.oom-complete.json"
+    assert not matches(output, "fixture")
+    for invalid in ("{", json.dumps({**record, "schema_version": 3})):
+        sidecar.write_text(invalid, encoding="utf-8")
+        assert not matches(output, "fixture")
+    sidecar.write_text(json.dumps(record), encoding="utf-8")
+    assert matches(output, "fixture")
+    assert not matches(output, "changed")
+    sidecar.unlink()
+    with patch.object(oom_artifact, "observe_digest"):
+        if bundle:
+            oom_artifact.publish_bundle_completion(output, "fixture", [extra])
+        else:
+            oom_artifact.publish_completion(output, "fixture")
+    assert json.loads(sidecar.read_text(encoding="utf-8")) == record
+    for member in [output, extra] if bundle else [output]:
+        original = member.read_bytes()
+        member.write_bytes(original + b"!")
+        assert not matches(output, "fixture")
+        member.unlink()
+        assert not matches(output, "fixture")
+        member.write_bytes(original)
+        assert matches(output, "fixture")
+
+
+def test_hybrid_snapshot_requires_manifest_and_matching_digest(tmp_path: Path) -> None:
+    """Reject absent metadata, unknown schema, unlisted inputs and changed snapshot bytes."""
+    path = tmp_path / "recovery.json"
+    snapshot = tmp_path / "weights"
+    snapshot.write_bytes(b"0.15")
+    with pytest.raises(FileNotFoundError):
+        ga_execution.read_hybrid_manifest(tmp_path)
+    path.write_text('{"schema": "unknown"}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Unsupported hybrid recovery manifest"):
+        ga_execution.read_hybrid_manifest(tmp_path)
+    files = {"weights": hashlib.sha256(b"0.15").hexdigest()}
+    record = {"schema": "ga-hybrid-snapshot-v1", "files": files}
+    path.write_text(json.dumps(record), encoding="utf-8")
+    manifest = ga_execution.read_hybrid_manifest(tmp_path)
+    assert manifest == record
+    assert ga_execution.verify_snapshot_file(tmp_path, "weights", manifest) == snapshot
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        ga_execution.verify_snapshot_file(tmp_path, "weights", {**manifest, "files": {}})
+    snapshot.write_bytes(b"0.16")
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        ga_execution.verify_snapshot_file(tmp_path, "weights", manifest)
