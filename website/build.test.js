@@ -272,6 +272,11 @@ function discovery(root, paths) {
     titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
     assert.match(html, /rel="icon" href="\/mark.svg"/);
+    const header = html.split('<header>')[1].split('</header>')[0];
+    assert.match(header, /class="brand"[^>]*><img[^>]*>DDoS-Detector<\/a>/);
+    assert.equal(header.split('class="star"').length, 2);
+    assert.ok(header.includes('class="star" href="https://github.com/BrenoFariasdaSilva/DDoS-Detector" target="_blank" rel="noopener noreferrer"'));
+    assert.match(header, route === 'en' ? /Star on GitHub.*Choose Star/ : /Dar estrela no GitHub.*Escolha Star/);
     assert.match(html, /id="theme" aria-label=/);
     assert.match(html, /id="map"/);
     for (const key of ["traffic", "wine", "sensors"]) assert.ok(html.includes(`for="${key}"`));
