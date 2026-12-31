@@ -386,7 +386,7 @@ h1 em { font-style: normal; color: var(--accent) }
   .tools #motion { padding-inline: .5rem }
   .star { padding: .5rem .75rem; gap: .4rem }
 }
-@media (max-width: 22rem), (min-width: 34rem) and (max-width: 53rem) {
+@media (max-width: 24rem), (min-width: 34rem) and (max-width: 53rem) {
   .star span:first-of-type { display: none }
   .star .short { display: inline }
 }
