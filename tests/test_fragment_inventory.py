@@ -201,3 +201,28 @@ def test_unresolved_child(tail: str) -> None:
     review = Review(fragment_at("host.py", host, 1, 0).key)
     with pytest.raises(ValueError, match="nested"):
         reviewed_declarations("host.py", host, "rev", review)
+
+
+@pytest.mark.parametrize("executable", ["python.exe", r"C:\Program Files\Python\PYTHON.EXE", "python3.12"])
+def test_nested_paths(executable: str) -> None:
+    """Count literal interpreter paths consistently across Windows and POSIX."""
+    host = repr(f'run([{executable!r}, "-c", "pass"])')
+    review = Review(fragment_at("host.py", host, 1, 0).key)
+    sites = reviewed_declarations("host.py", host, "rev", review)
+    assert [site.kind for site in sites] == ["Module", "Module"]
+
+
+def test_nested_encoding() -> None:
+    """Reject child encoding directives before decoding the child AST."""
+    host = repr('run(["python.exe", "-c", "# coding: latin1\\npass"])')
+    review = Review(fragment_at("host.py", host, 1, 0).key)
+    with pytest.raises(ValueError, match="encoding"):
+        reviewed_declarations("host.py", host, "rev", review)
+
+
+def test_nested_alias() -> None:
+    """Do not infer a dynamic command's language from an option spelling."""
+    host = repr('run([python, "-c", "pass"])')
+    review = Review(fragment_at("host.py", host, 1, 0).key)
+    with pytest.raises(ValueError, match="unresolved nested interpreter"):
+        reviewed_declarations("host.py", host, "rev", review)

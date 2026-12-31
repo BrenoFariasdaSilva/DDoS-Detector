@@ -153,10 +153,6 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
         raise ValueError(f"{where}: unsupported fragment mode")
     if not text.strip():
         raise ValueError(f"{where}: empty fragment")
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
-        cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
-        if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
-            raise ValueError(f"{where}: unsupported source encoding")
     if names:
         _check_operands(text, names, where)
     return text
@@ -164,17 +160,27 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
 
 def _program_sites(where: str, program: str, revision: str) -> list[Declaration]:
     """Include literal Python children in generated interpreter argument vectors."""
+    for line in program.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
+        cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
+        if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
+            raise ValueError(f"{where}: unsupported source encoding")
     sites = list(declarations(where, program.encode(), revision))
     for node in ast.walk(ast.parse(program, where)):
         if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
             continue
         interpreter, *args = node.elts
-        if ast.unparse(interpreter) != "sys.executable" and not (
-            isinstance(interpreter, ast.Constant)
-            and isinstance(interpreter.value, str)
-            and re.fullmatch(r"(?:.*/)?python(?:[23](?:\.\d+)?)?", interpreter.value)
-        ):
-            continue
+        if ast.unparse(interpreter) != "sys.executable":
+            if isinstance(interpreter, ast.Constant) and isinstance(interpreter.value, str):
+                executable = interpreter.value.replace("\\", "/").rsplit("/", 1)[-1]
+                if not re.fullmatch(r"(?:pythonw?|py)(?:[23](?:\.\d+)?)?(?:\.exe)?", executable, re.I):
+                    continue
+            elif any(
+                isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.startswith("-c")
+                for arg in args
+            ):
+                raise ValueError(f"{where}:{node.lineno}: unresolved nested interpreter")
+            else:
+                continue
         if len(args) == 1 and isinstance(args[0], ast.Starred) and ast.unparse(args[0].value) == "sys.argv":
             continue  # Restart the same script with its original arguments.
         for index, arg in enumerate(args):
