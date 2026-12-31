@@ -3,8 +3,9 @@
 import argparse
 from dataclasses import dataclass
 from enum import Enum
+import re
 
-from Scripts.help_arguments import Note
+from Scripts.help_arguments import Note, render_arguments
 
 
 @dataclass(frozen=True)
@@ -67,3 +68,59 @@ def _platforms(operation: Operation) -> list[str]:
         _detail("Unix", "Unsupported" if operation.unix is None else operation.unix),
         _detail("Windows", "Unsupported" if operation.windows is None else operation.windows),
     ]
+
+
+def _examples(invocation: str, examples: tuple[str, ...]) -> list[str]:
+    """Require complete examples beginning with the exact advertised invocation."""
+    if type(examples) is not tuple or not examples:
+        raise ValueError("missing examples")
+    lines = []
+    for example in examples:
+        line = _detail("Example", example)
+        if example != invocation and not example.startswith(invocation + " "):
+            raise ValueError("wrong example target")
+        lines.append(line)
+    return lines
+
+
+def render_page(target: str, operation: Operation) -> str:
+    """Return one deterministic plain page without a trailing newline.
+
+    Supply the target independently from the Make inventory. Reject mismatched
+    names, blank sections and missing argument decisions with ValueError.
+    The caller owns semantic review and literal encoding for Make.
+    """
+    if (
+        type(target) is not str
+        or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", target)
+        or operation.target != target
+    ):
+        raise ValueError("invalid operation target")
+    invocation = f"make {target}"
+    lines = [
+        _detail("Target", target),
+        _detail("Purpose", operation.purpose),
+        _detail("Invocation", invocation),
+        *_platforms(operation),
+        _detail("Prerequisites", operation.prerequisites),
+        _detail("Presets", operation.presets),
+        _detail("Make variables", operation.make),
+        _detail("Environment", operation.environment),
+        _detail("YAML", operation.yaml),
+        _detail("Precedence", operation.precedence),
+        _detail("Inputs", operation.inputs),
+        _detail("Outputs", operation.outputs),
+        _detail("Side effects", operation.effects),
+    ]
+    if operation.logs is not None:
+        lines.append(_detail("Logs", operation.logs))
+    lines.extend([_detail("Common errors", operation.errors), _detail("Quoting", operation.quoting), "Arguments"])
+    arguments = operation.arguments
+    if arguments is NoArguments.VERIFIED:
+        lines.append(arguments.value)
+    elif isinstance(arguments, Arguments):
+        lines.append(render_arguments(arguments.parser, arguments.snapshot, arguments.notes))
+    else:
+        raise ValueError("missing argument decision")
+    lines.extend(_examples(invocation, operation.examples))
+    return "\n".join(lines)
