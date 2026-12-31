@@ -112,3 +112,32 @@ def test_real_delegation() -> None:
     assert sum(not item.owners for item in result.decisions) == 2
     shared = [item for item in result.decisions if item.site.kind == "argument"]
     assert len(shared) == 8 and all(item.owners == tuple(expected) for item in shared)
+
+
+def test_intermediary() -> None:
+    """Pin re-exports that can redirect a command without adding a parser site."""
+    files = {
+        "run.py": b"from bridge import run\nif __name__ == '__main__': run()",
+        "bridge.py": b"from public import run",
+        "public.py": b"p.parse_args()",
+        "private.py": b"other.parse_args()",
+    }
+    expected = {"run": "run.py"}
+    entry = Entry("run", "parser", "Delegated through bridge")
+    reviews: list[tuple[Entry | Decision, str]] = []
+    for site in discover(files):
+        internal = site.path == "private.py"
+        decision = Decision(site, () if internal else ("run",), "Private worker" if internal else "Public launcher")
+        reviews.append((decision, fingerprint(decision, expected, files)))
+    incomplete = reconcile(files, expected, [*reviews, (entry, fingerprint(entry, expected, files))])
+    assert incomplete.uncovered_sources == ("bridge.py",)
+    with pytest.raises(ValueError, match="incomplete"):
+        incomplete.require_complete()
+    entry = entry._replace(dependencies=("bridge.py",))
+    reviews.append((entry, fingerprint(entry, expected, files)))
+    reconcile(files, expected, reviews).require_complete()
+    with pytest.raises(ValueError, match="stale"):
+        reconcile(files | {"bridge.py": b"from private import run"}, expected, reviews)
+    del files["bridge.py"]
+    with pytest.raises(ValueError, match="missing command source"):
+        reconcile(files, expected, reviews)

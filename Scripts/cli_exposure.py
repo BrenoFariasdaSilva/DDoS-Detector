@@ -14,6 +14,7 @@ class Entry(NamedTuple):
     name: str
     mode: str
     reason: str
+    dependencies: tuple[str, ...] = ()
 
 
 class Decision(NamedTuple):
@@ -33,11 +34,14 @@ def fingerprint(record: Entry | Decision, expected: Mapping[str, str], sources: 
     """
     if not isinstance(record.reason, str) or not record.reason.strip():
         raise ValueError("missing review reason")
-    paths = set()
+    paths: set[str] = set()
     owners: tuple[str, ...]
     if isinstance(record, Entry):
         if record.mode not in ("parser", "manual"):
             raise ValueError("unsupported entry mode")
+        if type(record.dependencies) is not tuple or len(set(record.dependencies)) != len(record.dependencies):
+            raise ValueError("invalid or duplicate command dependencies")
+        paths.update(record.dependencies)
         owners = (record.name,)
         kind = "entry"
     else:
@@ -68,13 +72,15 @@ class Exposure(NamedTuple):
     missing_entries: tuple[str, ...]
     missing_sites: tuple[Site, ...]
     unbacked: tuple[str, ...]
+    uncovered_sources: tuple[str, ...]
 
     def require_complete(self) -> None:
         """Block a final count when the public inventory is empty or classifications are incomplete."""
-        if not self.entries or self.missing_entries or self.missing_sites or self.unbacked:
+        if not self.entries or self.missing_entries or self.missing_sites or self.unbacked or self.uncovered_sources:
             raise ValueError(
                 f"entry coverage incomplete: {len(self.missing_entries)} missing entries, "
-                f"{len(self.missing_sites)} missing decisions, {len(self.unbacked)} unsupported entries"
+                f"{len(self.missing_sites)} missing decisions, {len(self.unbacked)} unsupported entries, "
+                f"{len(self.uncovered_sources)} unreviewed sources"
             )
 
 
@@ -85,9 +91,12 @@ def reconcile(
 ) -> Exposure:
     """Check reviewed classifications against independent entry paths and fresh discovery.
 
-    Supply tracked source bytes, including helpers, and a separately reviewed
-    inventory mapping each public command to its launcher. Non-Python launchers
-    require manual records. Reject malformed, stale or conflicting evidence.
+    Supply the tracked command sources, including intermediary imports and
+    helpers, and a separately reviewed inventory mapping each public command
+    to its launcher. Non-Python launchers require manual records.
+    Name intermediary files without discovered
+    sites in the consuming entry's dependencies. The caller must independently
+    verify the command source inventory and delegation chains. Reject malformed, stale or conflicting evidence.
     Call require_complete before using the results for final coverage.
     """
     if not expected:
@@ -119,10 +128,15 @@ def reconcile(
             if site.kind in {"parser", "parse", "argument", "command"}:
                 parsers.add(owner)
     unbacked = {name for name, entry in entries.items() if entry.mode == "parser" and name not in launches & parsers}
+    covered = {site.path for site in decisions}
+    for entry in entries.values():
+        covered.add(expected[entry.name])
+        covered.update(entry.dependencies)
     return Exposure(
         tuple(sorted(entries.values())),
         tuple(sorted(decisions.values())),
         tuple(sorted(set(expected) - entries.keys())),
         tuple(sorted(sites - decisions.keys())),
         tuple(sorted(unbacked)),
+        tuple(sorted(set(sources) - covered)),
     )
