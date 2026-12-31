@@ -15,7 +15,7 @@ def test_language_inventory() -> None:
     assert Counter(site.path for site in report.javascript) == {
         "website/figure.js": 1,
         "website/page.js": 1,
-        "website/pipeline.js": 1,
+        "website/pipeline.js": 2,
         "website/public/navigation.js": 5,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,

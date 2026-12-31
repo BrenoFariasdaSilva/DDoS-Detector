@@ -24,6 +24,10 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      for (const node of ['converter', 'preprocess', 'featurescripts', 'augment', 'train', 'resource', 'xai']) {
+        assert.ok(html.includes('https://brenofariasdasilva.github.io/DDoS-Detector/#focus=' + node + '"'));
+      }
+      assert.match(html, lang === 'en' ? /Augmented runs skip/ : /Execuções ampliadas ficam fora/);
       assert.match(html, lang === 'en' ? /held-out rows/ : /dados reservados/);
       assert.match(html, lang === 'en' ? /separate saved synthetic example/ : /outro exemplo, salvo e sintético/);
       assert.match(html, /class="break" href="#contrast"/);

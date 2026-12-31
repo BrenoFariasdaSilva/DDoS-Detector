@@ -43,3 +43,32 @@ function pathNotes(pt) {
   }
   return notes;
 }
+
+/** Render the labeled input, baseline and optional branches without requiring client-side scripts. */
+export function pipeline(pt) {
+  const route = pt
+    ? ['Tabela', 'Divisão', 'Treino', 'Teste', 'Métricas']
+    : ['Table', 'Split', 'Training', 'Test', 'Metrics'];
+  const choices = pt
+    ? ['', 'Seleção ou PCA', 'WGAN-GP no treino · Optuna · empilhamento', '', 'SHAP ou LIME no treino original']
+    : ['', 'Selection or PCA', 'Training-only WGAN-GP · Optuna · stacking', '', 'Original-only SHAP or LIME'];
+  let flow = '';
+  for (const [index, label] of route.entries()) {
+    const option = choices[index];
+    flow += `<li>${label}${option ? `<small>${option}</small>` : ''}</li>`;
+  }
+  return `<section id="pipeline" class="wrap guide">
+    <div class="eyebrow">${pt ? 'Método ⁄ Stacking' : 'Method ⁄ Stacking'}</div>
+    <h2>${pt ? 'O que pode entrar no experimento?' : 'What can enter the experiment?'}</h2>
+    <div class="split">
+      <div><p>${pt ? 'No exemplo sintético, temperatura e vibração ajudam a prever a condição de uma máquina. A condição é o alvo.' : 'In the synthetic example, temperature and vibration help predict a machine’s condition. The condition is the target.'}</p>
+        <div class="sources"><a href="${base}docs/sensor-example.md">${pt ? 'Sensores simulados' : 'Synthetic sensors'}</a>
+          <a href="${base}examples/wine/README.md">${pt ? 'Outro domínio' : 'Another domain'} · UCI Wine</a></div>
+        <label class="switch"><input type="checkbox"> ${pt ? 'Mostrar caminhos opcionais' : 'Show optional paths'}</label>
+        <ol class="flow">${flow}</ol>
+        <a href="${viewer}">${pt ? 'Abrir arquitetura interativa' : 'Open interactive architecture'} ↗</a>
+      </div>
+      <ol class="steps">${pathNotes(pt)}</ol>
+    </div>
+  </section>`;
+}
