@@ -151,15 +151,17 @@ def _module(path: str, source: bytes) -> Iterator[Site]:
                 yield _site(path, node, kind)
 
 
-def discover(files: Mapping[str, bytes]) -> tuple[Site, ...]:
+def discover(files: Mapping[str, bytes], *, allow_empty: bool = False) -> tuple[Site, ...]:
     """Return sorted command evidence for supplied Python modules without importing them.
 
     Scan method names regardless of receiver type, conservatively retaining
     shadowed imports and unrelated methods for review. This is not runtime
     resolution. Dynamic code and unfamiliar CLI frameworks need independent
-    entry point review. Reject empty discovery and propagate parsing errors.
+    entry point review. Propagate parsing errors. Reject empty discovery by
+    default. Use allow_empty only with a separate command inventory that
+    accounts for manual entry points and site-free helpers.
     """
     sites = sorted(site for path, source in files.items() for site in _module(path, source))
-    if not sites:
+    if not sites and not allow_empty:
         raise ValueError("no Python command evidence")
     return tuple(sites)
