@@ -93,7 +93,14 @@ def test_checkout_pilot() -> None:
     """Read the published pilot and real dynamic source with a controlled history boundary."""
     root = Path(__file__).resolve().parents[1]
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
-    assets = ["website/public/copy.js", "website/public/motion.js"]
+    assets = [
+        "website/build.test.js",
+        "website/page.js",
+        "website/public/copy.js",
+        "website/public/motion.js",
+        "website/public/navigation.js",
+        "website/public/trace.js",
+    ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths += assets
     paths += [REGISTRY, "Scripts/zenodo_publish.py"]
@@ -127,3 +134,13 @@ def test_indirect_javascript_inputs() -> None:
     """Require review of new modules even without a literal process.argv access."""
     for script in (b"import {argv} from 'node:process'", b"process['argv']"):
         assert compare_sources(_BASE, {**_BASE, "tool.mjs": script}, {}).problems
+
+
+def test_module_review_requires_independent_bytes() -> None:
+    """Reject changed modules and unrelated sources even with matching registry digests."""
+    for path in ("website/public/navigation.js", "website/public/motion.js", "other.js"):
+        script = b"const args = process.argv.slice(2)"
+        row = {"path": path, "sha256": sha256(script).hexdigest(), "module": "Fixture"}
+        current = {**_BASE, path: script, REGISTRY: _registry(json.dumps([row]))}
+        with pytest.raises(ValueError, match="unapproved module exclusion"):
+            compare_sources(_BASE, current, {})
