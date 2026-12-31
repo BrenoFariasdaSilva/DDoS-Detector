@@ -81,7 +81,9 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
         elif kind == "CSS":
             # Reviewed style rules and media queries only. New bytes require source inspection.
             stylesheets = {
-                "Dashboards/research/augmentation.css": "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213",
+                "Dashboards/research/augmentation.css": (
+                    "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
+                ),
                 "website/public/site.css": "b05fd0aa85dc3b578e91820f098eda0c7d03151f9f5d02a236085363683553c2",
             }
             accepted = {stylesheets.get(path)}
