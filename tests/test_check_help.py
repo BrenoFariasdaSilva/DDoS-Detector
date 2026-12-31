@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from unittest.mock import patch
@@ -25,23 +26,21 @@ _COMMANDS = Rollout((Coverage("tool", 1, 2),), (), ())
 @pytest.mark.parametrize("flag", ["-h", "--help"])
 def test_help_without_checkout(tmp_path: Path, flag: str) -> None:
     """Prove help wins over invalid options with no verifier, Make or repository access."""
-    code = """
-import sys
-sys.path.insert(0, sys.argv[1])
-from Scripts.check_help import main
-assert main(['--base', 'bad', sys.argv[2]]) == 0
-assert 'Scripts.help_verification' not in sys.modules
-assert 'Scripts.zenodo_publish' not in sys.modules
-"""
-    root = Path(__file__).resolve().parents[1]
+    source = Path(__file__).resolve().parents[1] / "Scripts"
+    package = tmp_path / "Scripts"
+    package.mkdir()
+    for name in ("check_help", "help_options", "help_arguments", "help_pages", "parser_metadata"):
+        shutil.copyfile(source / f"{name}.py", package / f"{name}.py")
+    before = {path: path.read_bytes() for path in package.iterdir()}
     result = subprocess.run(
-        [sys.executable, "-IB", "-c", code, str(root), flag],
+        [sys.executable, "-ESB", "-m", "Scripts.check_help", "--base", "bad", flag],
         cwd=tmp_path,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert not result.stderr and not list(tmp_path.iterdir())
+    assert not result.stderr and list(tmp_path.iterdir()) == [package]
+    assert {path: path.read_bytes() for path in package.iterdir()} == before
     for token in ("-h, --help", "--base SHA", "--final", "Local origin/main", "YAML: None", "Example:"):
         assert token in result.stdout
 
