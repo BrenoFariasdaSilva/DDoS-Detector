@@ -20,7 +20,23 @@ its GitHub Pages workflow.
    [installed app](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/)
    must already allow this repository. Stop for owner action if access or
    consent is missing. Preserve other selections. Do not configure a Worker,
-   direct upload, DNS, domains, secrets, bindings or analytics.
+   direct upload, DNS, domains or analytics. Limit bindings to the following exception.
+
+### Production star authorization
+
+Register a GitHub App with account Starring read/write, no webhooks and no
+other optional permissions. Use user authorization without an account installation. Set
+`https://ddos-detector.pages.dev/api/star` as the only callback. In Pages
+production only set `STAR_CLIENT_ID` and encrypt `STAR_CLIENT_SECRET`.
+Never put values in Git, public assets, logs or previews. Review every
+production build and function change for access to these credentials.
+Redeploy after changing bindings. To disable, revoke the secret on GitHub,
+remove both bindings and redeploy. Check the manual redirect.
+
+Only `/api/star` invokes a Pages Function. Check the [shared Free quota](https://developers.cloudflare.com/pages/functions/pricing/)
+before rollout. Allow two calls per authorization plus retries. Never enable
+paid overages. Test the production POST redirect, rejected invalid callbacks
+and preview isolation. Use a consenting test account for a live write.
 
 ## Rehearse the exact build
 

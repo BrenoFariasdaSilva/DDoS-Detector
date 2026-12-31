@@ -118,10 +118,20 @@ Verify both the native size links and the ten local dashboard example rows.
 
 ### Persistent header
 
-The star opens the canonical repository in a separate tab. The visitor signs
-in if needed and chooses **Star** on GitHub. No tokens or visitor permissions
-are collected. The site never infers a star from a click or changes an existing
-star. Check that tab focus returns to the same reading position.
+On production the Star button opens a new tab. GitHub handles login and
+consent. Granting Starring write lets the app manage stars across the account.
+The handler only adds DDoS-Detector, once per request, and never removes stars.
+Revoke access in GitHub Settings → Applications → Authorized GitHub Apps.
+A ten-minute secure, HTTP-only first-party cookie binds the PKCE transaction.
+The server discards credentials after the request. Only GitHub HTTP 204
+confirms success. No visit, count request or denied consent triggers a star.
+
+The browser requests the public total directly from GitHub without credentials
+on load and every two minutes while visible. Returning after submission can
+refresh it sooner. Check for an em dash on failure and for rate-limit backoff.
+Verify preserved reading position. Without scripts, on previews or without
+configuration, choose **Star** on GitHub. If the function quota is exhausted,
+use the repository link instead.
 
 Keep the measured header height, chapter offset and current-section threshold
 aligned. Verify the opening, a direct guide fragment and the footer after
