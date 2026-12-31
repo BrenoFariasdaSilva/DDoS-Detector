@@ -60,6 +60,7 @@ def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize(
     "goal",
     [
+        "check-docstrings",
         "clean",
         "stop-experiments",
         "main",
@@ -133,3 +134,21 @@ def test_ordinary_dry_runs(checkout: Path) -> None:
         result = invoke(checkout, "-n", "OS=Windows_NT", goal, option)
         assert result.returncode == 0, result.stderr
         assert recipe in result.stdout
+
+
+def test_documentation_usage(checkout: Path) -> None:
+    """Keep the offline regression page synchronized with every parser action and YAML key."""
+    from Scripts.documentation_report import Options, parser as report_parser
+
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make check-docstrings  Check for new documentation gaps" in menu.stdout
+    page = invoke(checkout, "check-docstrings", "help")
+    assert page.returncode == 0
+    cli = report_parser(check=True)
+    formatter = cli._get_formatter()
+    rendered = [line for line in page.stdout.splitlines() if line.startswith("-")]
+    expected = [f"{formatter._format_action_invocation(action)}  {action.help}" for action in cli._actions]
+    assert rendered == expected
+    assert "YAML keys: " + ", ".join(Options._fields) + "." in page.stdout
+    assert "CLI overrides YAML" in page.stdout and "origin/main" in page.stdout
+    assert "No prerequisites" in page.stdout and "Example: make check-docstrings ARGS=" in page.stdout
