@@ -178,3 +178,21 @@ def test_opaque_help_is_never_copied() -> None:
     setattr(action, "help", Probe())
     with pytest.raises(ValueError, match="plain parser text"):
         snapshot(cli)
+
+
+@pytest.mark.parametrize("key", [int, None])
+def test_nested_converter_overrides_change_snapshot(key: type | None) -> None:
+    """Track effective converters when a child overrides a callable or implicit type key."""
+    cli = argparse.ArgumentParser(prog="fixture")
+    child = cli.add_subparsers().add_parser("nested")
+    child.register("type", key, int)
+    if key is None:
+        child.add_argument("--count")
+    else:
+        child.add_argument("--count", type=key)
+    initial = snapshot(cli)
+    assert type(cli.parse_args(["nested", "--count", "3"]).count) is int
+    child.register("type", key, float)
+    assert type(cli.parse_args(["nested", "--count", "3"]).count) is float
+    with pytest.raises(ValueError, match="metadata differs"):
+        verify_snapshot(cli, initial)

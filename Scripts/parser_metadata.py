@@ -52,7 +52,8 @@ def _symbol(value: object) -> str:
 class Option:
     """One positional or named argument, retaining native help templates and suppression.
 
-    Empty flags indicate a positional. The converter is a qualified name.
+    Empty flags indicate a positional. The converter names the declared
+    callable. A snapshot also resolves the parser's effective converter.
     Arity, default, constant and choices retain argparse values.
     """
 
@@ -136,7 +137,10 @@ def _parser(parser: argparse.ArgumentParser, parents: frozenset[int]) -> dict[st
             (
                 _commands(action, parents | {id(parser)})
                 if isinstance(action, argparse._SubParsersAction)
-                else vars(option(action))
+                else {
+                    **vars(option(action)),
+                    "effective_converter": _symbol(parser._registry_get("type", action.type, action.type)),
+                }
             )
             for action in parser._actions
         ],
