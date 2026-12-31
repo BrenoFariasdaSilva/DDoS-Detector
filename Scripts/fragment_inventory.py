@@ -6,6 +6,7 @@ from textwrap import dedent
 from typing import NamedTuple
 
 from Scripts.python_declarations import Declaration, declarations
+from Scripts.shell_inventory import shell_sites
 
 
 class FragmentKey(NamedTuple):
@@ -82,6 +83,16 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
     text = "".join(next(operands) if isinstance(part, Hole) else part for part in fragment.parts)
     if review.mode == "dedent":
         text = dedent(text)
+    elif review.mode == "shell" and not holes:
+        sites = shell_sites(where, text, aliases={"$TEST_PYTHON": "python"})
+        if len(sites) != 1 or sites[0].kind != "python" or not sites[0].source:
+            raise ValueError(f"{where}: expected one embedded Python program")
+        text = sites[0].source
+    elif review.mode == "replacement" and not holes:
+        # The main entry point fixture ends partway through a boilerplate string.
+        if not text.endswith('    """\n    This is the standard boilerplate'):
+            raise ValueError(f"{where}: expected an incomplete boilerplate string")
+        text += '"' * 3
     elif review.mode != "python":
         raise ValueError(f"{where}: unsupported fragment mode")
     if not text.strip():

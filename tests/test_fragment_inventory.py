@@ -52,3 +52,33 @@ def test_unsafe_roles(source: str) -> None:
     review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
     with pytest.raises(ValueError, match="operands"):
         reviewed_declarations("host.py", host, "rev", review)
+
+
+def test_nested_shell() -> None:
+    """Inspect exactly one literal Python input to the reviewed test interpreter."""
+    script = """#!/bin/sh
+exec "$TEST_PYTHON" -c 'f = lambda: 1' "$@"
+"""
+    host = repr(script)
+    review = Review(fragment_at("host.py", host, 1, 0).key, mode="shell")
+    sites = reviewed_declarations("host.py", host, "rev", review)
+    assert [site.kind for site in sites] == ["Module", "Lambda"]
+
+
+@pytest.mark.parametrize("script", ["echo ok", "python -c 'pass'; python -c 'pass'", "python -c \"$dynamic\""])
+def test_ambiguous_shell(script: str) -> None:
+    """Reject missing, multiple and expanding shell inputs."""
+    host = repr(script)
+    review = Review(fragment_at("host.py", host, 1, 0).key, mode="shell")
+    with pytest.raises(ValueError, match="host.py:1:0"):
+        reviewed_declarations("host.py", host, "rev", review)
+
+
+def test_replacement() -> None:
+    """Parse a checked partial replacement only with its explicit completion rule."""
+    host = repr('if __name__ == "__main__":\n    send = lambda: None\n    """\n    This is the standard boilerplate')
+    key = fragment_at("host.py", host, 1, 0).key
+    with pytest.raises(SyntaxError):
+        reviewed_declarations("host.py", host, "rev", Review(key))
+    sites = reviewed_declarations("host.py", host, "rev", Review(key, mode="replacement"))
+    assert [site.kind for site in sites] == ["Module", "Lambda"]
