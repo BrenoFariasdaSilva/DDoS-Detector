@@ -93,7 +93,8 @@ def verify_manual(
     if entry.mode != "manual" or not observed.probes or not all(item.strip() for item in observed.probes):
         raise ValueError("missing manual observations")
     names = _names(observed.local)
-    forwarded = _names(observed.forwarded)
+    # The verified destination owns scope. Different subcommands may reuse flags.
+    forwarded = {name for group in observed.forwarded for name in _names((group,))}
     if observed.delegate:
         target = observed.delegate
         if target == entry.name or target not in launchers or launchers[target] not in entry.dependencies:

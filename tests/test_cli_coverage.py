@@ -1,5 +1,6 @@
 """Verify end-to-end argument evidence and keep partial rollout counts explicit."""
 
+import argparse
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,7 +9,7 @@ import pytest
 from Scripts.cli_coverage import ManualReview, ParserReview, Report, assess
 from Scripts.cli_discovery import discover
 from Scripts.cli_exposure import Decision, Entry, fingerprint
-from Scripts.cli_manual import Manual, Observed, manual_digest
+from Scripts.cli_manual import Manual, Observed, manual_digest, verify_manual
 from Scripts.cli_publication_flags import publication_actions
 from Scripts.cli_registration import registration_groups
 from Scripts.help_documentation import documentation_check, reviewed_section
@@ -34,6 +35,11 @@ def _pilot(approval: str | None = None, omit: str = "") -> Report:
             owner = "args" if site.path == _WRAPPER else _CHECK
             records.append(Decision(site, (owner,), "Fixture ownership"))
     reviews = [(item, fingerprint(item, launchers, sources)) for item in records]
+    if omit == "decision":
+        reviews = [
+            (item, pin) for item, pin in reviews if not isinstance(item, Decision) or item.site.names != ("--base",)
+        ]
+        omit = ""
     arguments = documentation_check().arguments
     assert isinstance(arguments, Arguments)
     makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
@@ -151,3 +157,30 @@ def test_ablation_verbosity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     with patch("subprocess.run", side_effect=AssertionError), pytest.raises(SystemExit) as invalid:
         ablation.make_pytest()
     assert invalid.value.code == 2
+
+
+def test_partial_classification() -> None:
+    """Withhold even the verified pilot when a source decision is missing."""
+    report = _pilot(omit="decision")
+    assert not report.entries and report.problems[0].startswith("unclassified")
+    with pytest.raises(ValueError, match="incomplete"):
+        report.require_complete()
+
+
+def test_nested_forwarding() -> None:
+    """Allow repeated help and sibling flags only against exact destination groups."""
+    parser = argparse.ArgumentParser(prog="fixture")
+    commands = parser.add_subparsers()
+    for name in ("read", "write"):
+        commands.add_parser(name, help=name).add_argument("--file")
+    groups = registration_groups(parser, "tool.py", (), {})
+    assert groups.count(("-h", "--help")) == 3 and groups.count(("--file",)) == 2
+    wrapper = Entry("args", "manual", "Transport", ("tool.py",))
+    paths = {"args": "args.sh", "tool": "tool.py"}
+    sources = dict.fromkeys(paths.values(), b"# fixture")
+    observed = Observed((), ("Preserved",), "tool", groups)
+    manual = Manual((), "Shell quoting")
+    stamp = manual_digest(wrapper, paths, sources, observed, manual)
+    assert verify_manual(wrapper, paths, sources, observed, manual, stamp, {"tool": groups}).actions == 0
+    with pytest.raises(ValueError, match="unsupported forwarded"):
+        verify_manual(wrapper, paths, sources, observed, manual, stamp, {"tool": groups[:-1]})

@@ -69,6 +69,9 @@ def assess(
     exclusions = tuple(
         f"{d.site.path}:{d.site.line}:{d.site.column} {d.reason}" for d in exposure.decisions if not d.owners
     )
+    problems.extend(f"{name} unsupported parser entry" for name in exposure.unbacked)
+    if problems:
+        return Report((), tuple(problems), exclusions)
     entries: dict[str, Coverage] = {}
     destinations: dict[str, Names] = {}
     for entry in sorted(exposure.entries, key=lambda item: item.mode != "parser"):
@@ -76,8 +79,6 @@ def assess(
         record = evidence.get(name)
         assigned = tuple(d for d in exposure.decisions if name in d.owners)
         try:
-            if name in exposure.unbacked:
-                raise ValueError("unsupported parser entry")
             if entry.mode == "parser" and isinstance(record, ParserReview):
                 groups = registration_groups(record.arguments.parser, launchers[name], assigned, sources)
                 result = verify_actions(name, *record)
