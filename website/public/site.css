@@ -42,7 +42,7 @@ p { max-width: 52ch; font-size: clamp(1.06rem, 1.4vw, 1.27rem); color: var(--mut
 .rule span + span { color: var(--muted) }
 .plate { width: 100%; display: block; margin: .8rem 0 }
 .plate .columns { stroke: #b63e00; stroke-width: 11 }
-.plate g:not(.lens) path { fill: none; stroke-width: 1.25 }
+.plate g path { fill: none; stroke-width: 1.25 }
 .upper { stroke: var(--accent) }
 .lower { stroke: var(--lower) }
 .plate .signal { stroke: var(--ink); stroke-width: 3 }
