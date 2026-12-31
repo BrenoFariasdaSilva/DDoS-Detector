@@ -110,3 +110,43 @@ tests/test_wgangp_oom_integration.py	59	12	source	wgangp.py:73:4	The fixture ext
 tests/test_wgangp_oom_integration.py	59	20	source	wgangp.py:73:4	The fixture extracts the maintained native recovery predicate with its enclosing bootstrap guard.	acbfe2f59bdbf469668c61d7cceab5d5cdbb66cd2ebb0227d5bbc88675004966
 tests/test_wgangp_oom_integration.py	64	12	source	wgangp.py:73:4	The fixture extracts the maintained native recovery predicate with its enclosing bootstrap guard.	cb2e6c7f4ffc0e363481037d532e34d53f4dab01159dc9ddc40a3f6ab911fbff
 tests/test_wgangp_oom_integration.py	64	20	source	wgangp.py:73:4	The fixture extracts the maintained native recovery predicate with its enclosing bootstrap guard.	de5880590609d9d38019765180b24b4ee2e54a6f4fa5b3da2b8eefcc16d8ca70
+tests/test_ablation_cli.py	81	57	source	tests/test_ablation_cli.py:75:13	The subprocess receives the local script containing the classifier listing import check.	dfdfbedb6b8f4961052ab63691a4d6e1bce8a9f63b4c19baaf326bc57cfd5ece
+tests/test_ablation_demo_analysis.py	249	52	source	tests/test_ablation_demo_analysis.py:231:13	The subprocess receives the local script containing the replay import and audit guard.	7c66073221fcc094ed5c4d62f5ecae0770afabf4e0975f9ca4107eda2d4528e7
+tests/test_ablation_make.py	54	8	data	-	Make target suffix for the ablation command preview.	8daabd0812f8047c196992a97d522fbc8d7e6515b70944fbbf81763a4e15de5b
+tests/test_ablation_make.py	63	8	data	-	Make target suffix for the ablation command preview.	86cf5a26d10cee69917dd0416e71a196760db1c5ae3363022b379f89d75d6578
+tests/test_ablation_make.py	64	8	data	-	Make target suffix for the ablation command preview.	8b9d89060fc16e98aeb04a22ab23b227aa782d2c3758e533c6d72c48b2db293b
+tests/test_ablation_make.py	65	8	data	-	Make target suffix for the ablation command preview.	8d303e2813c354e514f9ffce3f33d022555c877c3e4e84e042bd04e1cdedfe29
+tests/test_ablation_make.py	100	8	data	-	Make target suffix for the help output assertion.	eb9a5aed4aa396e3e8496575b8b0bc6243a2c5a3fffe9120fd999047454defa2
+tests/test_ablation_make.py	105	8	data	-	Make target suffix for the help output assertion.	6b251e070d8ef2d05099fc8d1caee975e34db7500abc23868b67fbe6f9e7598a
+tests/test_ablation_make.py	106	8	data	-	Make target suffix for the help output assertion.	476dc5d4b77a2dfc10e194321eabdd3f22cf50d79749545e2b90397e2a4ca8f7
+tests/test_ablation_make.py	112	8	data	-	Make target suffix for the help output assertion.	16b7bc9a49cfe3546f5b00c4f514cbe105b513b55dc4c21929e5c6ba8d0e5b67
+tests/test_ablation_workflow.py	206	52	source	tests/test_ablation_workflow.py:148:13	The subprocess receives the local script containing the workflow import and file access guard.	4248270169726f5faa0bdff70e1d210ca189568d5b20e723331c610875bc3eab
+tests/test_container_inventory.py	18	55	data	-	Expected shell option in a command metadata assertion.	4bd637aee94bf755b3a4ea9581915529f6bf6395671ce2bba1a2bdffea823693
+tests/test_container_inventory.py	72	74	data	-	Expected shell option in a command metadata assertion.	eadf78203007ea83d3e95aad9daa5f2ec8bcff15d6e7e431ff82bd010da0c319
+tests/test_container_inventory.py	73	38	data	-	Expected shell option in a command metadata assertion.	c978629785f590eff98053946c3a82e01641c6b34ce470b3922a7b90fc8aa485
+tests/test_embedded_inventory.py	33	8	data	-	Synthetic host for unreviewed declaration detection.	55ab314bd804f97d449b36842b90d65ad864bbcd102949f2e2847ac58718f7c8
+tests/test_embedded_inventory.py	34	8	data	-	Synthetic host for an unresolved class template.	e7b4a8a9b0e4ebe3660a2bda88c509df0de374896a890b5862fefb07b9134f81
+tests/test_embedded_inventory.py	36	8	data	-	Synthetic host for detecting an evaluation operand.	36f46bbd2e3d8e6ce7a24a1ef986f5a46cfb11d2244c648248d42fca4f915dcf
+tests/test_example_inventory.py	14	11	data	-	Markdown input for the nested shell example reader.	a0600a406b478aacf4e9413692d8e0da0d37da0c189ae0e3087871e2eb8c1be9
+tests/test_example_inventory.py	45	13	data	-	Workflow input for line and expression mapping.	bc23cbb1889a53d9f902c54fa217ee292519eb7d54500f0d25d2a802f3ce5e27
+tests/test_example_inventory.py	95	9	data	-	Container JSON input for position mapping.	6f7ef99432f22507b5942ffb4a67583335c2e63bd961b3161a0738883e905462
+tests/test_example_inventory.py	120	13	data	-	Workflow heredoc input for module offsets.	5c723980fa03068d45d05e3735fc7afd5a7cfea2a724b4574eaaff5e23a6eba7
+tests/test_example_inventory.py	138	41	data	-	Repeated Markdown input for occurrence identity.	c046fbfa164ce04776221bceded79e2af81640d968a762ed4c9ae5110ce305f7
+tests/test_fragment_inventory.py	29	11	data	-	Synthetic f-string for the nested declaration reader.	400e4c21bf9a1df11ebdf38e213c643d66fe030f4f72e93a4b37bd31a553f10a
+tests/test_fragment_inventory.py	59	13	data	-	Shell text for the single interpreter extraction test.	a7bd4ca1cdca22f809b27d3a36a1840dd356b3ec75a281f5f90dd3acc32d997e
+tests/test_fragment_inventory.py	79	16	data	-	Partial replacement input for the boilerplate completion test.	dabb4ac3f341a6a2fddfb7c90cca5220791ebf317cc33dd5533e4ba9c37ff036
+tests/test_fragment_inventory.py	89	29	data	-	Class template expected to fail operand validation.	1eb3b624ef3180b35462e22bf707ded4a405ab247c5ab76611fde2a7e5d75f4b
+tests/test_fragment_inventory.py	110	16	data	-	Coding directive and duplicate definitions for ordinal checks.	c098ea9ea969b342f6727ec62a121594efa6ceecb8c410e8c30b2f58c992211e
+tests/test_make_inventory.py	58	13	data	-	Synthetic Make rules for literal and template extraction.	f2a2dba99e89f4444a7bfe1155d46a0bc0b17a7af10ea416c2ba6ac915dd3566
+tests/test_make_inventory.py	70	68	data	-	Expected extracted literal in an assertion.	93b4a988d57f86d993c59838dbbc24c09cd0332f35b02b124825c0916222d954
+tests/test_make_inventory.py	136	24	data	-	Unsupported Make flags for a diagnostic test.	9051a6ca9cde8306ca61384d2da3c4fb34dcabaa2c6ed7d61739bc98391b418b
+tests/test_markdown_inventory.py	68	35	data	-	Unsupported nested fence prefix for a diagnostic test.	5bd429ed94ba8882b6c85e02c4602c3de4b5c43307bd201de9495ef5ac564357
+tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	db77826d1bee67b70c1015d3eaeaabaa07523d3a0b54f220a0b57ebb5e61af71
+tests/test_quality_targets.py	214	28	data	-	Formatting input for fix-style, checked by reading back the formatted assignment.	aedd55bb3f0510e218f7868c341093863b425641d2f9cc15505db9d406372b61
+tests/test_shell_inventory.py	58	13	data	-	Here documents for shell and Python input detection.	fdcd3810fa5cdf0c3aab1f1f893b52647446e19c2604b43b761548ea18ab46be
+tests/test_shell_inventory.py	68	27	data	-	Expected literal text in the heredoc assertion.	668b2b483b1f6066dbd99d2c771bb38d5f2dbefb9960fceaac72016fb5f773f4
+tests/test_shell_inventory.py	113	36	data	-	Indented invalid Python input for shell whitespace preservation.	e3d3a7b7354a3e8a12cb0b286234f36f777c08b151b51a14e1929f4d0e005928
+tests/test_shell_inventory.py	114	53	data	-	Expected whitespace in the heredoc assertion.	da50ac4e3b6e1172386cf3c52a21389a0ce9bc5767f479cb7adf7f46775ca7be
+tests/test_shell_inventory.py	120	36	data	-	Shell input for environment wrapper detection.	69d9dfd0c8859f05368b66ffc9376f5ede2593977354f289d50f8e57156c7315
+tests/test_shell_inventory.py	121	26	data	-	Expected literal body in a wrapper assertion.	1a603e4166b4083b90fd5e3a749fb6e06d83c02b492540fc7e200c282800d636
+tests/test_source_inventory.py	107	34	data	-	Indexed path sentinel that must never run during source reporting.	a90bd316ec8084aca100a94d809eb25b3b68ebe0c0591a40a1145379d653dbf9
