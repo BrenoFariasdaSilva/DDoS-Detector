@@ -4,7 +4,9 @@ Read both sides of platform conditions. Extend the supported grammar and its
 fixtures before introducing new rule generators, special targets or exclusions.
 """
 
+import ast
 from collections.abc import Iterator, Mapping
+from pathlib import PurePosixPath
 import re
 
 from Scripts.make_inventory import _ASSIGN, _DEFINE
@@ -53,12 +55,33 @@ def _names(targets: str, bindings: Mapping[str, str], where: str) -> set[str]:
     return names
 
 
-def public_rules(source: str, path: str) -> set[str]:
-    """Return explicit commands, aliases and statically generated commands for one source."""
+def _included(
+    path: str, files: Mapping[str, str], visited: set[str], stack: tuple[str, ...] = ()
+) -> Iterator[tuple[str, str]]:
+    """Resolve literal includes from the invocation root, preserving assignment order."""
+    if path in stack:
+        raise ValueError(f"{path}: cyclic include")
+    visited.add(path)
+    for where, line in _statements(files[path], path):
+        directive, *names = line.split()
+        if directive not in {"include", "sinclude", "-include"}:
+            yield where, line
+            continue
+        if not names:
+            raise ValueError(f"{where}: empty include")
+        for name in names:
+            name = str(PurePosixPath(stack[0] if stack else path).parent / name)
+            if name not in files or not re.fullmatch(r"[\w./-]+", name):
+                raise ValueError(f"{where}: unresolved include {name!r}")
+            yield from _included(name, files, visited, (*stack, path))
+
+
+def _commands(statements: Iterator[tuple[str, str]]) -> set[str]:
+    """Return explicit commands, aliases and generated commands for one entry point."""
     bindings: dict[str, str] = {}
     commands: set[str] = set()
     selector = ""
-    for where, line in _statements(source, path):
+    for where, line in statements:
         if match := _ASSIGN.match(line):
             name = match[1]
             if name == "HELP_REQUEST" and match[0].rstrip().endswith(":="):
@@ -72,7 +95,7 @@ def public_rules(source: str, path: str) -> set[str]:
             continue
         if line.startswith(("$(info ", "$(error ")) and line.endswith(")"):
             continue
-        if path == "Makefile" and line in {"Makefile: ;", "$(VENV_TARGET):"}:
+        if where.startswith("Makefile:") and line in {"Makefile: ;", "$(VENV_TARGET):"}:
             continue
         if line in {".SUFFIXES:", ".SILENT:"} or line.startswith(".PHONY:"):
             continue
@@ -90,3 +113,51 @@ def public_rules(source: str, path: str) -> set[str]:
             continue
         commands.update(_names(targets.removesuffix("&").strip(), bindings, where))
     return commands
+
+
+def public_rules(source: str, path: str) -> set[str]:
+    """Read a standalone Makefile without following external files."""
+    return _commands(_statements(source, path))
+
+
+REVIEWER = "utils/reviewer.py:MAKE"
+
+
+def _reviewer(source: str) -> str:
+    """Read the reviewer template as one literal byte string without imports."""
+    tree = ast.parse(source, filename=REVIEWER)
+    writes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "MAKE" and isinstance(node.ctx, ast.Store)
+    ]
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and node.targets == writes and len(writes) == 1:
+            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, bytes):
+                return node.value.value.decode()
+    raise ValueError(f"{REVIEWER}: expected one literal template")
+
+
+def repository_rules(files: Mapping[str, str]) -> set[tuple[str, str]]:
+    """Identify public commands by entry point, including the generated reviewer package.
+
+    Supply the tracked Makefiles, fragments, literal include inputs and reviewer
+    source. Unreferenced fragments need classification before coverage can pass.
+    """
+    visited: set[str] = set()
+    rules = {
+        (entry, name)
+        for entry in sorted(files)
+        if PurePosixPath(entry).name.lower() in {"makefile", "gnumakefile"}
+        for name in _commands(_included(entry, files, visited))
+    }
+    for path in sorted(files):
+        if path.lower().endswith((".mk", ".mak")) and path not in visited:
+            raise ValueError(f"{path}: unclassified Make fragment")
+    if "Makefile" not in visited or not rules:
+        raise ValueError("Missing repository Makefile or commands")
+    template = _reviewer(files["utils/reviewer.py"])
+    reviewer = public_rules(template, REVIEWER)
+    if not reviewer:
+        raise ValueError(f"{REVIEWER}: empty Makefile")
+    return rules | {(REVIEWER, name) for name in reviewer}
