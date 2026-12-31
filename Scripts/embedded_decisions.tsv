@@ -46,3 +46,27 @@ utils/stacking/run_scheduler.py	255	12	data	-	The scheduler calls its supplied R
 utils/stacking/separate_orchestration.py	381	24	data	-	Separate run diagnostic reporting the number of unmatched rules.	94d121b360efe111730624437ac6f4e57aa802403316658ae56433d82d576f26
 utils/stacking/synthetic_inputs.py	512	16	data	-	ValueError message describing the original class distribution.	f3e4e3bd73f56af12f499e5ab33ef4beb8b0a9ceb56e506fc02d2a3c4d3b4535
 wgangp.py	12682	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	8214c5c53b8254d6aab69fd977ca9c97e04ae14578e5954e043a092b7fda3ea6
+tests/test_boot_backend.py	379	48	data	-	Empty package marker for the dummy cron controller.	31865595e5fb9153e4a86b97e13592b49818b379cbd54f46a76db7b6b5dd1d9b
+tests/test_boot_backend.py	400	46	source	utils/boot_backend.py:268:4	The test extracts the quoted launch command from Backend.cron_text.	7b696819c82bef78be556f76bc731de63ed9105530432bec0eee470fe1ed761c
+tests/test_boot_backend.py	436	48	data	-	Empty package marker for the delayed controller fixture.	c405c505a8750f3013227fb56a4b715d3dc9de0bd9db4e2d24f7fb67fcb0bff6
+tests/test_boot_backend.py	437	53	source	tests/test_boot_backend.py:434:44	The default controller and alternate large-output script at line 533 are both parsed.	c8254de176fc11ae983ba21ad7deaf95dd084edfaf0b04a6808dd9950ffa51f4
+tests/test_boot_context.py	51	12	data	-	Git configuration argument setting the fixture author name.	2cb5d878f16f226ad3b7cc048f60ee72b59a5e4c75d3aa777cb6287d0c52ae43
+tests/test_boot_context.py	53	12	data	-	Git configuration argument setting the fixture email.	34977919efd907f0768e35eb404e121b0591162261585898bd8ae2eb87974d5e
+tests/test_boot_context.py	55	12	data	-	Git configuration argument disabling signing in the temporary repository.	f62d173927d75adb0426d2bed95880edfee6b260c535b7e50ee00601c6d5ff99
+tests/test_boot_context.py	57	12	data	-	Git configuration argument isolating the temporary repository from hooks.	4f7640a25a5fcd0ee34a37c53abd2f73b0bd74a8d6180afa49852871f11074bc
+tests/test_boot_context.py	435	9	source	wgangp.py:73:4	The fixture compiles and loads only the maintained native recovery predicate from the parsed syntax tree.	0eaee3c6781628664329d1a97b9616c5e5d036f4a7981a60925acf7566fd7cc3
+tests/test_boot_context.py	435	17	source	wgangp.py:73:4	The fixture compiles and loads only the maintained native recovery predicate from the parsed syntax tree.	6eebb464d984b9fcb566fd8b6108bde2aa72a58dcfa36f52fe3f560f3bfd70f9
+tests/test_boot_context.py	883	22	data	-	CSV rows for a stacking input receipt. The source variable names a data file.	f0b687287465790862ee35f465678840f0a3e02ca4c9ed89e11d58b6fda71976
+tests/test_boot_detach.py	218	13	source	tests/test_boot_detach.py:204:8	The command vector and interpreter argument use the same terminal launcher. The sandbox supplies cwd and env.	ff0f753562cd7f837c1a3a15ecb66e1aee4b358555df8ac59383b353db3d299f
+tests/test_boot_detach.py	218	35	source	tests/test_boot_detach.py:204:8	The command vector and interpreter argument use the same terminal launcher. The sandbox supplies cwd and env.	c40da6054365722e0f1b2c1aafa1eb513e92f25ba7906f7a6cc4b849e6762590
+tests/test_boot_detach.py	289	28	source	tests/test_boot_detach.py:154:0	The fixture invokes the Make argv builder with pca and forwards only cwd and env.	3459541d369da4a35c8a689e6fbabb5c6ef83730563e78a9ce0d9848ec4b5e10
+tests/test_boot_detach.py	305	23	source	tests/test_boot_detach.py:154:0	The fixture invokes the Make argv builder with rfe and forwards only cwd and env.	4af602fa85074401069b03ffd8c6953df7c7314d14d8752df2f9df35ef28aeea
+tests/test_boot_detach.py	307	23	source	tests/test_boot_detach.py:154:0	The fixture builds a managed stop request with make and forwards only cwd and env.	590b6385c6c702a4a9fb64808d666160ab7f58fb670325da8274167da1b4e1c7
+tests/test_boot_recovery.py	50	22	source	tests/test_boot_recovery.py:43:8	Registry prelude joined to the mapped default exit or individually parsed test-specific code suffixes.	0b90bd8d11cd4baa5a438fde9189902889ca7b2b97562de49ca8b58cd4e8a7bb
+tests/test_boot_recovery.py	81	62	data	-	Deliberately invalid argv in a tampered JSON envelope rejected before dispatch.	3d7469a8a0de76e95e7f706a4a46cc700d29eeb95a7da79185ef79332a845de2
+tests/test_boot_recovery.py	82	20	data	-	JSON serialization of the corrupted registry record for rejection testing.	f266e21f4b4a3b1da84ca87d38d19ca79671508735402567b24abc0557f0b906
+tests/test_boot_recovery.py	85	21	data	-	Restores original registry JSON bytes after the rejection assertion.	027094afeb431a77b8c419eab935e401020c583ad35692cca0653e2c0ad70913
+tests/test_boot_recovery.py	1290	24	data	-	Sentinel text in a checkpoint beneath a directory named stacking.py.	e55be23e00caad5c9cf4c7e5f7e5552ebc18b185c62da95e3bbafd1f6d3717a1
+tests/test_detached_launch.py	302	31	source	tests/test_detached_launch.py:262:9	The fixture combines the WORKER program and optional parsed VIEWER_WORKER suffix at line 271.	e5b56f4af28edb521f86c10aab092f4e0f168c9d8797cae01a019ba2b031843f
+tests/test_detached_launch.py	345	40	data	-	Syntax-check input combines the process guard and quoted Make arguments. No shell definitions are introduced.	ca7bb5ed51f2f59d46b2b3c37c1838503f4884125ec50ee288e351ad25a88978
+tests/test_detached_launch.py	363	27	data	-	The process guard checks for a duplicate and appends a printf sentinel. No inline definitions are present.	92b3e2ac0fe798a1cbf35e0bfff22287cade1af758b5504ef990be41565e86b1
