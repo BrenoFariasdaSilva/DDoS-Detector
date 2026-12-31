@@ -6,7 +6,7 @@ from hashlib import sha256
 import re
 from typing import NamedTuple
 
-from Scripts.browser_inventory import BrowserProgram, browser_programs
+from Scripts.browser_inventory import BrowserProgram, browser_programs, is_browser_method
 from Scripts.fragment_inventory import FragmentKey, Hole, Review, fragment_at, reviewed_declarations
 from Scripts.python_declarations import Declaration
 
@@ -127,16 +127,7 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
                 if isinstance(command, (ast.List, ast.Tuple)) and command.elts:
                     command = command.elts[0]
                 record(command)
-        if not path.startswith(("Dashboards/", "Scripts/")) and name in {
-            "evaluate",
-            "evaluate_handle",
-            "evaluate_all",
-            "wait_for_function",
-            "add_script_tag",
-            "add_init_script",
-            "eval_on_selector",
-            "eval_on_selector_all",
-        }:
+        if not path.startswith(("Dashboards/", "Scripts/")) and is_browser_method(name):
             record(node)
     return found
 

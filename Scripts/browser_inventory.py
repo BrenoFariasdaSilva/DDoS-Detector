@@ -94,6 +94,11 @@ _SHAPES = {
 }
 
 
+def is_browser_method(name: str) -> bool:
+    """Recognize the same browser API names in reviewed hosts and unresolved candidates."""
+    return name in _SHAPES
+
+
 def _argument(call: ast.Call, method: str, where: str) -> ast.expr:
     """Bind the supported subset without importing the browser or resolving receiver types."""
     positional, options = _SHAPES[method]
@@ -126,7 +131,7 @@ def browser_programs(path: str, source: str) -> list[BrowserProgram]:
         if not isinstance(call.func, ast.Attribute):
             continue
         method = call.func.attr
-        if method not in _SHAPES:
+        if not is_browser_method(method):
             continue
         if (
             method == "evaluate"
