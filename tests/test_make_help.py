@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from Scripts.help_expectations import expected_body, legacy_lines
+from Scripts.help_evidence import routes
+from Scripts.help_expectations import expected_body, legacy_lines, root_expectations
 from Scripts.help_probe import guarded, prepare, state
-from Scripts.make_rules import public_rules
+from Scripts.make_rules import public_rules, tracked_rules
 from utils.ablation.configuration import parser
 
 MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
@@ -351,3 +352,32 @@ def test_reject_wrong_body(checkout: Path) -> None:
     path.write_text(source.replace(condition, "$(filter $(ABLATION_TARGETS) clean,$(HELP_PAGE))"), encoding="utf-8")
     with pytest.raises(AssertionError, match="unexpected help content"):
         test_help_routes(checkout, "clean")
+
+
+def test_root_expectations() -> None:
+    """Check all spellings, explicit review status and the boundary with generated reviewer help."""
+    source = MAKEFILE.read_bytes()
+    pages = root_expectations(source)
+    assert pages == root_expectations(source.replace(b"\n", b"\r\n"))
+    rules = tracked_rules(MAKEFILE.parent)
+    assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
+    assert {route.target for route, page in pages.items() if page.reviewed} == {"check-docstrings"}
+    bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
+    for route, page in pages.items():
+        goal = route.target or "help"
+        assert page.text.startswith(f"make {goal}\n")
+        assert page.text.endswith(bodies[goal])
+        assert page.reviewed == (goal == "check-docstrings")
+    for goal in {route.target for route in pages}:
+        assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
+
+
+def test_invalid_expectations() -> None:
+    """Reject stale generated text and ambiguous or truncated ablation usage before probing."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="stale"):
+        root_expectations(source.replace("HELP_PAGE_check-docstrings", "HELP_PAGE_other").encode())
+    marker = "override define ABLATION_USAGE\n"
+    for invalid in ("", marker * 2, marker + "truncated", marker + "\nendef\n"):
+        with pytest.raises(ValueError, match="ablation"):
+            expected_body(invalid, "ablation")
