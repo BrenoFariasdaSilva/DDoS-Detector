@@ -40,12 +40,22 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _state(root: Path) -> dict[str, tuple[int, int, int, int]]:
+    """Detect new, removed or rewritten fixture entries, including transient directory changes."""
+    result = {}
+    for path in (root, *root.rglob("*")):
+        stat = path.lstat()
+        result[str(path.relative_to(root))] = (stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns)
+    return result
+
+
+def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.CompletedProcess[str]:
     """Run with no executable search path outside the fixture and fail on shell use."""
-    make = shutil.which("make")
+    make = shutil.which(executable)
     assert make
+    before = _state(root)
     result = subprocess.run(
-        [make, "-j4", "SHELL=./sentinel", *args],
+        [make, "-j4", "SHELL=./sentinel", "MAKE=./sentinel", *args],
         cwd=root,
         env={"HOME": str(root), "PATH": str(root)},
         capture_output=True,
@@ -53,7 +63,7 @@ def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         timeout=10,
         check=False,
     )
-    assert sorted(p.name for p in root.iterdir()) == ["Makefile", "sentinel"]
+    assert _state(root) == before, "unexpected shell invocation or fixture mutation"
     return result
 
 
@@ -252,3 +262,35 @@ def test_synthetic_dispatch(checkout: Path) -> None:
     assert "Precedence: CLI over YAML" in result.stdout and "Windows: Unsupported" in result.stdout
     assert "Target: check-docstrings" not in result.stdout
     assert invoke(checkout, "fixture", "help", "ARGS=--unknown").returncode != 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "probe: prerequisite\nprerequisite:\n\t@python train.py",
+        "probe:\n\t@$(MAKE) child",
+        "probe:\n\t@curl invalid.example",
+        "probe:\n\t@pip install dummy",
+        "probe:\n\t@echo cleanup",
+        "probe:\n\t@$(shell echo early)",
+    ],
+)
+def test_block_operations(checkout: Path, command: str) -> None:
+    """Prove that prerequisite, recursive, network and process attempts hit the sentinel."""
+    (checkout / "Makefile").write_text(command + "\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="fixture mutation"):
+        invoke(checkout, "probe")
+    assert (checkout / "marker").read_text().strip() == "attempted"
+
+
+def test_detect_make_write(checkout: Path) -> None:
+    """Detect a write by Make itself even when no process is launched."""
+    source = "$(file >written,unexpected)\nprobe: ;\n"
+    (checkout / "Makefile").write_text(source, encoding="utf-8")
+    executable = "gmake" if shutil.which("gmake") else "make"
+    version = subprocess.check_output([executable, "--version"], text=True).splitlines()[0]
+    if version.startswith("GNU Make 3."):
+        pytest.skip("GNU Make 3 lacks the file function")
+    with pytest.raises(AssertionError, match="fixture mutation"):
+        invoke(checkout, "probe", executable=executable)
+    assert (checkout / "written").read_bytes() == b"unexpected\n"
