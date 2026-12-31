@@ -90,3 +90,61 @@ def test_report_gate(tmp_path: Path) -> None:
     assert execute("rollout", cli=pending)
     assert not execute("final", cli=pending)
     assert not execute("final", pending_pages=[["Makefile", "tool"]])
+
+
+def test_reconstruct_report(tmp_path: Path) -> None:
+    """Compare reported counts, commands and routes with independent source evidence."""
+    import sys
+    from unittest.mock import patch
+
+    from Scripts.cli_action_coverage import Coverage
+    from Scripts.cli_rollout import Rollout
+    from Scripts.help_baseline import Comparison, Inventory, compare
+    from Scripts.help_ci import validate
+    from Scripts.help_evidence import Observation, Outcome, routes
+    from Scripts.help_verification import report
+
+    host = sys.platform
+    rules = {("Makefile", "check-help"), ("utils/reviewer.py:MAKE", "review")}
+    inventory = Inventory(rules, rules)
+    observed = [Observation(_HEAD, host, route, Outcome.VERIFIED) for route in routes(rules)]
+    entries = tuple(Coverage(name, 3, 4) for name in ("check-help", "standalone", "another"))
+    rollout = Rollout(entries, (), ())
+
+    def comparison(root: Path, base: str, head: str, platforms: set[str], rows: list[Observation]) -> Comparison:
+        """Use the independently supplied rules for both revisions of this synthetic checkout."""
+        assert root == tmp_path
+        return compare(base, inventory, inventory, platforms, head, rows)
+
+    valid = report(comparison(tmp_path, _BASE, _HEAD, {host}, observed), rollout, final=True)
+    valid.update(requested_base=_BASE, revision=_HEAD, checkout_sha256="digest")
+
+    def verify(**changes: object) -> dict[str, object]:
+        """Submit a modified report without changing the review or expected inventory."""
+        text = json.dumps({**valid, **changes}, sort_keys=True) + "\n"
+        return validate(text, tmp_path, _HEAD, _BASE, host, "final")
+
+    with (
+        patch("Scripts.help_ci.identity", return_value=(_HEAD, "digest")),
+        patch("Scripts.help_ci.compare_checkout", side_effect=comparison),
+        patch("Scripts.help_ci.check_checkout", return_value=rollout),
+    ):
+        assert verify() == valid
+        parsed = json.loads(json.dumps(valid))
+        cli = parsed["cli"]
+        pages = parsed["make"]
+        rows = pages["observations"]
+        for changes in (
+            {"revision": _BASE},
+            {"policy": "rollout"},
+            {"checkout_sha256": "wrong"},
+            {"cli": {**cli, "totals": {"actions": 9, "spellings": 3}}},
+            {"cli": {**cli, "entries": cli["entries"][:1]}},
+            {"cli": {**cli, "entries": [*cli["entries"][:2], {**cli["entries"][2], "problem": "stale"}]}},
+            {"make": {**pages, "observations": [{"revision": _HEAD, "platform": host, "outcome": "verified"}]}},
+            {"make": {**pages, "observations": rows[:-1]}},
+            {"make": {**pages, "observations": [*rows[:-1], rows[0]]}},
+            {"make": {**pages, "observations": [{**rows[0], "arguments": ["wrong"]}, *rows[1:]]}},
+        ):
+            with pytest.raises(ValueError):
+                verify(**changes)
