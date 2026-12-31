@@ -56,3 +56,46 @@ def test_unexecuted_commands() -> None:
     sites = discover({"demo.py": source})
     assert [site.kind for site in sites] == ["guard", "parser", "selector", "command", "argument", "parse", "argv"]
     assert sites[3].names == ("run", "go") and sites[4].unresolved
+
+
+def test_input_validation() -> None:
+    """Fail on absent evidence and malformed modules even alongside valid ones."""
+    for files in ({}, {"x.py": b"# sys.argv\n'cli.add_argument(flag)'\n"}):
+        with pytest.raises(ValueError, match="no Python command evidence"):
+            discover(files)
+    with pytest.raises(SyntaxError) as error:
+        discover({"ok.py": b"sys.argv", "broken.py": b"parser.parse_args("})
+    assert error.value.filename == "broken.py"
+
+
+def test_manual_and_dynamic_evidence() -> None:
+    """Retain manual access, forwarding, wildcard imports and unsupported reflection."""
+    files = {
+        "z.py": b"from sys import argv as tokens\nconsume(tokens, system.orig_argv, env.get('ARGS'))",
+        "a.py": b"from argparse import *\ngetattr(parser, method)()\ngetattr(cli, 'add_argument')('--name')",
+    }
+    sites = discover(files)
+    assert sites == discover(dict(reversed(files.items())))
+    assert [s.kind for s in sites] == ["wildcard", "reflection", "reflection", "argv", "argv", "forwarding"]
+    assert [s.unresolved for s in sites] == [True, True, True, False, False, False]
+
+
+def test_positions() -> None:
+    """Distinguish chained calls and count UTF-8 byte columns even for other source encodings."""
+    source = b"# coding: latin-1\nx = '\xe9'; parser.add_subparsers().add_parser(\n  'go')"
+    selector, command = discover({"fixture.py": source})
+    assert selector.column == command.column == len("x = 'é'; ".encode())
+    assert selector.line == command.line == 2
+    assert selector.end_line == 2 and command.end_line == 3
+
+
+def test_repository_evidence() -> None:
+    """Locate the publication loop, forwarding adapter and reviewer subclass without importing them."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    paths = ("Scripts/zenodo_publish.py", "Scripts/check_docstrings.py", "Scripts/reproduction.py")
+    sites = discover({path: (root / path).read_bytes() for path in paths})
+    assert any(s.path == paths[0] and s.kind == "argument" and s.unresolved for s in sites)
+    assert {"argv", "forwarding"} <= {s.kind for s in sites if s.path == paths[1]}
+    assert any(s.kind == "parser" and s.path == paths[2] for s in sites)
