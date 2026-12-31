@@ -17,7 +17,7 @@ later build time when it is finalized at its stable path.
 
 ## Regenerate after source changes
 
-1. Use the [Archify 3.4.0 release](https://github.com/tt-a1i/archify/releases/tag/v3.4.0)
+1. Use the [Archify 3.5.0 release](https://github.com/tt-a1i/archify/releases/tag/v3.5.0)
    with Node.js 18 or later and Chrome or Chromium. If needed, download
    `archify.zip` from that release and extract it outside the checkout.
    The extracted `archify/` folder contains both the skill (`SKILL.md`) and
