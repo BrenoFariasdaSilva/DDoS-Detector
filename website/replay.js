@@ -13,7 +13,14 @@ export function command(title, text, pt) {
 
 /** Keep installation and saved analysis distinct. Only the visitor supplies the absolute environment path. */
 export function replay(pt) {
-  const bootstrap = 'git rev-parse HEAD &&\nmake demo-bootstrap PYTHON_CMD=python3.12';
+  const checkout = `mkdir ddos-replay &&
+cd ddos-replay &&
+git init &&
+git fetch --depth=1 https://github.com/BrenoFariasdaSilva/DDoS-Detector.git ${revision} &&
+git checkout --detach FETCH_HEAD &&
+git rev-parse HEAD`;
+  const bootstrap = `test "$(git rev-parse HEAD)" = "${revision}" &&
+make demo-bootstrap PYTHON_CMD=python3.12`;
   const analysis = `DEMO="/path/from/environment"
 test -x "$DEMO/bin/python" &&
 export PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers" &&
@@ -24,9 +31,14 @@ make demo-analysis PYTHON_CMD="$DEMO/bin/python"`;
   return `<section class="guide wrap" id="local">
     <div class="eyebrow">${pt ? 'Reprodução ⁄ CPU' : 'Reproduction ⁄ CPU'}</div>
     <h2>${pt ? 'Confira os resultados no seu computador' : 'Check the saved results locally'}</h2>
-    <p>${pt ? 'Use um repositório limpo e confiável com a configuração padrão. Parta da raiz e registre a revisão. Referência' : 'Start at the root of a trusted clean checkout with default settings. Record your revision. Reference' }
-      <a href="${source}/docs/reviewer-quickstart.md">${revision.slice(0, 12)}</a>.</p>
     <div class="walk">
+      <div><h3>00 · ${pt ? 'Fixe a revisão' : 'Pin the checkout'}</h3>
+        <p>${pt ? 'Comece em uma pasta privada vazia com Git e acesso ao GitHub. Compare a última linha com o código completo indicado no comando. Se houver divergência, pare. Revise os arquivos antes de executar o Make. Continue no diretório ddos-replay.' : 'Start in an empty private folder with Git and access to GitHub. Match the last line against the full revision in the command. Stop on any mismatch. Review the files before running Make. Stay in ddos-replay.'}</p>
+        <p>${pt ? 'Os exemplos locais usam a configuração padrão da revisão' : 'The local examples use the default configuration at'}
+          <a href="${source}/docs/reviewer-quickstart.md">${revision.slice(0, 12)}</a>.
+          ${pt ? 'A avaliação histórica mantém revisões próprias.' : 'The historical evaluation keeps its own revisions.'}</p>
+      </div>
+      ${command(pt ? 'Cópia isolada' : 'Isolated checkout', checkout, pt)}
       <div><h3>01 · ${pt ? 'Prepare o ambiente' : 'Prepare the environment'}</h3>
         <p>${pt ? 'Use GNU Make, CPython 3.12 com venv e ensurepip e bibliotecas de sistema do Chromium no macOS com Apple silicon ou Linux x86-64 com glibc. Outras plataformas ficam fora desta matriz. O bloco exige PyPI e download do navegador. Sem rede, use o comando demo-bootstrap com --offline --demo-assets do guia offline e siga para a etapa 02 após a instalação.' : 'Use GNU Make, CPython 3.12 with venv and ensurepip, and Chromium system libraries on Apple silicon macOS or glibc Linux x86-64. Other platforms are outside this matrix. This block needs PyPI and browser downloads. Without a network, use the offline guide’s demo-bootstrap command with --offline --demo-assets instead. Continue at step 02 after installation.'}</p>
         <div class="sources"><a href="${source}/docs/demo-install.md">${pt ? 'Instalação' : 'Installation'} ↗</a>

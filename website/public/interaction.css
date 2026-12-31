@@ -1,0 +1,70 @@
+/* Keep every chapter and the return action available on narrow screens. */
+.chapters .wrap {
+  flex-wrap: nowrap;
+  gap: clamp(.45rem, 1vw, 1rem);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scroll-padding-left: 3rem;
+}
+.chapters .wrap a {
+  flex: none;
+  display: block;
+  white-space: nowrap;
+  min-height: 44px;
+  font-size: clamp(.83rem, 1.1vw, .95rem);
+  padding-block: .85rem;
+}
+.chapters .wrap a:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 44px;
+  text-align: center;
+  background: var(--paper);
+  box-shadow: 8px 0 8px -5px var(--paper);
+}
+@media (max-height: 28rem) {
+  .chapters { position: sticky }
+  html { scroll-padding-top: 4rem }
+}
+
+/* A compact, script-free index. Only a row with a disclosure affordance is interactive. */
+details.shelf:not([hidden]) { display: block; padding-block: 0 }
+.shelf > summary {
+  display: grid;
+  grid-template-columns: 2.5rem 27% 1fr 1.25rem;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem .25rem;
+  list-style: none;
+  font-family: inherit;
+  color: var(--ink);
+}
+.shelf > summary::-webkit-details-marker { display: none }
+.shelf > summary::after { content: '+'; color: var(--accent); font-size: 1.5rem }
+.shelf[open] > summary::after { content: '−' }
+.shelf > summary strong { font-size: clamp(1.12rem, 1.8vw, 1.65rem); letter-spacing: -.035em; line-height: 1.15 }
+.shelf > summary:hover strong, .shelf[open] > summary strong { color: var(--accent) }
+.shelf > summary span { color: var(--muted); font-weight: 450; font-size: 1rem }
+.shelf > div { padding: 0 .25rem 1.25rem 3.75rem }
+.shelf ul { gap: .4rem 1rem }
+.shelf li { border: none; padding: .08rem 0; border-radius: 0; background: transparent; font-family: monospace }
+.shelf li::before { content: '· '; color: var(--accent) }
+.shelf li.match::before { color: inherit }
+.domain > p { grid-column: 1/-1; margin: 0; font-size: 1rem; letter-spacing: 0; color: var(--muted) }
+@media (max-width: 48rem) {
+  .shelf > summary { grid-template-columns: 2rem 1fr 1.25rem; gap: .5rem .8rem }
+  .shelf > summary span { grid-column: 1/-1; grid-row: 2 }
+  .shelf > div { padding-inline-start: .25rem }
+}
+
+/* Trigger only when the drawing itself enters view. Keep the hero still after toggling. */
+:root:not([data-reduce=yes]) .intro > div,
+:root:not([data-reduce=yes]) :is(.domain svg, .rails, .flow).arrived { animation: none }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce=yes]) .domain svg.arrived path {
+    stroke-dasharray: 100;
+    animation: sketch .85s ease-out;
+  }
+}

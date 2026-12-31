@@ -1,0 +1,71 @@
+/* Training forks above a separate held-out path. Keep every stage usable without motion or scripts. */
+#map .route-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem }
+.route-domain { display: grid; gap: .35rem; font-size: .94rem; font-weight: 600 }
+.route-domain a, .stop a { color: var(--accent); font-size: .88rem }
+.route-domain .chem, .route-domain .machine,
+body:has(:is(#wine,#sensors):checked) .route-domain .flows { display: none }
+body:has(#wine:checked) .route-domain .chem,
+body:has(#sensors:checked) .route-domain .machine { display: block }
+
+#map .rails {
+  position: relative; display: flex; align-items: start; gap: 1rem;
+  margin: 1.6rem 0; padding: 1.4rem 0 3.5rem;
+  --signal: var(--accent);
+}
+#map .board:has(#route-synthetic:checked) .rails { --signal: var(--violet) }
+#map .rails::before {
+  content: ""; position: absolute; inset: 0 5% 1rem; border: 2px solid var(--lower);
+  border-top-color: var(--signal); border-radius: 1.5rem;
+}
+#map .hold {
+  position: absolute; bottom: 0; left: 50%; translate: -50% 0;
+  white-space: nowrap; font: bold .9rem/2rem monospace; color: var(--lower); background: var(--surface); padding-inline: 1rem;
+}
+#map .stop {
+  position: relative; min-width: 0; flex: 1;
+  background: var(--paper); border: 1px solid var(--line); border-radius: .9rem;
+  overflow-wrap: anywhere;
+}
+#map .stop::before { content: ""; position: absolute; height: 1.4rem; bottom: 100%; left: 50%; border-left: 2px solid var(--signal) }
+#map .stop[open] { flex: 2.1; border-color: var(--signal) }
+#map .stop[open], #map .stop:hover { box-shadow: 0 8px 30px color-mix(in srgb,var(--signal) 12%,transparent) }
+#map .stop summary {
+  display: grid; gap: .4rem; padding: 1rem .9rem;
+  font-family: inherit; font-size: 1.08rem; list-style: none; border-radius: inherit;
+}
+#map .stop summary::-webkit-details-marker { display: none }
+#map .stop b, #map .stop small { font: bold .78rem/1.4 monospace; color: var(--signal) }
+#map .stop b::after { content: "+"; float: right; font-size: 1rem; line-height: 1 }
+#map .stop[open] b::after { content: "−" }
+#map .stop p { margin: 0; padding: 0 .9rem; font-size: .95rem; line-height: 1.45 }
+#map .stop a { display: inline-block; padding: .9rem; font-weight: 600 }
+#map .board:has(#route-synthetic:checked) .gen { background: var(--tint); border-color: var(--violet) }
+#pipeline { padding-top: 1rem }
+#pipeline .flow small { border-radius: 0 .5rem .5rem 0 }
+
+@media (max-width: 64rem) {
+  #map .rails { flex-direction: column; align-items: stretch; padding: 0 2.75rem 0 1.25rem }
+  #map .rails::before { inset: 1.6rem 1rem 1.6rem 0; border-radius: 0 1.5rem 1.5rem 0; border-top-color: var(--lower); border-left-color: var(--signal) }
+  #map .stop { flex: none }
+  #map .stop[open] { flex: none }
+  #map .stop:first-child::before, #map .stop:nth-child(5)::before { display: none }
+  #map .stop::before { height: 0; width: 1.25rem; top: 50%; left: auto; right: 100%; border-top: 2px solid var(--signal) }
+  #map .stop summary { padding: .65rem .8rem; font-size: 1rem; gap: .2rem }
+  #map .hold { writing-mode: vertical-rl; top: 50%; right: 0; left: auto; bottom: auto; translate: 0 -50%; font-size: .8rem }
+  #map .route-domain { font-size: .86rem }
+}
+@keyframes travel-across { from { left: 7% } to { left: 93% } }
+@keyframes travel-down { from { top: 2rem } to { top: calc(100% - 2rem) } }
+@keyframes route-highlight { from { border-color: var(--lower); box-shadow: 0 0 1rem color-mix(in srgb, var(--lower) 30%, transparent) } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce=yes]) #map .rails.arrived::after {
+    content: ""; position: absolute; top: 0; left: 7%; width: .6rem; height: .6rem;
+    border-radius: 50%; translate: -35% -35%; background: var(--signal);
+    box-shadow: 0 0 12px var(--signal); animation: travel-across 2.8s ease-in-out forwards;
+  }
+  :root:not([data-reduce=yes]) #map .board:has(#route-synthetic:checked) .gen { animation: route-highlight .6s ease-out }
+  :root:not([data-reduce=yes]) #pipeline .switch:has(:checked) + .flow.arrived small { animation: route-highlight 1.5s ease-out }
+  @media (max-width: 64rem) {
+    :root:not([data-reduce=yes]) #map .rails.arrived::after { left: 0; top: 2rem; animation-name: travel-down }
+  }
+}

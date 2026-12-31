@@ -402,3 +402,39 @@ with anonymous GETs (15 s per request). Prints the revision on success. Errors e
   }
 }
 test('anonymous deployment identity and missing routes', deployment);
+
+import { page } from './page.js';
+import { revision as demoRevision } from './replay.js';
+
+/** Check the two reading paths against the pinned actual-by-predicted Wine matrix and synthetic boundaries. */
+function researchJourney() {
+  for (const pt of [false, true]) {
+    const html = page(pt);
+    const matrix = html.split('id="wine-run"')[1].split('</section>')[0];
+    assert.match(html, /class="primary" href="#wine-run"/);
+    assert.ok(html.indexOf('id="wine-run"') < html.indexOf('id="results"'));
+    assert.ok(matrix.includes('/' + demoRevision + '/examples/wine/README.md#expected-values-and-limits'));
+    assert.ok(matrix.includes('href="#wine-command"'));
+    assert.ok(matrix.includes(pt ? '0,977819' : '0.977819'));
+    assert.match(matrix, /133 \/ 45/);
+    assert.match(matrix, /id="class-2" name="cultivar" checked/);
+    const counts = [];
+    for (const [, count] of matrix.matchAll(/<strong>(\d+)<\/strong>/g)) counts.push(Number(count));
+    assert.deepEqual(counts, [15, 0, 0, 1, 17, 0, 0, 0, 12]);
+    const outputs = html.split('class="outcomes">')[1].split('</g>')[0];
+    assert.equal(outputs.match(/<circle /g).length, 44);
+    assert.equal(outputs.match(/class="error"/g).length, 1);
+    assert.match(outputs, /C1 · 16[\s\S]*C2 · 17[\s\S]*C3 · 12/);
+    const chapters = html.split('class="chapters"')[1].split('</nav>')[0];
+    for (const id of ['top', 'wine-run', 'map', 'trace', 'methods', 'guides', 'training', 'dashboard', 'evaluation']) {
+      assert.ok(chapters.includes('href="#' + id + '"'));
+    }
+    assert.equal(html.match(/<details class="volume">/g).length, 8);
+    assert.equal(html.match(/<details class="shelf"/g).length, 7);
+    assert.equal(html.match(/name="station"/g).length, 5);
+    assert.ok(html.indexOf('id="contrast"') < html.indexOf('class="row-question"'));
+    assert.match(html, /item_00129[\s\S]*item_00120/);
+    assert.ok(html.includes('/' + demoRevision + '/CITATION.cff'));
+  }
+}
+test('Wine reference, optional guides and independent comparison', researchJourney);

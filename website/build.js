@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { missing, origin, page } from './page.js';
 
 export const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const files = ['contrast.js', 'copy.js', 'effect.png', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'site.css', 'social.png', 'trace.js'];
+const files = ['contrast.js', 'copy.js', 'effect.png', 'evidence.css', 'interaction.css', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'records.png', 'routes.css', 'site.css', 'social.png', 'studio.css', 'trace.js'];
 
 /** Return sorted relative file names under a real directory. Reject links and special files before reading their contents. */
 export function inventory(root, prefix = '') {

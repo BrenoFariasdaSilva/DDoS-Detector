@@ -1,5 +1,6 @@
 /** Connect evaluator questions to the historical matrix and separate immutable revisions. */
 import { checks } from './checks.js';
+import { revision } from './replay.js';
 
 const repo = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
 const reviewed = '2542ac508a01179f60e84c23808d672424f2cdd3';
@@ -40,11 +41,20 @@ export function evaluation(pt) {
   return `<section id="evaluation" class="guide wrap">
     <div class="eyebrow">${pt ? 'Verificação ⁄ 17 fases' : 'Verification ⁄ 17 phases'}</div>
     <h2>${pt ? 'Que evidência sustenta cada afirmação?' : 'Which evidence supports each claim?'}</h2>
+    <ol class="review-route">
+      <li><a href="#offline">${pt ? 'Validar os arquivos' : 'Validate files'}</a>
+        <p>${pt ? 'Prepare uma cópia confiável e a plataforma compatível. Interrompa a análise se os bytes divergirem.' : 'Prepare a trusted checkout and supported platform. Stop if the bytes differ.'}</p></li>
+      <li><a href="#receipt">${pt ? 'Conferir contagens' : 'Check counts'}</a>
+        <p>${pt ? 'Após a preparação local, confira a duplicata e o F1 ausente. Preserve o relatório se as contagens divergirem.' : 'After local setup, check the duplicate and missing F1. Retain the report if counts differ.'}</p></li>
+      <li><a href="#restart">${pt ? 'Testar a retomada' : 'Test restart'}</a>
+        <p>${pt ? 'Confirme que nenhum ajuste foi repetido. Registre a revisão, a plataforma e o tempo de cada etapa.' : 'Check that no fit repeated. Record the revision, platform and elapsed time for each step.'}</p></li>
+    </ol>
     <div class="split">
       <div><p>${pt ? 'Estes 27 controles do projeto identificam o que verificar e onde a evidência termina. São referências para inspeção, sem certificação ou replicação independente.' : 'These 27 project checks identify what to verify and where the evidence stops. Use them as an inspection guide. They establish neither certification nor independent replication.'}</p>
         <div class="sources"><a href="${repo}/issues/312">${pt ? 'Plano' : 'Plan'} #312</a>
           <a href="${repo}/pull/346">${pt ? 'Paridade' : 'Parity'} · PR #346</a>
           <a href="${repo}/blob/2d1ea1319e7c502c1919791197cc6878ed39eb0a/docs/reviewer-quickstart.md">${pt ? 'Matriz histórica' : 'Historical matrix'}</a></div>
+        <p><a href="${repo}/blob/${revision}/examples/wine/README.md#expected-values-and-limits">${pt ? 'Referência de tempo' : 'Timing reference'}</a> · ${pt ? 'Em um Mac arm64 com CPython 3.12.16, uma execução do Wine levou 1,35 s e o teste de navegador com outras tarefas levou 43,30 s. Reserve tempo adicional para preparar o ambiente e avaliar as 17 fases.' : 'On one arm64 Mac with CPython 3.12.16, Wine ran in 1.35 s and the browser check including other tasks took 43.30 s. Allow extra time for setup and the full 17-phase review.'}</p>
         ${pins(pt)}
       </div>
       <ol class="steps proofs">${questions(pt)}</ol>
