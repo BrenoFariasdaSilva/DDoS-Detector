@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 import re
 
-from Scripts import generated_pins
 from Scripts.make_rules import REVIEWER
 
 _RESULT = "examples/demo-analysis/Stacking/Cache_Results/Cache-Probe_Results_Run_1.csv"
@@ -53,67 +52,63 @@ _INLINE = {
         _LATE_REVIEWER,
     ),
 }
-_CURRENT_DIGEST = "38c01cd59d0fda4ad30b40be8cfcfd8ca0d43f98e32c575cd13a492f06ab8a34"
-# Before changing generated_pins.py, retain its reviewed digest and literal
-# pair here. Never derive accepted fingerprints from the supplied artifacts.
+_MANIFEST = "Scripts/generated.sha256"
+_CURRENT_DIGEST = "ef7cf7d8c964cba13f66b143dd377dfafc4f8e6faa306ab8e83f6e4f241a8544"
+# Retain historical digests here when reviewing a new manifest.
 _STANDALONE = {
-    "38c01cd59d0fda4ad30b40be8cfcfd8ca0d43f98e32c575cd13a492f06ab8a34": (
+    "ef7cf7d8c964cba13f66b143dd377dfafc4f8e6faa306ab8e83f6e4f241a8544": (
         "7dfcfba4b770e814429d65f483c76dd7e63f38f4ab6b33fb815584b3661e384d",
         _LATE_REVIEWER,
     ),
 }
 
 
-def _checkout_pins(files: Mapping[str, bytes]) -> tuple[str, str]:
-    """Require the checkout pin bytes and imported values to match the current reviewed pair.
+def _manifest_pins(files: Mapping[str, bytes], *, revision: bool) -> tuple[str, str]:
+    """Require reviewed manifest bytes and restrict checkouts to the latest digest.
 
-    Raise ValueError for a missing module, a stale import or an unreviewed
-    regeneration. Historical fingerprints never authorize a checkout.
+    Return viewer and generator hashes in order. Raise ValueError on missing,
+    stale or unreviewed evidence. No input is imported or executed.
     """
-    module = "Scripts/generated_pins.py"
-    expected = _STANDALONE.get(_CURRENT_DIGEST)
-    if sha256(files.get(module, b"")).hexdigest() != _CURRENT_DIGEST or expected != (
-        generated_pins.VIEWER,
-        generated_pins.REVIEWER,
-    ):
-        raise ValueError(f"{module}: missing or changed checkout evidence")
+    digest = sha256(files.get(_MANIFEST, b"")).hexdigest()
+    if not revision and digest != _CURRENT_DIGEST:
+        raise ValueError(f"{_MANIFEST}: missing or changed checkout evidence")
+    expected = _STANDALONE.get(digest)
+    if expected is None:
+        raise ValueError(f"{_MANIFEST}: unreviewed generated source evidence")
+    viewer, generator = expected
+    if files[_MANIFEST] != f"{viewer}  {_VIEWER}\n{generator}  utils/reviewer.py\n".encode():
+        raise ValueError(f"{_MANIFEST}: inconsistent reviewed fingerprints")
     return expected
 
 
 def _revision_pins(files: Mapping[str, bytes]) -> tuple[str, str]:
-    """Return reviewed viewer and generator hashes for the supplied Git blobs.
+    """Resolve historical inline evidence or the selected standalone manifest.
 
-    Compare the pin module as data with a reviewed digest. Raise ValueError on missing, unknown or competing
-    evidence. Never load Python from the selected revision.
+    Reject missing or competing sources with ValueError. Require the checker
+    to declare the standalone path at module scope after the format change.
     """
     checker = "Scripts/generated_sources.py"
-    module = "Scripts/generated_pins.py"
     if not files.get(checker):
         raise ValueError(f"{checker}: missing evidence checker")
     inline = _INLINE.get(sha256(files[checker]).hexdigest())
     if inline is not None:
-        if module in files:
-            raise ValueError(f"{module}: duplicate inline and standalone evidence")
+        if _MANIFEST in files:
+            raise ValueError(f"{_MANIFEST}: duplicate inline and standalone evidence")
         return inline
-    if module not in files:
-        raise ValueError(f"{module}: missing generated source evidence")
+    if _MANIFEST not in files:
+        raise ValueError(f"{_MANIFEST}: missing generated source evidence")
     try:
         tree = ast.parse(files[checker], filename=checker)
+        (manifest,) = [
+            ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_MANIFEST"
+        ]
     except (SyntaxError, ValueError) as error:
         raise ValueError(f"{checker}: malformed evidence checker") from error
-    if not any(
-        isinstance(node, ast.ImportFrom)
-        and not node.level
-        and node.module == "Scripts"
-        and any(name.name == "generated_pins" and not name.asname for name in node.names)
-        for node in tree.body
-    ):
-        raise ValueError(f"{checker}: missing standalone evidence import")
-    source = files[module]
-    try:
-        return _STANDALONE[sha256(source).hexdigest()]
-    except KeyError as error:
-        raise ValueError(f"{module}: unreviewed generated source evidence") from error
+    if manifest != _MANIFEST:
+        raise ValueError(f"{checker}: inconsistent evidence path")
+    return _manifest_pins(files, revision=True)
 
 
 def generated_sources(files: Mapping[str, bytes], *, revision: bool = False) -> dict[str, str]:
@@ -125,7 +120,7 @@ def generated_sources(files: Mapping[str, bytes], *, revision: bool = False) -> 
     Git snapshot. The default always enforces checkout fingerprints. Missing
     or inconsistent evidence raises ValueError.
     """
-    viewer, reviewer = _revision_pins(files) if revision else _checkout_pins(files)
+    viewer, reviewer = _revision_pins(files) if revision else _manifest_pins(files, revision=False)
     for path, expected in ((_VIEWER, viewer), ("utils/reviewer.py", reviewer)):
         if path not in files or sha256(files[path]).hexdigest() != expected:
             raise ValueError(f"{path}: missing or changed generated source evidence")
