@@ -78,7 +78,7 @@ def test_reviewed_sources() -> None:
     sources = {path: (root / path).read_bytes() for path in paths}
     found = embedded_inventory(sources, "checkout", text)
     counts = Counter(d.kind for d in found.python)
-    assert counts == {"Module": 44, "Lambda": 47, "ClassDef": 3, "FunctionDef": 29}
+    assert counts == {"Module": 83, "Lambda": 47, "ClassDef": 3, "FunctionDef": 29}
     assert len(found.browsers) == 26
     assert sum(bool(b.callbacks) for b in found.browsers) == 19
     assert sum(len(b.callbacks) for b in found.browsers) == 22
@@ -133,3 +133,19 @@ def test_shell_commands(host: str) -> None:
     """Inspect joined flags and the first sequence argument passed to a shell."""
     with pytest.raises(ValueError, match="unresolved"):
         embedded_inventory({"host.py": host.encode()}, "rev", "").require_complete()
+
+
+def test_conditional_write() -> None:
+    """Require both reviewed branches before clearing the outer conditional input."""
+    host = b'script.write_text("pass" if ready else "stop()")'
+    sources = {"host.py": host}
+    rows = [f"host.py\t1\t{host.index(arm)}\tpython\t{sha256(arm).hexdigest()}" for arm in (b'"pass"', b'"stop()"')]
+    found = embedded_inventory(sources, "rev", "\n".join(rows))
+    found.require_complete()
+    assert len(found.python) == 2
+    for partial in rows:
+        with pytest.raises(ValueError, match="unresolved"):
+            embedded_inventory(sources, "rev", partial).require_complete()
+    changed = host.replace(b'"stop()"', b'"stop()" + suffix')
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory({"host.py": changed}, "rev", "\n".join(rows)).require_complete()
