@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { page } from './page.js';
 
-const files = ['mark.svg', 'motion.js', 'navigation.js', 'site.css'];
+const files = ['contrast.js', 'lab.js', 'mark.svg', 'motion.js', 'navigation.js', 'site.css'];
 
 /** Return sorted relative file names under a real directory. Reject links and special files before reading their contents. */
 export function inventory(root, prefix = '') {

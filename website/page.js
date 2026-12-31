@@ -24,6 +24,7 @@ export function page(pt) {
   <script src="/motion.js"></script>
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/navigation.js"></script>
+  <script type="module" src="/lab.js"></script>
 </head>
 <body>
 <a class="skip" href="#overview">${pt ? 'Ir ao conteúdo' : 'Skip to content'}</a>
