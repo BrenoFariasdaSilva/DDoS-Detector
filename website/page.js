@@ -28,6 +28,7 @@ export function page(pt) {
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/navigation.js"></script>
   <script type="module" src="/lab.js"></script>
+  <script type="module" src="/copy.js"></script>
   <script type="module" src="/trace.js"></script>
 </head>
 <body>
