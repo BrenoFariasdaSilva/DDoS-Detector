@@ -6,6 +6,7 @@ import { existsSync, cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { view, difference, explanation } from './public/contrast.js';
 import { digest, file, observations, revision, score } from './fixture.js';
 import { build, inventory } from './build.js';
 
@@ -23,6 +24,8 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      assert.match(html, lang === 'en' ? /Grade B means matching evidence is incomplete/ : /Grau B indica dados de pareamento incompletos/);
+      assert.match(html, lang === 'en' ? /Without a plan, coverage is unknown/ : /Sem plano, a cobertura é desconhecida/);
       assert.equal(revision, '9ccd8334b3443df8429e9b26b20d44ffd8f94d6c');
       const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision;
       for (const line of [2, 3, 4]) {
@@ -123,3 +126,22 @@ function evidence() {
 }
 
 test('verified synthetic fixture and score boundaries', evidence);
+
+/** Check unit conversion, direction, missingness, exclusions and safe restoration of shared state. */
+function contrast() {
+  const pair = observations();
+  const state = view(new URLSearchParams('metric=f1&metric=accuracy&exclude=bad&row=https://invalid.invalid'));
+  assert.deepEqual(state, { metric: 'accuracy', exclude: 'none', row: 'augmented' });
+  assert.equal(difference(pair, state), 0.125);
+  assert.equal(explanation(pair, state, false), '+0.125 · +12.5 percentage points');
+  assert.equal(explanation(pair, state, true), '+0,125 · +12,5 pontos percentuais');
+  assert.equal(difference([], state), null);
+  assert.equal(difference([...pair].reverse(), state), null);
+  for (const exclude of ['original', 'augmented']) assert.equal(difference(pair, { ...state, exclude }), null);
+  const f1 = { ...state, metric: 'f1' };
+  assert.equal(difference(pair, f1), null);
+  pair[1].f1 = 0;
+  assert.equal(difference(pair, f1), -0.5);
+}
+
+test('signed accuracy and unsupported contrasts', contrast);

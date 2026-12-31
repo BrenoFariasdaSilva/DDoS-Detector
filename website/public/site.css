@@ -107,3 +107,35 @@ thead { color: var(--muted); font-size: .88rem }
   th:first-child { position: sticky; left: 0; background: var(--paper); white-space: normal; min-width: 7rem; width: 7rem }
   table { font-size: .9rem }
 }
+#contrast { margin-top: 4rem; padding: clamp(1rem, 4vw, 4rem); background: var(--ink); color: white; border-radius: 8px }
+#contrast h3 { margin: .4em 0 1em; font: 400 clamp(1.9rem, 3vw, 3.25rem)/1.08 Georgia, serif; letter-spacing: -.03em }
+#contrast .eyebrow, #contrast a, #contrast #delta { color: #8cebf8 }
+#contrast :focus-visible { outline-color: #8cebf8 }
+.controls:not([hidden]) { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center }
+.controls label, .controls a { font-size: .9rem }
+.controls button, .controls select { color: white; border: 1px solid #97b1c7; background: var(--ink); font: inherit; padding: .55rem .75rem; border-radius: 4px }
+.controls select { margin-left: .3rem; max-width: 100% }
+.controls button:hover { background: #245382 }
+.plot { padding: 2rem 0 1rem; --side: 8rem; --score: 6rem }
+.track, .ticks { display: grid; grid-template-columns: var(--side) 1fr var(--score); width: 100%; text-align: left; border: 0; padding: 1rem; border-radius: 0; align-items: center; font-size: 1rem; opacity: 1 }
+.ticks { display: flex; justify-content: space-between; margin-left: var(--side); width: calc(100% - var(--side) - var(--score)); position: relative; color: #d2e6ff; font-size: .9rem }
+.ticks strong { position: absolute; right: 100%; width: calc(var(--side) - 1rem) }
+.track b { text-align: right; font-variant-numeric: tabular-nums }
+.track[aria-pressed=true] { background: #254868; box-shadow: inset 4px 0 #8cebf8 }
+.track[aria-pressed=true] b { text-decoration: underline; text-underline-offset: .3rem }
+.axis { height: 2px; background: #779bb8; position: relative }
+.axis i { position: absolute; width: 1rem; height: 1rem; transform: translate(-50%, -45%); border-radius: 50%; background: #fff }
+.track[data-id=augmented] i { border-radius: 0; transform: translate(-50%, -45%) rotate(45deg); background: #8cebf8 }
+#contrast p { color: #e1edf6 }
+#contrast #delta { font-size: clamp(1.65rem, 3vw, 3rem); margin: .25em 0; font-family: Georgia, serif }
+.selected th, .selected td { background: #dcecf6; font-weight: bold }
+tbody th button { display: block; text-align: left; border-radius: 3px; padding: .55rem; font: inherit }
+tbody th button[aria-pressed=true] { border-color: currentColor; text-decoration: underline }
+tbody th button:focus-visible { outline-offset: -3px }
+.omitted td { text-decoration: line-through }
+@media (max-width: 40rem) {
+  .plot { --side: 5.4rem; --score: 4.3rem }
+  .ticks, .track { font-size: .8rem; padding: .75rem .2rem }
+  .track span:first-child, .ticks strong { overflow-wrap: anywhere; padding-right: .3rem }
+  .ticks strong { width: calc(var(--side) - .2rem) }
+}

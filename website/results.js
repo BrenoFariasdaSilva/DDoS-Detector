@@ -1,4 +1,5 @@
 /** Render the same verified observations and source links for both reading paths. */
+import { plot } from './plot.js';
 import { observations, revision, file } from './fixture.js';
 
 const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision + '/examples/demo-analysis/';
@@ -44,5 +45,6 @@ export function results(pt) {
     </div>
     <p class="note">${pt ? 'O F1 ponderado da segunda observação não foi registrado. O tamanho informado para o teste é igual nas duas condições, mas a identidade das linhas não foi verificada.' : 'Weighted F1 was not recorded for the second observation. Both report the same test size, but the identities of the test rows are unverified.'}</p>
     <a href="${source}manifest.json">${pt ? 'Conferir o manifesto sintético' : 'Check the synthetic manifest'} ↗</a>
+    ${plot(pair, pt)}
   </section>`;
 }
