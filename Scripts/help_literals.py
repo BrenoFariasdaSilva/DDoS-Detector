@@ -21,7 +21,8 @@ def _block(target: str, page: str) -> str:
             raise ValueError(f"unsafe line for {target}")
         if re.match(r"(?:(?:override|export|private) +)*(?:define|endef)\b", line.lstrip()):
             raise ValueError(f"definition boundary for {target}")
-    return f"override define {variable}\n{page}\nendef\n"
+    contract = f"# Contract: Store literal help for {target}. Read only through the Make value function."
+    return f"\n{contract}\noverride define {variable}\n{page}\nendef\n"
 
 
 def encode_pages(pages: Iterable[tuple[str, str]]) -> bytes:
