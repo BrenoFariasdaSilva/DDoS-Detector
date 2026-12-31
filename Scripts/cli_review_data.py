@@ -29,7 +29,7 @@ REVIEWS = r"""
   {
     "path": "website/build.test.js",
     "sha256": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
-    "module": "Node tests launch child commands with fixture arguments and read a CI marker. They define no command options."
+    "module": "Node tests pass fixture arguments to child processes and read a CI flag. They define no CLI options."
   },
   {
     "path": "website/page.js",
@@ -54,7 +54,7 @@ REVIEWS = r"""
   {
     "path": "website/public/motion.js",
     "sha256": "ea0621d91cd88341bb5e2c28deff40632478f54de4ed2a77e52c3eef29a87d21",
-    "browser": "The page reads the saved theme and reserves header space before rendering. It accepts no command arguments."
+    "browser": "The page applies the saved theme and marks controls ready before paint. It reads no CLI arguments."
   },
   {
     "path": "Scripts/check_docstrings.py",
