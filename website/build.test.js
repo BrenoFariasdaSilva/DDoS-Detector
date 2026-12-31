@@ -24,6 +24,12 @@ function reproducible() {
       const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
+      const training = html.split('id="training"')[1];
+      assert.equal(training.match(/make demo PYTHON_CMD=/g).length, 3);
+      assert.ok(training.includes('ARGS="--demo-profile wine"'));
+      assert.ok(training.includes('make demo-recovery PYTHON_CMD="$DEMO/bin/python"'));
+      assert.match(training, /completed=2, preserved=1, repeated=0/);
+      assert.match(training, lang === 'en' ? /16 test rows.*0\.75/ : /16 no teste.*0,75/);
       assert.match(html, /href="#local"/);
       assert.match(html, lang === 'en' ? /First shell · online/ : /Primeiro terminal · online/);
       assert.match(html, /--offline --demo-assets/);
