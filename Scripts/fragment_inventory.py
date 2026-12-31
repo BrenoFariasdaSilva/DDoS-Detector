@@ -77,6 +77,7 @@ class Review(NamedTuple):
 _DATA_ARGUMENTS = {
     "Path": (0,),
     "pathlib.Path": (0,),
+    "open": (0,),
     "sys.path.insert": (1,),
     "sys.exit": (0,),
     "schedule_detached_restart": (0, 1),
