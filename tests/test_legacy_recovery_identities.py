@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import io
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -50,6 +51,7 @@ def test_legacy_archive_requires_original_bytes_even_for_inert_edits() -> None:
                     ga_execution.legacy_raw_v3_sources()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Bootstrap ownership requires POSIX file permissions")
 def test_bootstrap_preserves_exact_source_and_checks_previous_copy(tmp_path: Path) -> None:
     """Allow recorded prior bytes and refuse unrecorded changes without installing anything."""
     runner = Mock(side_effect=AssertionError("unexpected service command"))
