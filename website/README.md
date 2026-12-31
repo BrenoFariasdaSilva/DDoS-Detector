@@ -71,8 +71,7 @@ definitions before any score can be considered for display.
 The build tests enforce a 60 KiB gzip budget for all JavaScript and 500 KiB for
 one page plus all shared resources, even the social card. They also check the
 two descriptions, icons, locale links, error page, header policy and internal
-destinations. Before the production origin is verified, reject canonical tags
-and sitemaps. At integration require the proven HTTPS origin on both canonical
+destinations. Use the [verified origin](https://ddos-detector.pages.dev/) on both canonical
 links, reciprocal alternates, the social image URL and every sitemap location.
 Keep preview pages out of the index. Check the actual HTTP status of a missing
 nested URL. An error message with a successful status fails the check.

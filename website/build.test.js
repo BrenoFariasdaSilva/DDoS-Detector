@@ -272,10 +272,23 @@ function discovery(root, paths) {
     titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
     assert.match(html, /rel="icon" href="\/mark.svg"/);
-    assert.match(html, /hreflang="en" href="\/en\/"/);
-    assert.match(html, /hreflang="pt-BR" href="\/pt-br\/"/);
-    assert.doesNotMatch(html, /rel="canonical"|property="og:url"|\.pages\.dev| style=|src="https?:/);
-    assert.ok(!paths.includes('sitemap.xml'));
+    const origin = 'https://ddos-detector.pages.dev';
+    const url = origin + '/' + route + '/';
+    if (existsSync('../.github/workflows/website.yml')) {
+      const header = readFileSync('../README.md', 'utf8').split('</div>')[0];
+      assert.ok(header.includes(`**[Official website](${origin}/)**`));
+      assert.ok(header.includes('.assets/Images/ddos-detector.svg'));
+    }
+    assert.equal(html.split('rel="canonical"').length, 2);
+    assert.ok(html.includes(`rel="canonical" href="${url}"`));
+    assert.ok(html.includes(`property="og:url" content="${url}"`));
+    assert.ok(html.includes(`property="og:image" content="${origin}/social.png"`));
+    assert.ok(html.includes(`hreflang="en" href="${origin}/en/"`));
+    assert.ok(html.includes(`hreflang="pt-BR" href="${origin}/pt-br/"`));
+    assert.doesNotMatch(html, / style=|src="https?:/);
+    const sitemap = readFileSync(join(root, 'sitemap.xml'), 'utf8');
+    assert.equal(sitemap.split('<loc>').length, 3);
+    assert.ok(sitemap.includes(`<loc>${url}</loc>`));
     for (const [, target] of html.matchAll(/href="([^"]+)"/g)) {
       if (target.startsWith('#')) assert.ok(html.includes('id="' + target.slice(1) + '"'), target);
       else if (target.startsWith('/')) assert.ok(paths.includes(target.slice(1) + (target.endsWith('/') ? 'index.html' : '')), target);
@@ -316,7 +329,7 @@ async function deployment() {
     const file = missing ? '404.html' : path.slice(1);
     const headers = {
       'Content-Type': { html: 'text/html', js: 'text/javascript', css: 'text/css',
-        png: 'image/png', svg: 'image/svg+xml', txt: 'text/plain' }[file.split('.').pop()],
+        png: 'image/png', svg: 'image/svg+xml', xml: 'application/xml', txt: 'text/plain' }[file.split('.').pop()],
       'Content-Security-Policy': fault === 'policy'
         ? "default-src 'none'; frame-ancestors 'none'"
         : readFileSync(join(output, '_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1],

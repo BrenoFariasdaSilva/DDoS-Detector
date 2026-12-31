@@ -8,6 +8,7 @@ import { pipeline } from './pipeline.js';
 import { results } from './results.js';
 import { plate } from './figure.js';
 
+export const origin = 'https://ddos-detector.pages.dev';
 const repo = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
 const collection = 'https://zenodo.org/communities/brenofariasdasilva/records?q=&amp;l=list&amp;p=1&amp;s=10&amp;sort=newest';
 
@@ -15,6 +16,7 @@ const collection = 'https://zenodo.org/communities/brenofariasdasilva/records?q=
 export function page(pt) {
   const lang = pt ? 'pt-BR' : 'en';
   const other = pt ? 'en' : 'pt-br';
+  const canonical = `${origin}/${lang.toLowerCase()}/`;
   const title = `DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}`;
   const description = pt
     ? 'Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
@@ -37,8 +39,15 @@ export function page(pt) {
   <meta property="og:title" content="${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:locale" content="${pt ? 'pt_BR' : 'en_US'}">
-  <link rel="alternate" hreflang="en" href="/en/">
-  <link rel="alternate" hreflang="pt-BR" href="/pt-br/">
+  <link rel="canonical" href="${canonical}">
+  <meta property="og:url" content="${canonical}">
+  <meta property="og:image" content="${origin}/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${pt ? 'Ilustração de uma tabela que se transforma em um pulso e se divide em dois caminhos' : 'Illustration of a table becoming a pulse that splits into two paths'}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" hreflang="en" href="${origin}/en/">
+  <link rel="alternate" hreflang="pt-BR" href="${origin}/pt-br/">
   <script src="/motion.js"></script>
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/navigation.js"></script>
