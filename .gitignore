@@ -42,7 +42,6 @@ Icon? # match Icon<CR>
 *.json
 !website/package.json
 !website/package-lock.json
-!Scripts/cli_reviews.json
 !Scripts/zenodo_references.json
 !docs/architecture/experimental-path/experimental-path.architecture.json
 !tests/fixtures/telegram_notification_source_edits.json

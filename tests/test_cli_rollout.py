@@ -14,10 +14,15 @@ _TOOL = "tool.py"
 _BASE = {_TOOL: b"parser.add_argument('--flag', default=0)"}
 
 
+def _registry(data: str) -> bytes:
+    """Encode the same literal data format as the maintained review registry."""
+    return ('"""Fixture."""\nREVIEWS = ' + repr(data)).encode()
+
+
 def _pin(files: dict[str, bytes], names: list[str], pending: str = "") -> dict[str, bytes]:
     """Create synthetic source evidence without modifying real ownership records."""
     row = {"path": _TOOL, "sha256": sha256(files[_TOOL]).hexdigest(), "entries": names, "pending": pending}
-    return {**files, REGISTRY: json.dumps([row]).encode()}
+    return {**files, REGISTRY: _registry(json.dumps([row]))}
 
 
 def test_shared_review() -> None:
@@ -76,7 +81,7 @@ def test_manual_sources(path: str) -> None:
 def test_invalid_registry() -> None:
     """Reject ambiguous decisions, stale pins and missing discovery."""
     with pytest.raises(ValueError, match="duplicate review"):
-        compare_sources(_BASE, {**_BASE, REGISTRY: b'[{"path":"a","path":"b"}]'}, {})
+        compare_sources(_BASE, {**_BASE, REGISTRY: _registry('[{"path":"a","path":"b"}]')}, {})
     stale = {**_pin(_BASE, ["tool"]), _TOOL: b"parser.add_argument('--new')"}
     with pytest.raises(ValueError, match="stale source"):
         compare_sources(_BASE, stale, {})
@@ -87,7 +92,7 @@ def test_invalid_registry() -> None:
 def test_checkout_pilot() -> None:
     """Read the published pilot and real dynamic source with a controlled history boundary."""
     root = Path(__file__).resolve().parents[1]
-    paths = [row["path"] for row in json.loads((root / REGISTRY).read_bytes())]
+    paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     paths += [REGISTRY, "Scripts/zenodo_publish.py"]
     sources = {path: (root / path).read_bytes() for path in paths}
     with (
@@ -99,3 +104,20 @@ def test_checkout_pilot() -> None:
     result.require_valid(final=False)
     assert result.entries == (Coverage("check-docstrings", 9, 11),)
     assert result.pending
+
+
+def test_pending_context() -> None:
+    """Do not accept a refreshed digest for a changed dynamic loop or shared parser."""
+    base = {_TOOL: b"for flag in ('--a',): parser.add_argument(flag)"}
+    changed = {_TOOL: b"for flag in ('--a', '--b'): parser.add_argument(flag)"}
+    assert compare_sources(base, _pin(changed, [], "Pending"), {}).problems
+    branch = {_TOOL: _BASE[_TOOL] + b"\nif not check: parser.add_argument('--extra')"}
+    partial = Verified(Coverage("check", 1, 1), frozenset({_TOOL}), complete=False)
+    for reason in ("", "Pending"):
+        assert compare_sources(_BASE, _pin(branch, ["check"], reason), {"check": partial}).problems
+
+
+def test_indirect_javascript_inputs() -> None:
+    """Require review of new modules even without a literal process.argv access."""
+    for script in (b"import {argv} from 'node:process'", b"process['argv']"):
+        assert compare_sources(_BASE, {**_BASE, "tool.mjs": script}, {}).problems

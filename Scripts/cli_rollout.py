@@ -1,5 +1,6 @@
 """Detect rollout drift without crediting unresolved command sources as documented."""
 
+import ast
 from collections.abc import Mapping
 from hashlib import sha256
 import json
@@ -15,7 +16,7 @@ from Scripts.help_pages import Arguments
 from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
-REGISTRY = "Scripts/cli_reviews.json"
+REGISTRY = "Scripts/cli_review_data.py"
 
 
 class Review(NamedTuple):
@@ -30,6 +31,7 @@ class Verified(NamedTuple):
 
     coverage: Coverage
     paths: frozenset[str]
+    complete: bool = True
 
 
 class Rollout(NamedTuple):
@@ -56,7 +58,15 @@ def _unique(items: list[tuple[str, object]]) -> dict[str, object]:
 
 def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
     """Read source-bound decisions, rejecting stale bytes and unsupported records."""
-    rows = json.loads(files.get(REGISTRY, b"[]"), object_pairs_hook=_unique)
+    if REGISTRY not in files:
+        return {}
+    tree = ast.parse(files[REGISTRY])
+    if len(tree.body) != 2 or not ast.get_docstring(tree):
+        raise ValueError("invalid registry module")
+    record = tree.body[1]
+    if not isinstance(record, ast.Assign) or [ast.unparse(t) for t in record.targets] != ["REVIEWS"]:
+        raise ValueError("invalid registry assignment")
+    rows = json.loads(ast.literal_eval(record.value), object_pairs_hook=_unique)
     if not isinstance(rows, list):
         raise ValueError("invalid review list")
     result = {}
@@ -80,19 +90,11 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
     return result
 
 
-def _sites(files: Mapping[str, bytes]) -> dict[str, list[tuple[str, bytes]]]:
-    """Retain ordered call text, dynamic sites and manual script inputs by path."""
+def _sites(files: Mapping[str, bytes]) -> set[str]:
+    """Include every supported shell and JavaScript source, regardless of argv spelling."""
     python = {path: data for path, data in files.items() if path.endswith(".py")}
-    found: dict[str, list[tuple[str, bytes]]] = {}
-    for site in discover(python):
-        lines = python[site.path].split(b"\n")[site.line - 1 : site.end_line]
-        lines[-1] = lines[-1][: site.end_column]
-        lines[0] = lines[0][site.column :]
-        found.setdefault(site.path, []).append((site.kind, b"\n".join(lines)))
-    for path, source in files.items():
-        if path.endswith((".sh", ".ps1")) or (path.endswith((".js", ".mjs", ".cjs")) and b"process.argv" in source):
-            found[path] = [("manual", source)]
-    return found
+    manual = {path for path in files if path.endswith((".sh", ".ps1", ".js", ".mjs", ".cjs"))}
+    return manual | {site.path for site in discover(python)}
 
 
 def compare_sources(
@@ -110,7 +112,7 @@ def compare_sources(
     prior, reviews = _reviews(base), _reviews(current)
     problems = []
     pending = []
-    for path in sorted(old.keys() | new.keys() | prior.keys() | reviews.keys()):
+    for path in sorted(old | new | prior.keys() | reviews.keys()):
         previous = prior.get(path, Review((), ""))
         review = reviews.get(path)
         if path in old and path not in new:
@@ -124,8 +126,11 @@ def compare_sources(
         else:
             if review.pending:
                 pending.append(f"{path} {review.pending}")
-            if not review.entries and old.get(path) != new.get(path):
-                problems.append(f"changed CLI sites need entry evidence {path}")
+            partial = any(name in verified and not verified[name].complete for name in review.entries)
+            if partial and not review.pending:
+                problems.append(f"unresolved ownership {path}")
+            if (review.pending or partial) and base.get(path) != current.get(path):
+                problems.append(f"changed CLI source needs complete evidence {path}")
     expected = {name for review in reviews.values() for name in review.entries}
     for name in sorted(expected | verified.keys()):
         result = verified.get(name)
@@ -163,5 +168,6 @@ def check_checkout(root: Path, base: str) -> Rollout:
     verified = Verified(
         verify_actions(check, arguments, section, approved),
         frozenset({"Scripts/check_docstrings.py", "Scripts/documentation_report.py"}),
+        complete=False,
     )
     return compare_sources(previous, current, {check: verified})
