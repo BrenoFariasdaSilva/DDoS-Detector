@@ -74,9 +74,10 @@ export function atlas(pt) {
     <p>${pt ? 'Explore 16 famílias de classificadores e 22 estudos de ablação. Cada grupo aponta para o código. A disponibilidade de uma técnica não comprova que foi avaliada em um conjunto de dados.' : 'Explore 16 classifier families and 22 ablation studies. Each group links to code. Availability alone does not establish that a method was evaluated on a particular dataset.'}</p>
     <div id="finder" hidden>
       <label for="filter">${pt ? 'Buscar métodos' : 'Find methods'}</label>
-      <input id="filter" type="search" placeholder="${pt ? 'Ex. SVM ou PCA' : 'e.g. SVM or PCA'}" maxlength="96">
+      <input id="filter" aria-describedby="search-note" type="search" placeholder="${pt ? 'Ex. SVM ou PCA' : 'e.g. SVM or PCA'}" maxlength="96">
       <button id="clear">${pt ? 'Limpar' : 'Clear'}</button>
       <output for="filter" id="matches"></output>
+      <small id="search-note">${pt ? 'A busca aparece no endereço. Use apenas nomes públicos de métodos.' : 'Searches appear in the URL. Use public method names only.'}</small>
     </div>
     ${cards}
     <a href="#methods">↑ ${pt ? 'Voltar aos métodos' : 'Back to methods'}</a>

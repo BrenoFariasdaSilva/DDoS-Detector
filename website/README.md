@@ -25,22 +25,20 @@ viewer retains its own independent GitHub Pages workflow.
 
 ## Reading experience
 
-The paper layout keeps the figure and actions side by side at desktop size.
-In a stacked dark alternative the diagram fell below the main reading path.
-The line drawing is original. The mark comes from the project’s
-`.assets/Images/ddos-detector.svg` under Apache 2.0. System serif, sans-serif
-and monospace families use installed fonts without distributing font files.
+The opening pairs a three-plane diagram with a replay action. The mark in
+`public/mark.svg` uses the same three planes. Both are original vector
+drawings. System fonts keep the opening independent of external requests.
 
 Keep the shared scaffold in page.js and pair English with Brazilian Portuguese
 in each section. Preserve shared fragment identifiers and add only validated
 view keys in navigation.js. Check query history, focus return, keyboard order,
 narrow text wrapping, and reduced motion when changing either path. Capture
 desktop and phone views after fonts settle in a fresh browser context.
-Review all changes to site.css before updating its exact inventory digest.
+Review each stylesheet before updating its exact inventory digest.
 
 ## Refresh the saved comparison
 
-The only row data are the project’s own synthetic example under Apache 2.0.
+The comparison rows come from the project’s own synthetic example under Apache 2.0.
 Read the [manifest](../examples/demo-analysis/manifest.json) and the exact
 revision in fixture.js. Compare the schema, row order, metric units and missing
 cells before changing the embedded CSV, revision and SHA-256 together. Copy
