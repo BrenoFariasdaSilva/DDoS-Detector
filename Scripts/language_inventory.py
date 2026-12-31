@@ -32,6 +32,7 @@ class LanguageInventory(NamedTuple):
     embedded: Inventory
     contracts: tuple[Contract, ...] = ()
     reviewer_source: str = ""
+    source_digests: dict[str, str] | None = None
 
 
 def language_inventory(root: Path, revision: str | None = None) -> LanguageInventory:
@@ -53,10 +54,12 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
     javascript: list[JavaScriptSite] = []
     modules: dict[str, bytes] = {}
     documents: dict[str, bytes] = {}
+    digests: dict[str, str] = {}
     for path, kind in sorted(categories.items()):
         if kind in NON_SOURCE or kind == "media":
             continue
         data = files[path]
+        digests[path] = sha256(data).hexdigest()
         if kind in {"Python", "Python stub"}:
             modules[path] = data
         elif kind == "Markdown":
@@ -110,4 +113,5 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
         embedded,
         direct,
         modules["utils/reviewer.py"].decode(),
+        digests,
     )

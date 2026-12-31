@@ -65,17 +65,22 @@ def _binding(node: Node) -> tuple[Node | None, Node]:
 
 def _jsdoc(node: Node, anchor: Node, data: bytes) -> str | None:
     """Extract adjacent nonempty JSDoc evidence without judging semantic adequacy."""
+    blocks: dict[int, str] = {}
     for target in (node, anchor):
-        comment = target.prev_named_sibling
-        if not comment or comment.type != "comment":
-            continue
-        gap = data[comment.end_byte : target.start_byte]
-        if gap.strip() or gap.count(b"\n") > 1:
-            continue
-        block = data[comment.start_byte : comment.end_byte].decode()
-        if block.startswith("/**") and block.endswith("*/") and block[3:-2].replace("*", "").strip():
-            return block
-    return None
+        while (comment := target.prev_named_sibling) and comment.type == "comment":
+            gap = data[comment.end_byte : target.start_byte]
+            if gap.strip() or gap.count(b"\n") > 1:
+                break
+            block = data[comment.start_byte : comment.end_byte].decode()
+            if not block.startswith("/**") or not block.endswith("*/"):
+                break
+            if block[3:-2].replace("*", "").strip():
+                blocks[comment.start_byte] = block
+            target = comment
+    if len(blocks) > 1:
+        line, column = node.start_point
+        raise ValueError(f"competing JSDoc blocks at {line + 1}:{column}")
+    return next(iter(blocks.values()), None)
 
 
 def _bindings(node: Node, data: bytes, prefix: str = "") -> Iterator[tuple[Node, str, str | None]]:
@@ -175,7 +180,11 @@ def javascript_sites(path: str, source: str) -> list[JavaScriptSite]:
         root = parser.parse(data).root_node
         if root.has_error:
             raise ValueError(f"{path}: malformed JavaScript")
-        for node, name, jsdoc in _bindings(root, data):
+        try:
+            bindings = list(_bindings(root, data))
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
+        for node, name, jsdoc in bindings:
             key = name, node.type
             counts[key] += 1
             row, column = node.start_point
