@@ -17,8 +17,8 @@ export function page(pt) {
   const other = pt ? 'en' : 'pt-br';
   const title = `DDoS-Detector · ${pt ? 'Experimentos reproduzíveis' : 'Reproducible experiments'}`;
   const description = pt
-    ? 'Explore um experimento salvo de aprendizado de máquina, compare previsões e reproduza a análise localmente com o DDoS-Detector.'
-    : 'Explore a saved machine learning experiment, compare outcomes and replay the analysis locally with DDoS-Detector.';
+    ? 'Explore um exemplo sintético salvo, compare métricas de aprendizado de máquina e reproduza a análise localmente com o DDoS-Detector.'
+    : 'Explore a saved synthetic example, compare machine learning metrics and replay the analysis locally with DDoS-Detector.';
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>

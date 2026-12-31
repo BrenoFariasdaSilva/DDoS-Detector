@@ -16,7 +16,7 @@ a:hover { color: var(--accent) }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
 .wrap { width: min(88%, 1312px); margin-inline: auto }
 .skip { position: absolute; top: -8em; padding: .75rem; background: var(--paper); z-index: 5 }
-.skip:focus { top: 1rem; left: 1rem }
+.skip:focus { position: relative; display: block; top: 0; padding-inline: 6%; outline-offset: -3px }
 header { border-bottom: 1px solid var(--line) }
 .mast, nav, .brand, .actions, .rule, footer { display: flex; align-items: center }
 .mast { min-height: 84px; gap: 3vw; position: relative }

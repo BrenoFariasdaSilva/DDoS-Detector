@@ -281,7 +281,12 @@ function discovery(root, paths) {
       else if (target.startsWith('/')) assert.ok(paths.includes(target.slice(1) + (target.endsWith('/') ? 'index.html' : '')), target);
       else assert.ok(target.startsWith('https://'), target);
     }
-    for (const [, score] of html.matchAll(/data-accuracy="([\d.]+)"/g)) {
+    assert.match(html, route === 'en' ? /saved synthetic example, compare machine learning metrics/ : /sintético salvo, compare métricas/);
+    const markers = [...html.matchAll(/data-accuracy="([\d.]+)"/g)];
+    assert.equal(markers.length, 2);
+    assert.equal(markers[0][1], '0.5');
+    assert.equal(markers[1][1], '0.625');
+    for (const [, score] of markers) {
       assert.ok(styles.includes(`[data-accuracy="${score}"] .axis i { left: ${Number(score) * 100}% }`));
     }
   }
