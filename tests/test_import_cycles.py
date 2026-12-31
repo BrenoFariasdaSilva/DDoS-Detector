@@ -99,13 +99,28 @@ def test_repository_cycles() -> None:
     assert typing_edge.context.guards == ("if typing TYPE_CHECKING",)
     path = "utils/ablation/snapshots/retention.py"
     tree = ast.parse(files[path], filename=path)
-    assert any(
-        isinstance(n, ast.ImportFrom)
-        and n.module == "typing"
-        and not n.level
-        and any(a.name == "TYPE_CHECKING" and not a.asname for a in n.names)
-        for n in tree.body
+    _check_typing_guard(tree, typing_edge.line)
+
+
+def _check_typing_guard(tree: ast.Module, line: int) -> None:
+    """Require the reviewed typing binding immediately before the exact guarded import."""
+    (index,) = (i for i, node in enumerate(tree.body) if isinstance(node, ast.If) and node.body[0].lineno == line)
+    assert index > 0 and ast.unparse(tree.body[index - 1]) == "from typing import Any, TYPE_CHECKING"
+
+
+def test_shadowed_guard() -> None:
+    """Reject an intervening import that turns the type-only branch into runtime work."""
+    tree = ast.parse(
+        "from typing import Any, TYPE_CHECKING\n"
+        "from sys import version as TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n    import a"
     )
-    assert not any(
-        isinstance(n, ast.Name) and n.id == "TYPE_CHECKING" and isinstance(n.ctx, ast.Store) for n in ast.walk(tree)
-    )
+    with pytest.raises(AssertionError):
+        _check_typing_guard(tree, 4)
+
+
+@pytest.mark.parametrize("args", [b"fromlist=['child']", b"None, None, ('child',)"])
+def test_fromlist_cycle(args: bytes) -> None:
+    """Include a child requested via the fourth positional or named builtin import argument."""
+    files = {"a.py": b"__import__('p', " + args + b")", "p/__init__.py": b"", "p/child.py": b"import a"}
+    assert set(cycle_edges(local_requests(files))) == {("a", "p.child"), ("p.child", "a")}
