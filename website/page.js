@@ -4,7 +4,7 @@ import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
 import { training } from './training.js';
 import { replay } from './replay.js';
-import { pipeline } from './pipeline.js';
+import { pipeline, mapExperiment } from './pipeline.js';
 import { results } from './results.js';
 import { plate, prism } from './figure.js';
 
@@ -24,7 +24,7 @@ export function page(pt) {
   const links = `<a href="#overview">${pt ? 'Visão geral' : 'Overview'}</a>
     <a href="#evaluation">${pt ? 'Verificação' : 'Verify'}</a>
     <a href="#pipeline">${pt ? 'Método' : 'Method'}</a>
-    <a href="https://brenofariasdasilva.github.io/DDoS-Detector/">${pt ? 'Arquitetura' : 'Architecture'} ↗</a>
+    <a href="#map">${pt ? 'Arquitetura' : 'Architecture'} ↓</a>
     <a href="${collection}">Zenodo ↗</a>
     <a href="${repo}">GitHub ↗</a>`;
   return `<!doctype html>
@@ -85,6 +85,7 @@ export function page(pt) {
     <p>${pt ? 'O primeiro desafio foi detectar ataques distribuídos de negação de serviço (DDoS), que sobrecarregam um serviço com tráfego de várias origens. Troque os fluxos por medições químicas e o alvo pela classe do vinho. A configuração muda, mas o processo continua. Para outro domínio, prepare uma tabela rotulada compatível e defina uma validação adequada.' : 'The first problem was detecting distributed denial-of-service (DDoS) attacks, where traffic from many sources overwhelms a service. Swap network flows for chemical measurements and predict a wine class instead. Change the configuration and keep the workflow. For a new domain, bring a compatible labeled table and choose a validation design that fits your question.'}</p>
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
+  ${mapExperiment(pt)}
   <div class="wrap instrument">${plate(pt)}</div>
   ${results(pt)}
   ${provenance(pt, collection)}

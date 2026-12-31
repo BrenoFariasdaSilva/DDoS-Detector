@@ -21,7 +21,7 @@ def test_language_inventory() -> None:
         "website/evaluation.js": 4,
         "website/training.js": 2,
         "website/replay.js": 3,
-        "website/pipeline.js": 2,
+        "website/pipeline.js": 3,
         "website/public/navigation.js": 9,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
