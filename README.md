@@ -431,7 +431,7 @@ Try these requests to inspect specific commands without starting a job.
 
 | Request | Command selected |
 | --- | --- |
-| `make stacking-full help` | Full stacking preset |
+| `make stacking-full help` | Combined-file evaluation with ensemble stacking disabled |
 | `make hyperparameters_optimization ARGS="--help"` | Hyperparameter search |
 | `make help TARGET=wgangp` | Data generation |
 | `make help clean` | Cleanup |
