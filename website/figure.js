@@ -19,8 +19,8 @@ export function plate(pt) {
     : ['Labeled rows', 'Predictors', 'Evaluation', 'Example'];
   let labels = '';
   for (const step of steps) labels += `<li>${step}</li>`;
-  return `<figure id="trace" aria-labelledby="caption">
-    <div class="rule"><span>${pt ? 'FIG. 01 ⁄ EXEMPLO' : 'FIG. 01 ⁄ EXAMPLE PATH'}</span><span>${pt ? 'ILUSTRAÇÃO' : 'ILLUSTRATION'}</span></div>
+  return `<div id="trace"><figure aria-labelledby="plate-title">
+    <div class="rule"><span id="plate-title">${pt ? 'FIG. 01 ⁄ EXEMPLO' : 'FIG. 01 ⁄ EXAMPLE PATH'}</span><span>${pt ? 'ILUSTRAÇÃO' : 'ILLUSTRATION'}</span></div>
     <svg viewBox="0 0 560 330" aria-hidden="true" class="plate">
       <defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="currentColor" opacity=".24"/></pattern></defs>
       <rect width="560" height="330" fill="url(#grid)"/>
@@ -28,7 +28,7 @@ export function plate(pt) {
       <g fill="currentColor">${paths}</g>
       <g class="lens" fill="none" stroke="var(--ink)" stroke-width="3">
         <rect width="84" height="194" x="5" y="75" rx="6"/>
-        <path d="M42 86V258 M72 86V258" stroke-width="10" class="columns"/>
+        <path d="M48 86V258 M78 86V258" stroke-width="10" class="columns"/>
       </g>
       <path d="M552 36V302" stroke="var(--ink)" stroke-width="4"/>
       <g fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5">
@@ -44,7 +44,7 @@ export function plate(pt) {
         <p>${pt ? 'Avalie o modelo em dados reservados. A ilustração termina aqui.' : 'Score the model on held-out rows. The illustration ends here.'}</p>
         <p>${pt ? 'Os números vêm de outro exemplo, salvo e sintético.' : 'The scores come from a separate saved synthetic example.'}</p>
       </div>
-    </figcaption>
+    </figcaption></figure>
     <div id="playback" hidden>
       <button id="play" data-pause="${pt ? 'Pausar' : 'Pause'}" data-again="${pt ? 'Repetir' : 'Replay'}">${pt ? 'Iniciar' : 'Play'}</button>
       <input id="scrub" type="range" min="0" max="3" value="0" aria-label="${pt ? 'Etapa' : 'Stage'}">
@@ -52,5 +52,5 @@ export function plate(pt) {
       <button id="next" aria-label="${pt ? 'Próxima' : 'Next'}">→</button>
     </div>
     <a class="break" href="#contrast">${pt ? 'Fim da ilustração ⁄ Ver o par sintético' : 'End of illustration ⁄ Inspect the synthetic pair'} ↓</a>
-  </figure>`;
+  </div>`;
 }
