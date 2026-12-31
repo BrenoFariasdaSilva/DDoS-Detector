@@ -58,18 +58,29 @@ def test_revision_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match=checker):
             generated_sources({**files, checker: value}, revision=True)
 
+    current = evidence._checkout_pins(files)
+    with monkeypatch.context() as later:
+        later.setattr(evidence.generated_pins, "VIEWER", "0" * 64)
+        assert generated_sources(files, revision=True) == origins
+        with pytest.raises(ValueError, match="checkout evidence"):
+            generated_sources(files)
+        later.setattr(evidence, "_CURRENT_DIGEST", "1" * 64)
+        assert generated_sources(files, revision=True) == origins
+    with pytest.raises(ValueError, match="checkout evidence"):
+        generated_sources({**files, module: files[module] + b" "})
+
     legacy = b"raise AssertionError"
     digest = sha256(legacy).hexdigest()
-    monkeypatch.setitem(evidence._INLINE, digest, evidence._CURRENT)
+    monkeypatch.setitem(evidence._INLINE, digest, current)
     files[checker] = legacy
     with pytest.raises(ValueError, match="duplicate"):
         generated_sources(files, revision=True)
-    del files[module]
+    standalone = files.pop(module)
     assert generated_sources(files, revision=True) == origins
-    monkeypatch.setitem(evidence._INLINE, digest, ("0" * 64, evidence._CURRENT[1]))
+    monkeypatch.setitem(evidence._INLINE, digest, ("0" * 64, current[1]))
     with pytest.raises(ValueError, match="index.html"):
         generated_sources(files, revision=True)
-    assert generated_sources(files) == origins
+    assert generated_sources({**files, module: standalone}) == origins
     files[checker] += b" "
     with pytest.raises(ValueError, match=module):
         generated_sources(files, revision=True)

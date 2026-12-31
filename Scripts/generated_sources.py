@@ -53,12 +53,31 @@ _INLINE = {
         _LATE_REVIEWER,
     ),
 }
-_CURRENT = (generated_pins.VIEWER, generated_pins.REVIEWER)
+_CURRENT_DIGEST = "38c01cd59d0fda4ad30b40be8cfcfd8ca0d43f98e32c575cd13a492f06ab8a34"
 # Before changing generated_pins.py, retain its reviewed digest and literal
 # pair here. Never derive accepted fingerprints from the supplied artifacts.
 _STANDALONE = {
-    "38c01cd59d0fda4ad30b40be8cfcfd8ca0d43f98e32c575cd13a492f06ab8a34": _CURRENT,
+    "38c01cd59d0fda4ad30b40be8cfcfd8ca0d43f98e32c575cd13a492f06ab8a34": (
+        "7dfcfba4b770e814429d65f483c76dd7e63f38f4ab6b33fb815584b3661e384d",
+        _LATE_REVIEWER,
+    ),
 }
+
+
+def _checkout_pins(files: Mapping[str, bytes]) -> tuple[str, str]:
+    """Require the checkout pin bytes and imported values to match the current reviewed pair.
+
+    Raise ValueError for a missing module, a stale import or an unreviewed
+    regeneration. Historical fingerprints never authorize a checkout.
+    """
+    module = "Scripts/generated_pins.py"
+    expected = _STANDALONE.get(_CURRENT_DIGEST)
+    if sha256(files.get(module, b"")).hexdigest() != _CURRENT_DIGEST or expected != (
+        generated_pins.VIEWER,
+        generated_pins.REVIEWER,
+    ):
+        raise ValueError(f"{module}: missing or changed checkout evidence")
+    return expected
 
 
 def _revision_pins(files: Mapping[str, bytes]) -> tuple[str, str]:
@@ -106,7 +125,7 @@ def generated_sources(files: Mapping[str, bytes], *, revision: bool = False) -> 
     Git snapshot. The default always enforces checkout fingerprints. Missing
     or inconsistent evidence raises ValueError.
     """
-    viewer, reviewer = _revision_pins(files) if revision else _CURRENT
+    viewer, reviewer = _revision_pins(files) if revision else _checkout_pins(files)
     for path, expected in ((_VIEWER, viewer), ("utils/reviewer.py", reviewer)):
         if path not in files or sha256(files[path]).hexdigest() != expected:
             raise ValueError(f"{path}: missing or changed generated source evidence")
