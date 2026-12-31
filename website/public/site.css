@@ -313,3 +313,26 @@ h1 em { font-style: normal; color: var(--accent) }
 .photon:nth-child(5n+2) { animation-delay: -1.35s }
 .prism .photon:nth-child(3n) { animation-delay: -2.6s }
 .prism .photon:nth-child(4n) { animation-delay: -3.7s }
+
+/* A native radio group keeps the architectural comparison usable without scripts. */
+#map h2 { max-width: 20ch; margin-bottom: .45em }
+#map > p { max-width: 72ch }
+.board {
+  min-inline-size: 0; margin: 2rem 0 0; border: 1px solid var(--line); border-radius: 1.4rem;
+  background: radial-gradient(var(--line) .75px,transparent .85px) center / 18px 18px,var(--surface);
+  padding: clamp(1rem,3vw,3.5rem);
+}
+.board legend { padding: .2rem .65rem; background: var(--paper); border: 1px solid var(--line); border-radius: .55rem; font: bold .85rem monospace }
+.selector { display: flex; flex-wrap: wrap; gap: .5rem; position: relative }
+.selector label { cursor: pointer; padding: .7rem 1rem; font-size: .92rem; border: 1px solid var(--line); background: var(--paper); border-radius: 2rem; font-weight: 600 }
+.selector input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
+.selector input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 3px }
+.selector input:checked + label { background: var(--ink); color: var(--paper); border-color: var(--ink) }
+.board:has(#original:checked) .aug, .board:has(#synthetic:checked) .raw { display: none }
+.station { position: relative; display: grid; align-content: center; padding: .95rem; min-height: 6rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--paper); font-weight: 650; font-size: clamp(.95rem,1.35vw,1.25rem); text-decoration: none; line-height: 1.3 }
+.station b { margin-bottom: .55rem; font: bold .76rem monospace; text-transform: uppercase; color: var(--accent) }
+.board:has(#synthetic:checked) .gen { border-color: var(--violet); background: var(--tint) }
+.station:hover { border-color: var(--accent); box-shadow: 0 6px 24px color-mix(in srgb,var(--accent) 14%,transparent) }
+.consequence { display: flex; align-items: baseline; gap: 2rem; background: var(--paper); border-radius: .8rem; padding: 1.15rem 1.4rem; border: 1px solid var(--line) }
+.consequence a { color: var(--accent); font-weight: 650; white-space: nowrap }
+.consequence p { max-width: none; margin: 0 }
