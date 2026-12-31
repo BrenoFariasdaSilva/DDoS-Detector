@@ -87,9 +87,11 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/site.css":
                 # Previously reviewed releases must remain readable as comparison bases.
-                accepted.update({
-                    "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",  # #793
-                })
+                accepted.update(
+                    {
+                        "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",  # #793
+                    }
+                )
             if sha256(data).hexdigest() not in accepted:
                 raise ValueError(f"{path}: review unsupported stylesheet")
         else:
