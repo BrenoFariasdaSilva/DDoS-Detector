@@ -91,6 +91,11 @@ def _name(action: argparse.Action) -> str:
     return action.option_strings[0] if action.option_strings else action.dest
 
 
+def _description(text: str, prog: str) -> str:
+    """Expand the program placeholder in descriptions using argparse conventions."""
+    return text % {"prog": prog} if "%(prog)" in text else text
+
+
 def _command(
     cli: argparse.ArgumentParser,
     record: dict[str, Any],
@@ -111,24 +116,27 @@ def _command(
             continue
         lines.append(f"{scope} / {_line(group['title'])}")
         if group["description"]:
-            lines.append(_line(group["description"]))
+            lines.append(_line(_description(group["description"], cli.prog)))
         for index in group["members"]:
             action = cli._actions[index]
             if isinstance(action, argparse._SubParsersAction):
+                if not action.choices:
+                    raise ValueError("empty command selector")
+                summaries = {item.dest: item for item in action._choices_actions}
                 lines.append("Required command" if action.required else "Optional command")
                 if action.help and action.help != argparse.SUPPRESS:
                     lines.append(_line(formatter._expand_help(action)))
                 for child in record["actions"][index]["commands"]:
                     names = child["names"]
                     primary = names[0]
-                    summary = next(
-                        (
-                            text
-                            for text in (child["summary"], child["parser"]["description"])
-                            if text and text != argparse.SUPPRESS
-                        ),
-                        "",
-                    )
+                    summary = child["summary"]
+                    if summary and summary != argparse.SUPPRESS:
+                        summary = formatter._expand_help(summaries[primary])
+                    else:
+                        description = child["parser"]["description"]
+                        summary = ""
+                        if description and description != argparse.SUPPRESS:
+                            summary = _description(description, action.choices[primary].prog)
                     label = " ".join((*path, primary))
                     aliases = f" (aliases: {', '.join(names[1:])})" if names[1:] else ""
                     children.append("Command " + _line(label + aliases) + ("  " + _line(summary) if summary else ""))

@@ -131,3 +131,17 @@ def test_parent_options_precede_child_scope() -> None:
     assert "Select an action" in text and argparse.SUPPRESS not in text
     assert "top level / options" in text and "run / options" in text
     assert text.index("--root") < text.index("Command run") < text.index("--local")
+
+
+def test_command_templates_and_empty_selector() -> None:
+    """Expand parent help and child descriptions with the proper command name."""
+    cli = argparse.ArgumentParser(prog="fixture", add_help=False)
+    commands = cli.add_subparsers(required=True, title="Commands", description="Choose for %(prog)s")
+    with pytest.raises(ValueError, match="empty command selector"):
+        render_arguments(cli, snapshot(cli), [])
+    commands.add_parser("run", help="Run %(prog)s", add_help=False)
+    child = commands.add_parser("read", description="Read with %(prog)s", add_help=False)
+    text = render_arguments(cli, snapshot(cli), [])
+    for expected in ("Choose for fixture", "Run fixture"):
+        assert expected in cli.format_help() and expected in text
+    assert "Read with fixture read" in child.format_help() and "Read with fixture read" in text
