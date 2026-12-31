@@ -88,8 +88,14 @@ def _existing(row: Evidence) -> Resolution:
             return Resolution(row, "native", text)
         if row.identity.language == "JavaScript" and text.startswith("/**") and text.endswith("*/"):
             body = re.sub(r"(?m)^[ \t]*\* ?", "", text[3:-2]).strip()
+            if body.startswith("@"):
+                raise ValueError(f"invalid contract summary for {row.identity}")
             return Resolution(row, "adjacent", body)
-        if row.identity.language == "Make" and text.startswith("Contract:"):
+        if row.identity.language == "Make":
+            if len(re.findall(r"(?m)^[ \t]*Contract:", text)) > 1:
+                raise ValueError(f"competing Make contracts for {row.identity}")
+            if not text.startswith("Contract:"):
+                return Resolution(row, "missing", None)
             return Resolution(row, "adjacent", text.removeprefix("Contract:").strip())
     return Resolution(row, "missing", None)
 

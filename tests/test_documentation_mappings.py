@@ -84,3 +84,26 @@ def test_tampering(entries: tuple[Evidence, ...], index: int, value: object) -> 
     fields[index] = value
     with pytest.raises(ValueError, match="mapping line 1"):
         verify_mappings(entries, json.dumps(fields), allow_missing=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "/** First. */\nconst f = /** Second. */ () => 1;",
+        "/** First. */\n/** Second. */\nfunction f() {}",
+        "/** @param {int} x */\nfunction f(x) {}",
+        "/**\n * @deprecated\n */\nfunction f() {}",
+    ],
+)
+def test_ambiguous_jsdoc(entries: tuple[Evidence, ...], source: str) -> None:
+    """Reject competing documentation anchors and annotations with no descriptive summary."""
+    with pytest.raises(ValueError, match="competing|invalid contract"):
+        (site,) = javascript_sites("b.js", source)
+        verify_mappings([entries[-1]._replace(site=site, text=site.jsdoc)], "")
+
+
+def test_duplicate_make_contract(entries: tuple[Evidence, ...]) -> None:
+    """Two contract headings in one block cannot both describe the same binding."""
+    (binding,) = make_sites("Makefile", "# Contract: First.\n# Contract: Second.\nDEST = output\n")
+    with pytest.raises(ValueError, match="competing"):
+        verify_mappings([entries[0]._replace(site=binding, text=binding.contract)], "")
