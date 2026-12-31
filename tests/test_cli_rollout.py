@@ -1,0 +1,101 @@
+"""Exercise CLI drift across manual, shared and partially verified sources."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from Scripts.cli_action_coverage import Coverage
+from Scripts.cli_rollout import REGISTRY, Verified, check_checkout, compare_sources
+
+_TOOL = "tool.py"
+_BASE = {_TOOL: b"parser.add_argument('--flag', default=0)"}
+
+
+def _pin(files: dict[str, bytes], names: list[str], pending: str = "") -> dict[str, bytes]:
+    """Create synthetic source evidence without modifying real ownership records."""
+    row = {"path": _TOOL, "sha256": sha256(files[_TOOL]).hexdigest(), "entries": names, "pending": pending}
+    return {**files, REGISTRY: json.dumps([row]).encode()}
+
+
+def test_shared_review() -> None:
+    """Require results for each consumer and reject wrong paths or stale semantics."""
+    files = _pin(_BASE, ["one", "two"])
+    verified = {name: Verified(Coverage(name, 1, 1), frozenset({_TOOL})) for name in ("one", "two")}
+    compare_sources(_BASE, files, verified).require_valid(final=True)
+    for invalid in (
+        {"one": verified["one"]},
+        {**verified, "two": verified["two"]._replace(paths=frozenset({"other.py"}))},
+        {**verified, "two": Verified(Coverage("two", 1, 1, "stale"), frozenset({_TOOL}))},
+    ):
+        with pytest.raises(ValueError, match="unverified command"):
+            compare_sources(_BASE, files, invalid).require_valid(final=False)
+    lost = _pin(_BASE, ["one"])
+    with pytest.raises(ValueError, match="lost review"):
+        compare_sources(files, lost, {"one": verified["one"]}).require_valid(final=False)
+
+
+def test_pending_sources() -> None:
+    """Expose unresolved sites and forbid treating a partial review as complete."""
+    pending = _pin(_BASE, [], "Existing command")
+    for files in (_BASE, pending):
+        report = compare_sources(_BASE, files, {})
+        report.require_valid(final=False)
+        assert report.pending and not report.entries
+        with pytest.raises(ValueError, match="unknown argument"):
+            report.require_valid(final=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"parser.add_argument('--other', default=0)",
+        b"parser.add_argument('--flag', default=False)",
+        b"import sys\nvalue = sys.argv[1]",
+    ],
+)
+def test_changed_inputs(source: bytes) -> None:
+    """Refuse equal-count replacements, defaults and manual substitutions."""
+    changed = {_TOOL: source}
+    for current in (changed, _pin(changed, [], "Pending")):
+        with pytest.raises(ValueError):
+            compare_sources(_BASE, current, {}).require_valid(final=False)
+
+
+@pytest.mark.parametrize("path", ["tool.sh", "tool.ps1", "tool.js"])
+def test_manual_sources(path: str) -> None:
+    """Block new, modified and removed manual inputs during rollout."""
+    current = {**_BASE, path: b"process.argv"}
+    for other in (_BASE, {**current, path: b"process.argv[2]"}):
+        assert compare_sources(other, current, {}).problems
+        assert compare_sources(current, other, {}).problems
+
+
+def test_invalid_registry() -> None:
+    """Reject ambiguous decisions, stale pins and missing discovery."""
+    with pytest.raises(ValueError, match="duplicate review"):
+        compare_sources(_BASE, {**_BASE, REGISTRY: b'[{"path":"a","path":"b"}]'}, {})
+    stale = {**_pin(_BASE, ["tool"]), _TOOL: b"parser.add_argument('--new')"}
+    with pytest.raises(ValueError, match="stale source"):
+        compare_sources(_BASE, stale, {})
+    with pytest.raises(ValueError, match="no Python command"):
+        compare_sources(_BASE, {}, {})
+
+
+def test_checkout_pilot() -> None:
+    """Read the published pilot and real dynamic source with a controlled history boundary."""
+    root = Path(__file__).resolve().parents[1]
+    paths = [row["path"] for row in json.loads((root / REGISTRY).read_bytes())]
+    paths += [REGISTRY, "Scripts/zenodo_publish.py"]
+    sources = {path: (root / path).read_bytes() for path in paths}
+    with (
+        patch("Scripts.cli_rollout.merge_base", return_value="base"),
+        patch("Scripts.cli_rollout.revision_sources", return_value=("base", sources)),
+        patch("Scripts.cli_rollout.tracked_paths", return_value=paths),
+    ):
+        result = check_checkout(root, "base")
+    result.require_valid(final=False)
+    assert result.entries == (Coverage("check-docstrings", 9, 11),)
+    assert result.pending
