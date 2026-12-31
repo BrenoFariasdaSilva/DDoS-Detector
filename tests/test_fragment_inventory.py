@@ -82,3 +82,15 @@ def test_replacement() -> None:
         reviewed_declarations("host.py", host, "rev", Review(key))
     sites = reviewed_declarations("host.py", host, "rev", Review(key, mode="replacement"))
     assert [site.kind for site in sites] == ["Module", "Lambda"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["{value}", "{value}()", "class X({value}): pass", "def {value}(): pass\nprint(__fixture_operand_0)"],
+)
+def test_executable_substitutions(source: str) -> None:
+    """Block executable uses and unrelated loads of a colliding placeholder."""
+    host = "f" + repr(source)
+    review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
+    with pytest.raises(ValueError, match="operands"):
+        reviewed_declarations("host.py", host, "rev", review)

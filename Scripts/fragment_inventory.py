@@ -73,12 +73,38 @@ class Review(NamedTuple):
     mode: str = "python"
 
 
+def _check_operands(text: str, names: list[str], where: str) -> None:
+    """Verify each placeholder at its own byte position in a supported data role."""
+    tree = ast.parse(text, filename=where)
+    positions = {}
+    for node in ast.walk(tree):
+        values: list[ast.expr] = []
+        if isinstance(node, ast.Call):
+            values = node.args
+        elif isinstance(node, (ast.Assign, ast.keyword, ast.Return)) and node.value is not None:
+            values = [node.value]
+        elif isinstance(node, ast.Compare):
+            values = [node.left, *node.comparators]
+        elif isinstance(node, ast.List):
+            values = node.elts
+        for value in values:
+            if isinstance(value, ast.Name) and isinstance(value.ctx, ast.Load):
+                positions[value.lineno, value.col_offset] = value.id
+    for name in names:
+        prefix = text.partition(name)[0].encode()
+        location = prefix.count(b"\n") + 1, len(prefix.rpartition(b"\n")[2])
+        if positions.get(location) != name:
+            raise ValueError(f"{where}: expected standalone data operands")
+
+
 def _program(fragment: Fragment, review: Review, where: str) -> str:
     """Model reviewed data operands with inert names, checking their parsed roles."""
     holes = tuple(part for part in fragment.parts if isinstance(part, Hole))
     if fragment.key != review.key or holes != review.inputs:
         raise ValueError(f"{where}: stale or incomplete fragment mapping")
     names = [f"__fixture_operand_{i}" for i in range(len(holes))]
+    if names and any(isinstance(part, str) and "__fixture_operand_" in part for part in fragment.parts):
+        raise ValueError(f"{where}: reserved data operands")
     operands = iter(names)
     text = "".join(next(operands) if isinstance(part, Hole) else part for part in fragment.parts)
     if review.mode == "dedent":
@@ -98,10 +124,7 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
     if not text.strip():
         raise ValueError(f"{where}: empty fragment")
     if names:
-        tree = ast.parse(text, filename=where)
-        loads = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
-        if any(loads.count(name) != 1 for name in names):
-            raise ValueError(f"{where}: expected standalone data operands")
+        _check_operands(text, names, where)
     return text
 
 
