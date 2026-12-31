@@ -36,8 +36,11 @@ export function page(pt) {
     <a href="#evaluation">${pt ? 'Verificar' : 'Verify'}</a>
     <a href="#methods">${pt ? 'Métodos' : 'Methods'}</a>
     <a href="#map">${pt ? 'Arquitetura' : 'Architecture'}</a>
-    <a href="${collection}">Zenodo ↗</a>
-    <a href="${repo}">GitHub ↗</a>`;
+    <a href="${collection}">Zenodo ↗</a>`;
+  const star = pt ? 'Dar estrela no GitHub' : 'Star on GitHub';
+  const confirm = pt
+    ? 'Abre uma nova aba. Escolha Star no GitHub para dar uma estrela ao projeto.'
+    : 'Opens a new tab. Choose Star on GitHub to star the project.';
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -76,10 +79,19 @@ export function page(pt) {
 <header><div class="wrap mast">
   <a class="brand" href="/${lang.toLowerCase()}/"><img width="36" height="36" src="/mark.svg" alt="">DDoS-Detector</a>
   <nav class="wide">${links}</nav>
-  <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
-  <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>
-  <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/" aria-label="${pt ? 'EN — English' : 'PT-BR — Português do Brasil'}">${pt ? 'EN' : 'PT-BR'}</a>
-  <details class="compact"><summary>Menu</summary><nav>${links}</nav></details>
+  <a class="star" href="${repo}" target="_blank" rel="noopener noreferrer"
+    aria-label="${star}. ${confirm}" title="${confirm}">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2 15 8.5 22 9.4 16.9 14.3 18.2 21.5 12 18 5.8 21.5 7.1 14.3 2 9.4 9 8.5Z"/>
+    </svg>
+    <span>${star}</span><span class="short">GitHub</span>
+  </a>
+  <div class="tools">
+    <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
+    <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>
+    <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/" aria-label="${pt ? 'EN — English' : 'PT-BR — Português do Brasil'}">${pt ? 'EN' : 'PT-BR'}</a>
+    <details class="compact"><summary>Menu</summary><nav>${links}</nav></details>
+  </div>
 </div></header>
 <main id="overview" tabindex="-1">
   <div class="wrap intro">
