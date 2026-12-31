@@ -58,14 +58,14 @@ body:has(#sensors:checked) .route-domain .machine { display: block }
 @keyframes travel-down { from { top: 2rem } to { top: calc(100% - 2rem) } }
 @keyframes route-highlight { from { border-color: var(--lower); box-shadow: 0 0 1rem color-mix(in srgb, var(--lower) 30%, transparent) } }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce=yes]) #map .rails.arrived::after {
+  :root #map .rails.arrived::after {
     content: ""; position: absolute; top: 0; left: 7%; width: .6rem; height: .6rem;
     border-radius: 50%; translate: -35% -35%; background: var(--signal);
     box-shadow: 0 0 12px var(--signal); animation: travel-across 2.8s ease-in-out forwards;
   }
-  :root:not([data-reduce=yes]) #map .board:has(#route-synthetic:checked) .gen { animation: route-highlight .6s ease-out }
-  :root:not([data-reduce=yes]) #pipeline .switch:has(:checked) + .flow.arrived small { animation: route-highlight 1.5s ease-out }
+  :root #map .board:has(#route-synthetic:checked) .gen { animation: route-highlight .6s ease-out }
+  :root #pipeline .switch:has(:checked) + .flow.arrived small { animation: route-highlight 1.5s ease-out }
   @media (max-width: 64rem) {
-    :root:not([data-reduce=yes]) #map .rails.arrived::after { left: 0; top: 2rem; animation-name: travel-down }
+    :root #map .rails.arrived::after { left: 0; top: 2rem; animation-name: travel-down }
   }
 }

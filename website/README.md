@@ -78,7 +78,7 @@ For each release, serve a clean build with the emitted headers. Test both
 languages in Chrome, Firefox and WebKit from 320 to 1920 CSS pixels, including
 landscape, native 200% and 400% zoom, blocked external requests, delayed styles,
 keyboard and touch. Check the skip target, menu dismissal, state after history
-and locale changes, copy failure, motion controls and the script-free plot.
+and locale changes, copy failure, system motion preferences and the script-free plot.
 Expand all sections. Compare accessible names and announcements with the
 visible table. Confirm that optional scrolling stays inside labeled regions.
 
@@ -146,7 +146,17 @@ its background. Section headings and method icons settle before the reading
 line and reverse on return. Check that direct fragments and keyboard focus
 stay aligned. Native scrolling owns speed and direction.
 
-Disable motion on the page, reload, then test the operating system setting
-independently. In each case the line and depth effects disappear and content
-remains visible. Re-enable motion midway through a chapter and check that the
-line follows the current position without waiting for another scroll.
+Motion starts automatically. Verify that a previously stored site preference
+does not disable animation. With reduced motion enabled in the operating system,
+check that the line and depth effects disappear and all content remains visible.
+Restore the system setting midway through a chapter and check the reading line.
+
+### Language and return navigation
+
+Check that the globe menu names the current language and marks it with a check.
+Switch between English and Português at a direct fragment with a selected method.
+Verify the translated page keeps supported parameters and the current section.
+Escape should close the menu and return focus to its summary. Test outside clicks,
+keyboard navigation and script-free language links. Check that the floating
+arrow remains reachable at the opening, halfway down and by the footer without
+covering the last link. Activate it to return to the top of the same page.

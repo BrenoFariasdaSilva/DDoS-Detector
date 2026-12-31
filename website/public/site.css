@@ -26,8 +26,8 @@ header {
 .mast a, .actions a { text-decoration: none }
 .brand { gap: .55rem; margin-right: auto; font-size: 1.25rem; font-weight: 700; letter-spacing: -.045em }
 nav, footer { gap: 2vw; font-size: .92rem; font-weight: 600 }
-#locale, summary, button { font: 600 .8rem/1.4 Arial, sans-serif; cursor: pointer }
-#locale, button { border: 1px solid var(--line); padding: .55rem .8rem; border-radius: 2rem; background: transparent; color: inherit }
+summary, button { font: 600 .8rem/1.4 Arial, sans-serif; cursor: pointer }
+.language summary, button { border: 1px solid var(--line); padding: .55rem .8rem; border-radius: 2rem; background: transparent; color: inherit }
 .compact { display: none }
 .intro { display: grid; grid-template-columns: 46fr 51fr; gap: 5%; align-items: center; padding-block: clamp(5rem, 8vw, 9rem) }
 .eyebrow, .rule, figcaption { font: 600 .76rem/1.5 'Courier New', monospace; letter-spacing: .09em; text-transform: uppercase }
@@ -57,7 +57,7 @@ h2 { font-size: clamp(2rem, 4vw, 4rem); line-height: 1.06 }
 footer { padding-block: 3rem; flex-wrap: wrap; gap: 1.5rem }
 footer a:first-child { margin-right: auto }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce="yes"]) .actions a { transition: background-color .18s, color .18s }
+  :root .actions a { transition: background-color .18s, color .18s }
 }
 @media (max-width: 58rem) {
   summary { padding: .75rem 0 .75rem .25rem }
@@ -72,7 +72,7 @@ footer a:first-child { margin-right: auto }
   .wrap { width: 90% }
   .brand { font-size: 1rem; gap: .2rem }
   .brand img { width: 26px; height: 26px }
-  #locale { padding: .48rem }
+  .language summary { padding: .48rem }
   .intro { padding-block: 2.6rem; gap: 2.75rem }
   .actions { margin-top: 1.4rem; gap: .5rem }
   .actions a { padding: .8rem .75rem; font-size: .85rem }
@@ -157,7 +157,7 @@ tbody th button:focus-visible { outline-offset: -3px }
 [data-stage=result] .lens { opacity: 0 }
 [data-stage=result] .break { color: white; background: var(--panel) }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce=yes]) :is(.lens, .columns, .lens rect) { transition: transform .5s ease, opacity .25s }
+  :root :is(.lens, .columns, .lens rect) { transition: transform .5s ease, opacity .25s }
 }
 @media (max-width: 40rem) {
   #trace ol { display: grid; grid-template-columns: 1fr 1fr }
@@ -257,7 +257,7 @@ footer a { text-wrap: pretty }
 .mast { gap: .75rem; flex-wrap: wrap; padding-block: .75rem }
 .wide { margin-right: 1.5rem; gap: 1.5vw }
 #theme { width: 42px; height: 42px; padding: 0; font: 1.55rem/1 Arial, sans-serif }
-#theme:hover, #motion:hover, #locale:hover { background: var(--tint) }
+#theme:hover, .language summary:hover, #locale:hover { background: var(--tint) }
 h1, h2, #contrast h3 { font-family: inherit; font-weight: 650; letter-spacing: -.062em }
 h1 { font-size: clamp(3rem,5.55vw,5.3rem); line-height: 1.04; margin: .32em 0 }
 h1 em { font-style: normal; color: var(--accent) }
@@ -281,29 +281,29 @@ h1 em { font-style: normal; color: var(--accent) }
 @keyframes transit { to { stroke-dashoffset: -100 } }
 @keyframes arrival { from { transform: translateY(18px) } }
 @media (prefers-reduced-motion:no-preference) {
-  :root:not([data-reduce=yes]) .photon { animation-name: transit; animation-duration: 5s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused }
-  :root:not([data-reduce=yes]):not([data-background]) .running .photon { animation-play-state: running }
-  :root:not([data-reduce=yes]) .instrument.arrived { animation: arrival .55s ease-out }
-  :root:not([data-reduce=yes]) header::after {
+  :root .photon { animation-name: transit; animation-duration: 5s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused }
+  :root:not([data-background]) .running .photon { animation-play-state: running }
+  :root .instrument.arrived { animation: arrival .55s ease-out }
+  :root header::after {
     content: ""; position: absolute; inset: auto 0 -1px; height: 3px; pointer-events: none;
     background: linear-gradient(90deg, var(--violet), var(--accent) 54%, var(--lower));
     transform-origin: left; transform: scaleX(var(--reading, 0));
   }
-  :root:not([data-reduce=yes]) .prism svg {
+  :root .prism svg {
     transform: translateY(calc(-1 * min(3vw, 32px) * var(--depth, 0))) scale(calc(1 - .05 * var(--depth, 0)));
   }
-  :root:not([data-reduce=yes]) .prism::before {
+  :root .prism::before {
     transform: translateY(calc(min(2vw, 18px) * var(--depth, 0)));
   }
-  :root:not([data-reduce=yes]) main h2 {
+  :root main h2 {
     transform-origin: left top;
     transform: translateX(calc(-1 * min(3vw, 28px) * var(--entry, 0))) scale(calc(1 - .05 * var(--entry, 0)));
   }
-  :root:not([data-reduce=yes]) .shelf > summary svg {
+  :root .shelf > summary svg {
     transform-origin: center top;
     transform: scale(calc(1 - .45 * var(--entry, 0)));
   }
-  :root:not([data-reduce=yes]) .actions a:hover { translate: 0 -2px }
+  :root .actions a:hover { translate: 0 -2px }
 }
 @media (max-width:58rem) {
   .intro { grid-template-columns: minmax(0,1fr); padding-block: 3rem; gap: 2rem }
@@ -313,7 +313,6 @@ h1 em { font-style: normal; color: var(--accent) }
 }
 @media (max-width:34rem) {
   .mast { gap: .55rem }
-  #motion { padding: .35rem .6rem }
   .intro { padding-block: 2rem }
   .beacon { font-size: .68rem }
 }
@@ -407,7 +406,6 @@ button.star { font-family: inherit; line-height: inherit }
   .tools { gap: .4rem }
   .mast .brand { font-size: 1rem; gap: .25rem }
   .mast .brand img { width: 28px; height: 28px }
-  .tools #motion { padding-inline: .5rem }
   .star { padding: .5rem .75rem; gap: .4rem }
 }
 @media (max-width: 28rem), (min-width: 34rem) and (max-width: 56rem) {
@@ -423,7 +421,6 @@ button.star { font-family: inherit; line-height: inherit }
   .mast { width: 98%; gap: .2rem }
   .mast .brand img { display: none }
   .tools { gap: .2rem }
-  .tools #motion { padding-inline: .2rem; min-width: auto }
 }
 @media (width < 34rem) {
   :root { --mast-height: 6.5rem }
@@ -468,5 +465,50 @@ button.star { font-family: inherit; line-height: inherit }
 
 /* Reserve control space before deferred scripts expose the buttons. */
 :root[data-controls] .mast button[hidden] { display: inline-block; visibility: hidden }
-#motion { min-width: 7.3rem }
-:lang(pt-BR) #motion { min-width: 9rem }
+
+/* Keep the selected language visible even before the navigation module loads. */
+.language { position: relative }
+.language summary {
+  display: flex; gap: .45rem; align-items: center; min-height: 44px; list-style: none;
+}
+.language summary::-webkit-details-marker { display: none }
+.language summary::after {
+  content: ""; width: .42rem; height: .42rem; margin: -.18rem .12rem 0 .2rem;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.language[open] summary { background: var(--tint); border-color: var(--accent) }
+.language[open] summary::after { transform: rotate(225deg); margin-top: .2rem }
+.language > div {
+  position: absolute; right: 0; top: calc(100% + .5rem); width: 11rem;
+  background: var(--paper); border-radius: 1rem; border: 1px solid var(--line);
+  box-shadow: 0 14px 38px #07132e29; padding: .4rem;
+  max-height: calc(100dvh - var(--mast-height) - .75rem); overflow: auto;
+}
+.language > div > * {
+  display: flex; align-items: center; justify-content: space-between; padding: .6rem .8rem;
+  min-height: 44px; border-radius: .65rem; font-size: .9rem; font-weight: 600;
+}
+.language [aria-current] { color: var(--accent); background: var(--tint) }
+#locale:focus-visible { outline-offset: -3px }
+.back-top {
+  position: fixed; z-index: 4; display: grid; place-items: center;
+  right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));
+  width: 3rem; height: 3rem; border-radius: 50%; color: var(--paper);
+  background: var(--accent); box-shadow: 0 5px 18px #061b4238; border: 1px solid var(--paper);
+}
+.back-top:hover { background: var(--ink); color: var(--paper) }
+:root { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)) }
+footer.wrap { padding-right: max(4rem, env(safe-area-inset-right)) }
+@media (prefers-reduced-motion: no-preference) {
+  .back-top { transition: transform .2s ease, background-color .2s ease }
+  .back-top:hover { transform: translateY(-3px) }
+  .language[open] > div { animation: arrival .2s ease-out }
+}
+@media (max-width: 41rem) {
+  .language summary svg { display: none }
+  .language summary { padding-inline: .6rem }
+  .back-top { width: 44px; height: 44px; right: max(.65rem, env(safe-area-inset-right)) }
+}
+@media (width < 34rem) {
+  :root:not([data-controls]) .language > div { left: 0; right: auto }
+}

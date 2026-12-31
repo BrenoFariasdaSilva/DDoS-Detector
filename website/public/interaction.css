@@ -59,11 +59,11 @@ details.shelf:not([hidden]) { display: block; padding-block: 0 }
   .shelf > div { padding-inline-start: .25rem }
 }
 
-/* Trigger only when the drawing itself enters view. Keep the hero still after toggling. */
-:root:not([data-reduce=yes]) .intro > div,
-:root:not([data-reduce=yes]) :is(.domain svg, .rails, .flow).arrived { animation: none }
+/* Trigger only when the drawing itself enters view. Keep the hero text stationary. */
+:root .intro > div,
+:root :is(.domain svg, .rails, .flow).arrived { animation: none }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce=yes]) .domain svg.arrived path {
+  :root .domain svg.arrived path {
     stroke-dasharray: 100;
     animation: sketch .85s ease-out;
   }

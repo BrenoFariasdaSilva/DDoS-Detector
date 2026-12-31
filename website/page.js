@@ -96,10 +96,17 @@ export function page(pt) {
     <button class="star" type="submit" disabled aria-label="${star}. ${authorize}" title="${authorize}" aria-describedby="star-count"></button>
   </form>
   <div class="tools">
-    <button type="button" id="motion" hidden>${pt ? 'Movimento' : 'Motion'}</button>
     <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>
-    <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/" aria-label="${pt ? 'EN — English' : 'PT-BR — Português do Brasil'}">${pt ? 'EN' : 'PT-BR'}</a>
-    <details class="compact"><summary>Menu</summary><nav>${links}</nav></details>
+    <details class="language" name="header-menu">
+      <summary><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/>
+      </svg>${pt ? 'Português' : 'English'}</summary>
+      <div role="group" aria-label="${pt ? 'Idioma' : 'Language'}">
+        <span aria-current="true">${pt ? 'Português' : 'English'}<span aria-hidden="true">✓</span></span>
+        <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/">${pt ? 'English' : 'Português'}</a>
+      </div>
+    </details>
+    <details class="compact" name="header-menu"><summary>Menu</summary><nav>${links}</nav></details>
   </div>
 </div></header>
 <main id="overview" tabindex="-1">
@@ -173,6 +180,11 @@ export function page(pt) {
   <a href="${repo}/blob/main/CONTRIBUTING.md">${pt ? 'Contribuir' : 'Contribute'}</a>
   <a href="${repo}/issues">${pt ? 'Relatar problemas' : 'Issues'}</a>
 </footer>
+<a class="back-top" href="#top" aria-label="${pt ? 'Voltar ao topo' : 'Back to top'}">
+  <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 11l7-7 7 7M12 4v16"/>
+  </svg>
+</a>
 </body></html>`;
 }
 
