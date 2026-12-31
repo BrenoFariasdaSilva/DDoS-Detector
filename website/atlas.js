@@ -73,3 +73,36 @@ export function atlas(pt) {
     <a href="#methods">↑ ${pt ? 'Voltar à busca' : 'Back to search'}</a>
   </section>`;
 }
+
+/** Connect reproducibility questions to the files that let a reader challenge each claim. */
+export function rigor(pt) {
+  const questions = [
+    [pt ? 'O teste influenciou o treino?' : 'Did the test influence training?',
+      pt ? 'Confira como as transformações são ajustadas em cada dobra. Verifique os limites da busca AutoML e descubra se a seleção de atributos veio de um arquivo externo.' : 'Inspect how transformations fit within folds. Check the AutoML training boundary and find out whether feature selection came from an external file.',
+      ['utils/stacking/fold_preprocessing.py', 'tests/test_automl_training_boundary.py', 'tests/test_selection_imports.py']],
+    [pt ? 'O que mudou entre execuções?' : 'What changed between runs?',
+      pt ? 'Compare manifestos, parâmetros e identidade dos artefatos antes de aceitar um resultado em cache. Ao retomar o trabalho, verifique se os dados e o código continuam compatíveis.' : 'Compare manifests, parameters and artifact identity before accepting a cached result. When recovering work, verify data and source compatibility.',
+      ['docs/provenance.md', 'utils/stacking/cache_identity.py', 'utils/stacking/cache_storage.py']],
+    [pt ? 'O efeito se sustenta?' : 'Does the effect hold up?',
+      pt ? 'Compare configurações pareadas. Examine duplicatas, exclusões e independência das unidades antes de interpretar testes estatísticos. O exemplo interativo usa dados sintéticos.' : 'Match configurations. Inspect duplicates, exclusions and independence of the units before interpreting statistical tests. The interactive example uses synthetic data.',
+      ['tests/test_ablation_grade_controls.py', 'tests/test_ablation_statistics.py']],
+    [pt ? 'Como inspecionar o código Python?' : 'How can I audit the Python?',
+      pt ? 'O projeto exige docstrings no estilo PEP 257 e acompanha lacunas de documentação por ocorrência. Black, Ruff e mypy têm configuração explícita para Python 3.12. As verificações comparam alterações com uma referência. Ainda há lacunas no repositório.' : 'The project requires PEP 257-style docstrings and tracks documentation gaps per occurrence. Black, Ruff and mypy have explicit Python 3.12 settings. Regression checks compare changes to a baseline. Repository-wide gaps remain.',
+      ['pyproject.toml', 'Scripts/language_inventory.py', 'Scripts/documentation_totals.py']],
+    [pt ? 'Onde entra o SOLID?' : 'Where does SOLID show up?',
+      pt ? 'Responsabilidade única separa construção e execução. O catálogo permite estender famílias de modelos. Testes de clonagem e previsão verificam substituição. A identidade do cache recebe funções específicas para resolver parâmetros, um exemplo de segregação de interfaces e inversão de dependências.' : 'Single responsibility separates model construction from execution. A catalog gives new families an extension point. Clone and prediction tests check substitutability. Cache identity accepts narrow parameter resolvers, illustrating interface segregation and dependency inversion.',
+      ['classifiers/catalog.py', 'classifiers/execution.py', 'tests/test_shared_classifiers.py', 'utils/stacking/cache_identity.py']],
+  ];
+  let lines = '';
+  for (const [title, detail, files] of questions) {
+    let links = '';
+    for (const path of files) links += `<a href="${source}${path}">${path.split('/').at(-1)} ↗</a>`;
+    lines += `<li><details><summary>${title}</summary><p>${detail}</p><div class="sources">${links}</div></details></li>`;
+  }
+  return `<section class="chapter" id="rigor"><div class="wrap split">
+    <div><div class="eyebrow">${pt ? 'Validação e engenharia' : 'Validation and engineering'}</div>
+      <h2>${pt ? 'Perguntas para uma revisão.' : 'Questions worth asking.'}</h2>
+      <a href="#evaluation">${pt ? 'Abrir roteiro de revisão' : 'Open the evaluator guide'} ↓</a></div>
+    <ol class="steps">${lines}</ol>
+  </div></section>`;
+}

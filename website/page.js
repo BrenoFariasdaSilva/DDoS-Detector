@@ -1,5 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
-import { atlas } from "./atlas.js";
+import { atlas, rigor } from "./atlas.js";
 import { provenance } from './record.js';
 import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
@@ -88,6 +88,7 @@ export function page(pt) {
   </div></section>
   ${mapExperiment(pt)}
   ${atlas(pt)}
+  ${rigor(pt)}
   <div class="wrap instrument">${plate(pt)}</div>
   ${results(pt)}
   ${provenance(pt, collection)}
