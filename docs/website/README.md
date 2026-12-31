@@ -18,3 +18,12 @@ design changes. Older revisions retain their original images.
 | [Original selected](contrast.png) | At 1440 × 1000, focus Original and press Space. Compare the selected value with the table. |
 | [Missing score](missing.png) | At 390 × 844 in Portuguese, select weighted F1. Only the original mark remains. |
 | [Restored pair](reset.png) | At 390 × 844 in English, reset the chart and check both marks and the signed difference. |
+| [trace](trace.png) | English input selection at 1440 × 1000. |
+| [predictors](predictors.png) | Paused on the chosen columns in English at 1440 × 1000. |
+| [held-out](held-out.png) | English evaluation step at 1440 × 1000. |
+| [trace-end](trace-end.png) | Separate English example destination at 1440 × 1000. |
+| [trace-phone](trace-phone.png) | Portuguese introduction at 390 × 844. |
+| [trace-touch](trace-touch.png) | Portuguese stage controls at 390 × 844. |
+| [still](still.png) | Portuguese reduced motion at 320 × 844. |
+| [trace-tablet](trace-tablet.png) | English stacked reading order at 768 × 1024. |
+| [columns](columns.png) | Highlighted Portuguese predictors at 390 × 844. |

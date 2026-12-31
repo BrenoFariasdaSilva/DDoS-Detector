@@ -25,6 +25,7 @@ export function page(pt) {
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/navigation.js"></script>
   <script type="module" src="/lab.js"></script>
+  <script type="module" src="/trace.js"></script>
 </head>
 <body>
 <a class="skip" href="#overview">${pt ? 'Ir ao conteúdo' : 'Skip to content'}</a>
@@ -39,7 +40,7 @@ export function page(pt) {
     <div>
       <div class="eyebrow">UTFPR &nbsp; / &nbsp; ${pt ? 'Pesquisa aberta' : 'Open research'}</div>
       <h1>${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
-      <p>${pt ? 'O DDoS-Detector é um framework de código aberto para experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
+      <p>${pt ? 'O DDoS-Detector é um framework de código aberto que cobre todas as etapas de experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source, end-to-end machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
       <div class="actions">
         <a class="primary" href="#results">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↓</span></a>
         <a href="${repo}/blob/main/docs/reviewer-quickstart.md">${pt ? 'Executar localmente' : 'Run locally'} <span>↗</span></a>
