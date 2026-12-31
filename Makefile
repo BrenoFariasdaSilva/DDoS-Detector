@@ -1,6 +1,113 @@
+ABLATION_TARGETS := ablation-compare ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
+# Select a graph before expanding any operational setting. Treat command-line
+# values as literal text, including dollar signs in forwarded arguments.
+ifneq ($(filter-out default undefined,$(origin MAKECMDGOALS)),)
+$(error MAKECMDGOALS is reserved for GNU Make)
+endif
+override HELP_FLAGS := --help -h '--help' '-h' "--help" "-h"
+override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS)) $(filter $(HELP_FLAGS),$(value ARGS))
+override PUBLIC_COMMANDS := reproduction-package reproduction-verify benchmark-pipeline demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run demo-verify demo-lock demo-lock-check provenance-verify $(value ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+
+ifneq ($(strip $(HELP_REQUEST)),)
+# No include, shell, prerequisites, implicit recipes or recursive Make here.
+ifneq ($(origin ABLATION_TARGETS),file)
+$(error ABLATION_TARGETS is reserved for Makefile rules)
+endif
+.SUFFIXES:
+Makefile: ;
+override HELP_ARGS := $(strip $(value ARGS))
+override HELP_GOALS := $(filter-out help,$(MAKECMDGOALS))
+ifneq ($(filter-out $(PUBLIC_COMMANDS),$(MAKECMDGOALS)),)
+$(error Unknown help goal. Run make help)
+endif
+ifeq ($(words $(MAKECMDGOALS)),0)
+$(error Choose a goal before requesting argument help)
+endif
+ifneq ($(word 3,$(MAKECMDGOALS))$(word 2,$(HELP_GOALS)),)
+$(error Request help for one target at a time)
+endif
+ifneq ($(HELP_ARGS),)
+ifneq ($(MAKECMDGOALS),ablation-help)
+ifneq ($(words $(MAKECMDGOALS) $(HELP_ARGS)),2)
+$(error Do not combine argument help with other goals or options)
+endif
+ifeq ($(filter $(HELP_FLAGS),$(HELP_ARGS)),)
+$(error Do not pass operational arguments to help)
+endif
+else
+ifneq ($(filter $(HELP_FLAGS),$(HELP_ARGS)),)
+ifneq ($(words $(HELP_ARGS)),1)
+$(error Do not mix ablation help flags and options)
+endif
+endif
+endif
+endif
+ifeq ($(MAKECMDGOALS),zenodo-publish)
+ifneq ($(origin ARGS),command line)
+$(error Specify --dry-run for verification or request help with make help zenodo-publish)
+endif
+endif
+ifneq ($(origin TARGET),undefined)
+ifneq ($(strip $(MAKECMDGOALS) $(HELP_ARGS)),help)
+$(error Use TARGET only with make help)
+endif
+ifneq ($(words $(value TARGET)),1)
+$(error TARGET must name exactly one command)
+endif
+ifneq ($(filter-out $(PUBLIC_COMMANDS),$(value TARGET)),)
+$(error Unknown help target. Run make help)
+endif
+override HELP_GOALS := $(strip $(value TARGET))
+endif
+override HELP_PAGE := $(or $(HELP_GOALS),help)
+$(info make $(HELP_PAGE))
+$(info Use make help TARGET=$(HELP_PAGE) or make $(HELP_PAGE) ARGS="--help" without operational options.)
+ifeq ($(HELP_PAGE),help)
+$(info Public commands: $(sort $(PUBLIC_COMMANDS)))
+$(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
+$(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)
+$(info make ablation-cleanup-dry-run / ablation-cleanup / ablation-pin / ablation-unpin  Manage generations)
+$(info make ablation-cross-dataset  Analyze shared designs independently of combined publication)
+$(info make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports)
+$(info make ablation-resources  Display the latest resource summary)
+$(info make ablation-resource-history  Display retained execution measurements)
+$(info make reproduction-package / reproduction-verify  Build or check the private reviewer ZIP)
+$(info make benchmark-pipeline   Verify CPU timings, cache reuse, resume, exports and worker scaling)
+$(info make demo-dashboard-test  Verify demo results and real browser downloads)
+$(info make demo-recovery        Compare a managed CPU restart and intentional cancellation)
+$(info make demo-analysis        Verify and replay declared results without training)
+$(info make demo                 Run or replay a CPU profile (--demo-profile tiny, small or wine))
+$(info make demo-container-build Build the online Linux CPU image from a public allowlist)
+$(info make demo-container-run   Use the local image with network access disabled)
+$(info make demo-verify          Verify the active locked interpreter and its Chromium runtime)
+$(info make demo-assets          Prepare pinned local wheels and Chromium for offline installation)
+$(info make demo-bootstrap / demo-smoke  Keep or discard a verified CPU demo environment)
+$(info make demo-lock / demo-lock-check  Regenerate or check pinned demo dependencies)
+$(info make ablation-help  Show selectors and output options)
+$(info make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence)
+$(info make ablation-force  Rebuild reports from existing results)
+$(info make ablation-compare  Compare two supplied results-only bundle manifests offline)
+$(info make ablation-benchmark  Time verified results-only runs in isolated temporary reports)
+$(info make ablation-test  Run the results-only regression suite)
+$(info make telegram-registry  Prepare once and serve the private Telegram registry)
+$(info make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH)
+$(info make telegram-registry-join TARGET=user@private-ip  Join the verified successor after relay enrollment)
+$(info make telegram-registry-prepare  Optional offline preparation for a fresh group)
+$(info make zenodo-publish  Open the Zenodo publisher (ARGS="--help" for CLI options))
+$(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required))
+$(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
+else
+$(info Ordinary invocation: make $(HELP_PAGE))
+ifneq ($(filter demo-bootstrap demo-smoke demo-assets,$(HELP_PAGE)),)
+$(info Use --demo-parent DIRECTORY to choose storage and --config FILE for configuration.)
+endif
+endif
+.SILENT:
+$(sort $(MAKECMDGOALS)): ; @
+else
+
 # Freeze literal arguments before GNU Make exports them to the first shell probe.
 # Independent analysis. Keep user paths out of both Make expansion and shell evaluation.
-ABLATION_TARGETS := ablation-compare ablation-benchmark ablation-resources ablation-resource-history ablation-cross-dataset ablation-cleanup ablation-cleanup-dry-run ablation-pin ablation-unpin ablation-snapshots ablation-storage ablation-verify ablation ablation-help ablation-dry-run ablation-coverage ablation-missing ablation-force
 ifneq ($(filter $(ABLATION_TARGETS) ablation-test provenance-verify demo demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run benchmark-pipeline reproduction-package reproduction-verify,$(MAKECMDGOALS)),)
 override ARGS := $(value ARGS)
 export ARGS
@@ -371,40 +478,6 @@ dashboards-test: dashboard-dependencies
 
 
 # User-owned Linux recovery management; these targets never install dependencies.
-help:
-	@echo 'make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training'
-	@echo 'make ablation ARGS="--config config.yaml"  Analyze saved results across datasets'
-	@echo 'make ablation-cleanup-dry-run / ablation-cleanup / ablation-pin / ablation-unpin  Manage generations'
-	@echo 'make ablation-cross-dataset  Analyze shared designs independently of combined publication'
-	@echo 'make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports'
-	@echo 'make ablation-resources  Display the latest resource summary'
-	@echo 'make ablation-resource-history  Display retained execution measurements'
-	@echo 'make reproduction-package / reproduction-verify  Build or check the private reviewer ZIP'
-	@echo 'make benchmark-pipeline   Verify CPU timings, cache reuse, resume, exports and worker scaling'
-	@echo 'make demo-dashboard-test  Verify demo results and real browser downloads'
-	@echo 'make demo-recovery        Compare a managed CPU restart and intentional cancellation'
-	@echo 'make demo-analysis        Verify and replay declared results without training'
-	@echo 'make demo                 Run or replay a CPU profile (--demo-profile tiny, small or wine)'
-	@echo 'make demo-container-build Build the online Linux CPU image from a public allowlist'
-	@echo 'make demo-container-run   Use the local image with network access disabled'
-	@echo 'make demo-verify          Verify the active locked interpreter and its Chromium runtime'
-	@echo 'make demo-assets          Prepare pinned local wheels and Chromium for offline installation'
-	@echo 'make demo-bootstrap / demo-smoke  Keep or discard a verified CPU demo environment'
-	@echo 'make demo-lock / demo-lock-check  Regenerate or check pinned demo dependencies'
-	@echo 'make ablation-help  Show selectors and output options'
-	@echo 'make ablation-dry-run / ablation-coverage / ablation-missing  Inspect available evidence'
-	@echo 'make ablation-force  Rebuild reports from existing results'
-	@echo 'make ablation-compare  Compare two supplied results-only bundle manifests offline'
-	@echo 'make ablation-benchmark  Time verified results-only runs in isolated temporary reports'
-	@echo 'make ablation-test  Run the results-only regression suite'
-	@echo 'make telegram-registry  Prepare once and serve the private Telegram registry'
-	@echo 'make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH'
-	@echo 'make telegram-registry-join TARGET=user@private-ip  Join the verified successor after relay enrollment'
-	@echo 'make telegram-registry-prepare  Optional offline preparation for a fresh group'
-	@echo 'make zenodo-publish  Open the Zenodo publisher (ARGS="--help" for CLI options)'
-	@echo 'make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required)'
-	@echo 'make stop-all-experiments  Stop all managed runs in this checkout (no arguments)'
-
 ifneq ($(filter stop-experiments stop-all-experiments,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error Run experiment termination on its own)
@@ -523,4 +596,6 @@ $(ABLATION_TARGETS):
 ablation-test:
 	@"$(PYTHON)" -c "from ablation import make_pytest; raise SystemExit(make_pytest())"
 
-.PHONY: reproduction-package reproduction-verify benchmark-pipeline demo demo-dashboard-test demo-recovery demo-analysis demo-bootstrap demo-smoke demo-assets demo-container-build demo-container-run demo-verify demo-lock demo-lock-check provenance-verify $(ABLATION_TARGETS) ablation-test all help experiment-dependencies dataset-descriptor stop-experiments stop-all-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-registry telegram-registry-prepare telegram-registry-join telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup zenodo-bundle-dataset zenodo-bundle-all zenodo-publish
+endif
+
+.PHONY: $(PUBLIC_COMMANDS) services-setup
