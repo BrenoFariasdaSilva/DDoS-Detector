@@ -52,6 +52,8 @@ function change(event) {
   else if (target.dataset.id) state.row = target.dataset.id;
   const next = target.id === 'reset' ? view(new URLSearchParams()) : state;
   const search = new URLSearchParams({ fixture: 'synthetic', ...next });
+  const stage = new URL(document.querySelector('#locale').href).searchParams.get('stage');
+  if (stage) search.set('stage', stage);
   history.pushState(null, '', '?' + search + '#contrast');
   render();
   window.dispatchEvent(new Event('viewchange'));
