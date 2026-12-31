@@ -1,11 +1,11 @@
 """Reconcile CLI discovery with source-bound reviews before counting any arguments."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from hashlib import sha256
 import json
 from typing import NamedTuple
 
-from Scripts.cli_discovery import Site
+from Scripts.cli_discovery import Site, discover
 
 
 class Entry(NamedTuple):
@@ -58,3 +58,71 @@ def fingerprint(record: Entry | Decision, expected: Mapping[str, str], sources: 
             raise ValueError(f"missing command source {path}")
         digests.append((path, sha256(sources[path]).hexdigest()))
     return sha256(json.dumps([kind, record, links, digests], separators=(",", ":")).encode()).hexdigest()
+
+
+class Exposure(NamedTuple):
+    """Retain reviewed assignments and every outstanding classification for the rollout."""
+
+    entries: tuple[Entry, ...]
+    decisions: tuple[Decision, ...]
+    missing_entries: tuple[str, ...]
+    missing_sites: tuple[Site, ...]
+    unbacked: tuple[str, ...]
+
+    def require_complete(self) -> None:
+        """Block a final count when the public inventory is empty or classifications are incomplete."""
+        if not self.entries or self.missing_entries or self.missing_sites or self.unbacked:
+            raise ValueError(
+                f"entry coverage incomplete: {len(self.missing_entries)} missing entries, "
+                f"{len(self.missing_sites)} missing decisions, {len(self.unbacked)} unsupported entries"
+            )
+
+
+def reconcile(
+    sources: Mapping[str, bytes],
+    expected: Mapping[str, str],
+    reviews: Iterable[tuple[Entry | Decision, str]],
+) -> Exposure:
+    """Check reviewed classifications against independent entry paths and fresh discovery.
+
+    Supply tracked source bytes, including helpers, and a separately reviewed
+    inventory mapping each public command to its launcher. Non-Python launchers
+    require manual records. Reject malformed, stale or conflicting evidence.
+    Call require_complete before using the results for final coverage.
+    """
+    if not expected:
+        raise ValueError("empty public command inventory")
+    for name, path in expected.items():
+        if not name.strip() or not path.strip() or path not in sources:
+            raise ValueError(f"invalid public entry {name}")
+    python = {path: data for path, data in sources.items() if path.endswith(".py")}
+    sites = set(discover(python)) if python else set()
+    entries = {}
+    decisions = {}
+    for record, stamp in reviews:
+        if fingerprint(record, expected, sources) != stamp:
+            raise ValueError("stale command review")
+        if isinstance(record, Entry):
+            if record.name in entries:
+                raise ValueError(f"duplicate entry {record.name}")
+            entries[record.name] = record
+        else:
+            if record.site not in sites or record.site in decisions:
+                raise ValueError(f"unknown or duplicate decision {record.site}")
+            decisions[record.site] = record
+    launches = set()
+    parsers = set()
+    for site, decision in decisions.items():
+        for owner in decision.owners:
+            if site.path == expected[owner]:
+                launches.add(owner)
+            if site.kind in {"parser", "parse", "argument", "command"}:
+                parsers.add(owner)
+    unbacked = {name for name, entry in entries.items() if entry.mode == "parser" and name not in launches & parsers}
+    return Exposure(
+        tuple(sorted(entries.values())),
+        tuple(sorted(decisions.values())),
+        tuple(sorted(set(expected) - entries.keys())),
+        tuple(sorted(sites - decisions.keys())),
+        tuple(sorted(unbacked)),
+    )

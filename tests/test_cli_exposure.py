@@ -3,7 +3,7 @@
 import pytest
 
 from Scripts.cli_discovery import discover
-from Scripts.cli_exposure import Decision, Entry, fingerprint
+from Scripts.cli_exposure import Decision, Entry, fingerprint, reconcile
 
 _FILES = {
     "run.py": b"import sys\nforward(sys.argv)",
@@ -36,3 +36,14 @@ def test_invalid_reviews() -> None:
     ):
         with pytest.raises(ValueError):
             fingerprint(record, _EXPECTED, _FILES)
+
+
+def test_unresolved() -> None:
+    """Expose omissions even when valid manual and parser entry records exist."""
+    entries = (Entry("run", "parser", "Delegated"), Entry("manual", "manual", "Shell positional input"))
+    result = reconcile(_FILES, _EXPECTED, [(entry, fingerprint(entry, _EXPECTED, _FILES)) for entry in entries])
+    assert not result.missing_entries and len(result.missing_sites) == 2
+    assert result.unbacked == ("run",)
+    with pytest.raises(ValueError, match="incomplete"):
+        result.require_complete()
+    assert reconcile(_FILES, _EXPECTED, []).missing_entries == ("manual", "run")
