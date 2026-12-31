@@ -73,3 +73,37 @@ export function pipeline(pt) {
     </div>
   </section>`;
 }
+
+/** Render alternate training paths from a shared split. These links inspect the documented graph without starting a run. */
+export function mapExperiment(pt) {
+  const track = pt ? 'Treino' : 'Training';
+  const hold = pt ? 'Teste reservado' : 'Held-out test';
+  return `<section class="wrap guide" id="map" aria-labelledby="route-title">
+    <div class="eyebrow">${pt ? 'Arquitetura interativa' : 'Interactive architecture'}</div>
+    <h2 id="route-title">${pt ? 'O que muda quando você gera dados?' : 'What changes when you generate data?'}</h2>
+    <p>${pt ? 'Altere o treino. Siga as duas rotas até a avaliação. Cada etapa abre seu lugar no diagrama do código.' : 'Change the training input. Follow both paths to evaluation. Open a stage to find it in the source diagram.'}</p>
+    <fieldset class="board">
+      <legend>${pt ? 'Dados de treino' : 'Training data'}</legend>
+      <div class="selector">
+        <input type="radio" id="original" name="path" checked><label for="original">${pt ? 'Só originais' : 'Original only'}</label>
+        <input type="radio" id="synthetic" name="path"><label for="synthetic">${pt ? 'Com WGAN-GP' : 'Add WGAN-GP'}</label>
+      </div>
+      <div class="circuit">
+        <a class="station fork" href="${viewer}#focus=preprocess"><b>01</b>${pt ? 'Divisão' : 'Split'}</a>
+        <div class="rails">
+          <a class="station" href="${viewer}#focus=featurescripts"><b>02 · ${track}</b>${pt ? 'Atributos' : 'Features'}</a>
+          <a class="station gen" href="${viewer}#focus=augment"><b>03 · ${track}</b><span class="raw">${pt ? 'Sem geração' : 'No synthesis'}</span><span class="aug">+ WGAN-GP</span></a>
+          <a class="station" href="${viewer}#focus=train"><b>04 · ${track}</b>${pt ? 'Ajuste' : 'Model fit'}</a>
+          <div class="hold">${hold}</div>
+        </div>
+        <a class="station score" href="${viewer}#focus=train"><b>05</b>${pt ? 'Avaliação' : 'Score'}</a>
+      </div>
+      <div class="consequence">
+        <a href="${viewer}#focus=xai">SHAP / LIME ↗</a>
+        <p class="raw">${pt ? 'Com explicabilidade ativa, modelos elegíveis treinados com dados originais podem explicar previsões no teste.' : 'With explanations enabled, eligible models trained on original rows can explain test predictions.'}</p>
+        <p class="aug">${pt ? 'O WGAN-GP adiciona exemplos apenas ao treino. O teste continua real. Este fluxo de Stacking pula SHAP e LIME para modelos treinados com ampliação.' : 'WGAN-GP adds rows to training alone. The test set stays real. This Stacking path skips SHAP and LIME for models trained with augmentation.'}</p>
+      </div>
+    </fieldset>
+    <div class="sources"><a href="${viewer}">${pt ? 'Explorar o diagrama completo' : 'Explore the full graph'} ↗</a><a href="#pipeline">${pt ? 'Examinar decisões e código' : 'Inspect decisions and code'} ↓</a></div>
+  </section>`;
+}
