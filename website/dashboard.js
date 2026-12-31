@@ -1,0 +1,44 @@
+/** Interpret real browser captures from isolated fixtures without connecting to a dashboard. */
+import { command } from './replay.js';
+const base = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/d106f70cec2eedf1019fcc86325eef0f201d3672/';
+
+/** Link a lazy local capture to the native-resolution file with its scope available as text. */
+function capture(name, width, height, caption, pt) {
+  return `<figure class="capture"><a href="/${name}.png"><img src="/${name}.png" loading="lazy"
+    width="${width}" height="${height}" alt="${pt ? 'Ampliar' : 'Enlarge'} · ${caption}"></a>
+    <figcaption>${caption} · ${pt ? "Role na horizontal" : "Scroll horizontally"}</figcaption></figure>`;
+}
+
+/** Distinguish the synthetic effect, pagination fixture and original file scopes. */
+export function dashboard(pt) {
+  return `<section class="wrap guide" id="dashboard">
+    <div class="eyebrow">${pt ? 'Painel local ⁄ Teste de navegador' : 'Local dashboard ⁄ Browser test'}</div>
+    <h2>${pt ? 'Quais linhas entram na exportação?' : 'Which rows make it into the export?'}</h2>
+    <p>${pt ? 'Estas capturas mostram o aplicativo local. O teste automatizado cria dados temporários, usa o Chromium sem janela, confere os downloads e fecha o servidor. Esta página é estática.' : 'These captures show the local application. The automated test creates temporary reports, runs headless Chromium, checks the downloads and shuts down its server. This page is static.'}</p>
+    <div class="sources"><a href="${base}DASHBOARDS.md#setup">${pt ? 'Abrir o painel com seus próprios relatórios locais' : 'Open the dashboard with your own local reports'} ↗</a></div>
+    <div class="walk">
+      <div><h3>01 · ${pt ? 'Confira o efeito' : 'Read the effect'}</h3>
+        <p>${pt ? 'Em Ablation Studies, selecione All datasets e abra o relatório sintético. Em Effects, confira a diferença de acurácia. Em Data Explorer, selecione Recovery e abra JSON metadata para ver o que foi repetido.' : 'In Ablation Studies, choose All datasets and open the synthetic report. Check the accuracy difference under Effects. In Data Explorer, choose Recovery and open JSON metadata to see which work repeated.'}</p>
+        <div class="sources"><a href="#contrast">${pt ? 'Par sintético' : 'Synthetic pair'} ↑</a><a href="#restart">${pt ? 'Retomada' : 'Restart'} ↑</a></div>
+      </div>
+      ${capture('effect', 980, 291, pt ? 'Efeito sintético · +0,125 na acurácia · um par de grau B' : 'Synthetic effect · +0.125 accuracy · one grade B pair', pt)}
+      <div><h3>02 · ${pt ? 'Filtre a tabela' : 'Filter the table'}</h3>
+        <p>${pt ? 'Volte a Ablation Studies → All datasets. Em Report, escolha Pagination/ablation. Este inventário separado tem 50.001 linhas artificiais. Abra a página 2 do relatório sem filtros. Em Table controls, ordene case_id em ordem decrescente e escolha 50 linhas por página. Em Search table, procure item_0012.' : 'Return to Ablation Studies → All datasets. Under Report, choose Pagination/ablation. This separate inventory has 50,001 artificial rows. Open report page 2 without filters. Under Table controls, sort case_id in descending order and choose 50 rows per page. Enter item_0012 in Search table.'}</p>
+      </div>
+      ${capture('records', 1004, 450, pt ? '10 linhas de 100 · da linha 129 à 120 · ampliar para ler' : '10 of 100 rows · source rows 129 down to 120 · enlarge to read', pt)}
+    </div>
+    <h3>03 · ${pt ? 'Compare os arquivos' : 'Compare the files'}</h3>
+    <ol class="steps">
+      <li><details><summary>${pt ? 'CSV das colunas visíveis' : 'Visible columns CSV'}</summary>
+        <p>${pt ? 'Inclui todas as correspondências da tabela carregada, mesmo em outras páginas da grade. A ordem vem do servidor. Clicar no cabeçalho muda apenas a exibição local. A busca acima retorna dez linhas.' : 'Includes every match in the loaded table across grid pages, in server order. Clicking a grid heading sorts only the local view. The search above returns ten rows.'}</p></details></li>
+      <li><details><summary>${pt ? 'ZIP de publicação' : 'Publication ZIP'}</summary>
+        <p>${pt ? 'O CSV e o LaTeX com caracteres escapados usam a seleção do estudo antes dos controles da tabela. Neste relatório grande, a página 2 sem filtro global ainda inclui as linhas 101 a 200. Confira o escopo e a página no manifesto.' : 'CSV and escaped LaTeX use the study selection before table controls. For this oversized report, page 2 with no global filter still covers source rows 101–200. Check scope and page in the manifest.'}</p></details></li>
+      <li><details><summary>${pt ? 'Arquivo original' : 'Original file'}</summary>
+        <p>${pt ? 'O original mantém todos os bytes sem filtro. Neste teste são 50.001 linhas. Acima do limite de download, use o hash e as instruções de verificação.' : 'The original keeps every byte without filtering. This fixture contains 50,001 rows. Above the download limit, use the digest and verification instructions.'}</p></details></li>
+    </ol>
+    <div class="sources"><a href="#local">${pt ? 'Preparar o terminal' : 'Prepare the shell'} ↑</a>
+      <a href="${base}docs/demo-install.md#verify-dashboard-downloads">${pt ? 'Guia local' : 'Local guide'} ↗</a>
+      <a href="${base}Scripts/demo_dashboard_check.py#L244-L297">${pt ? 'Teste de exportação' : 'Export test'} ↗</a></div>
+    ${command(pt ? 'Teste local · dados temporários' : 'Local test · temporary fixtures', 'make demo-dashboard-test PYTHON_CMD="$DEMO/bin/python"', pt)}
+  </section>`;
+}

@@ -120,6 +120,8 @@ def classify(name: str) -> str:
             return reason
     if (name.startswith(("docs/", ".assets/")) or name == "website/public/mark.svg") and path.suffix == ".svg":
         return "SVG"  # Vector documents can contain executable scripts.
+    if name in {"website/public/effect.png", "website/public/records.png"}:
+        return "media"
     if name.startswith(("docs/", ".assets/")) and path.suffix in {".png", ".webp", ".wav", ".jpg"}:
         return "media"
     if len(path.parts) == 1 or path.parts[0] in {

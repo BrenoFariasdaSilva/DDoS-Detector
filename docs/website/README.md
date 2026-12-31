@@ -46,3 +46,7 @@ design changes. Older revisions retain their original images.
 | [offline](offline.png) | English offline preparation and limitations at 1440 × 1000. |
 | [offline-phone](offline-phone.png) | English verification entry at 390 × 844. |
 | [guard](guard.png) | Portuguese parity and Linux worker checks at 390 × 844. |
+| [tour](tour.png) | English walkthrough with real dashboard fixtures at 1440 × 1000. |
+| [tour-phone](tour-phone.png) | Portuguese table search and focused image at 390 × 844. |
+| [export-scopes](export-scopes.png) | English expanded export comparison at 1440 × 1000. |
+| [export-phone](export-phone.png) | Portuguese export boundaries at 390 × 844. |

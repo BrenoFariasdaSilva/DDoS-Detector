@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
 import { training } from './training.js';
 import { replay } from './replay.js';
@@ -65,6 +66,7 @@ export function page(pt) {
   ${pipeline(pt)}
   ${replay(pt)}
   ${training(pt)}
+  ${dashboard(pt)}
   ${evaluation(pt)}
 </main>
 <footer class="wrap">
