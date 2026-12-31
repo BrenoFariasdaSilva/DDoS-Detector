@@ -413,3 +413,5 @@ html { scroll-padding-top: 4.25rem }
   .chapters { position: static }
   html { scroll-padding-top: 0 }
 }
+.shelf li.match { color: var(--paper); background: var(--ink); text-decoration: underline; text-underline-offset: .2em }
+.shelf h3 { font-family: inherit; font-weight: 600 }

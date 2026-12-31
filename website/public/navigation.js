@@ -138,6 +138,9 @@ function filterMethods() {
   for (const group of groups) {
     group.hidden = !normalize(group.textContent).includes(query);
     if (!group.hidden) count++;
+    for (const item of group.querySelectorAll('li')) {
+      item.classList.toggle('match', Boolean(query) && normalize(item.textContent).includes(query));
+    }
   }
   const pt = root.lang === 'pt-BR';
   document.querySelector('#matches').textContent = count
