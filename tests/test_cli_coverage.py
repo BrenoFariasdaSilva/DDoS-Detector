@@ -1,0 +1,121 @@
+"""Verify end-to-end argument evidence and keep partial rollout counts explicit."""
+
+from pathlib import Path
+
+import pytest
+
+from Scripts.cli_coverage import ManualReview, ParserReview, Report, assess
+from Scripts.cli_discovery import discover
+from Scripts.cli_exposure import Decision, Entry, fingerprint
+from Scripts.cli_manual import Manual, Observed, manual_digest
+from Scripts.cli_publication_flags import publication_actions
+from Scripts.cli_registration import registration_groups
+from Scripts.help_documentation import documentation_check, reviewed_section
+from Scripts.help_pages import Arguments
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CHECK = "check-docstrings"
+_REPORT = "Scripts/documentation_report.py"
+_WORKER = "Scripts/benchmark_worker.py"
+_WRAPPER = "Scripts/check_docstrings.py"
+
+
+def _pilot(approval: str | None = None, omit: str = "") -> Report:
+    """Supply a real parser and published section with synthetic ownership and transport evidence."""
+    sources = {path: (_ROOT / path).read_bytes() for path in (_REPORT, _WORKER, _WRAPPER)}
+    launchers = {_CHECK: _REPORT, "args": _WRAPPER}
+    wrapper = Entry("args", "manual", "Transport layer", (_REPORT,))
+    records: list[Entry | Decision] = [wrapper, Entry(_CHECK, "parser", "Regression parser")]
+    for site in discover(sources):
+        if site.path == _WORKER:
+            records.append(Decision(site, (), "Private protocol"))
+        else:
+            owner = "args" if site.path == _WRAPPER else _CHECK
+            records.append(Decision(site, (owner,), "Fixture ownership"))
+    reviews = [(item, fingerprint(item, launchers, sources)) for item in records]
+    arguments = documentation_check().arguments
+    assert isinstance(arguments, Arguments)
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    section, pin = reviewed_section(makefile)
+    groups = tuple(tuple(action.option_strings) for action in arguments.parser._actions)
+    observed = Observed((), ("Quoted path preserved",), _CHECK, groups)
+    manual = Manual((), "POSIX shlex before argv")
+    stamp = manual_digest(wrapper, launchers, sources, observed, manual)
+    evidence: dict[str, ParserReview | ManualReview] = {
+        "args": ManualReview(observed, manual, stamp),
+        _CHECK: ParserReview(arguments, section, pin if approval is None else approval),
+    }
+    if omit:
+        del evidence[omit]
+    return assess(sources, launchers, reversed(reviews), evidence)
+
+
+def test_integrated_pilot() -> None:
+    """Count the parser once, preserve private reasons and report the zero-cost transport."""
+    report = _pilot()
+    report.require_complete()
+    assert report.lines()[:2] == ("args actions=0/0 spellings=0/0", "check-docstrings actions=9/9 spellings=11/11")
+    assert report.exclusions and all(_WORKER in item and "Private protocol" in item for item in report.exclusions)
+    assert report.lines() == _pilot().lines()
+
+
+def test_stale_destination() -> None:
+    """Withhold transport credit when parser semantics are unverified."""
+    report = _pilot(approval="stale")
+    assert "actions=0/9 spellings=0/11" in report.lines()[0]
+    assert "unsupported forwarded" in report.problems[0]
+    with pytest.raises(ValueError, match="incomplete"):
+        report.require_complete()
+
+
+@pytest.mark.parametrize("name", ["args", _CHECK])
+def test_missing_entry(name: str) -> None:
+    """Never turn absent evidence into a verified empty denominator."""
+    report = _pilot(omit=name)
+    assert any(message.startswith(name + " unknown totals") for message in report.problems)
+    with pytest.raises(ValueError, match="incomplete"):
+        report.require_complete()
+
+
+def test_unclassified_source() -> None:
+    """List every unresolved site and refuse empty discovery or missing classifications."""
+    sources = {"tool.py": b"import sys\nprint(sys.argv)"}
+    report = assess(sources, {"tool": "tool.py"}, (), {})
+    assert "blocked tool missing classification" in report.lines()
+    assert any(item.startswith("unclassified tool.py:") for item in report.problems)
+    with pytest.raises(ValueError, match="incomplete"):
+        report.require_complete()
+    with pytest.raises(ValueError, match="empty public"):
+        assess({}, {}, (), {})
+
+
+def test_registration_drift() -> None:
+    """Catch a missing alias even before consulting the parser documentation digest."""
+    sources = {"tool.py": b"parser.add_argument('-h', '--help', '--extra')"}
+    (site,) = discover(sources)
+    args = documentation_check().arguments
+    assert isinstance(args, Arguments)
+    with pytest.raises(ValueError, match="missing registration"):
+        registration_groups(args.parser, "tool.py", (Decision(site, ("tool",), "Public"),), sources)
+
+
+def test_dynamic_group() -> None:
+    """Include the publication selector once and reject changed conflict rules."""
+    path = "Scripts/zenodo_publish.py"
+    source = (_ROOT / path).read_bytes()
+    selector = publication_actions(source)
+    selector.add_argument("--dataset")
+    groups = registration_groups(selector, path, (), {path: source})
+    assert groups == (("--draft-only",), ("--publish",), ("--dry-run",), ("--dataset",))
+    selector._mutually_exclusive_groups[0].required = True
+    with pytest.raises(ValueError, match="publication action"):
+        registration_groups(selector, path, (), {path: source})
+
+
+def test_section_boundaries() -> None:
+    """Refuse duplicate pages or sections that spill into the next definition."""
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate"):
+        reviewed_section(makefile + makefile)
+    with pytest.raises(ValueError, match="invalid"):
+        reviewed_section(makefile.replace("\nArguments\n", "\nendef\nArguments\n"))
