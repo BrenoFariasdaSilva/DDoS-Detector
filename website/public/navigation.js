@@ -107,20 +107,23 @@ palette.addEventListener('click', switchPalette);
 dark.addEventListener('change', showPalette);
 
 const prism = document.querySelector('.prism');
-const entrances = document.querySelectorAll('main h2, .shelf > summary svg');
+const returnLink = document.querySelector('.back-top');
+const entrances = document.querySelectorAll(
+  'main h2, main .eyebrow, .volume > summary, .shelf > summary, .steps summary, .readout, .instrument, .domain svg, .rails, .flow'
+);
 const visible = new Set();
 
-/** Track headings and method marks in view, pause offscreen photons and trigger one-shot diagrams. */
-function reveal(entries, observer) {
+/** Track visible elements and replay each diagram after it leaves and reenters the viewport. */
+function reveal(entries) {
   for (const entry of entries) {
     const item = entry.target;
     if (item === prism) item.classList.toggle('running', entry.isIntersecting);
-    else if (item.matches('h2, .shelf > summary svg')) {
+    else {
       if (entry.isIntersecting) visible.add(item);
       else visible.delete(item);
-    } else if (entry.isIntersecting) {
-      if (describeMotion() !== 'reduced') item.classList.add('arrived');
-      observer.unobserve(item);
+      if (item.matches('.domain svg, .rails, .flow')) {
+        item.classList.toggle('arrived', entry.isIntersecting && describeMotion() !== 'reduced');
+      }
     }
   }
   queueChapter();
@@ -128,7 +131,7 @@ function reveal(entries, observer) {
 
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(reveal);
-  for (const item of document.querySelectorAll('.prism, .instrument, .domain svg, .rails, .flow')) observer.observe(item);
+  observer.observe(prism);
   for (const item of entrances) observer.observe(item);
 } else {
   for (const item of entrances) visible.add(item);
@@ -282,26 +285,37 @@ const mast = document.querySelector('header');
 const chapters = document.querySelector('.chapters');
 const jumps = chapters.querySelectorAll('a');
 
-/** Sample the native scroll range and visible artwork before writing any styles.
- * Header height is in CSS pixels. Motion values stay in [0, 1] even during elastic overscroll.
- * The prism uses its stationary container. Entrances keep their top edge fixed to avoid feedback.
+/** Map the center of each visible target to signed edge travel in [-1, 1].
+ * Both sticky bars define the upper reading edge in CSS pixels. Keep the middle
+ * third still. Horizontal movement and center scaling preserve measured centers.
+ * Batch layout reads before writes and never move the document or intercept input.
  */
-function paintReading(height) {
+function paintReading(height, railHeight) {
   if (describeMotion() !== 'active') return;
   const viewport = root.clientHeight;
   const range = Math.max(1, root.scrollHeight - viewport);
   const progress = Math.max(0, Math.min(1, window.scrollY / range));
   const scene = prism.getBoundingClientRect();
-  const depth = Math.max(0, Math.min(1, (height - scene.top) / Math.max(1, scene.height)));
-  const band = Math.max(1, Math.min(viewport * .3, 260));
+  const depth = Math.max(0, Math.min(1, (height - scene.top + scene.height * .35) / Math.max(1, scene.height)));
+  const span = Math.max(1, viewport - height - railHeight);
   const offsets = [];
   for (const item of visible) {
-    const remaining = (item.getBoundingClientRect().top - viewport + band) / band;
-    offsets.push([item, Math.max(0, Math.min(1, remaining)) ** 2]);
+    const box = item.getBoundingClientRect();
+    if (!box.height) continue;
+    const position = (Math.round(box.top + box.height / 2) - height - railHeight) / span;
+    const distance = Math.min(1, Math.max(0, Math.abs(position - .5) * 3 - .5));
+    const amount = distance * distance * (3 - 2 * distance);
+    offsets.push([item, position < .5 ? -amount : amount]);
   }
   mast.style.setProperty('--reading', String(progress));
+  returnLink.style.setProperty('--reading', String(progress));
   prism.style.setProperty('--depth', String(depth));
-  for (const [item, offset] of offsets) item.style.setProperty('--entry', String(offset));
+  for (const [item, offset] of offsets) {
+    const value = offset.toFixed(4);
+    if (item.style.getPropertyValue('--entry') === value) continue;
+    item.style.setProperty('--entry', value);
+    item.style.setProperty('--edge', String(Math.abs(offset)));
+  }
 }
 
 /** Align the chapter bar and reading line with the rendered header, including wrapped controls. */
@@ -309,7 +323,8 @@ function markChapter() {
   frame = 0;
   let current = jumps[0];
   const height = mast.offsetHeight;
-  const line = height + chapters.offsetHeight + 36;
+  const railHeight = chapters.offsetHeight;
+  const line = height + railHeight + 36;
   for (const link of jumps) {
     const target = document.getElementById(link.hash.slice(1));
     if (target?.getClientRects().length && target.getBoundingClientRect().top <= line) current = link;
@@ -324,7 +339,7 @@ function markChapter() {
       destination = rail.scrollLeft + left - (rail.clientWidth - current.offsetWidth) / 2;
     }
   }
-  paintReading(height);
+  paintReading(height, railHeight);
   if (root.style.getPropertyValue('--mast-height') !== height + 'px') {
     root.style.setProperty('--mast-height', height + 'px');
   }
