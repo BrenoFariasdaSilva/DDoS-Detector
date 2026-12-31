@@ -1,0 +1,29 @@
+"""Exercise the complete source inventory against tracked repository content."""
+
+from collections import Counter
+from pathlib import Path
+
+from Scripts.language_inventory import language_inventory
+from Scripts.source_inventory import tracked_paths
+
+
+def test_language_inventory() -> None:
+    """Account for all paths, retaining physical origins and separating copied artifacts."""
+    root = Path(__file__).resolve().parents[1]
+    report = language_inventory(root)
+    assert set(report.categories) == set(tracked_paths(root))
+    assert Counter(site.path for site in report.javascript) == {
+        "Dashboards/research/augmentation.js": 64,
+        "Dashboards/preferences_frontend/index.html": 4,
+    }
+    assert {site.name for site in report.javascript} >= {"<anonymous>.send", "<anonymous>.render"}
+    assert {entry.path for entry in report.python} == {
+        path for path, kind in report.categories.items() if kind in {"Python", "Python stub"}
+    }
+    assert {binding.path for binding in report.bindings} == {"Makefile", "utils/reviewer.py:MAKE"}
+    examples = {(item.example.path, item.site.name) for item in report.examples}
+    assert ("docs/reproduce.md", "run_sensor") in examples
+    assert ("docs/performance.md", "digest") in examples
+    assert sum(len(program.callbacks) for program in report.embedded.browsers) == 22
+    assert report.generated["reviewer/demo.py"] == "demo.py"
+    report.embedded.require_complete()
