@@ -37,6 +37,13 @@ def generated_sources(files: Mapping[str, bytes]) -> dict[str, str]:
     pins. The demo CSV is packaged inside results.zip. Package metadata and
     configuration contain no callable source.
     """
+    # Reconcile the complete output and packaging logic after regeneration or payload changes.
+    for path, expected in (
+        (_VIEWER, "fbb81263abcd3ff54928f25a4e93c258f0670c6c831527af464d021e0531b75e"),
+        ("utils/reviewer.py", "8c79902f2880c0798d466f37646febd9142c2d2dadbee4bec93cea50fae6f677"),
+    ):
+        if path not in files or sha256(files[path]).hexdigest() != expected:
+            raise ValueError(f"{path}: missing or changed generated source evidence")
     _viewer(files)
     origins = {_VIEWER: _DIAGRAM, "reviewer/Makefile": REVIEWER, "reviewer/README.md": "Scripts/reviewer.md"}
     generator = "utils/reviewer.py"

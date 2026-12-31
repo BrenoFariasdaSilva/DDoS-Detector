@@ -24,3 +24,10 @@ def test_generated_inputs() -> None:
         generated_sources({**files, "demo.py": b""})
     with pytest.raises(ValueError, match="inconsistent source"):
         generated_sources({**files, diagram: files[diagram].replace(b"index.html", b"other.html")})
+    viewer = "docs/architecture/experimental-path/index.html"
+    with pytest.raises(ValueError, match="index.html"):
+        generated_sources({**files, viewer: files[viewer] + b"<script>function extra(){}</script>"})
+    generator = "utils/reviewer.py"
+    changed = files[generator].replace(b"    return files", b"    files['extra.py'] = b'pass'\n    return files")
+    with pytest.raises(ValueError, match="reviewer.py"):
+        generated_sources({**files, generator: changed})
