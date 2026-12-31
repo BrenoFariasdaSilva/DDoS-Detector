@@ -98,6 +98,105 @@ $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by sc
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
 $(info Ordinary invocation: make $(HELP_PAGE))
+ifneq ($(filter $(ABLATION_TARGETS),$(HELP_PAGE)),)
+# Keep the existing ablation parser surface available offline, including from -f.
+# The parser comparison in test_make_help.py checks every invocation and description.
+$(info Analyze published experiment results with make ablation ARGS="--list-datasets".)
+$(info Available options)
+override define ABLATION_USAGE
+-h, --help  show this help message and exit
+--version  show program's version number and exit
+--resource-monitoring, --no-resource-monitoring    --resource-sampling-interval SECONDS
+--resource-monitor-cpu, --no-resource-monitor-cpu
+--resource-monitor-memory, --no-resource-monitor-memory
+--resource-monitor-disk, --no-resource-monitor-disk
+--resource-monitor-execution-time, --no-resource-monitor-execution-time
+--resource-monitor-process-tree, --no-resource-monitor-process-tree
+--resource-per-dataset, --no-resource-per-dataset    --resource-per-stage, --no-resource-per-stage
+--resource-include-system-context, --no-resource-include-system-context
+--resource-include-hardware-details, --no-resource-include-hardware-details
+--resource-summary, --no-resource-summary
+--resource-history-export, --no-resource-history-export
+--resource-samples, --no-resource-samples    --resource-plots, --no-resource-plots
+--resource-keep-last RESOURCE_KEEP_LAST    --resource-max-age-days RESOURCE_MAX_AGE_DAYS
+--enable-provenance  Record provenance (default)
+--disable-provenance  Skip optional provenance recording
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+--config CONFIG
+--after-workflow  Run only when the YAML post-processing flag is set
+--dataset-root DATASET_ROOT    --dataset-path DATASET_PATHS    --exclude-dataset EXCLUDE_DATASETS
+--archive ARCHIVES    --classifier CLASSIFIERS    --feature-set FEATURE_SETS
+--classifier-type CLASSIFIER_TYPES    --execution-mode EXECUTION_MODES
+--hyperparameter-mode HYPERPARAMETER_MODES
+--runs VALUES  Comma-separated values
+--metrics VALUES  Comma-separated values
+--studies VALUES  Comma-separated values
+--augmentation-ratios VALUES  Comma-separated values
+--bootstrap-iterations BOOTSTRAP_ITERATIONS    --random-seed RANDOM_SEED    --workers WORKERS
+--comparison-limit COMPARISON_LIMIT    --confidence-level CONFIDENCE_LEVEL    --output-dir DIRECTORY
+--benchmark-repetitions BENCHMARK_REPETITIONS  Fresh benchmark publications (1 to 100)
+--plot-format {svg,png}    --execution-strategy {memory,streaming,disk,auto}
+--chunk-size CHUNK_SIZE    --fetch-size FETCH_SIZE    --memory-budget-mb MEMORY_BUDGET_MB
+--temporary-storage-budget-mb TEMPORARY_STORAGE_BUDGET_MB
+--minimum-free-disk-mb MINIMUM_FREE_DISK_MB    --streaming-enabled, --no-streaming-enabled
+--spill-to-disk, --no-spill-to-disk    --cleanup-temporary-files, --no-cleanup-temporary-files
+--temporary-directory TEMPORARY_DIRECTORY
+--cross-component-contributions, --no-cross-component-contributions
+--cross-direction-consistency, --no-cross-direction-consistency
+--cross-magnitude-consistency, --no-cross-magnitude-consistency
+--cross-classifier-rankings, --no-cross-classifier-rankings
+--cross-feature-selection, --no-cross-feature-selection
+--cross-augmentation-effectiveness, --no-cross-augmentation-effectiveness
+--cross-augmentation-dose-response, --no-cross-augmentation-dose-response
+--cross-hyperparameter-optimization, --no-cross-hyperparameter-optimization
+--cross-ensemble-contributions, --no-cross-ensemble-contributions
+--cross-per-class, --no-cross-per-class
+--cross-computational-efficiency, --no-cross-computational-efficiency
+--cross-pareto-efficiency, --no-cross-pareto-efficiency
+--cross-dataset-associations, --no-cross-dataset-associations
+--cross-heterogeneity, --no-cross-heterogeneity    --cross-meta-analysis, --no-cross-meta-analysis
+--cross-sensitivity-analysis, --no-cross-sensitivity-analysis
+--cross-methodological-robustness, --no-cross-methodological-robustness
+--associations-enabled, --no-associations-enabled
+--associations-minimum-independent-sources ASSOCIATIONS_MINIMUM_INDEPENDENT_SOURCES
+--meta-estimator {reml,paule_mandel}
+--meta-minimum-independent-sources META_MINIMUM_INDEPENDENT_SOURCES
+--meta-confidence-level META_CONFIDENCE_LEVEL    --meta-enabled, --no-meta-enabled
+--meta-prediction-interval, --no-meta-prediction-interval
+--sensitivity-enabled, --no-sensitivity-enabled
+--sensitivity-leave-one-source-out, --no-sensitivity-leave-one-source-out
+--sensitivity-leave-one-dataset-out, --no-sensitivity-leave-one-dataset-out
+--practical-equivalence, --no-practical-equivalence    --neutral-threshold METRIC=VALUE
+--cross-dataset-compatibility {exact,harmonized,descriptive}
+--allow-harmonized, --no-allow-harmonized    --include-descriptive, --no-include-descriptive
+--coverage-compatibility, --no-coverage-compatibility
+--combined-report-mode {compact,standard,full,index}    --recursive, --no-recursive
+--cross-dataset, --no-cross-dataset    --cross-dataset-inference, --no-cross-dataset-inference
+--publish-individual-subsets, --no-publish-individual-subsets
+--individual-reports, --no-individual-reports    --combined-report, --no-combined-report
+--incremental, --no-incremental    --plots, --no-plots    --latex, --no-latex
+--markdown, --no-markdown    --csv, --no-csv    --json, --no-json    --progress, --no-progress
+--include-legacy-results, --no-include-legacy-results
+--prefer-cache-results, --no-prefer-cache-results    --strict-matching, --no-strict-matching
+--include-partial-runs    --exclude-partial-runs    --force    --dashboard-events
+--no-dashboard-events    --experiment-metadata    --no-experiment-metadata    --confusion-matrices
+--no-confusion-matrices
+--local-inventory LOCAL_INVENTORY  Approved local results-only manifest JSON
+--publication-inventory PUBLICATION_INVENTORY  Supplied publication manifest JSON
+--inventory-output INVENTORY_OUTPUT  New comparison JSON file (default stdout)
+--report-root REPORT_ROOTS    --snapshot-id SNAPSHOT_ID
+--retention-policy {disabled,latest,count,age,size,hybrid,manual}    --keep-last KEEP_LAST
+--minimum-valid-snapshots MINIMUM_VALID_SNAPSHOTS    --max-age-days MAX_AGE_DAYS
+--max-size-mb MAX_SIZE_MB    --no-auto-cleanup    --cleanup    --cleanup-dry-run    --pin    --unpin
+--compare-inventories    --benchmark    --resources    --resource-history    --snapshots    --storage
+--verify    --dry-run    --coverage-only    --missing-only    --list-datasets    --list-studies
+--list-classifiers    --list-metrics
+--verbose, --no-verbose  Print dataset JSON and diagnostics
+--quiet  Suppress analysis progress and summaries
+endef
+$(info $(value ABLATION_USAGE))
+endif
 ifneq ($(filter demo-bootstrap demo-smoke demo-assets,$(HELP_PAGE)),)
 $(info Use --demo-parent DIRECTORY to choose storage and --config FILE for configuration.)
 endif
