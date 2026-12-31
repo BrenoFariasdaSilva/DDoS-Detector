@@ -1,0 +1,67 @@
+"""Resolve reviewed build inputs for declaration discovery without invoking Make or a shell."""
+
+from hashlib import sha256
+import re
+
+from Scripts.example_inventory import ExampleSite, Program, example_sites
+from Scripts.make_inventory import MakeSite, make_sites
+from Scripts.workflow_inventory import WorkflowProgram
+
+# Only this step binds PY to venv interpreters on both platforms and passes an inline program.
+_RENDER_STEP = "86e48330f21918ebb2ea39e4977f6e4b27f888479e66dc296baf00b5e062ee97"
+
+
+def workflow_sites(step: WorkflowProgram, revision: str) -> list[ExampleSite]:
+    """Authorize the renderer's interpreter alias only after checking the complete step."""
+    aliases = None
+    if (step.path, step.job, step.step) == (".github/workflows/table-images.yml", "render", 3):
+        if sha256(step.source.encode()).hexdigest() != _RENDER_STEP:
+            raise ValueError(f"{step.path}: review changed renderer interpreter")
+        aliases = {"$PY": "python"}
+    return example_sites(step, revision, aliases=aliases)
+
+
+# Bind the log path, file comprehension, tool arguments and all CHECK_PYTHON callers.
+# Recheck these lines for executable syntax or declarations before accepting any change.
+_BUILD_INPUTS = "74f96501ed44a1af84816427986d5570f2bea61d2c6c9167f1bce34538d88043"
+_TEMPLATES = {
+    "ENSURE_LOG_DIR.<python>": ("LOG_DIR",),
+    "CHECK_PYTHON.<python>": ("1", "2", "TRACKED_PYTHON"),
+    "<recipe>.<python>": ("TRACKED_PYTHON",),
+}
+
+
+def _project(site: MakeSite, reviewed: bool) -> str:
+    """Keep byte offsets while modeling the reviewed data slots with inert tokens."""
+    if not site.references:
+        return site.source
+    if not reviewed or _TEMPLATES.get(site.name) != site.references:
+        raise ValueError(f"{site.path}:{site.line}: unsupported Make program references")
+    text = site.source
+    for ref in site.references:
+        marker = "$(" + ref + ")"
+        value = {"TRACKED_PYTHON": "[]", "2": ""}.get(ref, "x")
+        text = text.replace(marker, value.ljust(len(marker)))
+    return text
+
+
+def build_sites(path: str, source: str, revision: str) -> tuple[list[MakeSite], list[ExampleSite]]:
+    """Return Make bindings and nested declarations separately, counting each template once."""
+    lines = source.split("\n")
+    inputs = re.compile(r"\b(CHECK_PYTHON|TRACKED_PYTHON|COMMA|LOG_DIR)\b")
+    selected = "\n".join(line for line in lines if inputs.search(line))
+    reviewed = path == "Makefile" and sha256(selected.encode()).hexdigest() == _BUILD_INPUTS
+    bindings = []
+    examples = []
+    for site in make_sites(path, source):
+        if site.kind == "binding":
+            bindings.append(site)
+            continue
+        where = f"{path}:{site.line}"
+        raw = lines[site.line - 1].encode()[site.column :].decode()
+        prefix = re.match(r"""(?:\$\(\s*shell\s+|["'])""", raw)
+        if not prefix or not raw.startswith(site.source, prefix.end()):
+            raise ValueError(f"{where}: unmapped Make program")
+        program = Program(path, site.kind, _project(site, reviewed), site.line, site.column + prefix.end())
+        examples.extend(example_sites(program, revision))
+    return bindings, examples
