@@ -7,7 +7,7 @@ from Scripts.help_arguments import Note
 from Scripts.help_pages import Arguments, Operation
 from Scripts.parser_metadata import snapshot
 
-_PARSER = "bb3f4661c68effd7c1813e24031a0be1aa339397a67167af571a061b07c95019"
+_PARSER = "5672a97a24d88fe20371e7a04b63c1be349e528065225fa063792ad7ea2a5ad9"
 
 
 def _option(key: str, values: str, default: str) -> Note:
@@ -43,7 +43,11 @@ def documentation_check() -> Operation:
         _option(
             "details", "Boolean switch, --no-details disables output of site diagnostics", str(defaults.details).lower()
         ),
-        _option("limit", "Nonnegative integer, in sites, 0 means all", str(defaults.limit)),
+        _option(
+            "limit",
+            "Nonnegative integer, 0 shows all diagnostics unless --no-details. One site can have several.",
+            str(defaults.limit),
+        ),
         _option("revision", commit, "Tracked checkout including local edits"),
         _option("mappings", mapping, "No mappings"),
         _option("base", commit, "Local origin/main"),
@@ -68,7 +72,8 @@ def documentation_check() -> Operation:
             "Explicit PYTHON overrides VENV selection. CLI overrides YAML, then defaults, including false and 0."
         ),
         inputs=(
-            "Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base. "
+            "Compare tracked working files including local edits or --revision against the merge base. "
+            "Use --base and HEAD or --revision for ancestry. Index new files. Mappings are optional. "
             "Relative paths start at the repository root. Use YAML strings for paths."
         ),
         outputs="Report on stdout. Diagnostic limits and visibility do not change the result.",
