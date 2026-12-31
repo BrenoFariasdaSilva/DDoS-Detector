@@ -85,6 +85,7 @@ NON_SOURCE = {
         "CITATION.cff",
         "LICENSE",
         "NOTICE",
+        "Scripts/embedded_decisions.tsv",
         "Scripts/embedded_sources.tsv",
         "Scripts/reviewer.sha256",
         "Scripts/zenodo_references.json",
