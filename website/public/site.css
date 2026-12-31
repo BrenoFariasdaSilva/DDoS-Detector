@@ -212,3 +212,8 @@ footer a { text-wrap: pretty }
   .command { padding: 1rem }
 }
 .receipt summary:focus-visible { outline-offset: -2px; padding-inline: .6rem }
+.proofs { min-width: 0; overflow-wrap: anywhere }
+.proofs h4 { margin: .3rem 0; font-size: 1.03rem }
+.proofs article { margin: 1rem 0 2rem; border-left: 2px solid var(--lower); padding-left: 1rem }
+.proofs .sources { margin-top: .55rem }
+#offline { margin-top: 3rem }
