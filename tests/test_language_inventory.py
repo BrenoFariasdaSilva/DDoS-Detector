@@ -15,20 +15,20 @@ def test_language_inventory() -> None:
     assert report.categories["website/public/social.png"] == "media"
     assert Counter(site.path for site in report.javascript) == {
         "website/figure.js": 2,
-        "website/page.js": 1,
-        "website/dashboard.js": 2,
+        "website/page.js": 2,
+        "website/dashboard.js": 3,
         "website/record.js": 1,
         "website/evaluation.js": 4,
         "website/training.js": 2,
         "website/replay.js": 3,
-        "website/pipeline.js": 3,
+        "website/pipeline.js": 4,
         "website/atlas.js": 4,
-        "website/public/navigation.js": 14,
+        "website/public/navigation.js": 22,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,
         "website/smoke.js": 2,
-        "website/build.test.js": 10,
+        "website/build.test.js": 11,
         "website/plot.js": 1,
         "website/public/contrast.js": 3,
         "website/public/lab.js": 3,
@@ -36,6 +36,7 @@ def test_language_inventory() -> None:
         "website/public/trace.js": 8,
         "website/fixture.js": 2,
         "website/results.js": 3,
+        "website/wine.js": 2,
     }
     assert {site.name for site in report.javascript} >= {"<anonymous>.send", "<anonymous>.render"}
     assert {entry.path for entry in report.python} == {
