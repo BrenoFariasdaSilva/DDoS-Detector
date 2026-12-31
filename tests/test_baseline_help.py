@@ -69,8 +69,9 @@ def test_standalone_help(checkout: Path, flag: str) -> None:
     assert result.stdout == arguments.parser.format_help() + "\nArgument details\n" + section(arguments) + "\n"
 
 
-def test_invalid_help(checkout: Path) -> None:
-    """Return the native parser error for a missing value before a help flag."""
-    result = invoke(checkout, "--config", "--help")
+@pytest.mark.parametrize("argv", [("--config", "--help"), ("--help=value",)])
+def test_invalid_help(checkout: Path, argv: tuple[str, ...]) -> None:
+    """Reject missing values and malformed help flags before any operational import."""
+    result = invoke(checkout, *argv)
     assert result.returncode == 2 and not result.stdout
-    assert "--config" in result.stderr and "Traceback" not in result.stderr
+    assert argv[0].split("=")[0] in result.stderr and "Traceback" not in result.stderr

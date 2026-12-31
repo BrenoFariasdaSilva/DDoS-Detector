@@ -66,7 +66,7 @@ Outputs (summary):
 if __name__ == "__main__":
     import sys
 
-    if any(token == "--help" or token.startswith("-h") for token in sys.argv[1:]):
+    if any(token == "--help" or token.startswith(("-h", "--help=")) for token in sys.argv[1:]):
         # Do not populate bytecode caches when displaying standalone help.
         _previous_bytecode_setting = sys.dont_write_bytecode
         try:
