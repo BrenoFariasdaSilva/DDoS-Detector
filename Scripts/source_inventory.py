@@ -87,6 +87,7 @@ NON_SOURCE = {
         "NOTICE",
         "Scripts/embedded_decisions.tsv",
         "Scripts/embedded_sources.tsv",
+        "Scripts/generated.sha256",
         "Scripts/reviewer.sha256",
         "Scripts/zenodo_references.json",
         "docs/architecture/experimental-path/experimental-path.architecture.json",

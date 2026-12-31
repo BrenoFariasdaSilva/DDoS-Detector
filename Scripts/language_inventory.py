@@ -49,7 +49,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
     else:
         label, files = revision_sources(root, revision, all_files=True)
         categories = {path: classify(path) for path in files}
-    generated = generated_sources(files)
+    generated = generated_sources(files, revision=revision is not None)
     bindings, examples = build_sites(REVIEWER, reviewer_template(files["utils/reviewer.py"].decode()), label)
     javascript: list[JavaScriptSite] = []
     modules: dict[str, bytes] = {}
