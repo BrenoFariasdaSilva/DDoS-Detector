@@ -1,8 +1,11 @@
 """Verify exact decision scope without executing host or reviewed inputs."""
 
+from hashlib import sha256
+
 import pytest
 
 from Scripts.embedded_decisions import Decision, Location, decisions, fingerprint
+from Scripts.embedded_inventory import embedded_inventory
 
 HOST = "host.py"
 SOURCES = {HOST: b"exec(code)", "owned.py": b"payload = 1"}
@@ -40,3 +43,46 @@ def test_invalid_coordinates(field: str) -> None:
     """Require a single unambiguous operand per decision."""
     with pytest.raises(ValueError, match="invalid decision row"):
         decisions(f"host.py\t{field}\t0\tdata\t-\tSome reason\tinvalid", SOURCES)
+
+
+def test_data_decisions() -> None:
+    """Clear one option without dropping identical-looking adjacent candidates."""
+    sources = {HOST: b'options = ["-clean", "-copy"]'}
+    baseline = embedded_inventory(sources, "rev", "")
+    first, second = baseline.unresolved
+    text = row(Decision(first, None, "A menu label in the option list."), sources)
+    result = embedded_inventory(sources, "rev", "", evidence=text)
+    assert result.unresolved == (second,)
+    with pytest.raises(ValueError, match="unresolved"):
+        result.require_complete()
+    text += row(Decision(second, None, "The second menu label."), sources)
+    embedded_inventory(sources, "rev", "", evidence=text).require_complete()
+    with pytest.raises(ValueError, match="outside pending"):
+        extra = row(Decision(Location(HOST, 1, 0), None, "The assignment target."), sources)
+        embedded_inventory(sources, "rev", "", evidence=extra)
+
+
+def test_language_reader() -> None:
+    """Keep a verified Python program counted when the caller links to its literal."""
+    sources = {HOST: b'code = "pass"\nexec(code)'}
+    origin = Location(HOST, 1, 7)
+    review = Decision(Location(HOST, 2, 5), origin, "Execution uses the mapped literal above.")
+    text = row(review, sources)
+    mapping = "host.py\t1\t7\tpython\t" + sha256(b'"pass"').hexdigest()
+    result = embedded_inventory(sources, "rev", mapping, evidence=text)
+    result.require_complete()
+    assert [item.kind for item in result.python] == ["Module"]
+    with pytest.raises(ValueError, match="unverified maintained"):
+        embedded_inventory(sources, "rev", "", evidence=text)
+    with pytest.raises(ValueError, match="stale|changed"):
+        embedded_inventory(sources, "rev", mapping[:-1] + "x", evidence=text)
+
+
+@pytest.mark.parametrize("host", [b'exec("pass")', b"exec(code)", b'run(["python", "-c", code])'])
+def test_program_as_data(host: bytes) -> None:
+    """Prohibit data-only decisions on known interpreter inputs."""
+    sources = {HOST: host}
+    (operand,) = embedded_inventory(sources, "rev", "").unresolved
+    text = row(Decision(operand, None, "Invalid data claim."), sources)
+    with pytest.raises(ValueError, match="program needs"):
+        embedded_inventory(sources, "rev", "", evidence=text)

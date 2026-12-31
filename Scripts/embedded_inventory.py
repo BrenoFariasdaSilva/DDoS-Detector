@@ -7,16 +7,9 @@ import re
 from typing import NamedTuple
 
 from Scripts.browser_inventory import BrowserProgram, browser_programs, is_browser_method
+from Scripts.embedded_decisions import Decision, Location as Location, decisions
 from Scripts.fragment_inventory import FragmentKey, Hole, Review, fragment_at, reviewed_declarations
-from Scripts.python_declarations import Declaration
-
-
-class Location(NamedTuple):
-    """Identify a mapped expression or method by its physical host byte position."""
-
-    path: str
-    line: int
-    column: int
+from Scripts.python_declarations import Declaration, declarations
 
 
 class Inventory(NamedTuple):
@@ -49,7 +42,7 @@ def _catalogue(text: str) -> dict[Location, tuple[str, str]]:
     return entries
 
 
-def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
+def _candidates(path: str, host: str, mapped: set[Location], reviews: Mapping[Location, Decision]) -> set[Location]:
     """Flag unreviewed declaration syntax and direct generation or execution inputs.
 
     Keep unresolved names visible rather than attempting runtime data flow. These
@@ -59,9 +52,18 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     found: set[Location] = set()
 
-    def record(expr: ast.expr) -> None:
+    reviewed_nodes: dict[Location, ast.expr] = {}
+
+    def record(expr: ast.expr, *, program: bool = False) -> None:
         """Keep one diagnostic per physical operand even when several rules match."""
         location = Location(path, expr.lineno, expr.col_offset)
+        if location in reviews:
+            if location in mapped or reviewed_nodes.setdefault(location, expr) is not expr:
+                raise ValueError(f"ambiguous decision for {location}")
+            if program and reviews[location].origin is None:
+                raise ValueError(f"program needs a maintained source at {location}")
+            if program and isinstance(expr, (ast.Constant, ast.JoinedStr)):
+                raise ValueError(f"program literal needs a language reader at {location}")
         # A larger dynamic expression may start at the same byte as a mapped literal.
         if location not in mapped or not isinstance(expr, (ast.Constant, ast.JoinedStr)):
             found.add(location)
@@ -88,7 +90,9 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
                 continue
             for index, word in enumerate(node.elts):
                 if isinstance(word, ast.Constant) and word.value == "-c":
-                    record(node.elts[index + 1] if index + 1 < len(node.elts) else word)
+                    interpreter = ast.unparse(node.elts[0])
+                    python = bool(re.search(r"python|sys\.executable", interpreter, re.I))
+                    record(node.elts[index + 1] if index + 1 < len(node.elts) else word, program=python)
                 elif isinstance(word, ast.Constant) and isinstance(word.value, str) and word.value.startswith("-c"):
                     record(word)
                 elif isinstance(word, (ast.BinOp, ast.JoinedStr)) and "-c" in ast.unparse(word):
@@ -99,9 +103,9 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
         name = function.split(".")[-1]
         if function.removeprefix("builtins.") in {"exec", "eval", "compile"}:
             if node.args:
-                record(node.args[0])
+                record(node.args[0], program=True)
             else:
-                record(next((kw.value for kw in node.keywords if kw.arg == "source"), node))
+                record(next((kw.value for kw in node.keywords if kw.arg == "source"), node), program=True)
         if name in {"write_text", "write_bytes"} and isinstance(node.func, ast.Attribute):
             target = ast.unparse(node.func.value)
             if (
@@ -132,19 +136,37 @@ def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
     return found
 
 
-def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: str) -> Inventory:
+def _verify_origins(
+    sources: Mapping[str, bytes], revision: str, reviews: Mapping[Location, Decision], mapped: set[Location]
+) -> None:
+    """Require maintained links to land on parsed programs or specific Python declarations."""
+    origins = {review.origin for review in reviews.values() if review.origin is not None}
+    for path in sorted({origin.path for origin in origins - mapped}):
+        for site in declarations(path, sources[path], revision):
+            if site.kind != "Module":
+                origins.discard(Location(path, site.line, site.column))
+    if missing := origins - mapped:
+        raise ValueError(f"unverified maintained sources: {sorted(missing)}")
+
+
+def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: str, *, evidence: str = "") -> Inventory:
     """Check mapped program bytes against one revision without importing host modules.
 
     Python digests cover the entire host expression including interpolation syntax.
     Browser digests cover the decoded JavaScript input at the selected method.
+    Optional evidence uses the embedded_decisions format. It can only resolve
+    actual pending operands after their separate language mappings have passed.
+    Call require_complete to reject any remaining inputs during enforcement.
     """
     entries = _catalogue(catalogue)
+    mapped = set(entries)
+    reviews = decisions(evidence, sources)
     python: list[Declaration] = []
     browsers: list[BrowserProgram] = []
     pending: set[Location] = set()
     for path in sorted(sources):
         host = sources[path].decode()
-        pending.update(_candidates(path, host, set(entries)))
+        pending.update(_candidates(path, host, mapped, reviews))
         if path.startswith(("Dashboards/", "Scripts/")):
             for program in browser_programs(path, host):
                 location = Location(path, program.line, program.column)
@@ -160,4 +182,7 @@ def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: s
             python.extend(reviewed_declarations(path, host, revision, review))
     if entries:
         raise ValueError(f"missing host for {sorted(entries)}")
-    return Inventory(tuple(python), tuple(browsers), tuple(sorted(pending)))
+    if unknown := reviews.keys() - pending:
+        raise ValueError(f"decision outside pending inputs: {sorted(unknown)}")
+    _verify_origins(sources, revision, reviews, mapped)
+    return Inventory(tuple(python), tuple(browsers), tuple(sorted(pending - reviews.keys())))
