@@ -17,6 +17,8 @@ export function plot(pair, pt) {
   return `<section id="contrast" aria-labelledby="compare">
     <div class="eyebrow">${pt ? 'Exemplo sintético · um par registrado' : 'Synthetic example · one recorded pair'}</div>
     <h3 id="compare">${pt ? 'O que mudou com o aumento do treino?' : 'What changed with more training rows?'}</h3>
+    <p class="support">${pt ? 'Teste informado' : 'Reported test rows'} · ${original} <strong>${pair[0].test}</strong> · ${augmented} <strong>${pair[1].test}</strong>.
+      ${pt ? 'Identidade das linhas não verificada.' : 'Row identities are unverified.'}</p>
     <div class="controls" hidden>
       <label>${pt ? 'Métrica' : 'Metric'} <select id="metric">
         <option value="accuracy">${accuracy}</option><option value="f1">${pt ? 'F1 ponderado' : 'Weighted F1'}</option>
