@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { results } from './results.js';
 import { plate } from './figure.js';
 
 const repo = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
@@ -39,7 +40,7 @@ export function page(pt) {
       <h1>${pt ? 'Do resultado ao <em>experimento.</em>' : 'Trace a result back to the <em>experiment.</em>'}</h1>
       <p>${pt ? 'O DDoS-Detector é um framework de código aberto para experimentos reproduzíveis de aprendizado de máquina com dados tabulares rotulados compatíveis.' : 'DDoS-Detector is an open-source machine learning framework for reproducible experiments on compatible labeled tables.'}</p>
       <div class="actions">
-        <a class="primary" href="${repo}/blob/main/RESULTS.md">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↗</span></a>
+        <a class="primary" href="#results">${pt ? 'Explorar resultados salvos' : 'Explore saved results'} <span>↓</span></a>
         <a href="${repo}/blob/main/docs/reviewer-quickstart.md">${pt ? 'Executar localmente' : 'Run locally'} <span>↗</span></a>
       </div>
     </div>
@@ -51,6 +52,7 @@ export function page(pt) {
     <p>${pt ? 'Um ataque distribuído de negação de serviço (DDoS) sobrecarrega um serviço com tráfego de várias origens. Na UTFPR, o projeto começou com a classificação de fluxos de rede. O exemplo Wine mostra como aplicar o mesmo processo a outro domínio.' : 'A distributed denial-of-service attack overwhelms a service with traffic from many sources. At UTFPR, the project began by classifying network flows. The Wine example shows how the same approach travels to another domain.'}</p>
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
+  ${results(pt)}
 </main>
 <footer class="wrap">
   <a href="${collection}">${pt ? 'Resultados mais recentes publicados no Zenodo' : 'Latest published results on Zenodo'} ↗</a>

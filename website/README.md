@@ -34,3 +34,15 @@ view keys in navigation.js. Check query history, focus return, keyboard order,
 narrow text wrapping, and reduced motion when changing either path. Capture
 desktop and phone views after fonts settle in a fresh browser context.
 Review all changes to site.css before updating its exact inventory digest.
+
+## Refresh the saved comparison
+
+The only row data are the project’s own synthetic example under Apache 2.0.
+Read the [manifest](../examples/demo-analysis/manifest.json) and the exact
+revision in fixture.js. Compare the schema, row order, metric units and missing
+cells before changing the embedded CSV, revision and SHA-256 together. Copy
+only the declared CSV as literal text after checking for template syntax.
+Verify both languages and the pinned expectations with `npm test` from this
+directory in a full checkout. The standalone build checks the same digest
+without reading any file outside the site. Withdraw the chapter if the
+recording cannot be verified. No inference follows from one pair.
