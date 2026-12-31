@@ -52,6 +52,13 @@ def _calls(node: ast.AST, context: Context) -> Iterator[tuple[ast.Call, Context]
     """Visit expressions in one statement, leaving nested suites to the statement reader."""
     if isinstance(node, ast.Call):
         yield node, context
+    if isinstance(node, ast.BoolOp):
+        for index, operand in enumerate(node.values):
+            yield from _calls(operand, context)
+            if index + 1 < len(node.values):
+                branch = "if" if isinstance(node.op, ast.And) else "unless"
+                context = context._replace(guards=(*context.guards, f"{branch} {ast.unparse(operand)}"))
+        return
     for field, value in ast.iter_fields(node):
         inner = context
         if isinstance(node, ast.IfExp) and field != "test":
@@ -75,41 +82,59 @@ def _target(call: ast.Call, loader: str) -> tuple[str, ...]:
     return ()
 
 
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _scope(node: ast.AST) -> Iterator[ast.stmt]:
+    """Include control-flow suites in one namespace, stopping at nested definitions."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.stmt):
+            yield child
+        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)) and not isinstance(child, _SCOPES):
+            yield from _scope(child)
+
+
 def _sites(tree: ast.Module, path: str) -> Iterator[Load]:
-    """Follow preceding imports in each suite without inferring assignments or runtime rebinding."""
+    """Collect lexical alias candidates across branches and late imports, ignoring runtime rebinding."""
     contexts = dict(statements(tree))
 
     def visit(node: ast.AST, inherited: dict[str, str]) -> Iterator[Load]:
-        """Inherit loader spellings on suite entry and discard local changes on return."""
-        for _, children in ast.iter_fields(node):
-            if not isinstance(children, list):
-                continue
-            names = inherited.copy()
-            for child in children:
-                if isinstance(child, ast.stmt):
-                    _aliases(child, names)
-                    for call, context in _calls(child, contexts[child]):
-                        loader = _loader(call.func, names)
-                        if loader in (_IMPORT, _BUILTIN, _FILE):
-                            yield Load(
-                                path,
-                                call.lineno,
-                                call.col_offset,
-                                context,
-                                loader,
-                                ast.unparse(call),
-                                _target(call, loader),
-                            )
-                if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
-                    yield from visit(child, names)
+        """Keep function locals isolated and exclude class attributes from method lookup."""
+        names = inherited.copy()
+        body = list(_scope(node))
+        for child in body:
+            _aliases(child, names)
+        for child in body:
+            for call, context in _calls(child, contexts[child]):
+                loader = _loader(call.func, names)
+                if loader in (_IMPORT, _BUILTIN, _FILE):
+                    yield Load(
+                        path, call.lineno, call.col_offset, context, loader, ast.unparse(call), _target(call, loader)
+                    )
+            if isinstance(child, _SCOPES):
+                yield from visit(child, inherited if isinstance(node, ast.ClassDef) else names)
 
     yield from visit(tree, {"__import__": _BUILTIN})
 
 
+def _mutation(node: ast.AST) -> bool:
+    """Detect explicit writes, deletion and mutating dictionary methods on MODULES."""
+    if not isinstance(node, (ast.Subscript, ast.Attribute)):
+        return False
+    if not isinstance(node.value, ast.Name) or node.value.id != "MODULES":
+        return False
+    if isinstance(node, ast.Subscript):
+        return not isinstance(node.ctx, ast.Load)
+    return node.attr in {"clear", "pop", "popitem", "setdefault", "update", "__setitem__", "__delitem__", "__ior__"}
+
+
 def _registry(tree: ast.Module, modules: Mapping[str, str], path: str) -> dict[str, str]:
     """Require one explicit classifier dictionary and a tracked implementation for each entry."""
+    for node in ast.walk(tree):
+        if _mutation(node) and isinstance(node, ast.expr):
+            raise ValueError(f"{path}:{node.lineno}:{node.col_offset}: unsupported MODULES mutation")
     bindings = [
-        n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "MODULES" and isinstance(n.ctx, ast.Store)
+        n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "MODULES" and not isinstance(n.ctx, ast.Load)
     ]
     definitions = [
         n.value

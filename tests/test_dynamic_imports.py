@@ -132,3 +132,27 @@ def test_tracked_loads() -> None:
         # A trusted evaluator comes from the CLI. Do not resolve or import it here.
         ("utils/wgangp_budget_search.py", ("main",), "import_module(module)"),
     ]
+
+
+@pytest.mark.parametrize("change", [b"MODULES['B']='missing'", b"MODULES.update({'B':'missing'})", b"del MODULES['A']"])
+def test_direct_mutations(change: bytes) -> None:
+    """Reject visible dictionary mutations that would invalidate the literal registry."""
+    files = _catalog(b"{'A':'a'}")
+    files["classifiers/catalog.py"] += change
+    with pytest.raises(ValueError, match="unsupported MODULES mutation"):
+        registrations(files)
+
+
+def test_alias_scope_and_short_circuit() -> None:
+    """Keep branch and late imports visible while preserving conditional evaluation."""
+    code = b"""def caller():
+    return ready and load('x')
+try:
+    from importlib import import_module as load
+except ImportError:
+    pass
+available or load('y')
+"""
+    first, second = dynamic_imports({"a.py": code})
+    assert first.targets == ("x",) and first.context.guards == ("if ready",)
+    assert second.targets == ("y",) and second.context.guards == ("unless available",)
