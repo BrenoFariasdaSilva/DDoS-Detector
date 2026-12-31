@@ -49,6 +49,11 @@ def _preamble(source: bytes) -> CodeType:
         raise ValueError(f"{_SOURCE}:{last.lineno}: changed final script guard")
     for statement in body[2:]:
         for node in ast.walk(statement):
+            if isinstance(node, ast.ImportFrom) and node.module in (_TITLE, _BOOT):
+                symbol = _TITLE if node.module == _TITLE else "maybe_stacking_boot_launch"
+                for alias in node.names:
+                    if alias.name in (symbol, "*"):
+                        raise ValueError(f"{_SOURCE}:{alias.lineno}:{alias.col_offset}: duplicate startup import")
             if isinstance(node, (ast.Name, ast.Attribute)):
                 name = node.id if isinstance(node, ast.Name) else node.attr
                 if name in (_TITLE, "maybe_stacking_boot_launch"):
@@ -168,3 +173,17 @@ def test_boundary() -> None:
     with pytest.raises(SyntaxError) as raised:
         _preamble(b"if (")
     assert raised.value.filename == str(_SOURCE)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        b"from utils.boot_recovery import maybe_stacking_boot_launch as launch\nlaunch(__file__)\n",
+        b"from setproctitle import setproctitle as title\ntitle('unexpected')\n",
+        b"from utils.boot_recovery import *\n",
+    ],
+)
+def test_reject_duplicate_imports(extra: bytes) -> None:
+    """Reject renamed and wildcard startup imports before compiling even the guarded prefix."""
+    with pytest.raises(ValueError, match="duplicate startup import"):
+        _preamble(_REVIEWED + _BOUNDARY + extra + _FINAL)
