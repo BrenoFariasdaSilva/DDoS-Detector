@@ -252,4 +252,4 @@ tests/test_selection_imports.py	277	8	source	utils/stacking/classifier_execution
 tests/test_program_locations.py	10	11	data	-	Synthetic shell and Python text for multilingual position assertions.	ae246a331551d786d721503941237dd55b11847fb573e5dfb6b535b1519618de
 tests/test_python_contracts.py	8	9	data	-	Synthetic Python source for signature and contract diagnostics, parsed without execution.	31ef91486c3f75db630b614cdad0bf8bc45063b29c27d49834e122dbd6fef1b5
 tests/test_contract_evidence.py	47	46	data	-	Static example input with a deliberately stale field for documentation projection tests.	e33c36a5a6a9e69370eedcf1eac3ace913c3c55d300ada538bb562adf5fadf53
-tests/test_documentation_totals.py	20	13	data	-	Inert module and callback text used to check coverage and review arithmetic.	8d1fb52a5e10f083b5ace9e7ebbcaf75a6796c4759f9f8566192481b0b370845
+tests/test_documentation_totals.py	20	13	data	-	Inert module and callback text used to check coverage and review arithmetic.	e51f221ef68d874fcfb14354723b9f8d1510a1ddb5dac19968533e0ffa64efd1

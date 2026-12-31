@@ -52,7 +52,7 @@ def test_mixed_counts() -> None:
 
 def test_review_evidence() -> None:
     """Require changed prose, a prior revision and verifiable current review metadata."""
-    old = summarize(sample())
+    old = sample()
     report = sample("b", "Describe the output.")
     current = summarize(report)
     (site,) = (d for d in current.details if d.direct)
@@ -61,7 +61,7 @@ def test_review_evidence() -> None:
     with pytest.raises(ValueError, match="unverified"):
         summarize(report, reviews=[review])
     with pytest.raises(ValueError, match="unverified"):
-        summarize(report, reviews=[review], previous=summarize(sample("c", "Describe the output.")))
+        summarize(report, reviews=[review], previous=sample("c", "Describe the output."))
     with pytest.raises(ValueError, match="duplicate"):
         summarize(report, reviews=[review, review])
     for invalid in (
@@ -99,3 +99,17 @@ def test_invalid_snapshots() -> None:
     ):
         with pytest.raises(ValueError):
             summarize(invalid)
+
+
+def test_untrusted_summary() -> None:
+    """Never accept edited summary fields as proof that identical wording changed."""
+    from typing import cast
+
+    old = summarize(sample())
+    current = sample("b")
+    (site,) = (d for d in summarize(current).details if d.direct)
+    review = Review(site.identity, current.revision, site.fingerprint, "corrected", REFERENCE)
+    damaged = tuple(d._replace(prose_digest="") if d.direct else d for d in old.details)
+    for previous in (old._replace(details=damaged), old._replace(languages={})):
+        with pytest.raises(ValueError, match="invalid prior"):
+            summarize(current, reviews=[review], previous=cast(LanguageInventory, previous))

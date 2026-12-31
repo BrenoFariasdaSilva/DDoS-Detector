@@ -167,11 +167,13 @@ def summarize(
     report: LanguageInventory,
     mappings: str = "",
     reviews: Sequence[Review] = (),
-    previous: Summary | None = None,
+    previous: LanguageInventory | None = None,
+    previous_mappings: str = "",
 ) -> Summary:
-    """Reconcile one inventory, optionally comparing corrections with a prior pinned summary.
+    """Reconcile one inventory, optionally comparing corrections with a prior pinned inventory.
 
     Pass reviews only after independent verification of the referenced records.
+    Supply the exact mapping text from each revision alongside its inventory.
     No network access or inference about scientific accuracy occurs here.
     """
     exclusions = _exclusions(report)
@@ -181,15 +183,17 @@ def summarize(
     if len(decisions) != len(reviews):
         raise ValueError("duplicate review")
     prior: dict[Identity, Detail] = {}
+    if previous is None and previous_mappings:
+        raise ValueError("invalid prior mappings without inventory")
     if previous is not None:
-        prior = {detail.identity: detail for detail in previous.details}
         if (
-            previous.revision == report.revision
+            not isinstance(previous, LanguageInventory)
+            or previous.revision == report.revision
             or not re.fullmatch("[0-9a-f]{40}", previous.revision)
-            or len(prior) != len(previous.details)
-            or _counts(previous.details) != previous.totals
         ):
-            raise ValueError("invalid prior summary")
+            raise ValueError("invalid prior inventory")
+        baseline = summarize(previous, previous_mappings)
+        prior = {detail.identity: detail for detail in baseline.details}
     details = []
     groups: dict[str, list[Detail]] = defaultdict(list)
     for row in entries:
