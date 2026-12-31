@@ -342,12 +342,27 @@ async function deployment() {
     fault = '/pt-br/index.html';
     await assert.rejects(smoke(origin, revision, serve), /pt-br/);
     const script = fileURLToPath(new URL('./smoke.js', import.meta.url));
-    for (const help of ['--help', '-h']) {
-      const run = spawnSync(process.execPath, [script, help], { cwd: root, encoding: 'utf8' });
-      assert.equal(run.status, 0);
-      assert.match(run.stdout, /ORIGIN REVISION[\s\S]*anonymous GETs/);
+    const usage = `From website/ with Node 24.22.3, run node smoke.js ORIGIN REVISION
+or node smoke.js -h or --help for offline help. Supply both positional strings once, in order.
+ORIGIN is a trusted HTTPS project or deployment origin under pages.dev, or http://127.0.0.1:PORT
+for a private rehearsal (1–65535). No paths except /, queries, fragments, credentials or redirects.
+REVISION is the expected full Git SHA, 40 lowercase hexadecimal characters. Use the matching checkout.
+Example for a local server on port 8080: node smoke.js http://127.0.0.1:8080 "$(git rev-parse HEAD)"
+No defaults or environment overrides. Builds temporary files, removes them, then checks public routes
+with anonymous GETs (15 s per request). Prints the revision on success. Errors exit nonzero.`;
+    const sentinel = join(root, 'public');
+    writeFileSync(sentinel, 'untouched');
+    for (const args of [['--help'], ['-h'], [], [origin], ['--bad'], [origin, revision, '--help'],
+      ['-h', origin, revision], [origin, '--help'], ['--help', revision]]) {
+      const help = args.length === 1 && ['-h', '--help'].includes(args[0]);
+      const run = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' });
+      assert.equal(run.status, help ? 0 : args.length === 2 ? 1 : 2);
+      assert.equal(run.stdout, help ? usage + '\n' : '');
+      const error = args[0] === origin ? 'Invalid revision' : 'Invalid origin';
+      assert.equal(run.stderr, help ? '' : (args.length === 2 ? error : usage) + '\n');
+      assert.equal(readFileSync(sentinel, 'utf8'), 'untouched');
+      assert.deepEqual(readdirSync(root), ['dist', 'public']);
     }
-    assert.deepEqual(readdirSync(root), ['dist']);
   } finally {
     rmSync(root, { recursive: true });
   }
