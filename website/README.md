@@ -46,3 +46,19 @@ Verify both languages and the pinned expectations with `npm test` from this
 directory in a full checkout. The standalone build checks the same digest
 without reading any file outside the site. Withdraw the chapter if the
 recording cannot be verified. No inference follows from one pair.
+
+### Refresh the dated comparison
+
+Before release and whenever either source changes, compare the pinned RESULTS.md
+with the public Zenodo record and its JSON sidecar. Verify the dataset, task,
+version and concept identifiers, dates, file names, license, original paper and
+terms. Check the sidecar checksum against the record before comparing full
+SHA-256 values for the primary combined-files Run 1 and Run 2 CSVs. Exclude
+backups. Never ingest the archive or infer training provenance from packaging.
+
+Withdraw the section if its evidence disappears. For a renewed mismatch, review
+both translations and the negative cases before updating the verification date
+and the SHA-256 of the UTF-8 JSON.stringify(record) in record.js in one PR.
+The digest detects drift, not authenticity. Matching files require a fresh
+review of row identities, splits, support, experiment revision and metric
+definitions before any score can be considered for display.
