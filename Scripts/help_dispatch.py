@@ -1,0 +1,36 @@
+"""Build the generated portion of the isolated Make help dispatcher."""
+
+from collections.abc import Iterable
+
+from Scripts.help_documentation import documentation_check
+from Scripts.help_literals import encode_pages, page_reference
+from Scripts.help_pages import Operation, render_page
+
+_BEGIN = b"# Begin generated operation help\n"
+_END = b"# End generated operation help\n"
+
+
+def dispatch(records: Iterable[tuple[str, Operation]]) -> bytes:
+    """Build literal pages and static selectors, rejecting duplicate or stale records."""
+    pages = [(target, render_page(target, operation)) for target, operation in records]
+    definitions = encode_pages(pages)
+    if _BEGIN in definitions or _END in definitions:
+        raise ValueError("reserved help marker")
+    selectors = "".join(f"ifeq ($(HELP_PAGE),{name})\n{page_reference(name)}\nendif\n" for name, _ in sorted(pages))
+    return _BEGIN + definitions + selectors.encode() + _END
+
+
+def generated_region() -> bytes:
+    """Render the reviewed registry for insertion into the Makefile.
+
+    To regenerate, write these bytes to a temporary file with Python 3.12
+    and replace only the region including both markers. Inspect the diff
+    and run the dispatcher and Make help tests before committing.
+    """
+    return dispatch([("check-docstrings", documentation_check())])
+
+
+def verify_dispatch(source: bytes) -> None:
+    """Require exactly one matching generated region including its selectors."""
+    if source.count(_BEGIN) != 1 or source.count(_END) != 1 or b"\n" + generated_region() not in source:
+        raise ValueError("stale Make help dispatcher")
