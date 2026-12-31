@@ -58,8 +58,8 @@ export function pipeline(pt) {
     flow += `<li>${label}${option ? `<small>${option}</small>` : ''}</li>`;
   }
   return `<section id="pipeline" class="wrap guide">
-    <div class="eyebrow">${pt ? 'Método ⁄ Stacking' : 'Method ⁄ Stacking'}</div>
-    <h2>${pt ? 'O que pode entrar no experimento?' : 'What can enter the experiment?'}</h2>
+    <div class="eyebrow">${pt ? 'Referência ⁄ Stacking' : 'Reference ⁄ Stacking'}</div>
+    <h2>${pt ? 'Decisões e código.' : 'Decisions and code.'}</h2>
     <div class="split">
       <div><p>${pt ? 'No exemplo sintético, temperatura e vibração ajudam a prever a condição de uma máquina. A condição é o alvo.' : 'In the synthetic example, temperature and vibration help predict a machine’s condition. The condition is the target.'}</p>
         <p><strong>${pt ? 'Linha ilustrativa' : 'Illustrative row'}</strong><br>temperature 12 · vibration 18 → condition <code>normal</code></p>
@@ -74,34 +74,73 @@ export function pipeline(pt) {
   </section>`;
 }
 
-/** Render alternate training paths from a shared split. These links inspect the documented graph without starting a run. */
+/** Keep a stage's input, output and source together. One native disclosure expands at a time. */
+function stations(pt) {
+  const label = pt ? 'Treino' : 'Training';
+  const stages = [
+    ['preprocess', pt ? 'Dados' : 'Input', pt ? 'Divisão' : 'Split',
+      pt ? 'Tabela rotulada → treino e teste. Ajuste a escala apenas no treino original.'
+         : 'Labeled table → train and test rows. Fit the scaler on original training rows alone.'],
+    ['plan', label, pt ? 'Atributos' : 'Features',
+      pt ? 'Preditores → matriz de atributos. Preserve a ordem das colunas no teste. Exclua a coluna alvo.'
+         : 'Predictors → feature matrix. Keep the same column order at test time. Exclude the target.'],
+    ['augment', label, pt ? 'Amostras' : 'Samples',
+      pt ? 'Linhas originais → treino sem alterações. Nenhum gerador participa desta rota.'
+         : 'Original rows → unchanged training set. This route bypasses generation.',
+      pt ? 'Treino + amostras geradas → treino ampliado. Verifique a origem do gerador e a sobreposição com o teste.'
+         : 'Training rows + generated samples → expanded training set. Check generator lineage and overlap with the test set.'],
+    ['train', label, pt ? 'Ajuste' : 'Fit',
+      pt ? 'Treino original → modelo ajustado. Faça a seleção de parâmetros dentro do treino.'
+         : 'Original training set → fitted model. Keep parameter selection within training.',
+      pt ? 'Treino ampliado → modelo ajustado. Mantenha o teste fora da escolha de parâmetros.'
+         : 'Expanded training set → fitted model. Keep the test set out of parameter selection.'],
+    ['eval', pt ? 'Teste' : 'Test', pt ? 'Avaliação' : 'Score',
+      pt ? 'Modelo + teste original → previsões e métricas de referência.'
+         : 'Model + original holdout → baseline predictions and metrics.',
+      pt ? 'Modelo + mesmo teste original → métricas comparáveis se o restante do protocolo for igual.'
+         : 'Model + same original holdout → comparable metrics if the rest of the protocol matches.'],
+  ];
+  let markup = '';
+  for (const [index, [node, phase, title, text, alternate]] of stages.entries()) {
+    const sample = node === 'augment';
+    const mode = sample ? `<small class="raw">${pt ? 'Originais' : 'Original'}</small><small class="aug">+ WGAN-GP</small>` : '';
+    const note = alternate ? `<p class="raw">${text}</p><p class="aug">${alternate}</p>` : `<p>${text}</p>`;
+    markup += `<details name="station" class="stop${sample ? ' gen' : ''}">
+      <summary><b>0${index + 1} · ${phase}</b>${title}${mode}</summary>
+      ${note}<a href="${viewer}#focus=${node}">${pt ? 'Diagrama do código' : 'Source diagram'} ↗</a>
+    </details>`;
+  }
+  return markup;
+}
+
+/** Follow the active domain in a schematic Stacking route. The fixed reference runs stay independent. */
 export function mapExperiment(pt) {
-  const track = pt ? 'Treino' : 'Training';
-  const hold = pt ? 'Teste reservado' : 'Held-out test';
   return `<section class="wrap guide" id="map" aria-labelledby="route-title">
     <div class="eyebrow">${pt ? 'Arquitetura interativa' : 'Interactive architecture'}</div>
-    <h2 id="route-title">${pt ? 'O que muda quando você gera dados?' : 'What changes when you generate data?'}</h2>
-    <p>${pt ? 'Altere o treino. Siga as duas rotas até a avaliação. Cada etapa abre seu lugar no diagrama do código.' : 'Change the training input. Follow both paths to evaluation. Open a stage to find it in the source diagram.'}</p>
+    <h2 id="route-title">${pt ? 'Mude o treino. Preserve o teste.' : 'Change training. Keep the test fixed.'}</h2>
+    <p>${pt ? 'Escolha a rota e abra cada etapa para examinar as entradas e saídas. Este esquema de Stacking não executa o experimento. Valide a geração para cada domínio.' : 'Choose a route and open each stage to inspect its inputs and outputs. This Stacking schematic runs no experiment. Validate any generator for your domain.'}</p>
     <fieldset class="board">
       <legend>${pt ? 'Dados de treino' : 'Training data'}</legend>
-      <div class="selector">
-        <input type="radio" id="route-original" name="path" checked><label for="route-original">${pt ? 'Só originais' : 'Original only'}</label>
-        <input type="radio" id="route-synthetic" name="path"><label for="route-synthetic">${pt ? 'Com WGAN-GP' : 'Add WGAN-GP'}</label>
-      </div>
-      <div class="circuit">
-        <a class="station fork" href="${viewer}#focus=preprocess"><b>01</b>${pt ? 'Divisão' : 'Split'}</a>
-        <div class="rails">
-          <a class="station" href="${viewer}#focus=plan"><b>02 · ${track}</b>${pt ? 'Atributos' : 'Features'}</a>
-          <a class="station gen" href="${viewer}#focus=augment"><b>03 · ${track}</b><span class="raw">${pt ? 'Sem geração' : 'No synthesis'}</span><span class="aug">+ WGAN-GP</span></a>
-          <a class="station" href="${viewer}#focus=train"><b>04 · ${track}</b>${pt ? 'Ajuste' : 'Model fit'}</a>
-          <div class="hold">${hold}</div>
+      <div class="route-head">
+        <div class="selector">
+          <input type="radio" id="route-original" name="path" checked><label for="route-original">${pt ? 'Só originais' : 'Original only'}</label>
+          <input type="radio" id="route-synthetic" name="path"><label for="route-synthetic">${pt ? 'Com WGAN-GP' : 'Add WGAN-GP'}</label>
         </div>
-        <a class="station score" href="${viewer}#focus=eval"><b>05</b>${pt ? 'Avaliação' : 'Score'}</a>
+        <div class="route-domain">
+          <span class="flows">${pt ? 'Fluxos → classe de tráfego' : 'Flows → traffic class'}</span>
+          <span class="chem">${pt ? '13 medições → cultivar' : '13 measurements → cultivar'}</span>
+          <span class="machine">${pt ? 'Temperatura e vibração → condição' : 'Temperature and vibration → condition'}</span>
+          <a href="#origin">${pt ? 'Trocar domínio' : 'Switch domain'} ↑</a>
+        </div>
+      </div>
+      <div class="rails">
+        ${stations(pt)}
+        <div class="hold">${pt ? 'Teste original reservado' : 'Original holdout'} → 05</div>
       </div>
       <div class="consequence">
         <a href="${viewer}#focus=xai">SHAP / LIME ↗</a>
         <p class="raw">${pt ? 'Com explicabilidade ativa, modelos elegíveis treinados com dados originais podem explicar previsões no teste.' : 'With explanations enabled, eligible models trained on original rows can explain test predictions.'}</p>
-        <p class="aug">${pt ? 'O WGAN-GP adiciona exemplos apenas ao treino. O teste continua real. Este fluxo de Stacking pula SHAP e LIME para modelos treinados com ampliação.' : 'WGAN-GP adds rows to training alone. The test set stays real. This Stacking path skips SHAP and LIME for models trained with augmentation.'}</p>
+        <p class="aug">${pt ? 'O WGAN-GP adiciona exemplos apenas ao treino. O teste permanece igual. Este fluxo de Stacking pula SHAP e LIME para modelos treinados com ampliação.' : 'WGAN-GP adds rows to training alone. The test set stays fixed. This Stacking path skips SHAP and LIME for models trained with augmentation.'}</p>
       </div>
     </fieldset>
     <div class="sources"><a href="${viewer}">${pt ? 'Explorar o diagrama completo' : 'Explore the full graph'} ↗</a><a href="#pipeline">${pt ? 'Examinar decisões e código' : 'Inspect decisions and code'} ↓</a></div>

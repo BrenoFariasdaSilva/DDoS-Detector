@@ -26,8 +26,10 @@ export function results(pt) {
       <td>${metric(row.accuracy, pt)}</td><td>${metric(row.f1, pt)}</td></tr>`;
   }
   return `<section id="results" class="wrap lab" aria-labelledby="question">
-    <div class="eyebrow">02 &nbsp; / &nbsp; ${pt ? 'Resultados salvos · exemplo sintético' : 'Saved results · synthetic example'}</div>
-    <h2 id="question">${pt ? 'Três linhas. Quantas observações?' : 'Three rows. How many observations?'}</h2>
+    <div class="eyebrow">${pt ? 'Resultados salvos · exemplo sintético' : 'Saved results · synthetic example'}</div>
+    <h2 id="question">${pt ? 'Compare o mesmo modelo em duas condições' : 'One model, two training conditions'}</h2>
+    ${plot(pair, pt)}
+    <h3 class="row-question">${pt ? 'Três linhas. Quantas observações?' : 'Three rows. How many observations?'}</h3>
     <p>${pt ? 'Compare as linhas do arquivo. A terceira repete a primeira em todos os campos. Contar as duas daria peso extra à mesma observação.' : 'Compare the source rows. The third repeats the first in every field. Counting both would give one observation extra weight.'}</p>
     <ol class="records">
       <li>${record(2)} <span>Original</span></li>
@@ -35,8 +37,7 @@ export function results(pt) {
       <li>${record(4)} <span>${pt ? 'Duplicata de R1' : 'Duplicate of R1'}</span></li>
     </ol>
     <h3 id="counts">${pt ? '3 linhas − 1 duplicata = 2 observações sintéticas' : '3 rows − 1 duplicate = 2 synthetic observations'}</h3>
-    <p class="hint">${pt ? 'Deslize a tabela para consultar todas as métricas.' : 'Scroll the table horizontally to inspect every metric.'}</p>
-    <div class="scroll" role="region" tabindex="0" aria-labelledby="counts">
+    <div class="paired">
       <table aria-labelledby="counts">
       <thead><tr><th scope="col">${pt ? 'Condição' : 'Condition'}</th><th scope="col">${pt ? 'Origem' : 'Source'}</th>
         <th scope="col">${pt ? 'Treino' : 'Train'}</th><th scope="col">${pt ? 'Teste' : 'Test'}</th>
@@ -45,6 +46,5 @@ export function results(pt) {
     </div>
     <p class="note">${pt ? 'O F1 ponderado da segunda observação não foi registrado. O tamanho informado para o teste é igual nas duas condições, mas a identidade das linhas não foi verificada.' : 'Weighted F1 was not recorded for the second observation. Both report the same test size, but the identities of the test rows are unverified.'}</p>
     <a href="${source}manifest.json">${pt ? 'Conferir o manifesto sintético' : 'Check the synthetic manifest'} ↗</a>
-    ${plot(pair, pt)}
   </section>`;
 }
