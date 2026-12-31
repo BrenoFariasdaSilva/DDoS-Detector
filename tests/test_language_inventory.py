@@ -18,6 +18,8 @@ def test_language_inventory() -> None:
         "website/public/navigation.js": 5,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
+        "website/build.js": 2,
+        "website/build.test.js": 3,
     }
     assert {site.name for site in report.javascript} >= {"<anonymous>.send", "<anonymous>.render"}
     assert {entry.path for entry in report.python} == {
