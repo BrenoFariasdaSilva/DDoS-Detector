@@ -1,4 +1,6 @@
 /** Exercise packaging against private disposable directories without starting a server. */
+import { checks } from './checks.js';
+import { evaluation } from './evaluation.js';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -174,3 +176,33 @@ function contrast() {
 }
 
 test('signed accuracy and unsupported contrasts', contrast);
+
+/** Require a unique entry for each source check, with the corresponding issue, PR, test and scope. */
+function matrix() {
+  const file = '../docs/reviewer-quickstart.md';
+  const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [];
+  assert.equal(checks.length, 27);
+  const phases = new Set();
+  for (const [i, row] of checks.entries()) {
+    const [item, phase, issue, pull, testFile, platform, check, limit, action, boundary] = row;
+    assert.equal(item, i + 1);
+    phases.add(phase);
+    assert.ok(action && boundary);
+    if (lines.length) {
+      const link = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
+      const ids = `[#${issue}](${link}/issues/${issue}) | [#${pull}](${link}/pull/${pull})`;
+      const test = `[${testFile.slice(5, -3)}](../tests/${testFile})`;
+      assert.ok(lines.includes(`| ${item} | ${phase} | ${ids} | ${check} | ${test} | ${platform} | ${limit} |`), String(item));
+      assert.ok(existsSync('../tests/' + testFile));
+    }
+    for (const pt of [true, false]) {
+      const html = evaluation(pt);
+      assert.equal(html.split(`data-item="${item}"`).length, 2);
+      assert.ok(html.includes(pt ? action : check));
+      assert.ok(html.includes(pt ? boundary : limit));
+      assert.match(html, /b44a3b01.*[\s\S]*ff33157b/);
+    }
+  }
+  assert.equal(phases.size, 17);
+}
+test('project reviewer matrix', matrix);
