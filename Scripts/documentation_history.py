@@ -6,6 +6,15 @@ import re
 import subprocess
 
 
+def local_git_environment() -> dict[str, str]:
+    """Copy the environment for local reads and deny every Git transport.
+
+    Disable lazy fetching where supported and deny protocols even on Git
+    versions that ignore the lazy fetch setting. Leave the caller unchanged.
+    """
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+
+
 def merge_base(root: Path, base: str, revision: str | None = None) -> str:
     """Find the common commit of two full SHA-1 commit IDs in the repository at root.
 
@@ -21,7 +30,7 @@ def merge_base(root: Path, base: str, revision: str | None = None) -> str:
             cwd=root,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            env=local_git_environment(),
         )
         if result.returncode:
             raise ValueError(f"cannot verify local Git history with {args[0]}")

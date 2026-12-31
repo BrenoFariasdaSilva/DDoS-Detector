@@ -4,10 +4,10 @@ import ast
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
-import os
 import subprocess
 from typing import Literal, NamedTuple
 
+from Scripts.documentation_history import local_git_environment
 from Scripts.source_inventory import classify, register_path
 
 Status = Literal["documented", "missing", "anonymous"]
@@ -107,7 +107,7 @@ def revision_sources(root: Path, revision: str, *, all_files: bool = False) -> t
         return subprocess.run(
             ["git", "--no-replace-objects", *arguments],
             cwd=root,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            env=local_git_environment(),
             input=data,
             stdout=subprocess.PIPE,
             check=True,

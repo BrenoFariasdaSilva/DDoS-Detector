@@ -107,6 +107,7 @@ def test_revision_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         """Model immutable Git replies and require resolution before reading content."""
         assert cwd == tmp_path and check and stdout == subprocess.PIPE
         assert env["GIT_NO_LAZY_FETCH"] == "1"
+        assert env["GIT_ALLOW_PROTOCOL"] == ""
         assert args[:2] == ["git", "--no-replace-objects"]
         if args[2] == "rev-parse":
             assert args[-2:] == ["--end-of-options", "HEAD^{commit}"]
