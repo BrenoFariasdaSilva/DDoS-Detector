@@ -49,7 +49,7 @@ def _catalogue(text: str) -> dict[Location, tuple[str, str]]:
     return entries
 
 
-def _candidates(path: str, host: str) -> set[Location]:
+def _candidates(path: str, host: str, mapped: set[Location]) -> set[Location]:
     """Flag unreviewed declaration syntax and direct generation or execution inputs.
 
     Keep unresolved names visible rather than attempting runtime data flow. These
@@ -61,13 +61,18 @@ def _candidates(path: str, host: str) -> set[Location]:
 
     def record(expr: ast.expr) -> None:
         """Keep one diagnostic per physical operand even when several rules match."""
-        found.add(Location(path, expr.lineno, expr.col_offset))
+        location = Location(path, expr.lineno, expr.col_offset)
+        # A larger dynamic expression may start at the same byte as a mapped literal.
+        if location not in mapped or not isinstance(expr, (ast.Constant, ast.JoinedStr)):
+            found.add(location)
 
     scripts = {
         target.id
         for statement in parents
-        if isinstance(statement, ast.Assign) and ".py" in ast.unparse(statement.value)
-        for target in statement.targets
+        if isinstance(statement, (ast.Assign, ast.AnnAssign))
+        and statement.value
+        and ".py" in ast.unparse(statement.value)
+        for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
         if isinstance(target, ast.Name)
     }
     for node, parent in parents.items():
@@ -81,9 +86,11 @@ def _candidates(path: str, host: str) -> set[Location]:
         if isinstance(node, (ast.List, ast.Tuple)):
             if node.elts and isinstance(node.elts[0], ast.Constant) and node.elts[0].value == "zstd":
                 continue
-            for index, word in enumerate(node.elts[:-1]):
+            for index, word in enumerate(node.elts):
                 if isinstance(word, ast.Constant) and word.value == "-c":
-                    record(node.elts[index + 1])
+                    record(node.elts[index + 1] if index + 1 < len(node.elts) else word)
+                elif isinstance(word, (ast.BinOp, ast.JoinedStr)) and "-c" in ast.unparse(word):
+                    record(word)
         if not isinstance(node, ast.Call):
             continue
         function = ast.unparse(node.func)
@@ -105,7 +112,11 @@ def _candidates(path: str, host: str) -> set[Location]:
                     data = data.args[0]
                 record(data)
         if name in {"run", "Popen", "check_call", "check_output", "call", "system"}:
-            command = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+            command = (
+                node.args[0]
+                if node.args
+                else next((kw.value for kw in node.keywords if kw.arg in {"args", "command"}), None)
+            )
             if command and not isinstance(command, (ast.List, ast.Tuple)):
                 if function == "os.system" or any(kw.arg == "shell" for kw in node.keywords):
                     record(command)
@@ -135,7 +146,7 @@ def embedded_inventory(sources: Mapping[str, bytes], revision: str, catalogue: s
     pending: set[Location] = set()
     for path in sorted(sources):
         host = sources[path].decode()
-        pending.update(_candidates(path, host).difference(entries))
+        pending.update(_candidates(path, host, set(entries)))
         if path.startswith(("Dashboards/", "Scripts/")):
             for program in browser_programs(path, host):
                 location = Location(path, program.line, program.column)

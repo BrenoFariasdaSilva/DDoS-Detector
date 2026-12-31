@@ -94,3 +94,27 @@ def test_stale_mapping() -> None:
         embedded_inventory({"host.py": host.replace(b"old", b"new")}, "rev", row)
     with pytest.raises(ValueError, match="duplicate"):
         embedded_inventory({"host.py": host}, "rev", row * 2)
+
+
+def test_dynamic_suffix() -> None:
+    """A reviewed leading literal cannot clear the outer concatenation at its location."""
+    digest = sha256(b'"pass"').hexdigest()
+    row = f"host.py\t1\t5\tpython\t{digest}"
+    embedded_inventory({"host.py": b'exec("pass")'}, "rev", row).require_complete()
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory({"host.py": b'exec("pass" + extra)'}, "rev", row).require_complete()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        'output: Path = root / "job.py"\noutput.write_text(payload)',
+        'subprocess.run([sys.executable, "-c" + code])',
+        'subprocess.run([sys.executable, f"-c{code}"])',
+        "os.system(command=cmd)",
+    ],
+)
+def test_indirect_input(host: str) -> None:
+    """Carry annotated paths and inline command construction into unresolved evidence."""
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory({"host.py": host.encode()}, "rev", "").require_complete()
