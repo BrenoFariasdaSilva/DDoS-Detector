@@ -13,6 +13,7 @@ import subprocess
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
+    from Scripts.documentation_regressions import Regression
     from Scripts.documentation_totals import Detail, Summary
 
 
@@ -24,6 +25,8 @@ class Options(NamedTuple):
     limit: int = 0
     revision: str | None = None
     mappings: str | None = None
+    base: str | None = None
+    base_mappings: str | None = None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -34,7 +37,10 @@ def parser() -> argparse.ArgumentParser:
         epilog=(
             "Explicit options override the same keys under documentation in the selected YAML, then defaults. "
             "Paths are relative to the current repository root. Example: %(prog)s --format json --limit 10. "
-            "Exit 0 for no mechanical gaps, 1 for gaps, 2 for invalid inputs. Semantic review remains manual."
+            "Use %(prog)s --base $(git rev-parse origin/main) to check regressions only. "
+            "Use base_mappings for --base-mappings in YAML. No checkout or fetch is performed. "
+            "Exit 0 for no mechanical gaps (no regressions with --base), 1 for findings, "
+            "2 for invalid inputs. Semantic review remains manual."
         ),
         allow_abbrev=False,
         argument_default=argparse.SUPPRESS,
@@ -47,6 +53,16 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--limit", type=int, help="Maximum reported sites, integer 0 or higher (default 0 for all).")
     command.add_argument("--revision", help="Analyze a local commit by full hexadecimal SHA instead of the checkout.")
     command.add_argument("--mappings", help="Read reviewed JSON lines for this snapshot (default no mappings).")
+    command.add_argument(
+        "--base",
+        help=(
+            "Compare with the unique merge base of this full local commit SHA and HEAD or --revision. "
+            "Requires complete history. Omit for the full report."
+        ),
+    )
+    command.add_argument(
+        "--base-mappings", help="Path to reviewed JSON lines for the merge base only (requires --base, default none)."
+    )
     return command
 
 
@@ -60,9 +76,9 @@ def _validate(values: dict[str, object]) -> None:
         if isinstance(value, str):
             if key == "format" and value in {"text", "json"}:
                 continue
-            if key == "revision" and re.fullmatch("[a-fA-F0-9]{40}", value):
+            if key in {"revision", "base"} and re.fullmatch("[a-fA-F0-9]{40}", value):
                 continue
-            if key == "mappings" and value.strip():
+            if key in {"mappings", "base_mappings"} and value.strip():
                 continue
         raise ValueError(f"invalid documentation option {key}")
 
@@ -86,7 +102,10 @@ def options(args: argparse.Namespace) -> Options:
         selected = config["documentation"]
         _validate(selected)
     _validate(overrides)
-    return Options(**(selected | overrides))
+    settings = Options(**(selected | overrides))
+    if settings.base_mappings and not settings.base:
+        raise ValueError("base_mappings requires a comparison base")
+    return settings
 
 
 def _problems(detail: "Detail") -> list[str]:
@@ -138,18 +157,58 @@ def render(report: "Summary", settings: Options) -> str:
     return "\n".join(headers + lines)
 
 
+def _comparison(report: "Summary", base: str, changes: Sequence["Regression"], settings: Options) -> str:
+    """Render only regressions while retaining the untruncated count and comparison revisions."""
+    shown = changes[: settings.limit or None] if settings.details else ()
+    if settings.format == "json":
+        return json.dumps(
+            {
+                "revision": report.revision,
+                "merge_base": base,
+                "regressions": len(changes),
+                "diagnostics": [dict(item._asdict(), identity=item.identity._asdict()) for item in shown],
+            },
+            sort_keys=True,
+        )
+    lines = [f"revision={report.revision} merge_base={base} regressions={len(changes)} diagnostics_shown={len(shown)}"]
+    for item in shown:
+        key = item.identity
+        lines.append(
+            f"{item.revision} {key.path}:{item.line}:{item.column} {key.language} {key.program} "
+            f"{key.kind} {key.name} #{key.ordinal} — {item.code}: {item.message}"
+        )
+    return "\n".join(lines)
+
+
+def _snapshot(revision: str | None, mappings: str | None) -> "Summary":
+    """Read one local inventory and its explicit mapping file, checking the resolved revision."""
+    from Scripts.documentation_totals import summarize
+    from Scripts.language_inventory import language_inventory
+
+    content = Path(mappings).read_text(encoding="utf-8") if mappings else ""
+    inventory = language_inventory(Path.cwd(), revision)
+    if revision and inventory.revision != revision.lower():
+        raise ValueError("expected a full local commit SHA")
+    return summarize(inventory, content)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Print the static report and distinguish incomplete coverage from invalid inputs."""
     command = parser()
     args = command.parse_args(argv)
     try:
         settings = options(args)
-        from Scripts.documentation_totals import summarize
-        from Scripts.language_inventory import language_inventory
+        if settings.base:
+            from Scripts.documentation_history import merge_base
+            from Scripts.documentation_regressions import regressions
 
-        mappings = Path(settings.mappings).read_text(encoding="utf-8") if settings.mappings else ""
-        inventory = language_inventory(Path.cwd(), settings.revision)
-        report = summarize(inventory, mappings)
+            common = merge_base(Path.cwd(), settings.base, settings.revision)
+            before = _snapshot(common, settings.base_mappings)
+            report = _snapshot(settings.revision, settings.mappings)
+            changes = regressions(before, report)
+            print(_comparison(report, common, changes, settings))
+            return int(bool(changes))
+        report = _snapshot(settings.revision, settings.mappings)
     except (ImportError, OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as error:
         command.error(str(error))
     print(render(report, settings))
