@@ -100,7 +100,7 @@ def test_public_surface() -> None:
     assert found == _EXPORTS
 
 
-@pytest.mark.parametrize("mode", ["forward", "reverse", "exports"])
+@pytest.mark.parametrize("mode", ["forward", "reverse", "exports", "caught"])
 def test_isolated_imports(tmp_path: Path, mode: str) -> None:
     """Use a clean process per order and check output, identity assertions and filesystem residue."""
     probe = Path(__file__).with_name("import_contract_probe.py").resolve()
@@ -113,6 +113,10 @@ def test_isolated_imports(tmp_path: Path, mode: str) -> None:
         text=True,
         check=False,
     )
+    if mode == "caught":
+        assert result.returncode != 0 and "('blocked import operations', ['os.mkdir'])" in result.stderr
+        assert not result.stdout and not list(tmp_path.iterdir())
+        return
     assert result.returncode == 0, result.stderr
     assert not result.stderr and not list(tmp_path.iterdir())
     expected = [f"{module} {names}" for module, names in _EXPORTS.items()] if mode == "exports" else []

@@ -5,12 +5,15 @@ from pathlib import Path
 import sys
 from types import ModuleType
 
+_ATTEMPTS: list[str] = []
+
 
 def _forbid(event: str, args: tuple[object, ...]) -> None:
     """Reject writes, network access, subprocesses and filesystem mutations during imports."""
     if event == "open":
         flags = args[2]
         if isinstance(flags, int) and flags & (os.O_CREAT | os.O_TRUNC | os.O_WRONLY | os.O_RDWR | os.O_APPEND):
+            _ATTEMPTS.append(event)
             raise AssertionError(f"unexpected write to {args[0]}")
     if event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn", "os.posix_spawn")) or event in {
         "os.system",
@@ -22,7 +25,13 @@ def _forbid(event: str, args: tuple[object, ...]) -> None:
         "os.mkdir",
         "os.rmdir",
         "os.chmod",
+        "os.link",
+        "os.symlink",
+        "os.truncate",
+        "os.utime",
+        "os.unsetenv",
     }:
+        _ATTEMPTS.append(event)
         raise AssertionError(f"unexpected import operation {event}")
 
 
@@ -172,7 +181,12 @@ if __name__ == "__main__":
     sys.addaudithook(_forbid)
     _packages()
     _stub("pandas")
-    if sys.argv[1] == "exports":
+    if sys.argv[1] == "caught":
+        try:
+            sys.audit("os.mkdir", "unused", 0o700, -1)
+        except AssertionError:
+            pass
+    elif sys.argv[1] == "exports":
         facades = _exports()
         _identities(facades)
         for facade in facades:
@@ -181,3 +195,4 @@ if __name__ == "__main__":
         assert sys.argv[1] in ("forward", "reverse")
         _pairs(sys.argv[1] == "reverse")
     assert not {"torch", "tensorflow", "stacking", "setproctitle", "main", "telegram_bot"}.intersection(sys.modules)
+    assert not _ATTEMPTS, ("blocked import operations", _ATTEMPTS)
