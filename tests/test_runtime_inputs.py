@@ -10,14 +10,13 @@ from Scripts.source_inventory import tracked_paths
 
 
 def test_runtime_inputs() -> None:
-    """Check every non-test operand and retain pending test fixtures during rollout."""
+    """Reject missing evidence for any tracked runtime or test input."""
     root = Path(__file__).resolve().parents[1]
     sources = {p: (root / p).read_bytes() for p in tracked_paths(root) if p.endswith((".py", ".pyi"))}
     mappings = (root / "Scripts/embedded_sources.tsv").read_text(encoding="utf-8")
     evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
-    assert not [location for location in result.unresolved if not location.path.startswith("tests/")]
-    assert len(result.unresolved) == 44
+    result.require_complete()
     assert sum(site.kind == "Module" and not site.path.startswith("tests/") for site in result.python) == 8
 
 
@@ -100,7 +99,9 @@ def test_recovery_identity_origins() -> None:
             embedded_inventory(changed, "checkout", "", evidence=evidence)
 
 
-@pytest.mark.parametrize("host", ["ablation_cli", "example_inventory", "quality_targets"])
+@pytest.mark.parametrize(
+    "host", ["ablation_cli", "example_inventory", "quality_targets", "provenance", "run_selection"]
+)
 def test_parser_and_ablation_inputs(host: str) -> None:
     """Keep parser data distinct from programs and invalidate edits to either kind of host."""
     root = Path(__file__).resolve().parents[1]
@@ -116,7 +117,7 @@ def test_parser_and_ablation_inputs(host: str) -> None:
     evidence = select("embedded_decisions.tsv")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
     result.require_complete()
-    assert len(result.python) == {"ablation_cli": 1, "example_inventory": 0, "quality_targets": 2}[host]
+    assert len(result.python) == {"example_inventory": 0, "quality_targets": 2}.get(host, 1)
     with pytest.raises(ValueError, match="unresolved"):
         embedded_inventory(sources, "checkout", mappings).require_complete()
     with pytest.raises(ValueError, match="duplicate"):
@@ -124,7 +125,7 @@ def test_parser_and_ablation_inputs(host: str) -> None:
     for suffix in (b"\n", b"\nexec(payload)\n"):
         with pytest.raises(ValueError, match="stale"):
             embedded_inventory({path: sources[path] + suffix}, "checkout", mappings, evidence=evidence)
-    if host == "ablation_cli":
+    if host in {"ablation_cli", "provenance"}:
         with pytest.raises(ValueError, match="unverified maintained sources"):
             embedded_inventory(sources, "checkout", "", evidence=evidence)
 
@@ -183,3 +184,31 @@ def test_shared_child_variants() -> None:
     for change in (b"\n", b"\nexec(payload)\n"):
         with pytest.raises(ValueError, match="stale"):
             embedded_inventory({host: sources[host] + change}, "checkout", catalogue, evidence=decision)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "target", "assignment"),
+    [("ga_execution", "genetic_algorithm.py", "names"), ("pending_metric_dispatch", "stacking.py", "SOURCE_FUNCTIONS")],
+)
+def test_compiled_model_sources(fixture: str, target: str, assignment: str) -> None:
+    """Match the compiled name sets to the exact definitions listed for both compile and exec."""
+    root = Path(__file__).resolve().parents[1]
+    host = f"tests/test_{fixture}.py"
+    module = ast.parse((root / host).read_bytes())
+    (names,) = [
+        ast.literal_eval(node.value)
+        for node in ast.walk(module)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == assignment
+    ]
+    origins = {
+        f"{target}:{node.lineno}:{node.col_offset}"
+        for node in ast.parse((root / target).read_bytes()).body
+        if isinstance(node, ast.FunctionDef) and node.name in names
+    }
+    assert len(origins) == len(names)
+    evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
+    rows = [row.split("\t") for row in evidence.splitlines() if row.startswith(host + "\t")]
+    compiled = [row for row in rows if row[4].startswith(target + ":")]
+    assert len(compiled) == 2
+    for row in compiled:
+        assert set(row[4].split("|")) == origins
