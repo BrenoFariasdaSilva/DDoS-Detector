@@ -174,3 +174,21 @@ def test_invalid_comparison_inputs() -> None:
     ):
         with pytest.raises(ValueError):
             regressions(base, invalid)
+
+
+def test_inserted_occurrences() -> None:
+    """Prevent an inserted declaration from inheriting the displaced definition's gap."""
+    before = summarize(snapshot(b"def f(x): return x"))
+    added = b'def f(x,y): return y\ndef f(x):\n """Return x unchanged."""\n return x'
+    after = summarize(snapshot(added))
+    (gap,) = regressions(before, after)
+    assert (gap.code, gap.identity.ordinal) == ("missing", 1)
+    complete = added.replace(b" return y", b' """Return the second input."""')
+    assert not regressions(before, summarize(snapshot(complete)))
+
+    original = snapshot(b"old = lambda: 1")
+    expanded = snapshot(b"new = lambda: 2\nold = lambda: 1")
+    second = next(row for row in contract_evidence(expanded) if row.identity.ordinal == 2)
+    covered = summarize(expanded, mapping_line(second, "Anonymous binding.", "Return the original sample."))
+    (gap,) = regressions(summarize(original), covered)
+    assert (gap.code, gap.identity.ordinal) == ("ambiguous", 1)

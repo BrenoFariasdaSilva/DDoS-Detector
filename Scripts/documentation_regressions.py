@@ -74,10 +74,13 @@ def regressions(base: Summary, candidate: Summary) -> tuple[Regression, ...]:
 
     Match host, program, lexical name, kind and ordinal. Report every removal,
     including renames, even when another declaration replaces it. Permit old
-    gaps and improvements. A missing contract and its structural explanation
+    gaps and improvements unless a repeated family gains an occurrence.
+    In that case ranks alone cannot prove which gap is old. Require coverage
+    across that family. A missing contract and its structural explanation
     produce one diagnostic. Raise ValueError on inconsistent counts or keys.
     """
     before, after = _index(base), _index(candidate)
+    expanded = {identity._replace(ordinal=0) for identity, _ in after.keys() - before.keys()}
     changes = []
     for key in sorted(before.keys() | after.keys()):
         if key not in after:
@@ -90,7 +93,11 @@ def regressions(base: Summary, candidate: Summary) -> tuple[Regression, ...]:
         previous = before.get(key)
         problems = _findings(row)
         if previous is not None:
-            problems -= _findings(previous)
+            if key[0]._replace(ordinal=0) in expanded:
+                if row.mode == previous.mode == "missing" and not problems:
+                    problems["ambiguous", "uncovered occurrence in an expanded family"] += 1
+            else:
+                problems -= _findings(previous)
             if previous.direct != row.direct:
                 problems["eligibility", "direct documentation requirement changed"] += 1
         if row.mode == "missing" and (previous is None or previous.mode != "missing"):
