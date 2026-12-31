@@ -46,14 +46,16 @@ function render() {
 
 /** Push only validated comparison state. Preserve the route and keep locale links in sync. */
 function change(event) {
-  const state = view(new URLSearchParams(location.search));
+  const before = view(new URLSearchParams(location.search));
+  const state = { ...before };
   const target = event.currentTarget;
   if (target === metric || target === exclude) state[target.id] = target.value;
   else if (target.dataset.id) state.row = target.dataset.id;
   const next = target.id === 'reset' ? view(new URLSearchParams()) : state;
-  const search = new URLSearchParams({ fixture: 'synthetic', ...next });
-  const stage = new URL(document.querySelector('#locale').href).searchParams.get('stage');
-  if (stage) search.set('stage', stage);
+  if (next.metric === before.metric && next.row === before.row && next.exclude === before.exclude) return;
+  const search = new URL(document.querySelector('#locale').href).searchParams;
+  search.set('fixture', 'synthetic');
+  for (const [key, value] of Object.entries(next)) search.set(key, value);
   history.pushState(null, '', '?' + search + '#contrast');
   render();
   window.dispatchEvent(new Event('viewchange'));

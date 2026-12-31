@@ -17,8 +17,9 @@ function pause() {
   play.textContent = index === 3 ? play.dataset.again : start;
 }
 
-/** Synchronize the graphic and textual controls. Keep only the locale link's validated state. */
-function show(value, write) {
+/** Synchronize the graphic and notes. Save direct steps as history entries and coalesce scrubbing and timed playback. */
+function show(value, write, direct = false) {
+  const prior = index;
   index = Math.max(0, Math.min(3, value));
   panel.dataset.stage = stages[index];
   scrub.value = String(index);
@@ -30,8 +31,10 @@ function show(value, write) {
   if (write) {
     const url = new URL(location.href);
     url.search = new URL(document.querySelector('#locale').href).search;
+    url.hash = '#trace';
     url.searchParams.set('stage', stages[index]);
-    history.replaceState(null, '', url);
+    if (direct && prior !== index) history.pushState(null, '', url);
+    else history.replaceState(null, '', url);
     window.dispatchEvent(new Event('viewchange'));
   }
 }
@@ -44,7 +47,7 @@ function select(event) {
   if (control === scrub) value = scrub.valueAsNumber;
   if (control.id === 'prev') value = index - 1;
   if (control.id === 'next') value = index + 1;
-  show(value, true);
+  show(value, true, control !== scrub);
   pause();
 }
 
