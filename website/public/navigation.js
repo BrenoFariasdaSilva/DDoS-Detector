@@ -121,3 +121,69 @@ function visibility() {
 }
 document.addEventListener('visibilitychange', visibility);
 visibility();
+
+const finder = document.querySelector('#finder');
+const field = document.querySelector('#filter');
+const groups = document.querySelectorAll('.shelf');
+
+/** Compare accent-insensitive labels, treating study separators like spaces. */
+function normalize(value) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[_-]/g, ' ').trim();
+}
+
+/** Retain the complete context and source links of every matching family. */
+function filterMethods() {
+  const query = normalize(field.value);
+  let count = 0;
+  for (const group of groups) {
+    group.hidden = !normalize(group.textContent).includes(query);
+    if (!group.hidden) count++;
+    for (const item of group.querySelectorAll('li')) {
+      item.classList.toggle('match', Boolean(query) && normalize(item.textContent).includes(query));
+    }
+  }
+  const pt = root.lang === 'pt-BR';
+  document.querySelector('#matches').textContent = count
+    ? count + " / " + groups.length + (pt ? " grupos" : " groups")
+    : (pt ? 'Nenhum grupo encontrado. Limpe a busca.' : 'No matching groups. Clear the search.');
+}
+
+/** Restore the full index and keep keyboard focus at the search field. */
+function clearMethods() {
+  field.value = '';
+  filterMethods();
+  field.focus();
+}
+
+field.addEventListener('input', filterMethods);
+document.querySelector('#clear').addEventListener('click', clearMethods);
+finder.hidden = false;
+filterMethods();
+
+const chapters = document.querySelector('.chapters');
+const jumps = chapters.querySelectorAll('a');
+let frame = 0;
+
+/** Mark the last visible destination above the reading line, excluding hidden links on narrow screens. */
+function markChapter() {
+  frame = 0;
+  let current = jumps[0];
+  const line = chapters.offsetHeight + 36;
+  for (const link of jumps) {
+    if (link.offsetWidth && document.querySelector(link.hash).getBoundingClientRect().top <= line) current = link;
+  }
+  for (const link of jumps) {
+    if (link === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+/** Coalesce layout and scrolling events without overriding native navigation or focus. */
+function queueChapter() {
+  if (!frame) frame = requestAnimationFrame(markChapter);
+}
+
+window.addEventListener('scroll', queueChapter, { passive: true });
+window.addEventListener('resize', queueChapter);
+if ('ResizeObserver' in window) new ResizeObserver(queueChapter).observe(document.body);
+markChapter();

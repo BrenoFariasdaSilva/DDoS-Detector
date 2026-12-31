@@ -11,3 +11,4 @@ try {
 } catch {
   // CSS retains the system palette.
 }
+document.documentElement.dataset.controls = 'ready';
