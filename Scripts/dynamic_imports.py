@@ -1,10 +1,10 @@
 """Trace lexical Python loader calls without importing any inspected code."""
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import NamedTuple
 
-from Scripts.import_edges import Context, statements
+from Scripts.import_edges import Context, module_names, statements
 
 _IMPORT = "importlib.import_module"
 _BUILTIN = "builtins.__import__"
@@ -104,3 +104,81 @@ def _sites(tree: ast.Module, path: str) -> Iterator[Load]:
                     yield from visit(child, names)
 
     yield from visit(tree, {"__import__": _BUILTIN})
+
+
+def _registry(tree: ast.Module, modules: Mapping[str, str], path: str) -> dict[str, str]:
+    """Require one explicit classifier dictionary and a tracked implementation for each entry."""
+    bindings = [
+        n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "MODULES" and isinstance(n.ctx, ast.Store)
+    ]
+    definitions = [
+        n.value
+        for n in tree.body
+        if isinstance(n, ast.Assign)
+        and len(n.targets) == 1
+        and isinstance(n.targets[0], ast.Name)
+        and n.targets[0].id == "MODULES"
+    ]
+    if (
+        len(bindings) != 1
+        or len(definitions) != 1
+        or not isinstance(definitions[0], ast.Dict)
+        or not definitions[0].keys
+    ):
+        raise ValueError(f"{path}: expected one nonempty literal MODULES dictionary")
+    catalog: dict[str, str] = {}
+    for key, value in zip(definitions[0].keys, definitions[0].values, strict=True):
+        location = f"{path}:{value.lineno}:{value.col_offset}"
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str) or not key.value.strip():
+            raise ValueError(f"{location}: invalid classifier name")
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str) or not value.value.isidentifier():
+            raise ValueError(f"{location}: invalid classifier module")
+        target = f"classifiers.{value.value}"
+        if key.value in catalog or target in catalog.values():
+            raise ValueError(f"{location}: duplicate registration {key.value!r} for {target}")
+        if target not in modules or target == "classifiers.catalog":
+            raise ValueError(f"{location}: unknown implementation {target}")
+        catalog[key.value] = target
+    return catalog
+
+
+def registrations(sources: Mapping[str, bytes]) -> dict[str, str]:
+    """Read ordered display names and absolute module requests without evaluating classifier code."""
+    modules = module_names(sources)
+    path = "classifiers/catalog.py"
+    if path not in sources:
+        raise ValueError(f"{path}: missing classifier catalog")
+    return _registry(ast.parse(sources[path], filename=path), modules, path)
+
+
+def dynamic_imports(sources: Mapping[str, bytes]) -> Iterator[Load]:
+    """Yield lexical requests in deterministic traversal order and expand the known catalog dispatch.
+
+    Recognize direct and imported names for import_module, __import__ and
+    spec_from_file_location. Assignment aliases, indirect calls and runtime
+    registry mutation are outside the lexical model. The catalog, when
+    supplied, requires its complete tracked implementation set.
+    """
+    modules = module_names(sources)
+    for path in modules.values():
+        tree = ast.parse(sources[path], filename=path)
+        if path != "classifiers/catalog.py":
+            yield from _sites(tree, path)
+            continue
+        catalog = _registry(tree, modules, path)
+        matches = 0
+        for site in _sites(tree, path):
+            if site.loader == _IMPORT and site.context.functions == ("module_for",):
+                call = ast.parse(site.expression, mode="eval").body
+                expected = ast.parse('f"classifiers.{MODULES[name]}"', mode="eval").body
+                if (
+                    isinstance(call, ast.Call)
+                    and len(call.args) == 1
+                    and not call.keywords
+                    and ast.dump(call.args[0]) == ast.dump(expected)
+                ):
+                    matches += 1
+                    site = site._replace(targets=tuple(catalog.values()))
+            yield site
+        if matches != 1:
+            raise ValueError(f"{path}: expected one reviewed module_for dispatch")
