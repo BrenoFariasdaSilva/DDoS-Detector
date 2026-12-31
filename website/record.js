@@ -1,4 +1,5 @@
 /** Bind the public file index to a dated comparison without retrieving archives. */
+import { createHash } from 'node:crypto';
 const source = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/bc7a231211cb5ce3dd62985fcd88a2a0c9a0060e/';
 export const record = Object.freeze({
   checked: '2026-12-31',
@@ -21,9 +22,9 @@ export const record = Object.freeze({
 
 /** Render only the reviewed mismatch. Reject partial, stale or enriched inputs including scores. */
 export function provenance(pt, collection, entry = record) {
-  if (!entry || Object.keys(entry).length !== Object.keys(record).length) throw new Error('Unexpected record shape');
-  for (const [key, value] of Object.entries(record)) {
-    if (entry[key] !== value) throw new Error('Unreviewed record field ' + key);
+  const approved = '82e0ea4df3beb410874d0fc2ddedc505bbd0b0eea8918a286b2d47223311e10d';
+  if (!entry || createHash('sha256').update(JSON.stringify(entry)).digest('hex') !== approved) {
+    throw new Error('Unreviewed result record');
   }
   const r = record;
   const snapshot = source + 'RESULTS.md';
@@ -45,7 +46,7 @@ export function provenance(pt, collection, entry = record) {
         <p><code>Run 1 · ${r.first.slice(0,8)} ≠ ${r.fileOne.slice(0,8)}</code><br>
         <code>Run 2 · ${r.second.slice(0,8)} ≠ ${r.fileTwo.slice(0,8)}</code></p>
         <details><summary>${pt ? 'Examinar a comparação' : 'Inspect the comparison'}</summary>
-        <p>${pt ? 'Arquivos combinados de' : 'Combined files from'} ${r.task} · 13 ${pt ? 'classes, incluindo BENIGN. O resumo parcial reúne 484 observações em cinco execuções. Cada linha abaixo representa uma configuração individual de LSTM padrão com dez atributos por RFE.' : 'classes including BENIGN. The partial snapshot covers 484 observations across five runs. Each row below is a single default LSTM configuration with ten RFE features.'}</p>
+        <p>${pt ? 'Arquivos combinados de' : 'Combined files from'} ${r.task} · 13 ${pt ? 'classes, incluindo BENIGN. O resumo parcial reúne 484 observações em cinco execuções. Cada execução aqui identifica uma configuração individual de LSTM padrão com dez atributos por RFE.' : 'classes including BENIGN. The partial snapshot covers 484 observations across five runs. Each run here identifies a single default LSTM configuration with ten RFE features.'}</p>
         <p>${pt ? 'Execução 1 · treino ampliado em 25%, 48.699.791 exemplos. Execução 2 · treino original, 38.959.823 exemplos. O teste original tem 9.739.899 exemplos em cada caso. Não foi possível confirmar se são os mesmos exemplos nem a revisão do código experimental. A revisão do pacote só identifica o empacotamento.' : 'Run 1 · 25% training augmentation, 48,699,791 samples. Run 2 · original training, 38,959,823 samples. Each original test set has 9,739,899 samples. Test membership and experiment revision remain unverified. The packaging revision identifies only the packaging step.'}</p>
         <p>${pt ? 'O F1 ponderado pelo suporte pode ocultar erros nas classes raras. As taxas ponderadas de uma classe contra as demais não medem alarmes falsos em tráfego benigno. Faltam contagens verificadas de erros por classe.' : 'Support-weighted F1 can hide errors on rare classes. Weighted one-vs-rest rates cannot tell us how often benign traffic triggers a false alarm. Verified class error counts are unavailable.'}</p>
         <div class="sources"><a href="${snapshot}#L77-L108">${pt ? 'Rótulos e cobertura' : 'Labels and coverage'}</a>
