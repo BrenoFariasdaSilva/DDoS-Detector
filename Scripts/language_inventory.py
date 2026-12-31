@@ -88,7 +88,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 "website/public/interaction.css": "d559f2eb758b276584b673fa143ab816ac974f83f5ad98820a618144833ef046",
                 "website/public/routes.css": "5e733ac09e4acad9c42b1543a6c90ff47191a23c84dbd279bab44c3e05db86b9",
                 "website/public/studio.css": "5e56fe205fe2c150b86edb0857a2266bb0865e1937d0d0ece996a5574fc15426",
-                "website/public/site.css": "b12bad9a52af1efa0bbf2ce2cc5a1154fb0d054f1bb43dcdc10a5fec71d5f80b",
+                "website/public/site.css": "cef2f7ba626f9e2e1f214dcff23b1be6053fe22c063de16c507ccb31c5ab3324",
             }
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/studio.css":
@@ -101,6 +101,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 # Previously reviewed releases must remain readable as comparison bases.
                 accepted.update(
                     {
+                        "b12bad9a52af1efa0bbf2ce2cc5a1154fb0d054f1bb43dcdc10a5fec71d5f80b",  # #976
                         "7f72118061dacf697d653ce28276298a5913249e384fd3c27da5f70de1c14f90",  # #973
                         "225afa6b2e5e7412573d67617ec4712eeb0422db30fc8c312a1d7cde328bcaf1",  # #966
                         "9a3050227a1c3f957947d810734198fcab769104030959d458adacc5250d9565",  # #971

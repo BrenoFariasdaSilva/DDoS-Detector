@@ -32,7 +32,7 @@ REVIEWS = r"""
   },
   {
     "path": "website/public/navigation.js",
-    "sha256": "e9da6d7c5561caa7ffae2a655a5468a35ef69ebbfee52936c818764bc43ace90",
+    "sha256": "89a514b194ee30db1b45d66c8d65affb88c1f88628ddc953c19029cadbeb487e",
     "module": "The page reads DOM controls, media queries and URL parameters for navigation in the browser."
   },
   {

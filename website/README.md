@@ -141,10 +141,15 @@ switching languages, rotating a phone and resizing with the menu expanded.
 
 Scroll down and back through each language. Check that the line below the
 sticky header follows the available scroll range from zero to full width,
-including after opening a guide or rotating a phone. The prism moves against
-its background. Section headings and method icons settle before the reading
-line and reverse on return. Check that direct fragments and keyboard focus
-stay aligned. Native scrolling owns speed and direction.
+including after opening a guide or rotating a phone. The ring around the
+return arrow should agree with the line. The prism moves against its grid.
+Scroll a heading and a closed guide row through the bottom, middle and top
+of the space below the two sticky bars, then reverse twice. Each should enter
+from the right, settle at full size in the middle third and leave to the left.
+Revisiting the same position should reproduce the same transform. Check that
+the domain line and architecture signal replay after leaving and reentering.
+Try the chapter links and return arrow with a keyboard. Native smooth scrolling
+should settle on the target without interrupting manual input.
 
 Motion starts automatically. Verify that a previously stored site preference
 does not disable animation. With reduced motion enabled in the operating system,

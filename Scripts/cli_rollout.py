@@ -50,7 +50,7 @@ _BROWSER = {
 _MODULES = {
     "website/build.test.js": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
     "website/page.js": "3598f17a8804258cec1f0f6f8a39bdebb3398f4df684306c8e3c8f898e834917",
-    "website/public/navigation.js": "e9da6d7c5561caa7ffae2a655a5468a35ef69ebbfee52936c818764bc43ace90",
+    "website/public/navigation.js": "89a514b194ee30db1b45d66c8d65affb88c1f88628ddc953c19029cadbeb487e",
     "website/public/trace.js": "9e78fb604f293df00ad95a66c4cb09f0f9e96e25a3c9f119820f18172fb391c0",
 }
 
