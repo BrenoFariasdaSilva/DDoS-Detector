@@ -85,3 +85,76 @@ def test_relabelled_zip_fails_before_extraction(tmp_path: Path) -> None:
             ]
         )
     assert not folder.exists()
+
+
+def _blob(revision: str, name: str) -> bytes:
+    """Read a tracked blob from local history without checking out or executing its contents.
+
+    The caller supplies a reviewed commit ID and repository-relative path. Missing
+    objects fail the verification with CalledProcessError. No lazy fetch is allowed.
+    """
+    import subprocess
+
+    return subprocess.check_output(
+        ["git", "--no-replace-objects", "--no-lazy-fetch", "cat-file", "blob", f"{revision}:{name}"],
+        cwd=reproduction.ROOT,
+    )
+
+
+def _verify_sources(root: Path, revision: str, inventory: str) -> None:
+    """Check every listed file against both the trusted inventory and its source commit."""
+    pins = reviewer.approved(root / "Scripts/reviewer.sha256", inventory)
+    seen = set()
+    for line in pins.decode("ascii").splitlines():
+        digest, name = line.split("  ")
+        assert name not in seen
+        seen.add(name)
+        assert reviewer.approved(root / name, digest) == _blob(revision, name)
+    assert seen
+
+
+def _verify_rebuild(root: Path, revision: str, inventory: str, expected: str) -> None:
+    """Compare two independent builds with the reviewed metadata and full archive digest."""
+    files = reviewer.payload(root)
+    assert json.loads(files["SOURCE.json"]) == {
+        "schema": "reviewer-v1",
+        "commit": revision,
+        "inventory_sha256": inventory,
+    }
+    archive = reviewer.zip_bytes(files)
+    assert archive == reviewer.zip_bytes(reviewer.payload(root))
+    assert sha256(archive).hexdigest() == expected
+
+
+def test_current_reviewer_snapshot() -> None:
+    """Require byte equality with the reviewed source tree and the approved ZIP."""
+    revision = "ff33157b64c7b985a2621a43f7063c8f29effbfd"
+    inventory = "8bc868f51abb2a7e1a19f599a0284fb5cd6141c7f0caddfa8165b0a7755fe335"
+    expected = "5e24584bb8492bcc896f4fdfa2bb6960151f5bc5965b5f1eafdc23f19ed3e759"
+    _verify_sources(reproduction.ROOT, revision, inventory)
+    _verify_rebuild(reproduction.ROOT, revision, inventory, expected)
+
+
+def test_previous_reviewer_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rebuild a previous package using its frozen pins and its own source revision."""
+    release = "35e615903c9f0c36d768819b8e1f91b0efee3ad4"
+    revision = "b44a3b016e32c4afc7c5af027978abef45dc3091"
+    inventory = "a356e335db43a8e54a50407d01f9e9833ca5c3e10cec5df16313e11ad988df6f"
+    guide = "4cfc97c1c6133ee0bde1ac922404b821ae7d7b85407b5cc926b0b8f0a04b66ba"
+    expected = "f0d6dc110447f1f0fd848d4b83ce25309ae8db36b57b3d1c5af29b2a64fa2abb"
+    (tmp_path / "Scripts").mkdir()
+    for name in ("Scripts/reviewer.sha256", "Scripts/reviewer.md"):
+        (tmp_path / name).write_bytes(_blob(release, name))
+    pins = reviewer.approved(tmp_path / "Scripts/reviewer.sha256", inventory)
+    for line in pins.decode("ascii").splitlines():
+        name = line.split("  ")[1]
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(_blob(release, name))
+    _verify_sources(tmp_path, revision, inventory)
+    with pytest.raises(ValueError, match="Review required"):
+        reviewer.payload(tmp_path)
+    monkeypatch.setattr(reviewer, "REVISION", revision)
+    monkeypatch.setattr(reviewer, "INVENTORY", inventory)
+    monkeypatch.setattr(reviewer, "GUIDE", guide)
+    _verify_rebuild(tmp_path, revision, inventory, expected)
