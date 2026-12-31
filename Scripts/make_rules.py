@@ -6,10 +6,11 @@ fixtures before introducing new rule generators, special targets or exclusions.
 
 import ast
 from collections.abc import Iterator, Mapping
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 
 from Scripts.make_inventory import _ASSIGN, _DEFINE
+from Scripts.source_inventory import tracked_paths
 
 
 def _statements(source: str, path: str) -> Iterator[tuple[str, str]]:
@@ -161,3 +162,36 @@ def repository_rules(files: Mapping[str, str]) -> set[tuple[str, str]]:
     if not reviewer:
         raise ValueError(f"{REVIEWER}: empty Makefile")
     return rules | {(REVIEWER, name) for name in reviewer}
+
+
+def tracked_rules(root: Path) -> set[tuple[str, str]]:
+    """Read tracked Make inputs and the reviewer template from a complete Git checkout."""
+    return repository_rules(
+        {
+            path: (root / path).read_text(encoding="utf-8")
+            for path in tracked_paths(root)
+            if path == "utils/reviewer.py"
+            or PurePosixPath(path).name.lower() in {"makefile", "gnumakefile"}
+            or path.lower().endswith((".mk", ".mak"))
+        }
+    )
+
+
+def require_pages(rules: set[tuple[str, str]], pages: Mapping[tuple[str, str], str]) -> None:
+    """Require exact nonempty rendered page membership before semantic and route checks.
+
+    Pass the full tracked_rules result and the separately rendered page map.
+    No caller-supplied exclusions are accepted. Presence alone cannot certify
+    option accuracy or safe dispatch.
+    """
+    if not rules:
+        raise ValueError("Empty command inventory")
+    problems = []
+    for key in sorted(rules | pages.keys()):
+        path, target = key
+        if key not in rules:
+            problems.append(f"{path}: stale page for {target}")
+        elif not pages.get(key, "").strip():
+            problems.append(f"{path}: missing page for {target}")
+    if problems:
+        raise ValueError("\n".join(problems))

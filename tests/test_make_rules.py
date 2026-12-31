@@ -1,8 +1,10 @@
 """Exercise public command discovery independently of Make help and .PHONY."""
 
+from pathlib import Path
+
 import pytest
 
-from Scripts.make_rules import REVIEWER, public_rules, repository_rules
+from Scripts.make_rules import REVIEWER, public_rules, repository_rules, require_pages, tracked_rules
 
 
 def test_rule_forms() -> None:
@@ -82,3 +84,38 @@ def test_incomplete_inputs(path: str, source: str, error: str) -> None:
     files[path] = source
     with pytest.raises(ValueError, match=error):
         repository_rules(files)
+
+
+def test_tracked_commands() -> None:
+    """Retain both reviewer commands and verify the independent root set against routing."""
+    root = Path(__file__).resolve().parents[1]
+    rules = tracked_rules(root)
+    makefile = (root / "Makefile").read_text(encoding="utf-8")
+    aliases = makefile.split("ABLATION_TARGETS := ")[1].splitlines()[0]
+    registry = makefile.split("override PUBLIC_COMMANDS := ")[1].splitlines()[0]
+    routed = registry.replace("$(value ABLATION_TARGETS)", aliases).split()
+    assert len(set(routed)) >= 102
+    assert {"help", "ablation-help"} <= set(routed)
+    expected = {("Makefile", command) for command in routed}
+    assert rules == expected | {(REVIEWER, "demo"), (REVIEWER, "demo-analysis")}
+
+
+def test_page_membership() -> None:
+    """Report stale, missing and blank entries, retaining source identity across packages."""
+    files = {"Makefile": "demo:\nalias: demo", "utils/reviewer.py": 'MAKE = b"demo:"'}
+    rules = repository_rules(files)
+    pages = {key: f"Instructions for {key}" for key in rules}
+    require_pages(rules, pages)
+    del pages[REVIEWER, "demo"]
+    pages["Makefile", "alias"] = " "
+    pages["Makefile", "deleted"] = "Old instructions"
+    files["Makefile"] += "\ninclude added.mk"
+    files["added.mk"] = "new-command:"
+    with pytest.raises(ValueError) as error:
+        require_pages(repository_rules(files), pages)
+    assert str(error.value).splitlines() == [
+        "Makefile: missing page for alias",
+        "Makefile: stale page for deleted",
+        "Makefile: missing page for new-command",
+        f"{REVIEWER}: missing page for demo",
+    ]
