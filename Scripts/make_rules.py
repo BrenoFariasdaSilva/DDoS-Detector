@@ -12,33 +12,44 @@ import re
 from Scripts.make_inventory import _ASSIGN, _DEFINE
 from Scripts.source_inventory import tracked_paths
 
+_EVAL = re.compile(r"\$[({]\s*(?:call\s+)?eval\b")
+
 
 def _statements(source: str, path: str) -> Iterator[tuple[str, str]]:
     """Join continuations and skip recipe bodies and multiline definitions."""
     lines = iter(enumerate(source.splitlines(), 1))
     for number, raw in lines:
         where = f"{path}:{number}"
-        while raw.endswith("\\"):
+        while (len(raw) - len(raw.rstrip("\\"))) % 2:
             continuation = next(lines, None)
             if continuation is None:
                 raise ValueError(f"{where}: incomplete continuation")
             raw = raw[:-1] + " " + continuation[1].lstrip()
-        if raw.startswith("\t"):
-            continue
         line = raw.partition("#")[0].strip()
         if not line:
             continue
-        if _DEFINE.fullmatch(line):
+        if _EVAL.search(line):
+            raise ValueError(f"{where}: unsupported rule generation")
+        if raw.startswith("\t"):
+            # A tab can also indent a conditional assignment. Its binding is
+            # unsafe to use for target expansion without knowing the branch.
+            if line.split()[0] in {"include", "-include", "sinclude", "define"}:
+                raise ValueError(f"{where}: ambiguous tab-indented directive")
+            if assignment := _ASSIGN.match(line):
+                yield where, assignment[1] + " ?="
+            continue
+        if definition := _DEFINE.fullmatch(line):
+            yield where, definition[1] + " ?="
             for _, body in lines:
                 if body.partition("#")[0].strip() == "endef":
                     break
+                if _EVAL.search(body):
+                    raise ValueError(f"{where}: unsupported rule generation")
                 if _DEFINE.fullmatch(body.strip()):
                     raise ValueError(f"{where}: nested definition")
             else:
                 raise ValueError(f"{where}: unterminated definition")
             continue
-        if re.search(r"\$[({]\s*eval\b", line):
-            raise ValueError(f"{where}: unsupported rule generation")
         yield where, line
 
 
@@ -88,7 +99,7 @@ def _commands(statements: Iterator[tuple[str, str]]) -> set[str]:
             if name == "HELP_REQUEST" and match[0].rstrip().endswith(":="):
                 selector = line[match.end() :]
             if name in bindings or match[0].rstrip().endswith(("+=", "?=")):
-                bindings[name] = ""
+                bindings[name] = "<unresolved>"
             else:
                 bindings[name] = line[match.end() :]
             continue
@@ -96,7 +107,17 @@ def _commands(statements: Iterator[tuple[str, str]]) -> set[str]:
             continue
         if line.startswith(("$(info ", "$(error ")) and line.endswith(")"):
             continue
-        if where.startswith("Makefile:") and line in {"Makefile: ;", "$(VENV_TARGET):"}:
+        if where.startswith("Makefile:") and line == "$(VENV_TARGET):":
+            expected = {
+                "VENV": "venv",
+                "empty": "",
+                "space": "$(empty) $(empty)",
+                "VENV_TARGET": r"$(subst $(space),\$(space),$(VENV))",
+            }
+            if any(bindings.get(key) != value for key, value in expected.items()):
+                raise ValueError(f"{where}: unverified directory exclusion")
+            continue
+        if where.startswith("Makefile:") and line == "Makefile: ;":
             continue
         if line in {".SUFFIXES:", ".SILENT:"} or line.startswith(".PHONY:"):
             continue

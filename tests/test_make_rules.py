@@ -119,3 +119,26 @@ def test_page_membership() -> None:
         "Makefile: missing page for new-command",
         f"{REVIEWER}: missing page for demo",
     ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "define HIDDEN\n$(eval hidden: ; @true)\nendef\nresult := $(HIDDEN)\nvisible:",
+        "NEW := first\ndefine NEW\nsecond\nendef\n$(NEW):",
+        "NEW := first\nifeq ($(OS),Windows_NT)\n\tNEW := second\nendif\n$(NEW):",
+        "\tinclude extra.mk",
+        "result := $(call eval,hidden:)",
+        "VENV_TARGET := added\n$(VENV_TARGET):",
+    ],
+)
+def test_hidden_targets(source: str) -> None:
+    """Reject ambiguous bindings and changes to the internal directory exclusion."""
+    with pytest.raises(ValueError, match="Makefile:"):
+        public_rules(source, "Makefile")
+
+
+def test_even_backslashes() -> None:
+    """Retain the rule following a recipe ending in an escaped backslash."""
+    source = "visible:\n\t@echo ok" + chr(92) * 2 + "\nhidden:\n\t@true"
+    assert public_rules(source, "fixture") == {"visible", "hidden"}
