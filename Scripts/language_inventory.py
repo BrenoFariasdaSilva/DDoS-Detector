@@ -13,7 +13,8 @@ from Scripts.javascript_inventory import JavaScriptSite, javascript_sites
 from Scripts.make_inventory import MakeSite
 from Scripts.make_rules import REVIEWER, reviewer_template
 from Scripts.markdown_examples import markdown_sites
-from Scripts.python_declarations import Declaration, declarations, revision_sources
+from Scripts.python_contracts import Contract, contracts
+from Scripts.python_declarations import Declaration, revision_sources
 from Scripts.source_inventory import NON_SOURCE, classify, tracked_paths
 from Scripts.workflow_inventory import workflow_programs
 
@@ -29,6 +30,8 @@ class LanguageInventory(NamedTuple):
     bindings: list[MakeSite]
     examples: list[ExampleSite]
     embedded: Inventory
+    contracts: tuple[Contract, ...] = ()
+    reviewer_source: str = ""
 
 
 def language_inventory(root: Path, revision: str | None = None) -> LanguageInventory:
@@ -82,7 +85,8 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
         else:
             raise ValueError(f"{path}: unsupported source category {kind}")
     examples.extend(markdown_sites(documents, label))
-    python = [site for path, data in modules.items() for site in declarations(path, data, label)]
+    direct = tuple(item for path, data in modules.items() for item in contracts(path, data, label))
+    python = [item.site for item in direct]
     if not python or "Makefile" not in files:
         raise ValueError(f"{label}: missing Python inventory or Makefile")
     try:
@@ -95,4 +99,15 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
     except KeyError as error:
         raise ValueError(f"{label}: missing inventory input {error}") from error
     embedded.require_complete()
-    return LanguageInventory(label, categories, generated, python, javascript, bindings, examples, embedded)
+    return LanguageInventory(
+        label,
+        categories,
+        generated,
+        python,
+        javascript,
+        bindings,
+        examples,
+        embedded,
+        direct,
+        modules["utils/reviewer.py"].decode(),
+    )

@@ -6,7 +6,8 @@ import re
 from textwrap import dedent
 from typing import NamedTuple
 
-from Scripts.python_declarations import Declaration, declarations
+from Scripts.python_contracts import Contract, contracts
+from Scripts.python_declarations import Declaration
 from Scripts.shell_inventory import shell_sites
 
 
@@ -168,13 +169,13 @@ def _program(fragment: Fragment, review: Review, where: str) -> str:
     return text
 
 
-def _program_sites(where: str, program: str, revision: str) -> list[Declaration]:
+def _program_contracts(where: str, program: str, revision: str) -> list[Contract]:
     """Include literal Python children in generated interpreter argument vectors."""
     for line in program.replace("\r\n", "\n").replace("\r", "\n").split("\n", 2)[:2]:
         cookie = re.match(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", line)
         if cookie and cookie[1].lower() not in {"utf-8", "utf8", "utf_8"}:
             raise ValueError(f"{where}: unsupported source encoding")
-    sites = list(declarations(where, program.encode(), revision))
+    sites = list(contracts(where, program.encode(), revision))
     for node in ast.walk(ast.parse(program, where)):
         if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
             continue
@@ -208,12 +209,17 @@ def _program_sites(where: str, program: str, revision: str) -> list[Declaration]
             text = child.value[2:] if child is arg else child.value
             if not text.strip() or "\x00" in text:
                 raise ValueError(f"{where}:{arg.lineno}: invalid nested command")
-            sites.extend(_program_sites(f"{where}:{child.lineno}:{child.col_offset}", text, revision))
+            sites.extend(_program_contracts(f"{where}:{child.lineno}:{child.col_offset}", text, revision))
             break
     return sites
 
 
 def reviewed_declarations(path: str, host: str, revision: str, review: Review) -> list[Declaration]:
+    """Return declaration identities for consumers that need no signature or prose."""
+    return [item.site for item in reviewed_contracts(path, host, revision, review)]
+
+
+def reviewed_contracts(path: str, host: str, revision: str, review: Review) -> list[Contract]:
     """Check the host bytes again before returning declarations local to the parsed template.
 
     The path carries the host location. Lines and columns inside the generated
@@ -223,4 +229,4 @@ def reviewed_declarations(path: str, host: str, revision: str, review: Review) -
     where = f"{path}:{key.line}:{key.column}"
     fragment = fragment_at(path, host, key.line, key.column)
     program = _program(fragment, review, where)
-    return _program_sites(where, program, revision)
+    return _program_contracts(where, program, revision)
