@@ -72,8 +72,8 @@ def declarations(path: str, source: bytes, revision: str) -> Iterator[Declaratio
         yield Declaration(path, name, kind, counts[name, kind], revision, line, column, state)
 
 
-def revision_sources(root: Path, revision: str) -> tuple[str, dict[str, bytes]]:
-    """Read Python blobs from one resolved Git commit without using working files.
+def revision_sources(root: Path, revision: str, *, all_files: bool = False) -> tuple[str, dict[str, bytes]]:
+    """Read Python blobs or all tracked files from one resolved commit without using working files.
 
     Return its full object ID and a path-to-bytes mapping. Reject non-regular
     files and unknown categories instead of silently losing coverage.
@@ -98,7 +98,7 @@ def revision_sources(root: Path, revision: str) -> tuple[str, dict[str, bytes]]:
         register_path(name, mode.decode("ascii"), seen)
         if kind != b"blob":
             raise ValueError(f"Unsupported Git entry {name!r}")
-        if classify(name) in {"Python", "Python stub"}:
+        if classify(name) in {"Python", "Python stub"} or all_files:
             selected[name] = oid
     if not selected:
         raise ValueError(f"No Python sources at {commit}")
