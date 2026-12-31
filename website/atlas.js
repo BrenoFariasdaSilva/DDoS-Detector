@@ -38,6 +38,15 @@ function groups(pt) {
 /** Render a complete static index. Filtering only hides unrelated groups after the controls initialize. */
 export function atlas(pt) {
   let cards = '';
+  const decisions = [
+    pt ? 'Compare uma árvore legível com a média de várias árvores.' : 'Compare one readable tree with the average of many trees.',
+    pt ? 'Reserve parte do orçamento para validar as escolhas da busca.' : 'Reserve part of your compute budget for validating the search choices.',
+    pt ? 'Mantenha os nomes das variáveis ou reduza a dimensão com componentes.' : 'Keep named variables or reduce dimensionality with components.',
+    pt ? 'Teste se novas linhas ajudam além dos controles simples.' : 'Test whether new rows add value beyond simple controls.',
+    pt ? 'Compare a ponderação com a mudança da composição da amostra.' : 'Compare reweighting with changing the sample composition.',
+    pt ? 'Explique uma previsão local ou investigue o desempenho ao permutar uma coluna.' : 'Explain one prediction or examine performance after shuffling a column.',
+    pt ? 'Isole uma decisão e mantenha as demais condições comparáveis.' : 'Isolate one decision while holding other conditions comparable.',
+  ];
   const icons = [
     'M6 6h12v12H6z M30 6h12v12H30z M6 30h12v12H6z M30 30h12v12H30z',
     'M4 8C26 8 22 24 44 24 M4 24H44 M4 40C26 40 22 24 44 24',
@@ -52,12 +61,12 @@ export function atlas(pt) {
     let links = '';
     for (const item of methods) list += `<li>${item}</li>`;
     for (const path of paths) links += `<a href="${source}${path}">${path.split('/').at(-1)} ↗</a>`;
-    cards += `<article class="shelf">
-      <div><svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true"><path d="${icons[index]}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-        <h3>${name}</h3></div>
+    cards += `<details class="shelf">
+      <summary><svg width="36" height="36" viewBox="0 0 48 48" aria-hidden="true"><path d="${icons[index]}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <strong>${name}</strong><span>${decisions[index]}</span></summary>
       <div><ul>${list}</ul><p>${note}</p>
         <details><summary>${pt ? 'Inspecionar fontes' : 'Inspect sources'}</summary><div class="sources">${links}</div></details>
-      </div></article>`;
+      </div></details>`;
   }
   return `<section class="wrap guide" id="methods" aria-labelledby="index-title">
     <div class="eyebrow">${pt ? 'Catálogo de métodos' : 'Method catalog'} / db7d80a7</div>
@@ -65,7 +74,7 @@ export function atlas(pt) {
     <p>${pt ? 'Explore 16 famílias de classificadores e 22 estudos de ablação. Cada grupo aponta para o código. A disponibilidade de uma técnica não comprova que foi avaliada em um conjunto de dados.' : 'Explore 16 classifier families and 22 ablation studies. Each group links to code. Availability alone does not establish that a method was evaluated on a particular dataset.'}</p>
     <div id="finder" hidden>
       <label for="filter">${pt ? 'Buscar métodos' : 'Find methods'}</label>
-      <input id="filter" type="search" placeholder="LightGBM, SHAP, PCA…" maxlength="96">
+      <input id="filter" type="search" placeholder="${pt ? 'Ex. SVM ou PCA' : 'e.g. SVM or PCA'}" maxlength="96">
       <button id="clear">${pt ? 'Limpar' : 'Clear'}</button>
       <output for="filter" id="matches"></output>
     </div>
@@ -101,7 +110,10 @@ export function rigor(pt) {
   }
   return `<section class="chapter" id="rigor"><div class="wrap split">
     <div><div class="eyebrow">${pt ? 'Validação e engenharia' : 'Validation and engineering'}</div>
-      <h2>${pt ? 'Perguntas para uma revisão.' : 'Questions worth asking.'}</h2>
+      <h2>${pt ? 'Uma linha em dois grupos?' : 'One row in both folds?'}</h2>
+      <p>${pt ? 'No teste do AutoML, a linha 1 aparece no treino [0, 1] e na validação [1, 3]. A verificação rejeita a sobreposição antes do ajuste.' : 'In the AutoML test, row 1 appears in training [0, 1] and validation [1, 3]. The overlap check rejects this split before fitting.'}</p>
+      <p><a href="${source}tests/test_automl_training_boundary.py">${pt ? 'Ver teste de isolamento' : 'Read the isolation test'} ↗</a></p>
+      <p>${pt ? 'Inspecione os contratos em Python, das docstrings PEP 257 aos testes de substituição de estimadores.' : 'Inspect the Python contracts, from PEP 257 docstrings to tests of estimator substitution.'}</p>
       <a href="#evaluation">${pt ? 'Abrir roteiro de revisão' : 'Open the evaluator guide'} ↓</a></div>
     <ol class="steps">${lines}</ol>
   </div></section>`;
@@ -116,6 +128,11 @@ export function domains(pt) {
     ['sensors', pt ? 'Sensores simulados' : 'Synthetic sensors', 'temperature · vibration',
       pt ? 'Condição da máquina' : 'Machine condition', 'docs/sensor-example.md', 'M4 40H26L34 20L46 60L60 8L74 72L86 26L94 40H116'],
   ];
+  const protocols = {
+    traffic: pt ? 'CICDDoS2019 · confira a cobertura das configurações registradas antes de comparar as pontuações.' : 'CICDDoS2019 · check recorded configuration coverage before comparing scores.',
+    wine: pt ? 'GaussianNB · 133 no treino, 44 acertos em 45 no teste.' : 'GaussianNB · 133 for training, 44 of 45 correct on holdout.',
+    sensors: pt ? 'Regressão logística · 160 no treino, 36 acertos em 40 no teste simulado.' : 'Logistic regression · 160 for training, 36 of 40 correct on simulated holdout.',
+  };
   let tabs = '';
   let lenses = '';
   for (const [key, name, features, target, path, shape] of cases) {
@@ -125,6 +142,7 @@ export function domains(pt) {
       <div><b>${pt ? 'Entrada' : 'Input'} / ${name}</b>${features}</div>
       <div><b>${pt ? 'Alvo' : 'Target'}</b>${target}</div>
       <a href="${source}${path}">${pt ? 'Fonte' : 'Source'} ↗</a>
+      <p>${protocols[key]} ${pt ? 'Referência fixa, independente das opções no mapa.' : 'Fixed reference, independent of the map controls.'}</p>
     </div>`;
   }
   return `<fieldset class="domains wrap"><legend>${pt ? 'Troque o domínio' : 'Switch the domain'}</legend>
