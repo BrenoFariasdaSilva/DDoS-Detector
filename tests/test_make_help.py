@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from Scripts.help_probe import guarded, prepare, state
 from Scripts.make_rules import public_rules
 from utils.ablation.configuration import parser
 
@@ -32,40 +33,17 @@ def checkout(tmp_path: Path) -> Path:
     """Isolate Make from project dependencies and record any shell invocation."""
     if os.name != "posix" or not shutil.which("make"):
         pytest.skip("The shell sentinel requires POSIX and GNU Make")
-    root = tmp_path / "project with spaces"
-    root.mkdir()
-    shutil.copyfile(MAKEFILE, root / "Makefile")
-    sentinel = root / "sentinel"
-    sentinel.write_text('#!/bin/sh\necho attempted >> marker\nexit 97\n', encoding="utf-8")
-    sentinel.chmod(0o700)
-    return root
+    return prepare(tmp_path, MAKEFILE.read_bytes())
 
 
 def _state(root: Path) -> dict[str, tuple[int, int, int, int]]:
     """Detect new, removed or rewritten fixture entries, including transient directory changes."""
-    result = {}
-    for path in (root, *root.rglob("*")):
-        stat = path.lstat()
-        result[str(path.relative_to(root))] = (stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns)
-    return result
+    return state(root)
 
 
 def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.CompletedProcess[str]:
     """Run with no executable search path outside the fixture and fail on shell use."""
-    make = shutil.which(executable)
-    assert make
-    before = _state(root)
-    result = subprocess.run(
-        [make, "-j4", "SHELL=./sentinel", "MAKE=./sentinel", *args],
-        cwd=root,
-        env={"HOME": str(root), "PATH": str(root)},
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    assert _state(root) == before, "unexpected shell invocation or fixture mutation"
-    return result
+    return guarded(root, *args, executable=executable)
 
 
 def _legacy_lines(source: str, opening: str, goal: str) -> str:
