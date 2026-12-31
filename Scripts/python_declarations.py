@@ -26,7 +26,18 @@ class Declaration(NamedTuple):
 
 
 def declarations(path: str, source: bytes, revision: str) -> Iterator[Declaration]:
-    """Yield each declaration once with a one-based line and zero-based UTF-8 byte column.
+    """Yield lexical identities and raw presence without retaining syntax trees in the result."""
+    for site, _, _ in declaration_nodes(path, source, revision):
+        yield site
+
+
+Definition = ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+
+
+def declaration_nodes(path: str, source: bytes, revision: str) -> Iterator[tuple[Declaration, Definition, bool]]:
+    """Pair each lexical site with its syntax and whether it is in a class namespace.
+
+    Locations use one-based lines and zero-based UTF-8 byte columns.
 
     Ordinals start at one within a qualified name and kind. Source order breaks
     ties between repeated names. Decorators and defaults use the enclosing scope.
@@ -38,11 +49,12 @@ def declarations(path: str, source: bytes, revision: str) -> Iterator[Declaratio
         if error.filename is None:  # NUL bytes can fail before the parser attaches a location.
             error.filename = path
         raise
-    sites: list[tuple[int, int, str, str, Status]] = []
+    sites: list[tuple[int, int, str, str, Status, Definition, bool]] = []
 
-    def visit(node: ast.AST, prefix: str) -> None:
+    def visit(node: ast.AST, prefix: str, in_class: bool) -> None:
         """Collect sites under their lexical body, including anonymous bindings."""
         inner = prefix
+        body_in_class = in_class
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             status: Status
             if isinstance(node, ast.Lambda):
@@ -52,24 +64,34 @@ def declarations(path: str, source: bytes, revision: str) -> Iterator[Declaratio
                 status = "documented" if (ast.get_docstring(node, clean=False) or "").strip() else "missing"
             qualified = prefix + name
             sites.append(
-                (getattr(node, "lineno", 1), getattr(node, "col_offset", 0), qualified, type(node).__name__, status)
+                (
+                    getattr(node, "lineno", 1),
+                    getattr(node, "col_offset", 0),
+                    qualified,
+                    type(node).__name__,
+                    status,
+                    node,
+                    in_class,
+                )
             )
+            body_in_class = isinstance(node, ast.ClassDef)
             if not isinstance(node, ast.Module):
                 inner = qualified + "."
         for field, value in ast.iter_fields(node):
             scope = inner if field == "body" else prefix
+            namespace = body_in_class if field == "body" else in_class
             if isinstance(value, ast.AST):
-                visit(value, scope)
+                visit(value, scope, namespace)
             elif isinstance(value, list):
                 for child in value:
                     if isinstance(child, ast.AST):
-                        visit(child, scope)
+                        visit(child, scope, namespace)
 
-    visit(tree, "")
+    visit(tree, "", False)
     counts: Counter[tuple[str, str]] = Counter()
-    for line, column, name, kind, state in sorted(sites, key=lambda site: site[:2]):
+    for line, column, name, kind, state, definition, method in sorted(sites, key=lambda site: site[:2]):
         counts[name, kind] += 1
-        yield Declaration(path, name, kind, counts[name, kind], revision, line, column, state)
+        yield Declaration(path, name, kind, counts[name, kind], revision, line, column, state), definition, method
 
 
 def revision_sources(root: Path, revision: str, *, all_files: bool = False) -> tuple[str, dict[str, bytes]]:
