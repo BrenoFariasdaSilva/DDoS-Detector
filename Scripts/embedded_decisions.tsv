@@ -1,0 +1,48 @@
+# Host	Line	Byte column	Mode	Origin	Reason	SHA-256
+Dashboards/environment.py	44	28	source	Dashboards/environment.py:8:20	The environment interpreter receives REQUIREMENT_PROBE as its command.	b0de8b0cd0f5e23c679dd8d4897a0018825d9ba7b49053a26e68ce604fd47292
+Scripts/benchmark_pipeline.py	150	20	source	Scripts/benchmark_pipeline.py:140:12	The fingerprint worker runs the version probe assigned to code.	a467ef67fc662eb5bf7fc3f655c2dd725491bba8ce2c75dfd19659cda47f1bf5
+Scripts/class_block_functions_committer.py	738	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	4860ddb25bf78930e0ebc4a7c95c2662bd8684c9c90e9660ae4c8252051f326b
+Scripts/comments_standardizer.py	788	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	55d2843e49a20375d035423ef32ca21c0c773a810c0ff931ac04428b3c01532c
+Scripts/configuration_sections_standardizer.py	977	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	4323f8b317c8c6c4ff3162974f7e60e763d2e20ed3346a786babe886f9cb1fd1
+Scripts/container_inventory.py	83	23	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	32177bba149ecd2b5246a8ac9b6ec78aac964c57a8369570a6526fc5ecff996c
+Scripts/container_inventory.py	150	17	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	a6a3079afa40758cf8c75d76be17ea27524201f616234078707ab0b4586aee46
+Scripts/container_inventory.py	151	35	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	a730a54bf8db0fe56c5457f2ce355cec489a6b28db19fb3934c7c13f5082208b
+Scripts/demo_dashboard_check.py	63	12	data	-	Make assignment that forwards a quoted configuration path to the dashboard check.	04f8dacf3cc526660fb1149728d6ffdc3b108c0a65d52b3855ea381482682d32
+Scripts/function_order_validator.py	644	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	ddc0c16778df9f41565db88dcc77a34eb70a7fad8ec8ff337c75048f1b223017
+Scripts/function_size_reporter.py	990	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	c6f03d75e348713d07b4f1cc4588a0b81fa192ada3a629df71821bdac2f6436d
+Scripts/functions_committer.py	596	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	1ffee28fe6d68291437175eef37c3c04c9468c90cf21945549a830e4b2ee67f4
+Scripts/imports_placement.py	642	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	1cea5248cb7d171b267911c6d1ff7ad03cc2917ee6e0d32d8d3825420ec42834
+Scripts/imports_scanner.py	538	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	3d1062ba797c8c218c2ae046fd6e8998ea788e377243b03a9bcb9a77e26adab1
+Scripts/main-template-telegram.py	475	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	fc7dfae94201719fba26f92071339b4616fd74f5aa0851cea0fb1e7856b88e53
+Scripts/main-template.py	422	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	e66736ae8848ca6f0a8174454ed771f9ec96d5280622ba903e9886afa565e580
+Scripts/memory_watcher.py	398	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	26286732e1bad8da655840964128d3047e10fc272b35c8eaa0d20b9d80761a5a
+Scripts/readme_sections_committer.py	859	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	cb23f91966c67938ed287aa66f039c8e6eeea5f744e35c7bdf8813f8254e1d7f
+Scripts/shell_inventory.py	63	94	data	-	Flag spelling used to detect interpreter options in the shell reader.	2e3fc15f49994572a3db78bf20416d277aff6c5e261c1e71124a7eeb300e49f6
+Scripts/standalone_comments_cleaner.py	496	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	6926ca7953be56efd73c1eddace21f717126de3ca7862a888c92979aa0e7b4ba
+Scripts/unused_functions_finder.py	656	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	0aef1debaed56377240e0de8a0c397bcc64abec826f13d56e3e9d9fce82e60a9
+dataset_converter.py	2914	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	d3a44e910efb353bd3ac0207d11769d5c50b6e90895f53e53f11d8b0f478a83e
+genetic_algorithm.py	9359	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	55a2688db74cd9855fc9e8549c4b45f962ee2de607abf88b7caa4cd2e702b231
+hyperparameters_optimization.py	3909	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	81d25456959b409bf2c050cf50f0dffc16429a47df683d199ea7678d282c10b5
+main.py	2053	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	c2ea50da623685ec4fe45f3ab3caf7ee1c71a3ddbb27e7d89c5f78483434587f
+pca.py	2971	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	27e88a48e7374e6cbb88ef60d28dc70596d7468bbcdfd681594172873fed9fc6
+rfe.py	2949	8	data	-	Ordinary call to run_rfe_fallback or run_rfe_cv selected by class counts.	b28cf01adff5da9ac5caf38491a9b51c1dc89b52f885b82cfd05bb579e33e91f
+rfe.py	3022	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	a7b157d3e220eacd771cb3882c7778cea80c9bb66ab297cdefba82c4cc710de4
+stacking.py	11591	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	162b03e9d4574f9cee32140b4649b16396f8ed6e67712384080aa5c3d775e128
+telegram_bot.py	1315	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	e2dee7c8b45a6ec7bcd14c8a560ba57ea041c4ec3e4e6ae6d2fb41aa1b13be0f
+utils/boot_context.py	274	32	source	utils/boot_context.py:268:8	The enrolled interpreter reports installed distributions from code.	72085b57bb127a9cbbdd706c7f6d5b0a703378b1f45f26a2114037d73f894034
+utils/boot_context.py	781	32	source	utils/boot_context.py:768:11	The runtime check launches the CUDA availability probe assigned to code.	44461e17501655fff2b4ab8f7d4f581204da8ea757dcb3aec980a88e540265f3
+utils/ga_execution.py	342	27	data	-	The caller supplies a fitness callback for a mask. No browser script is evaluated.	039c76ec85e9389a2f86fb613665286a49276815053f9e0e6488636ee52e708d
+utils/hpo_search.py	574	39	source	utils/hpo_search.py:526:12	The local evaluate closure calls evaluate_trial for the selected index.	132dc8ae1925eed3133ca68e39b43fb067e3379de2ab96d9de0cd8314ce291e7
+utils/run_metadata.py	34	42	data	-	Fixed WMIC CPU query, with no embedded function or script definition.	8146c28c1d2dc5c1abdbeda1601ac8ea19301accf057c2a03e801b382fce9388
+utils/skip_combinations.py	520	8	data	-	Startup text reporting the source or count of combination rules.	64219b583b7ddae8e825e9547d631b63298f77d160bf0213ca6605d30ec92610
+utils/skip_combinations.py	521	8	data	-	Startup text reporting the source or count of combination rules.	7d35b62b6279501c561c80a244531b99fa0d6a372358def423b270ce272d2398
+utils/skip_combinations.py	541	8	data	-	Startup text reporting the source or count of combination rules.	37ba7e21d27d4fa8ea3967d36870c9f462d974f92c139f6891b1b3720ccbda17
+utils/skip_combinations.py	542	8	data	-	Startup text reporting the source or count of combination rules.	130d5552d6e58cc0eab2bd9c169a353a2317c6ea0d00996b3b6c4193f8fd5cf2
+utils/stacking/combined_orchestration.py	516	24	data	-	Combined run diagnostic reporting the number of unmatched rules.	1ddc118a9e9a57f10b2f44ce67efb7a9e889ec44be1fd7022c9084cb4dbf168c
+utils/stacking/memory_lifecycle.py	373	16	source	Scripts/memory_watcher.py:1136:0	The primary argv launches the tracked memory watcher entry point.	45051dc806c2585d98ccf74354342ef22f270bf086fba8bd556c0e668e72e38d
+utils/stacking/memory_lifecycle.py	383	20	source	Scripts/memory_watcher.py:1136:0	The Windows fallback argv launches the tracked memory watcher entry point.	acfabb5b3cc13d9be1cfd9cd6ea3522e79d65b289caa045984a6a80f89cee545
+utils/stacking/process_titles.py	155	34	source	utils/stacking/process_titles.py:150:4	Context.run receives the invoke closure that applies the thread title.	22320b54fd5db247a2b8807ad9cc220a6f9a64750cda5461343e9f5fb82a11ae
+utils/stacking/run_scheduler.py	255	12	data	-	The scheduler calls its supplied RunTask evaluator directly.	b12a1c11b4e7bca6574532c9f72fab0ac87c63f7336d7139085ef37a00d1bc60
+utils/stacking/separate_orchestration.py	381	24	data	-	Separate run diagnostic reporting the number of unmatched rules.	94d121b360efe111730624437ac6f4e57aa802403316658ae56433d82d576f26
+utils/stacking/synthetic_inputs.py	512	16	data	-	ValueError message describing the original class distribution.	f3e4e3bd73f56af12f499e5ab33ef4beb8b0a9ceb56e506fc02d2a3c4d3b4535
+wgangp.py	12682	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	8214c5c53b8254d6aab69fd977ca9c97e04ae14578e5954e043a092b7fda3ea6
