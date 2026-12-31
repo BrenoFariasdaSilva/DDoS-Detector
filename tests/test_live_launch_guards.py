@@ -41,18 +41,24 @@ def isolated_launch(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(supervisor, "capture_oom_baseline", Mock(return_value={}))
     monkeypatch.setattr(supervisor, "_memory_diagnostics", Mock(return_value={}))
     monkeypatch.setattr(boot_context, "capture_context", Mock(return_value={"fixture": True}))
-    monkeypatch.setattr(boot_context, "validate_context", Mock())
     processes = Mock()
     monkeypatch.setattr(supervisor, "subprocess", processes)
     return processes.Popen
 
 
-@pytest.mark.parametrize("name", ["genetic_algorithm", "stacking"])
-@pytest.mark.parametrize("change", ["none", "docstring", "code", "comment", "setting"])
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        (worker, edit)
+        for worker in ("genetic_algorithm", "stacking")
+        for edit in ("none", "docstring", "code", "comment", "setting")
+    ]
+    + [("stacking", "capture"), ("stacking", "validation")],
+)
 def test_retry_requires_identical_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_launch: Mock, name: str, change: str
 ) -> None:
-    """After a simulated OOM, allow a second launch only for identical script and YAML bytes."""
+    """Require exact inputs and valid Stacking context before retrying a simulated OOM."""
     script = tmp_path / f"{name}.py"
     config = tmp_path / "config.yaml"
     script.write_bytes(b'"""Original."""\nweight = 1\n')
@@ -63,12 +69,19 @@ def test_retry_requires_identical_inputs(
     monkeypatch.setattr(supervisor, "sys", SimpleNamespace(argv=argv, platform="darwin", stderr=sys.stderr))
     compatibility = Mock(return_value="same")
     monkeypatch.setattr(oom_artifact, "compatible_source_digest", compatibility)
+    validate = Mock()
+    monkeypatch.setattr(boot_context, "validate_context", validate)
+    if change == "capture":
+        monkeypatch.setattr(boot_context, "capture_context", Mock(side_effect=OSError("missing context")))
+    elif change == "validation":
+        validate.side_effect = ValueError("stale context")
     first, second = Mock(pid=101), Mock(pid=102)
     isolated_launch.side_effect = [first, second]
     second.wait.return_value = 0
 
     def fail_once() -> int:
         """Write a synthetic allocation marker and mutate only the selected temporary input."""
+        validate.assert_not_called()
         env = isolated_launch.call_args.kwargs["env"]
         marker = Path(env[supervisor.OOM_MARKER_ENV])
         payload = json.dumps({"oom": True, "pid": first.pid}) if name == "stacking" else "oom"
@@ -88,6 +101,10 @@ def test_retry_requires_identical_inputs(
         supervisor.maybe_supervise(str(script), name)
     compatibility.assert_not_called()
     first.wait.assert_called_once_with()
+    if name == "stacking" and change in {"none", "validation"}:
+        validate.assert_called_once_with({"fixture": True}, Path(supervisor.__file__).resolve().parents[1])
+    else:
+        validate.assert_not_called()
     if change == "none":
         assert exit_info.value.code == 0
         assert isolated_launch.call_count == 2
