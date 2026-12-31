@@ -1,0 +1,85 @@
+"""Describe the check-docstrings command for the offline Make help registry."""
+
+from hashlib import sha256
+
+from Scripts.documentation_report import Options, parser
+from Scripts.help_arguments import Note
+from Scripts.help_pages import Arguments, Operation
+from Scripts.parser_metadata import snapshot
+
+_PARSER = "bb3f4661c68effd7c1813e24031a0be1aa339397a67167af571a061b07c95019"
+
+
+def _option(key: str, values: str, default: str) -> Note:
+    """Map a documentation key to its canonical flag and shared override rules."""
+    return Note(
+        ("--" + key.replace("_", "-"),),
+        values,
+        default,
+        "Any order, last value wins.",
+        "documentation." + key,
+        "CLI overrides YAML, then default.",
+    )
+
+
+def documentation_check() -> Operation:
+    """Bind reviewed behavior to the English Python 3.12 regression parser.
+
+    On declaration drift, review the snapshot and notes before updating the
+    digest and regenerating the Makefile. Never load a profile or resolve Git
+    references to calculate help defaults.
+    """
+    cli = parser(check=True)
+    metadata = snapshot(cli)
+    if sha256(metadata.encode()).hexdigest() != _PARSER:
+        raise ValueError("review check-docstrings parser changes")
+    defaults = Options()
+    commit = "40 hexadecimal digits, quote in YAML"
+    mapping = "Nonempty path to a reviewed JSON Lines file"
+    notes = (
+        Note(("-h",), "Switch", "Off", "Use alone.", "None", "Make intercepts help before execution."),
+        Note(("--config",), "YAML file path", "None", "Last path wins.", "None", "CLI selects the file."),
+        _option("format", "String", defaults.format),
+        _option(
+            "details", "Boolean switch, --no-details disables output of site diagnostics", str(defaults.details).lower()
+        ),
+        _option("limit", "Nonnegative integer, in sites, 0 means all", str(defaults.limit)),
+        _option("revision", commit, "Tracked checkout including local edits"),
+        _option("mappings", mapping, "No mappings"),
+        _option("base", commit, "Local origin/main"),
+        _option("base_mappings", mapping, "No merge-base mappings"),
+    )
+    return Operation(
+        target="check-docstrings",
+        purpose=str(cli.description),
+        unix="venv/bin/python3 -B -W error -m Scripts.check_docstrings",
+        windows="venv/Scripts/python.exe -B -W error -m Scripts.check_docstrings",
+        prerequisites=(
+            "No prerequisites in Make. Run at the repository root with GNU Make, Git history, "
+            "Python 3.12, PyYAML and development tree-sitter packages."
+        ),
+        presets="No injected flags, positional arguments or subcommands. No option abbreviations.",
+        make="Set PYTHON (interpreter path) or VENV (directory, default venv) outside ARGS.",
+        environment="ARGS defaults to empty. Command-line ARGS overrides inherited ARGS. OS selects the launcher.",
+        yaml="Only --config selects a file. Use the documentation mapping. YAML keys: "
+        + ", ".join(Options._fields)
+        + ".",
+        precedence=(
+            "Explicit PYTHON overrides VENV selection. CLI overrides YAML, then defaults, including false and 0."
+        ),
+        inputs="Tracked files and optional mappings. Index new files. Compare HEAD or --revision with the merge base.",
+        outputs="Report on stdout. Diagnostic limits and visibility do not change the result.",
+        effects="Reads local sources and history. No setup, fetch, training, logs or background jobs.",
+        errors=(
+            "Python exits 0 for no regressions, 1 for removals, new or ambiguous gaps or new structural findings, 2 for"
+            " invalid input such as duplicate YAML keys. Existing gaps alone pass. Make reports failures as nonzero."
+        ),
+        quoting="Use shell-style words in ARGS. Quote paths with spaces. Examples use POSIX shell quoting.",
+        examples=(
+            "make check-docstrings",
+            "make check-docstrings ARGS='--format json --limit 10'",
+            """make check-docstrings ARGS='--config "profiles/quality checks.yaml" --no-details'""",
+            "make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66'",
+        ),
+        arguments=Arguments(cli, metadata, notes),
+    )
