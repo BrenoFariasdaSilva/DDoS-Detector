@@ -91,12 +91,12 @@ export function mapExperiment(pt) {
       <div class="circuit">
         <a class="station fork" href="${viewer}#focus=preprocess"><b>01</b>${pt ? 'Divisão' : 'Split'}</a>
         <div class="rails">
-          <a class="station" href="${viewer}#focus=featurescripts"><b>02 · ${track}</b>${pt ? 'Atributos' : 'Features'}</a>
+          <a class="station" href="${viewer}#focus=plan"><b>02 · ${track}</b>${pt ? 'Atributos' : 'Features'}</a>
           <a class="station gen" href="${viewer}#focus=augment"><b>03 · ${track}</b><span class="raw">${pt ? 'Sem geração' : 'No synthesis'}</span><span class="aug">+ WGAN-GP</span></a>
           <a class="station" href="${viewer}#focus=train"><b>04 · ${track}</b>${pt ? 'Ajuste' : 'Model fit'}</a>
           <div class="hold">${hold}</div>
         </div>
-        <a class="station score" href="${viewer}#focus=train"><b>05</b>${pt ? 'Avaliação' : 'Score'}</a>
+        <a class="station score" href="${viewer}#focus=eval"><b>05</b>${pt ? 'Avaliação' : 'Score'}</a>
       </div>
       <div class="consequence">
         <a href="${viewer}#focus=xai">SHAP / LIME ↗</a>

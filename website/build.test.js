@@ -281,6 +281,7 @@ function discovery(root, paths) {
     assert.match(html, /id="route-original" name="path" checked/);
     assert.match(html, /id="route-synthetic" name="path"/);
     assert.match(html, /href="#map"/);
+    for (const stage of ["plan", "eval"]) assert.ok(html.includes("#focus=" + stage + "\""));
     assert.match(html, /class="photon"/);
     assert.match(html, /Breno Farias da Silva/);
     assert.match(html, /id="motion".*<\/button>/);
