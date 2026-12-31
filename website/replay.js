@@ -28,11 +28,11 @@ make demo-analysis PYTHON_CMD="$DEMO/bin/python"`;
       <a href="${source}/docs/reviewer-quickstart.md">${revision.slice(0, 12)}</a>.</p>
     <div class="walk">
       <div><h3>01 · ${pt ? 'Prepare o ambiente' : 'Prepare the environment'}</h3>
-        <p>${pt ? 'Use GNU Make, CPython 3.12 com venv e ensurepip e bibliotecas de sistema do Chromium no macOS com Apple silicon ou Linux x86-64 com glibc. Outras plataformas ficam fora desta matriz. Permita acesso ao PyPI e ao serviço de download do navegador ou prepare os arquivos antes de desconectar.' : 'Use GNU Make, CPython 3.12 with venv and ensurepip, and Chromium system libraries on Apple silicon macOS or glibc Linux x86-64. Other platforms are outside this matrix. Allow PyPI and browser downloads or prepare local assets before disconnecting.'}</p>
+        <p>${pt ? 'Use GNU Make, CPython 3.12 com venv e ensurepip e bibliotecas de sistema do Chromium no macOS com Apple silicon ou Linux x86-64 com glibc. Outras plataformas ficam fora desta matriz. O bloco exige PyPI e download do navegador. Sem rede, use o comando demo-bootstrap com --offline --demo-assets do guia offline e siga para a etapa 02 após a instalação.' : 'Use GNU Make, CPython 3.12 with venv and ensurepip, and Chromium system libraries on Apple silicon macOS or glibc Linux x86-64. Other platforms are outside this matrix. This block needs PyPI and browser downloads. Without a network, use the offline guide’s demo-bootstrap command with --offline --demo-assets instead. Continue at step 02 after installation.'}</p>
         <div class="sources"><a href="${source}/docs/demo-install.md">${pt ? 'Instalação' : 'Installation'} ↗</a>
           <a href="${source}/docs/demo-install.md#disconnected-use">${pt ? 'Uso offline' : 'Offline setup'} ↗</a></div>
       </div>
-      <div>${command(pt ? 'Primeiro terminal' : 'First shell', bootstrap, pt)}
+      <div>${command(pt ? 'Primeiro terminal · online' : 'First shell · online', bootstrap, pt)}
         <p>${pt ? 'Espere a conclusão. Guarde o caminho absoluto em environment na última linha JSON. Se falhar, confira a versão, as bibliotecas e a etapa com erro. Recomece em um ambiente novo.' : 'Wait for success. Save the absolute environment path from the environment field on the last JSON line. On failure, check the version, libraries and failed stage. Start again in a fresh environment.'}</p>
       </div>
       <div><h3>02 · ${pt ? 'Releia o exemplo' : 'Replay the example'}</h3>

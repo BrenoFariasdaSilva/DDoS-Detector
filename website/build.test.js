@@ -25,6 +25,8 @@ function reproducible() {
       assert.ok(html.includes(`<html lang="${lang}">`));
       assert.match(html, /DDoS-Detector/);
       assert.match(html, /href="#local"/);
+      assert.match(html, lang === 'en' ? /First shell · online/ : /Primeiro terminal · online/);
+      assert.match(html, /--offline --demo-assets/);
       const sequence = ['make demo-bootstrap PYTHON_CMD=python3.12', 'DEMO="/path/from/environment"',
         'test -x "$DEMO/bin/python" &amp;&amp;', 'export PLAYWRIGHT_BROWSERS_PATH="$DEMO/browsers"',
         'scratch="$(mktemp -d)" &amp;&amp;',
