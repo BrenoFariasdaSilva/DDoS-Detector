@@ -85,16 +85,23 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                     "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
                 ),
                 "website/public/evidence.css": "bb0c5abcd314c5099dba3281773db1f3f1f75490571bcfcaefe13f8a8c3e56aa",
-                "website/public/interaction.css": "3fc3e1a2c51f850d4eee65d743b93a86899966092329365ec16cc6270b9a342b",
-                "website/public/routes.css": "7b01b0d9b5f97bcbf894164c203240f27214460086d9b1deb81b377160f9a630",
-                "website/public/studio.css": "0a6e4e60f94992aae30d7ab14b5b66b6eb4701250b1ed050d38d2f32e92584df",
-                "website/public/site.css": "7f72118061dacf697d653ce28276298a5913249e384fd3c27da5f70de1c14f90",
+                "website/public/interaction.css": "d559f2eb758b276584b673fa143ab816ac974f83f5ad98820a618144833ef046",
+                "website/public/routes.css": "5e733ac09e4acad9c42b1543a6c90ff47191a23c84dbd279bab44c3e05db86b9",
+                "website/public/studio.css": "5e56fe205fe2c150b86edb0857a2266bb0865e1937d0d0ece996a5574fc15426",
+                "website/public/site.css": "683164bc9f2ad33cb555f23e2b7ac78d77a074e253badc3e4df2feb1697fbe8e",
             }
             accepted = {stylesheets.get(path)}
+            if revision is not None and path == "website/public/studio.css":
+                accepted.add("0a6e4e60f94992aae30d7ab14b5b66b6eb4701250b1ed050d38d2f32e92584df")  # Before #976
+            if revision is not None and path == "website/public/interaction.css":
+                accepted.add("3fc3e1a2c51f850d4eee65d743b93a86899966092329365ec16cc6270b9a342b")  # Before #976
+            if revision is not None and path == "website/public/routes.css":
+                accepted.add("7b01b0d9b5f97bcbf894164c203240f27214460086d9b1deb81b377160f9a630")  # Before #976
             if revision is not None and path == "website/public/site.css":
                 # Previously reviewed releases must remain readable as comparison bases.
                 accepted.update(
                     {
+                        "7f72118061dacf697d653ce28276298a5913249e384fd3c27da5f70de1c14f90",  # #973
                         "225afa6b2e5e7412573d67617ec4712eeb0422db30fc8c312a1d7cde328bcaf1",  # #966
                         "9a3050227a1c3f957947d810734198fcab769104030959d458adacc5250d9565",  # #971
                         "a567ecd9e376d84ab50cfc2627156c9e5285bca659888416efeba3effbbd0f06",  # #943

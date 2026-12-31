@@ -264,7 +264,7 @@ function discovery(root, paths) {
     assert.ok(navigation.includes(`setProperty('${property}'`));
     assert.ok(styles.includes(`var(${property}, 0)`));
   }
-  assert.ok(styles.includes(':root:not([data-reduce=yes]) header::after'));
+  assert.ok(styles.includes(':root header::after'));
   assert.doesNotMatch(navigation, /addEventListener\(['"](wheel|touchmove)['"]/);
   let scripts = 0;
   let assets = 0;
@@ -306,7 +306,15 @@ function discovery(root, paths) {
     for (const stage of ["plan", "eval"]) assert.ok(html.includes("#focus=" + stage + "\""));
     assert.match(html, /class="photon"/);
     assert.match(html, /Breno Farias da Silva/);
-    assert.match(html, /id="motion".*<\/button>/);
+    assert.doesNotMatch(html, /id="motion"/);
+    assert.ok(header.includes('<details class="language" name="header-menu">'));
+    assert.ok(header.includes((route === 'en' ? 'English' : 'Português') + '</summary>'));
+    assert.ok(header.includes('id="locale"'));
+    assert.ok(html.includes('class="back-top" href="#top"'));
+    assert.ok(styles.includes('.back-top {\n  position: fixed'));
+    for (const file of ['motion.js', 'navigation.js', 'trace.js']) {
+      assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /#motion|dataset\.reduce|Item\(['"]reduce/);
+    }
     const origin = 'https://ddos-detector.pages.dev';
     const url = origin + '/' + route + '/';
     if (existsSync('../.github/workflows/website.yml')) {
