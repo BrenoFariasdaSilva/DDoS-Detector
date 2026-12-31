@@ -336,3 +336,33 @@ h1 em { font-style: normal; color: var(--accent) }
 .consequence { display: flex; align-items: baseline; gap: 2rem; background: var(--paper); border-radius: .8rem; padding: 1.15rem 1.4rem; border: 1px solid var(--line) }
 .consequence a { color: var(--accent); font-weight: 650; white-space: nowrap }
 .consequence p { max-width: none; margin: 0 }
+.circuit { display: grid; grid-template-columns: 15% 1fr 15%; align-items: center; gap: 3%; margin-block: 2.25rem }
+.rails { position: relative; display: grid; grid-template-columns: repeat(3,1fr); gap: 2rem 5%; padding: 0 5% }
+.rails::before { content: ""; position: absolute; inset: 3rem 0 1.2rem; border: 2px solid var(--lower); border-top-color: var(--accent); border-radius: 1.3rem }
+.hold { grid-column: 1/-1; height: 2.4rem; position: relative; justify-self: center; font: bold .9rem/2.4rem monospace; color: var(--lower); background: var(--surface); padding-inline: 1rem }
+.fork::after, .score::before { content: ""; position: absolute; top: 50%; width: 21%; border-top: 2px solid var(--lower) }
+.fork::after { left: 100% }
+.score::before { right: 100% }
+@keyframes advance { from { left: 1% } to { left: 98% } }
+@media (prefers-reduced-motion:no-preference) and (min-width:64rem) {
+  :root:not([data-reduce=yes]) #map.arrived .rails::after {
+    content: ""; position: absolute; width: .55rem; height: .55rem; border-radius: 50%;
+    top: 2.76rem; background: var(--accent); box-shadow: 0 0 9px var(--accent); animation: advance 2.8s linear forwards; z-index: 0;
+  }
+  .rails > * { z-index: 1 }
+  :root:not([data-reduce=yes]) .board:has(#synthetic:checked) .gen { animation: arrival .4s ease-out }
+}
+@media (max-width:64rem) {
+  .circuit { display: flex; flex-direction: column; align-items: stretch; margin-block: 1.35rem }
+  .station { min-height: 0; padding: .7rem 1rem }
+  .station b { margin-bottom: .2rem }
+  .rails { grid-template-columns: 1fr auto; padding: 1rem 0; gap: .85rem 1rem }
+  .rails::before { inset: 0 1.2rem 0 25%; border-block: 0; border-left-color: var(--accent); border-radius: 0 }
+  .hold { writing-mode: vertical-rl; grid-column: 2; grid-row: 1/4; height: auto; align-self: center }
+  .fork::after, .score::before { display: none }
+  .consequence { display: grid; gap: .5rem; padding: 1rem }
+  .selector label { padding: .55rem .7rem; font-size: .82rem }
+}
+@media (forced-colors:active) {
+  .selector input:checked + label { outline: 2px solid Highlight; text-decoration: underline }
+}
