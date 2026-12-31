@@ -149,3 +149,76 @@ def test_hybrid_snapshot_requires_manifest_and_matching_digest(tmp_path: Path) -
     snapshot.write_bytes(b"0.16")
     with pytest.raises(RuntimeError, match="checksum mismatch"):
         ga_execution.verify_snapshot_file(tmp_path, "weights", manifest)
+
+
+def test_stacking_cache_v2_column_order() -> None:
+    """Read the historical v2 header and refuse a reordered pair of score columns."""
+    from utils.stacking import cache_schema
+
+    header = (
+        "experiment_id,experiment_run,experiment_mode,execution_mode,data_source,dataset,"
+        "attack_types_combined,augmentation_ratio,feature_selection_enabled,hyperparameters_enabled,"
+        "data_augmentation_enabled,hyperparameter_mode,feature_set,classifier_type,model_name,model,"
+        "exported_model_filename,n_features,n_samples_train,n_samples_test,accuracy,weighted_precision,"
+        "weighted_recall,weighted_f1_score,macro_f1_score,per_class_f1_scores,fpr,fnr,elapsed_time_s,"
+        "preprocessing_time_s,feature_selection_time_s,hyperparameter_optimization_time_s,"
+        "training_time_s,inference_time_s,cv_method,rfe_ranking,hyperparameters,features_list,"
+        "Hardware,cache_schema_version\n"
+    )
+    assert cache_schema.CACHE_SCHEMA_VERSION == 2
+    assert list(cache_schema.read_csv_rows(io.StringIO(header), "fixture")) == []
+    with pytest.raises(cache_schema.UnsupportedCacheSchemaError):
+        list(cache_schema.read_csv_rows(io.StringIO(header.replace("fpr,fnr", "fnr,fpr")), "fixture"))
+
+
+def _check_worker_binding(worker: object, task: object) -> None:
+    """Check deserialized worker identity and task state in a child without running the worker."""
+    from utils.stacking import run_budget, run_scheduler
+
+    assert worker is run_scheduler._worker
+    assert type(task) is run_budget.RunTask
+    assert task == run_budget.RunTask(7, {"fold": 2}, 123)
+
+
+def test_worker_and_task_survive_spawn() -> None:
+    """Resolve historical pickle globals and pass trusted objects through a fresh interpreter."""
+    import multiprocessing
+    import pickle
+
+    from utils.stacking import run_budget, run_scheduler
+
+    worker = run_scheduler._worker
+    task = run_budget.RunTask(7, {"fold": 2}, 123)
+    assert pickle.loads(b"cutils.stacking.run_scheduler\n_worker\n.") is worker
+    assert pickle.loads(b"cutils.stacking.run_budget\nRunTask\n.") is type(task)
+    assert (worker.__module__, worker.__qualname__) == ("utils.stacking.run_scheduler", "_worker")
+    assert (type(task).__module__, type(task).__qualname__) == ("utils.stacking.run_budget", "RunTask")
+    child = multiprocessing.get_context("spawn").Process(target=_check_worker_binding, args=(worker, task))
+    child.start()
+    try:
+        child.join(timeout=30)
+        assert child.exitcode == 0
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join(timeout=5)
+        child.close()
+
+
+def test_recovery_decorators_retain_callable_contracts() -> None:
+    """Expose the original signature, qualified name and documentation through both wrappers."""
+    from utils.stacking.run_outcome import batch
+    from utils.wgangp_generation_resume import locked_generation
+
+    def operation(value: int, *, scale: int = 2) -> int:
+        """Return a scaled fixture value without accessing recovery state."""
+        return value * scale
+
+    for decorate in (batch, locked_generation):
+        wrapped = decorate(operation)
+        assert wrapped.__wrapped__ is operation
+        assert wrapped.__module__ == operation.__module__
+        assert wrapped.__name__ == operation.__name__
+        assert wrapped.__qualname__ == operation.__qualname__
+        assert wrapped.__doc__ == operation.__doc__
+        assert inspect.signature(wrapped) == inspect.signature(operation)
