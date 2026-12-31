@@ -226,3 +226,16 @@ def test_nested_alias() -> None:
     review = Review(fragment_at("host.py", host, 1, 0).key)
     with pytest.raises(ValueError, match="unresolved nested interpreter"):
         reviewed_declarations("host.py", host, "rev", review)
+
+
+def test_worker_exit_status() -> None:
+    """Accept a single exit status in a raise statement and reject executable substitutions."""
+    for statement in ("raise SystemExit({status})", "SystemExit({status})", "raise SystemExit({status}())"):
+        host = "f" + repr(statement)
+        review = Review(fragment_at("worker.py", host, 1, 0).key, (Hole("{status}"),))
+        if statement == "raise SystemExit({status})":
+            (site,) = reviewed_declarations("worker.py", host, "rev", review)
+            assert site.kind == "Module"
+        else:
+            with pytest.raises(ValueError, match="standalone data operands"):
+                reviewed_declarations("worker.py", host, "rev", review)
