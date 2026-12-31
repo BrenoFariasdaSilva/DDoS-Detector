@@ -39,6 +39,9 @@ def _counts(parser: dict[str, Any]) -> tuple[int, int]:
     members = sorted(index for group in parser["groups"] for index in group["members"])
     if members != list(range(len(actions))):
         raise ValueError("incomplete or duplicate action group membership")
+    flags = [flag for action in actions for flag in action.get("flags", ())]
+    if len(flags) != len(set(flags)):
+        raise ValueError("duplicate option spelling")
     total = names = 0
     for action in actions:
         if "commands" not in action:

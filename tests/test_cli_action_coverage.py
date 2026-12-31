@@ -115,3 +115,26 @@ def test_empty_inventory() -> None:
     commands.add_parser("run")
     with pytest.raises(ValueError, match="missing command description"):
         verify_actions("tool", args, "", "")
+
+
+def test_duplicate_spelling() -> None:
+    """Reject repeated flags even when argparse accepts them on the same action."""
+    cli = argparse.ArgumentParser(prog="tool", add_help=False)
+    cli.add_argument("--x", "--x", help="Example")
+    with pytest.raises(ValueError, match="duplicate option spelling"):
+        verify_actions("tool", Arguments(cli, snapshot(cli), ()), "", "")
+
+
+def test_sibling_flags() -> None:
+    """Keep repeated flags on independent command paths in separate denominators."""
+    cli = argparse.ArgumentParser(prog="tool", add_help=False)
+    commands = cli.add_subparsers()
+    notes = []
+    for name in ("read", "write"):
+        command = commands.add_parser(name, help=name, add_help=False)
+        command.add_argument("--file", help="Path")
+        notes.append(Note((name, "--file"), "Path", "None", "Last wins", "None", "CLI only"))
+    args = Arguments(cli, snapshot(cli), tuple(notes))
+    section = render_arguments(cli, args.snapshot, args.notes)
+    approved = review_digest("tool", args.snapshot, section)
+    assert verify_actions("tool", args, section, approved) == Coverage("tool", 4, 4)
