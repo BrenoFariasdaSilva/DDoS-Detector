@@ -30,7 +30,10 @@ def test_repository_evidence() -> None:
         ]
     )
     javascript = [row for row in rows if row.identity.language == "JavaScript"]
-    assert Counter(row.identity.path == row.identity.program for row in javascript) == {True: 68, False: 22}
+    assert Counter(row.identity.path == row.identity.program for row in javascript) == {
+        True: len(report.javascript),
+        False: 22,
+    }
     for row in rows:
         if row.identity.program == REVIEWER:
             line = report.reviewer_source.splitlines()[row.line - 1].encode()

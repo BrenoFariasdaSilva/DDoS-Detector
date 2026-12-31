@@ -59,6 +59,7 @@ Icon? # match Icon<CR>
 *.bmp
 *.tiff
 *.svg
+!website/public/mark.svg
 *.~lock*
 !requirements.txt
 !README.md

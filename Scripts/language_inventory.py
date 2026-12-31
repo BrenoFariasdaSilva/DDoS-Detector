@@ -79,11 +79,14 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
             bindings.extend(definitions)
             examples.extend(programs)
         elif kind == "CSS":
-            # The reviewed dashboard stylesheet contains only style rules and media queries.
-            if (
-                path != "Dashboards/research/augmentation.css"
-                or sha256(data).hexdigest() != "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
-            ):
+            # Reviewed style rules and media queries only. New bytes require source inspection.
+            stylesheets = {
+                "Dashboards/research/augmentation.css": (
+                    "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
+                ),
+                "website/public/site.css": "e21b4f90e8dd80938cf820a55c3de078d23a868c99a3ad1996f3a4f2854dfb7b",
+            }
+            if sha256(data).hexdigest() != stylesheets.get(path):
                 raise ValueError(f"{path}: review unsupported stylesheet")
         else:
             raise ValueError(f"{path}: unsupported source category {kind}")

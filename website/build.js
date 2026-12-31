@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const files = ['index.html'];
+import { page } from './page.js';
+
+const files = ['mark.svg', 'motion.js', 'navigation.js', 'site.css'];
 
 /** Return sorted relative file names under a real directory. Reject links and special files before reading their contents. */
 export function inventory(root, prefix = '') {
@@ -22,10 +24,15 @@ export function inventory(root, prefix = '') {
 export function build(source, destination) {
   const names = inventory(source);
   if (JSON.stringify(names) !== JSON.stringify(files)) throw new Error('Unexpected public inventory: ' + names);
+  const documents = new Map([
+    ['index.html', page(false)],
+    ['en/index.html', page(false)],
+    ['pt-br/index.html', page(true)],
+  ]);
   const hashes = {};
   mkdirSync(destination);
-  for (const name of names) {
-    const bytes = readFileSync(join(source, name));
+  for (const name of [...names, ...documents.keys()].sort()) {
+    const bytes = documents.has(name) ? Buffer.from(documents.get(name)) : readFileSync(join(source, name));
     if (/(?:sourceMappingURL=|file:\/\/|\/(?:Users|private\/tmp|home)\/)/i.test(bytes.toString())) {
       throw new Error('Private path or source map in ' + name);
     }

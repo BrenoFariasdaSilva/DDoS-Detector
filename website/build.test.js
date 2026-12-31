@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +16,16 @@ function reproducible() {
     const hashes = build('public', first);
     assert.deepEqual(build('public', join(root, 'second')), hashes);
     assert.deepEqual(inventory(first), Object.keys(hashes));
-    assert.match(readFileSync(join(first, 'index.html'), 'utf8'), /DDoS-Detector/);
+    const english = readFileSync(join(first, 'en/index.html'), 'utf8');
+    assert.equal(readFileSync(join(first, 'index.html'), 'utf8'), english);
+    for (const lang of ['en', 'pt-BR']) {
+      const html = readFileSync(join(first, lang.toLowerCase(), 'index.html'), 'utf8');
+      assert.ok(html.includes(`<html lang="${lang}">`));
+      assert.match(html, /DDoS-Detector/);
+      assert.match(html, /href="#overview"/);
+      assert.ok(html.includes(lang === 'en' ? 'Run locally' : 'Executar localmente'));
+      for (const [, asset] of html.matchAll(/src="\/([^"]+)"/g)) assert.ok(Object.hasOwn(hashes, asset));
+    }
     assert.throws(build.bind(null, 'public', first), { code: 'EEXIST' });
   } finally {
     rmSync(root, { recursive: true });
@@ -32,8 +41,7 @@ function isolated() {
     writeFileSync(external, 'excluded');
     for (const name of ['.env', 'data.csv', 'index.js.map', '_worker.js', 'functions']) {
       const dir = join(root, 'input-' + name);
-      mkdirSync(dir);
-      writeFileSync(join(dir, 'index.html'), 'ok');
+      cpSync('public', dir, { recursive: true });
       writeFileSync(join(dir, name), '');
       assert.throws(build.bind(null, dir, out), /Unexpected public inventory/);
     }
@@ -55,8 +63,8 @@ function offlineHelp() {
   const script = fileURLToPath(new URL('./build.js', import.meta.url));
   const usage = 'From website/: node build.js [-h | --help]. Without arguments, build the site. Copy reviewed public files to a new dist/ and print SHA-256 hashes. Existing dist/ or unexpected files fail the build.';
   try {
-    mkdirSync(join(root, 'public'));
-    const sentinel = join(root, 'public/index.html');
+    cpSync('public', join(root, 'public'), { recursive: true });
+    const sentinel = join(root, 'public/site.css');
     writeFileSync(sentinel, 'sentinel');
     for (const args of [['-h'], ['--help'], ['--unknown'], ['build', '-h'], ['--help', 'build']]) {
       const help = args.length === 1 && args[0] !== '--unknown';
