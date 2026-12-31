@@ -250,4 +250,4 @@ tests/test_reproduction.py	217	56	source	tests/test_reproduction.py:214:11	The l
 tests/test_run_selection.py	257	16	data	-	The detached recipe passes the selection expression as a literal Make argument.	1a38d9022173f98307dfd4e88b8aa58c4e616c36b4753b3980fd1d966e11433e
 tests/test_selection_imports.py	277	8	source	utils/stacking/classifier_execution.py:1582:0	The strict selection test imports the feature set evaluator under a local alias.	a2b73e2ad03c73f408d088e61276f84154ba8e0f9b13ac250ffb1e86c0a5a838
 tests/test_program_locations.py	10	11	data	-	Synthetic shell and Python text for multilingual position assertions.	ae246a331551d786d721503941237dd55b11847fb573e5dfb6b535b1519618de
-tests/test_python_contracts.py	8	9	data	-	Synthetic Python source for signature and contract diagnostics, parsed without execution.	c8fa71511f163f8388aa8a39815fbda1a1ca658bb9eb8bc14ed8e022d8b3dae7
+tests/test_python_contracts.py	8	9	data	-	Synthetic Python source for signature and contract diagnostics, parsed without execution.	31ef91486c3f75db630b614cdad0bf8bc45063b29c27d49834e122dbd6fef1b5

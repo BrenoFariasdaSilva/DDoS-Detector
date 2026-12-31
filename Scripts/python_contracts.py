@@ -71,6 +71,7 @@ def _field_names(text: str) -> Iterator[str | Field]:
     An empty name denotes a malformed field. The repository also uses explicit
     no-argument markers. Descriptions and indented continuation lines are prose.
     """
+    headings = {"Returns:", "Raises:", "Yields:", "Notes:", "Examples:", "Example:", "See Also:", "Attributes:"}
     lines = text.splitlines()
     section = None
     level = None
@@ -98,7 +99,7 @@ def _field_names(text: str) -> Iterator[str | Field]:
                 yield ""
                 continue
             yield words[-1].lstrip("*")
-            if not description.strip() and not _continued(lines, index):
+            if not _description(description, lines, index):
                 yield ""
             continue
         if not section:
@@ -106,7 +107,7 @@ def _field_names(text: str) -> Iterator[str | Field]:
         if section == "numpy" and re.fullmatch(r"-{3,}", field):
             continue
         indent = len(line) - len(line.lstrip())
-        if (section == "google" and not indent and (level or field.endswith(":"))) or (
+        if (section == "google" and not indent and (level or field in headings)) or (
             section == "numpy" and index + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[index + 1].strip())
         ):
             section = None
@@ -116,7 +117,7 @@ def _field_names(text: str) -> Iterator[str | Field]:
         if indent != level:
             continue
         head, separator, tail = field.partition(":")
-        if not separator or (not tail.strip() and not _continued(lines, index)):
+        if not separator or not _description(tail, lines, index):
             yield ""
         elif section == "google":
             yield head.partition("(")[0].strip().lstrip("*")
@@ -124,12 +125,15 @@ def _field_names(text: str) -> Iterator[str | Field]:
             yield from (name.strip().lstrip("*") for name in head.split(","))
 
 
-def _continued(lines: list[str], index: int) -> bool:
-    """Recognize a description continuing on the next indented line."""
-    if index + 1 == len(lines):
-        return False
-    current, following = lines[index : index + 2]
-    return bool(following.strip()) and len(following) - len(following.lstrip()) > len(current) - len(current.lstrip())
+def _description(text: str, lines: list[str], index: int) -> bool:
+    """Require text on the field or next indented line and reject standalone placeholders."""
+    if not text.strip():
+        if index + 1 == len(lines):
+            return False
+        current, text = lines[index : index + 2]
+        if len(text) - len(text.lstrip()) <= len(current) - len(current.lstrip()):
+            return False
+    return text.strip().casefold().rstrip(".") not in {"", "todo", "tbd", "fixme", "placeholder"}
 
 
 def parameter_problems(contract: Contract) -> Iterator[str]:
@@ -138,7 +142,14 @@ def parameter_problems(contract: Contract) -> Iterator[str]:
     Leave concise prose without a list alone. Report unavailable signatures
     separately so inherited constructors cannot silently pass validation.
     """
-    items = list(_field_names(contract.text or ""))
+    text = contract.text or ""
+    typed = Counter(re.findall(r"(?m)^[ \t]*:type[ \t]+\**(\w+)[ \t]*:", text))
+    for name, count in typed.items():
+        if count > 1:
+            yield f"repeated type field {name}"
+        if contract.signature is None or name not in contract.signature.names:
+            yield f"unknown typed parameter {name}"
+    items = list(_field_names(text))
     if not items:
         return
     fields = Counter(item for item in items if isinstance(item, str))

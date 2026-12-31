@@ -53,3 +53,20 @@ def test_conflicting_contracts() -> None:
             list(diagnostics([first, other]))
     with pytest.raises(SyntaxError):
         list(contracts("invalid.py", b"if", "revision"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Args:\n    value:\n        First item.", []),
+        ("Args:\n    value: First item.\n    old:\n        Removed.", ["unknown parameter old"]),
+        (":param value: First item.\n:type value: int", []),
+        (":param value: First item.\n:type old: int", ["unknown typed parameter old"]),
+        (":param value: TODO", ["empty or malformed parameter list"]),
+    ],
+)
+def test_cleaned_fields(text: str, expected: list[str]) -> None:
+    """Retain multiline parameters after cleaning and check type fields independently."""
+    source = SOURCE.replace(b":param value: First item.", text.encode())
+    entry = list(contracts("class.py", source, "revision"))[1]
+    assert [item.detail for item in diagnostics([entry])] == expected
