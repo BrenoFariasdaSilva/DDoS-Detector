@@ -262,3 +262,4 @@ tests/test_reviewer_pins.py	50	21	data	-	The altered demo docstring is rejected 
 tests/test_live_launch_guards.py	64	23	data	-	Initial script bytes are hashed for restart comparison only. All process creation is mocked.	92177ec0e9bbd74929df00c5b1c7a0c2db26d639ac323a256bb5edbfa6845956
 tests/test_live_launch_guards.py	90	31	data	-	Changed docstring bytes are hashed for restart comparison only. All process creation is mocked.	b059a4cd716965a0f779a09aecb93f2dccf736429d1272530ca15e2b169503bc
 tests/test_live_launch_guards.py	92	31	data	-	Changed assignment bytes are hashed for restart comparison only. All process creation is mocked.	6f54b810ae75542214a3dabf98fcceaec7734783800acd5a43686f6dd4b3ceb0
+tests/test_reviewed_source_identities.py	108	27	data	-	The PCA reader hashes a temporary script to select a checkpoint. The script bytes are never loaded as code.	b361c33a3e6c89dcb2e8e7bab89c8e160a441a6c34b4699ef2e132b343082273
