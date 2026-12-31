@@ -4,7 +4,7 @@ from hashlib import sha256
 
 import pytest
 
-from Scripts.fragment_inventory import Hole, fragment_at
+from Scripts.fragment_inventory import Hole, Review, fragment_at, reviewed_declarations
 
 
 def test_adjacent() -> None:
@@ -22,3 +22,33 @@ def test_reject_input(expression: str) -> None:
     """Require ordinary text literals or supported interpolation syntax."""
     with pytest.raises(ValueError, match="host.py:1:0"):
         fragment_at("host.py", expression, 1, 0)
+
+
+def test_reviewed_operands() -> None:
+    """Preserve nested declarations while replacing only approved data operands."""
+    host = """f'''
+    def outer():
+        def inner():
+            return {danger()!r}
+        return inner
+    '''"""
+    fragment = fragment_at("host.py", host, 1, 0)
+    review = Review(fragment.key, (Hole("{danger()!r}"),), "dedent")
+    sites = reviewed_declarations("host.py", host, "rev", review)
+    assert [site.name for site in sites] == ["<module>", "outer", "outer.inner"]
+    assert sites[-1].path == "host.py:1:0"
+    with pytest.raises(ValueError, match="stale"):
+        reviewed_declarations("other.py", host, "rev", review)
+    with pytest.raises(ValueError, match="stale"):
+        reviewed_declarations("host.py", host.replace("inner", "other"), "rev", review)
+    with pytest.raises(ValueError, match="incomplete"):
+        reviewed_declarations("host.py", host, "rev", Review(fragment.key))
+
+
+@pytest.mark.parametrize("source", ["def {value}(): pass", "x = '{value}'", "{value} = 1", "prefix{value}"])
+def test_unsafe_roles(source: str) -> None:
+    """Do not replace binding names, string contents or partial identifiers."""
+    host = 'f"' + source + '"'
+    review = Review(fragment_at("host.py", host, 1, 0).key, (Hole("{value}"),))
+    with pytest.raises(ValueError, match="operands"):
+        reviewed_declarations("host.py", host, "rev", review)

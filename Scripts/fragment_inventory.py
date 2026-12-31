@@ -2,7 +2,10 @@
 
 import ast
 from hashlib import sha256
+from textwrap import dedent
 from typing import NamedTuple
+
+from Scripts.python_declarations import Declaration, declarations
 
 
 class FragmentKey(NamedTuple):
@@ -59,3 +62,46 @@ def fragment_at(path: str, host: str, line: int, column: int) -> Fragment:
         else:
             raise ValueError(f"{where}: unsupported fragment or format specification")
     return Fragment(key, tuple(parts))
+
+
+class Review(NamedTuple):
+    """Pin a host expression and the ordered substitutions reviewed as data inputs."""
+
+    key: FragmentKey
+    inputs: tuple[Hole, ...] = ()
+    mode: str = "python"
+
+
+def _program(fragment: Fragment, review: Review, where: str) -> str:
+    """Model reviewed data operands with inert names, checking their parsed roles."""
+    holes = tuple(part for part in fragment.parts if isinstance(part, Hole))
+    if fragment.key != review.key or holes != review.inputs:
+        raise ValueError(f"{where}: stale or incomplete fragment mapping")
+    names = [f"__fixture_operand_{i}" for i in range(len(holes))]
+    operands = iter(names)
+    text = "".join(next(operands) if isinstance(part, Hole) else part for part in fragment.parts)
+    if review.mode == "dedent":
+        text = dedent(text)
+    elif review.mode != "python":
+        raise ValueError(f"{where}: unsupported fragment mode")
+    if not text.strip():
+        raise ValueError(f"{where}: empty fragment")
+    if names:
+        tree = ast.parse(text, filename=where)
+        loads = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+        if any(loads.count(name) != 1 for name in names):
+            raise ValueError(f"{where}: expected standalone data operands")
+    return text
+
+
+def reviewed_declarations(path: str, host: str, revision: str, review: Review) -> list[Declaration]:
+    """Check the host bytes again before returning declarations local to the parsed template.
+
+    The path carries the host location. Lines and columns inside the generated
+    program refer to the inert template, never to an assumed runtime expansion.
+    """
+    key = review.key
+    where = f"{path}:{key.line}:{key.column}"
+    fragment = fragment_at(path, host, key.line, key.column)
+    program = _program(fragment, review, where)
+    return list(declarations(where, program.encode(), revision))
