@@ -91,7 +91,14 @@ Keep the source commit and the later commit recording approval distinct.
    and, when applicable, `GUIDE` in [the builder](../utils/reviewer.py).
    `REVISION` identifies the committed input snapshot. `INVENTORY` hashes the
    exact inventory file and `GUIDE` hashes the bundled instructions. Update
-   the source link above. Keep the source commit reachable after merge.
+   the source link above. Use a merge that retains the source commit in
+   the history of main. A squash or rebase can discard that exact revision.
+   For every builder change, independently verify its new SHA-256 digest
+   and update its row in [the generated manifest](../Scripts/generated.sha256).
+   Preserve the viewer pin unless separately reviewed. In
+   [the evidence reader](../Scripts/generated_sources.py), set `_CURRENT_DIGEST`
+   to the reviewed manifest digest and add its exact (viewer, builder) pair
+   to `_STANDALONE`. Keep historical pairs and their constants unchanged.
 4. Build twice in separate private locations using the commands above with
    distinct archive paths. Compare the complete ZIP bytes and independently
    confirm the reported digest, member list, nested results and `SOURCE.json`.
@@ -99,9 +106,10 @@ Keep the source commit and the later commit recording approval distinct.
    [the current snapshot test](../tests/test_reviewer_pins.py). Preserve the
    earlier reference values and verify historical packages in their own
    trusted packaging checkout. Never add a fallback to the current verifier.
-5. Run `python -W error -m pytest -q tests/test_reviewer_pins.py tests/test_reproduction.py`
+5. Run `python -W error -m pytest -q tests/test_reviewer_pins.py tests/test_reproduction.py tests/test_generated_sources.py`
    with local Git history and a Git version supporting `--no-lazy-fetch`.
-   Missing objects block verification. Repeat the offline exercises for
+   Missing objects block verification. Run `make check-docstrings` against
+   the PR merge base and resolve any stale evidence. Repeat the offline exercises for
    affected packages. Record both commits, independent findings and validation
    in the PR. Require fresh independent review of the final diff. Repeat from
    the affected step after any further edit, including a rewritten source ID.
