@@ -85,8 +85,8 @@ export function mapExperiment(pt) {
     <fieldset class="board">
       <legend>${pt ? 'Dados de treino' : 'Training data'}</legend>
       <div class="selector">
-        <input type="radio" id="original" name="path" checked><label for="original">${pt ? 'Só originais' : 'Original only'}</label>
-        <input type="radio" id="synthetic" name="path"><label for="synthetic">${pt ? 'Com WGAN-GP' : 'Add WGAN-GP'}</label>
+        <input type="radio" id="route-original" name="path" checked><label for="route-original">${pt ? 'Só originais' : 'Original only'}</label>
+        <input type="radio" id="route-synthetic" name="path"><label for="route-synthetic">${pt ? 'Com WGAN-GP' : 'Add WGAN-GP'}</label>
       </div>
       <div class="circuit">
         <a class="station fork" href="${viewer}#focus=preprocess"><b>01</b>${pt ? 'Divisão' : 'Split'}</a>

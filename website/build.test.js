@@ -274,8 +274,12 @@ function discovery(root, paths) {
     assert.match(html, /rel="icon" href="\/mark.svg"/);
     assert.match(html, /id="theme" aria-label=/);
     assert.match(html, /id="map"/);
-    assert.match(html, /id="original" name="path" checked/);
-    assert.match(html, /id="synthetic" name="path"/);
+    const identifiers = [...html.matchAll(/ id="([^"]+)"/g)];
+    const names = new Set();
+    for (const [, id] of identifiers) names.add(id);
+    assert.equal(names.size, identifiers.length, "Every document ID must be unique");
+    assert.match(html, /id="route-original" name="path" checked/);
+    assert.match(html, /id="route-synthetic" name="path"/);
     assert.match(html, /href="#map"/);
     assert.match(html, /class="photon"/);
     assert.match(html, /Breno Farias da Silva/);
