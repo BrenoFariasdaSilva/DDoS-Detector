@@ -37,6 +37,20 @@ Check the repository's templates, enabled issue types, labels and applicable pro
 
 Preserve unrelated branches, worktrees and files, including the `image-data` branch. Never discard unmerged commits or unsaved work to finish cleanup. If cleanup is unsafe, preserve the affected work and report the specific blocker.
 
+## SOLID principles for every change and review
+
+Apply all five principles when designing, implementing and reviewing every change, including fixes, tests, scripts and configuration. Start with the affected callers and the behavior they rely on. Keep cohesive code simple. Introduce an abstraction only when it solves a concrete problem such as duplicated policy, an unsafe dependency or a demonstrated need for interchangeable implementations.
+
+- **Single responsibility.** Give each unit one reason to change. Separate parsing, computation, persistence and presentation when they evolve independently. Test each changed boundary and verify the public entry point.
+- **Open/closed.** Use existing extension points for new readers, classifiers or strategies. Exercise the extension with a focused fixture and verify that unrelated dispatch and existing defaults still work.
+- **Liskov substitution.** Run the same behavioral tests against interchangeable implementations. Substitutes must accept all valid inputs and preserve promised outputs, shapes, ordering, errors, mutation and resource ownership.
+- **Interface segregation.** Give each caller only the operations and data it needs. Verify that a narrow consumer can run without importing unrelated dependencies or initializing services it never uses.
+- **Dependency inversion.** Keep scientific and business rules independent of concrete storage, clocks, network clients, subprocesses and UI code. Pass narrow functions or interfaces at those boundaries. Test the rules deterministically and verify the real adapter in isolation.
+
+In every PR, account for each principle. Cite the affected code and the checks that support each applicable decision. Briefly explain any that do not apply. A single explanation may cover several principles when the reason is the same, such as a prose-only edit.
+
+The independent reviewer must check all five against the final diff, callers and validation evidence. Resolve confirmed violations before merging, then repeat the affected checks and obtain a fresh independent review of the final commit.
+
 ## Documentation and safe command help for every change
 
 Apply these rules to new and changed first-party code in the same PR. When behavior changes, update the affected callers, examples, configuration guidance and tests together.
