@@ -200,6 +200,8 @@ function matrix() {
       assert.equal(html.split(`data-item="${item}"`).length, 2);
       assert.ok(html.includes(pt ? action : check));
       assert.ok(html.includes(pt ? boundary : limit));
+      assert.ok(html.includes('tests/test_detached_launch.py#L355-L374'));
+      assert.ok(html.includes(pt ? 'segunda execução' : 'second worker launch'));
       assert.match(html, /b44a3b01.*[\s\S]*ff33157b/);
     }
   }

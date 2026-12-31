@@ -18,12 +18,16 @@ function questions(pt) {
     let entries = '';
     for (const id of ids) {
       const [item, phase, issue, pull, test, platform, check, limit, action, boundary] = checks[id - 1];
+      const guard = item === 27 ? `<p>${pt
+        ? 'A paridade compara contagens de duplicatas. A recusa de uma segunda execução é testada separadamente no Linux.'
+        : 'Parity compares duplicate row counts. A separate Linux test checks refusal of a second worker launch.'}</p>
+        <div class="sources"><a href="${files}tests/test_detached_launch.py#L355-L374">Linux · test_detached_launch.py</a></div>` : '';
       entries += `<article data-item="${item}">
         <div class="eyebrow">Item ${item} · ${pt ? 'Fase' : 'Phase'} ${phase} · ${platform}</div>
         <h4>${pt ? action : check}</h4><p>${pt ? boundary : limit}</p>
         <div class="sources"><a href="${repo}/issues/${issue}">#${issue}</a>
           <a href="${repo}/pull/${pull}">PR #${pull}</a>
-          <a href="${files}tests/${test}">${test}</a></div>
+          <a href="${files}tests/${test}">${test}</a></div>${guard}
       </article>`;
     }
     sections += `<li><details><summary>${pt ? br : en}</summary>${entries}</details></li>`;
