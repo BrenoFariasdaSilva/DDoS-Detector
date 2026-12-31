@@ -1,7 +1,7 @@
 /** Present bounded CPU exercises independently of saved analysis or network benchmarks. */
-import { command } from './replay.js';
+import { command, revision } from './replay.js';
 
-const base = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/3c3b408084b6fd9a4acfe6e2058302f94a050b8c/';
+const base = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/' + revision + '/';
 const demo = 'make demo PYTHON_CMD="$DEMO/bin/python"';
 
 /** Render observed fit counts, a separate Wine adapter and the controlled recovery exercise. */
@@ -11,10 +11,17 @@ export function training(pt) {
     <h2>${pt ? 'O que muda na segunda execução?' : 'What changes on the second run?'}</h2>
     <p><a href="#local">${pt ? 'Prepare o ambiente' : 'Prepare the environment'}</a>.
       ${pt ? 'Continue no mesmo terminal com o HOME temporário. Estes exemplos didáticos não medem a detecção de ataques.' : 'Continue in the same shell with the temporary HOME. These teaching examples do not measure attack detection.'}</p>
+    <div class="fit-cycle">
+      <div><b>1</b><span>${pt ? 'ajuste inicial' : 'initial fit'}</span></div>
+      <span aria-hidden="true">→</span>
+      <div><b>0</b><span>${pt ? 'novos ajustes na repetição' : 'new fits on replay'}</span></div>
+    </div>
     <div class="walk">
       <div><h3>03 · ${pt ? 'Treine uma vez' : 'Fit once'}</h3>
         <p>${pt ? 'Em um perfil vazio, uma árvore de profundidade dois usa 48 linhas sintéticas no treino e 16 no teste. A acurácia e o F1 ponderado são 0,75. A segunda execução verifica os arquivos salvos no mesmo diretório.' : 'With an empty profile, a depth-two tree uses 48 synthetic training rows and 16 test rows. Accuracy and weighted F1 are both 0.75. The second run verifies the saved files in the same directory.'}</p>
-        <div class="sources"><a href="${base}tests/test_demo_experiment.py#L35-L69">${pt ? 'Teste de reúso' : 'Reuse test'} ↗</a>
+        <p>${pt ? 'Um byte alterado em predictions.json impede o reúso. A execução preserva o arquivo conflitante. Use --fresh em ARGS para iniciar uma pasta separada.' : 'A changed byte in predictions.json blocks reuse. The run preserves the conflicting file. Pass --fresh in ARGS to start in a separate directory.'}</p>
+        <div class="sources"><a href="${base}tests/test_demo_experiment.py#L106-L118">${pt ? 'Teste de integridade' : 'Integrity test'} ↗</a>
+        <a href="${base}tests/test_demo_experiment.py#L35-L69">${pt ? 'Teste de reúso' : 'Reuse test'} ↗</a>
         <a href="${base}docs/pipeline-benchmarks.md">${pt ? 'Como medir o tempo' : 'Benchmark methodology'} ↗</a></div>
       </div>
       <div>${command(pt ? 'Duas execuções' : 'Two runs', demo + ' &&\n' + demo, pt)}
@@ -28,7 +35,11 @@ export function training(pt) {
         <div class="sources"><a href="https://doi.org/10.24432/C5PC7J">Aeberhard &amp; Forina (1992)</a>
           <a href="${base}examples/wine/README.md">Wine · CC BY 4.0</a></div>
       </div>
-      <div>${command('Wine', demo + ' ARGS="--demo-profile wine"', pt)}
+      <div id="wine-command">
+        <p><a href="#local">${pt ? 'Conclua as etapas 00–02' : 'Complete steps 00–02'}</a>.
+          ${pt ? 'Na raiz da cópia, use o mesmo terminal e um perfil Wine vazio. Repita o comando e confira fits=0 e pending=0.' : 'At the checkout root, use the same shell and an empty Wine profile. Repeat the command and check for fits=0 and pending=0.'}</p>
+        ${command('Wine', demo + ' ARGS="--demo-profile wine"', pt)}
+        <a href="#wine-run">${pt ? 'Conferir previsões de referência' : 'Check reference predictions'} ↑</a>
         <p>${pt ? 'Para outro perfil, registre a ordem dos atributos, a codificação do alvo e as previsões de referência.' : 'For a new profile, record feature order, target encoding and reference predictions.'}</p>
         <div class="sources"><a href="${base}utils/demo_wine.py">${pt ? 'Adaptador' : 'Adapter'}</a>
           <a href="${base}tests/test_demo_wine.py">${pt ? 'Testes de extensão' : 'Extension tests'}</a></div>

@@ -34,6 +34,8 @@ export function provenance(pt, collection, entry = record) {
     <div class="walk">
       <div><h3>${pt ? 'Resultados em aberto' : 'Scores withheld'}</h3>
         <p>${pt ? 'O resumo de 14 de dezembro e o depósito de 21 de dezembro identificam arquivos diferentes para as duas execuções. Sem os arquivos originais correspondentes, não podemos atribuir os valores ao depósito.' : 'The December 14 summary and the December 21 deposit identify different files for both runs. Until the original files match, we cannot attribute the scores to the deposit.'}</p>
+        <p class="alternative">${pt ? 'Para conferir previsões com uma divisão conhecida, use um estudo independente em outro domínio.' : 'To check predictions against a known split, try a separate experiment in another domain.'}
+          <a href="#wine-run">UCI Wine →</a></p>
         <div class="sources">
           <a href="${snapshot}#L55-L56">${pt ? 'Resumo' : 'Snapshot'} · ${r.snapshot}</a>
           <a href="${r.url}">${pt ? 'Depósito' : 'Deposit'} · ${r.deposited}</a>
@@ -55,7 +57,8 @@ export function provenance(pt, collection, entry = record) {
         </details>
       </div>
     </div>
-    <h3>${pt ? 'Como citar' : 'How to cite'}</h3>
+    <h3 id="cite">${pt ? 'Como citar' : 'How to cite'}</h3>
+    <p>${pt ? 'A coleção reúne estudos distintos. O DOI de todas as versões acompanha revisões deste conjunto. Para identificar os arquivos de 21 de dezembro, use o DOI da versão abaixo. Se o DOI estiver indisponível, consulte o depósito diretamente.' : 'The collection spans multiple studies. The all-versions DOI tracks revisions of this record. To identify the December 21 files, use the version DOI below. If the DOI resolver is unavailable, open the deposit directly.'}</p>
     <p>${pt ? 'Cite o software com a revisão utilizada e o DOI da versão exata dos resultados (índice JSON e arquivo tar.zst). A licença CC BY 4.0 cobre apenas os resultados de pesquisa originais de Breno Farias da Silva. Indique eventuais alterações. Consulte os termos do conjunto de dados separadamente.' : 'Cite the software with its revision and the exact version DOI of the results (JSON index and tar.zst archive). CC BY 4.0 covers only the original research outputs of Breno Farias da Silva. Indicate any changes. Check the dataset terms separately.'}</p>
     <div class="sources">
       <a href="${source}CITATION.cff">Software · CITATION.cff</a><a href="${source}LICENSE">Apache 2.0</a>
