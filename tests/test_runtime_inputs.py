@@ -1,5 +1,6 @@
 """Verify reviewed runtime and maintenance script inputs without launching them."""
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ def test_runtime_inputs() -> None:
     evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
     assert not [location for location in result.unresolved if not location.path.startswith("tests/")]
-    assert len(result.unresolved) == 109
+    assert len(result.unresolved) == 50
     assert sum(site.kind == "Module" and not site.path.startswith("tests/") for site in result.python) == 8
 
 
@@ -126,3 +127,59 @@ def test_parser_and_ablation_inputs(host: str) -> None:
     if host == "ablation_cli":
         with pytest.raises(ValueError, match="unverified maintained sources"):
             embedded_inventory(sources, "checkout", "", evidence=evidence)
+
+
+def test_experiment_setup_origins() -> None:
+    """Match both compiled operands to the current experiment registry and its actual declarations."""
+    root = Path(__file__).resolve().parents[1]
+    registry = ast.parse((root / "utils/boot_recovery.py").read_bytes())
+    (names,) = [
+        ast.literal_eval(node.value)
+        for node in registry.body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "EXPERIMENTS"
+    ]
+    expected = set()
+    for name in names:
+        path = f"{name}.py"
+        module = ast.parse((root / path).read_bytes())
+        entries = {
+            f"{path}:{node.lineno}:{node.col_offset}"
+            for node in module.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"setup_telegram_bot", "verify_dot_env_file"}
+        }
+        assert entries
+        expected.update(entries)
+    evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
+    rows = [row for row in evidence.splitlines() if row.startswith("tests/test_telegram_shared_entry_isolation.py\t")]
+    assert len(rows) == 2
+    for row in rows:
+        assert set(row.split("\t")[4].split("|")) == expected
+
+
+def test_shared_child_variants() -> None:
+    """Keep the shared bootstrap and every caller fragment bound to the same reviewed host."""
+    root = Path(__file__).resolve().parents[1]
+    host = "tests/test_telegram_shared.py"
+    sources = {host: (root / host).read_bytes()}
+
+    def select(name: str) -> list[str]:
+        """Return the reviewed rows for this child process fixture."""
+        text = (root / "Scripts" / name).read_text(encoding="utf-8")
+        return [row for row in text.splitlines() if row.startswith(host + "\t")]
+
+    mappings = select("embedded_sources.tsv")
+    (decision,) = select("embedded_decisions.tsv")
+    assert len(mappings) == 5
+    catalogue = "\n".join(mappings)
+    embedded_inventory(sources, "checkout", catalogue, evidence=decision).require_complete()
+    for index in range(len(mappings)):
+        partial = "\n".join(mappings[:index] + mappings[index + 1 :])
+        with pytest.raises(ValueError, match="unverified maintained sources"):
+            embedded_inventory(sources, "checkout", partial, evidence=decision)
+    with pytest.raises(ValueError, match="unresolved"):
+        embedded_inventory(sources, "checkout", catalogue).require_complete()
+    with pytest.raises(ValueError, match="duplicate"):
+        embedded_inventory(sources, "checkout", catalogue, evidence=decision + "\n" + decision)
+    for change in (b"\n", b"\nexec(payload)\n"):
+        with pytest.raises(ValueError, match="stale"):
+            embedded_inventory({host: sources[host] + change}, "checkout", catalogue, evidence=decision)

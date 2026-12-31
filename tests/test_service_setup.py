@@ -639,7 +639,8 @@ def test_make_experiment_isolates_optional_failure(tmp_path, detached, setup_res
     python.write_text(
         '#!/usr/bin/env python3\nimport json,sys,os\n'
         'if sys.argv[2] in ("utils.detached", "utils.service_setup") and "prepare-experiment" not in sys.argv:\n'
-        '    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n'
+        '    assert sys.argv[1] == "-m"\n'
+        '    os.execv(sys.executable, [sys.executable, "-m", *sys.argv[2:]])\n'
         f'with open({str(marker)!r}, "a") as out: out.write(json.dumps(sys.argv[1:])+"\\n")\n'
         f'if "prepare-experiment" in sys.argv: os.write(3,b"/tmp/state root"); sys.exit({setup_result})\n'
     )
