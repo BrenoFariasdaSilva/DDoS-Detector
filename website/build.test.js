@@ -28,6 +28,8 @@ function reproducible() {
       assert.match(html, /DDoS-Detector/);
       const tour = html.split('id="dashboard"')[1].split('</section>')[0];
       assert.ok(tour.includes('item_0012'));
+      assert.ok(tour.includes('DASHBOARDS.md#setup'));
+      assert.match(tour, /Recovery.*JSON metadata[\s\S]*Ablation Studies → All datasets.*Report.*Pagination\/ablation/);
       assert.match(tour, lang === 'en' ? /101–200/ : /101 a 200/);
       assert.match(tour, lang === 'en' ? /50,001 artificial/ : /50\.001 linhas artificiais/);
       assert.doesNotMatch(tour, /localhost|127\.0\.0\.1|iframe/i);
