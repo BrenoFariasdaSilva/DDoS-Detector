@@ -249,3 +249,4 @@ tests/test_random_forest_prediction_exact.py	339	13	source	utils/stacking/indivi
 tests/test_reproduction.py	217	56	source	tests/test_reproduction.py:214:11	The local variable supplies the reviewed standalone analysis check.	5893a370c462a62048cfba32a38b748dc8f08d19153670ac0ffe93de11a30cd4
 tests/test_run_selection.py	257	16	data	-	The detached recipe passes the selection expression as a literal Make argument.	1a38d9022173f98307dfd4e88b8aa58c4e616c36b4753b3980fd1d966e11433e
 tests/test_selection_imports.py	277	8	source	utils/stacking/classifier_execution.py:1582:0	The strict selection test imports the feature set evaluator under a local alias.	a2b73e2ad03c73f408d088e61276f84154ba8e0f9b13ac250ffb1e86c0a5a838
+tests/test_program_locations.py	10	11	data	-	Synthetic shell and Python text for multilingual position assertions.	ae246a331551d786d721503941237dd55b11847fb573e5dfb6b535b1519618de
