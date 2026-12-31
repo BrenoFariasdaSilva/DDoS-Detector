@@ -215,3 +215,28 @@ function matrix() {
   assert.equal(phases.size, 17);
 }
 test('project reviewer matrix', matrix);
+
+import { record, provenance } from './record.js';
+
+/** Keep a static citation path while rejecting unaudited fields and mixed snapshot rows. */
+function publications() {
+  for (const pt of [true, false]) {
+    const html = provenance(pt, 'https://unavailable.invalid/');
+    assert.match(html, /911670c2[\s\S]*175d3e3c/);
+    assert.ok(html.includes('https://unavailable.invalid/'));
+    assert.ok(html.includes('10.5281/zenodo.25498106'));
+    assert.ok(html.includes('10.5281/zenodo.25498105'));
+    assert.doesNotMatch(html, /0[.,](898812|908844|910113|896183)/);
+    for (const patch of [
+      { version: record.concept }, { dataset: 'Wine' }, { checked: '2026-12-01' },
+      { paper: undefined }, { first: record.fileOne }, { url: 'https://example.org' },
+      { run: 2, augmentation: 0, weightedF1: 0.898812, accuracy: 0.908844 },
+      { run: 1, augmentation: 25, weightedF1: 0.896183, accuracy: 0.910113 },
+      { run: 2, augmentation: 0, weightedF1: 0.898812, accuracy: 0.910113 },
+      { run: 1, augmentation: 25, weightedF1: 0.910113, accuracy: 0.896183 },
+    ]) {
+      assert.throws(provenance.bind(null, pt, '', { ...record, ...patch }), /Unreviewed/);
+    }
+  }
+}
+test('publication boundaries', publications);

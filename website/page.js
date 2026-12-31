@@ -1,4 +1,5 @@
 /** Compose accessible English and Brazilian Portuguese documents at build time. */
+import { provenance } from './record.js';
 import { dashboard } from './dashboard.js';
 import { evaluation } from './evaluation.js';
 import { training } from './training.js';
@@ -63,6 +64,7 @@ export function page(pt) {
     <a href="${repo}/blob/main/examples/wine/README.md">${pt ? 'Conhecer o exemplo Wine' : 'Read the Wine example'} ↗</a></div>
   </div></section>
   ${results(pt)}
+  ${provenance(pt, collection)}
   ${pipeline(pt)}
   ${replay(pt)}
   ${training(pt)}
