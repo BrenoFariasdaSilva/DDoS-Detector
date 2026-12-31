@@ -218,7 +218,7 @@ footer a { text-wrap: pretty }
 .proofs .sources { margin-top: .55rem }
 #offline { margin-top: 3rem }
 .capture a { display: block; overflow-x: auto; border: 1px solid var(--line); background: white }
-.capture img { display: block; width: 100%; min-width: 47rem; height: auto }
+.capture img { display: block; width: 100%; min-width: 61.25rem; height: auto }
 .capture figcaption { font-size: .85rem; border: 0; color: var(--muted) }
 #dashboard details p { margin: .75rem 0 1.5rem }
 #dashboard summary:focus-visible { padding-inline-start: .7rem }

@@ -84,7 +84,7 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                 "Dashboards/research/augmentation.css": (
                     "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
                 ),
-                "website/public/site.css": "2ebdd8e07f4fb3334a756a5e73d14d3237c99c102c72db1bed78346767128c28",
+                "website/public/site.css": "e8b34c601de3e308d33dca702cec77d79c341e12a5b12e0896a2fb522fd82ed6",
             }
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/site.css":

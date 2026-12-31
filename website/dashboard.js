@@ -6,7 +6,7 @@ const base = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/d106f70ce
 function capture(name, width, height, caption, pt) {
   return `<figure class="capture"><a href="/${name}.png"><img src="/${name}.png" loading="lazy"
     width="${width}" height="${height}" alt="${pt ? 'Ampliar' : 'Enlarge'} · ${caption}"></a>
-    <figcaption>${caption}</figcaption></figure>`;
+    <figcaption>${caption} · ${pt ? "Role na horizontal" : "Scroll horizontally"}</figcaption></figure>`;
 }
 
 /** Distinguish the synthetic effect, pagination fixture and original file scopes. */
