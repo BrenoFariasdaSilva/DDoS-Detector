@@ -115,3 +115,14 @@ Test each chapter with a direct fragment and a closed parent disclosure.
 Confirm that the arrow returns to the language and theme controls, the guides
 remain readable without scripts and the diagram stays still under reduced motion.
 Verify both the native size links and the ten local dashboard example rows.
+
+### Persistent header
+
+The star opens the canonical repository in a separate tab. The visitor signs
+in if needed and chooses **Star** on GitHub. No tokens or visitor permissions
+are collected. The site never infers a star from a click or changes an existing
+star. Check that tab focus returns to the same reading position.
+
+Keep the measured header height, chapter offset and current-section threshold
+aligned. Verify the opening, a direct guide fragment and the footer after
+switching languages, rotating a phone and resizing with the menu expanded.

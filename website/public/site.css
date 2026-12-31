@@ -15,11 +15,14 @@ a { color: inherit; text-underline-offset: .26em }
 a:hover { color: var(--accent) }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
 .wrap { width: min(88%, 1312px); margin-inline: auto }
-.skip { position: absolute; top: -8em; padding: .75rem; background: var(--paper); z-index: 5 }
+.skip { position: absolute; top: -8em; padding: .75rem; background: var(--paper); z-index: 6 }
 .skip:focus { position: relative; display: block; top: 0; padding-inline: 6%; outline-offset: -3px }
-header { border-bottom: 1px solid var(--line) }
+header {
+  position: sticky; top: 0; z-index: 5; background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
 .mast, nav, .brand, .actions, .rule, footer { display: flex; align-items: center }
-.mast { min-height: 84px; gap: 3vw; position: relative }
+.mast { min-height: 64px; gap: 3vw; position: relative }
 .mast a, .actions a { text-decoration: none }
 .brand { gap: .55rem; margin-right: auto; font-size: 1.25rem; font-weight: 700; letter-spacing: -.045em }
 nav, footer { gap: 2vw; font-size: .92rem; font-weight: 600 }
@@ -57,14 +60,7 @@ footer a:first-child { margin-right: auto }
   :root:not([data-reduce="yes"]) .actions a { transition: background-color .18s, color .18s }
 }
 @media (max-width: 58rem) {
-  .wide { display: none }
-  .compact { display: block }
-  .mast:has(.compact[open]) { flex-wrap: wrap; padding-top: .85rem }
-  .compact[open] { flex: 1 0 100% }
-  .compact[open] summary { text-align: right }
   summary { padding: .75rem 0 .75rem .25rem }
-  .compact nav { padding: .5rem 1rem; background: var(--paper); border: 1px solid var(--line); flex-direction: column; align-items: stretch; gap: 0 }
-  .compact a { padding: .75rem }
   .intro, .split { grid-template-columns: minmax(0, 1fr); gap: 2rem }
   .intro { padding-block: 3.5rem }
   .mast { min-height: 68px }
@@ -290,12 +286,6 @@ h1 em { font-style: normal; color: var(--accent) }
   :root:not([data-reduce=yes]) :is(.arrived, .intro > div) { animation: arrival .55s ease-out }
   :root:not([data-reduce=yes]) .actions a:hover { translate: 0 -2px }
 }
-@media (max-width: 75rem) {
-  .wide { display: none }
-  .compact { display: block }
-  .compact[open] { flex: 1 0 100% }
-  .compact nav { padding: .75rem 0; flex-wrap: wrap; gap: 1rem }
-}
 @media (max-width:58rem) {
   .intro { grid-template-columns: minmax(0,1fr); padding-block: 3rem; gap: 2rem }
   .prism { width: min(100%, 34rem); margin: auto }
@@ -304,9 +294,7 @@ h1 em { font-style: normal; color: var(--accent) }
 }
 @media (max-width:34rem) {
   .mast { gap: .55rem }
-  #motion { order: 1; padding: .35rem .6rem }
-  .compact { order: 2; margin-left: auto }
-  .brand { flex-basis: calc(100% - 8rem) }
+  #motion { padding: .35rem .6rem }
   .intro { padding-block: 2rem }
   .beacon { font-size: .68rem }
 }
@@ -367,8 +355,55 @@ h1 em { font-style: normal; color: var(--accent) }
 }
 
 /* In-page navigation follows the reading position without moving the document. */
-html { scroll-padding-top: 4.25rem }
-.chapters { position: sticky; top: 0; background: var(--paper); z-index: 4; border-block: 1px solid var(--line); display: block }
+:root { --mast-height: 4.25rem; scroll-padding-top: calc(var(--mast-height) + 4.25rem) }
+.tools, .star { display: flex; align-items: center; gap: .6rem }
+.star {
+  padding: .5rem 1rem; min-height: 44px; border-radius: 2rem;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  font-size: .875rem; font-weight: 650; white-space: nowrap;
+}
+.star svg { fill: light-dark(#956100, #ffd370) }
+.star:hover, .star:focus-visible { background: var(--tint); color: var(--ink); border-color: var(--accent) }
+.star .short { display: none }
+.mast .compact nav {
+  position: absolute; right: 0; top: 100%; width: min(100%, 22rem);
+  flex-flow: column nowrap; align-items: stretch; gap: 0;
+  padding: .5rem; border: 1px solid var(--line); border-radius: 1rem;
+  background: var(--paper); max-height: calc(100dvh - var(--mast-height) - 1rem);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.mast .compact nav a { padding: .75rem }
+@media (max-width: 89rem) {
+  .wide { display: none }
+  .compact { display: block }
+  .compact summary { padding: .65rem 0 }
+}
+@media (max-width: 53rem) {
+  .mast { width: 94%; gap: .45rem }
+  .tools { gap: .4rem }
+  .mast .brand { font-size: 1rem; gap: .25rem }
+  .mast .brand img { width: 28px; height: 28px }
+  .tools #motion { padding-inline: .5rem }
+  .star { padding: .5rem .75rem; gap: .4rem }
+}
+@media (max-width: 24rem), (min-width: 34rem) and (max-width: 53rem) {
+  .star span:first-of-type { display: none }
+  .star .short { display: inline }
+}
+@media (min-width: 34rem) and (max-width: 41rem) {
+  .star { width: 44px; justify-content: center }
+  .star .short { display: none }
+}
+@media (width < 34rem) {
+  :root { --mast-height: 6.5rem }
+  .mast .tools { width: 100%; justify-content: space-between }
+  .mast { padding-block: .4rem; row-gap: .1rem }
+}
+@media (max-height: 28rem) and (min-width: 34rem) {
+  .mast { min-height: 3.25rem; padding-block: .25rem }
+  :root { --mast-height: 3.35rem }
+}
+.chapters { position: sticky; top: var(--mast-height); background: var(--paper); z-index: 4; border-block: 1px solid var(--line); display: block }
 .chapters .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap }
 .chapters a { display: block; padding: 1.05rem .25rem; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent }
 .chapters a[aria-current], .chapters a:hover { color: var(--accent); border-bottom-color: currentColor }
@@ -381,10 +416,6 @@ html { scroll-padding-top: 4.25rem }
 @media (max-width:58rem) {
   .chapters .long { display: none }
   .chapters a { font-size: clamp(.77rem,3.15vw,.95rem); padding: .9rem .2rem }
-}
-@media (max-height:28rem), (max-width:19rem) {
-  .chapters { position: static }
-  html { scroll-padding-top: 0 }
 }
 .shelf li.match { color: var(--paper); background: var(--ink); text-decoration: underline; text-underline-offset: .2em }
 .shelf h3 { font-family: inherit; font-weight: 600 }

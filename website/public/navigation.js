@@ -270,15 +270,20 @@ window.addEventListener('popstate', restoreControls);
 window.addEventListener('hashchange', restoreControls);
 restoreControls();
 
+const mast = document.querySelector('header');
 const chapters = document.querySelector('.chapters');
 const jumps = chapters.querySelectorAll('a');
 let frame = 0;
 
-/** Mark the last visible destination above the reading line, excluding hidden links on narrow screens. */
+/** Align the chapter bar and reading line with the rendered header, including wrapped controls. */
 function markChapter() {
   frame = 0;
   let current = jumps[0];
-  const line = chapters.offsetHeight + 36;
+  const height = mast.offsetHeight;
+  if (root.style.getPropertyValue('--mast-height') !== height + 'px') {
+    root.style.setProperty('--mast-height', height + 'px');
+  }
+  const line = height + chapters.offsetHeight + 36;
   for (const link of jumps) {
     const target = document.getElementById(link.hash.slice(1));
     if (target?.getClientRects().length && target.getBoundingClientRect().top <= line) current = link;
@@ -303,5 +308,9 @@ function queueChapter() {
 
 window.addEventListener('scroll', queueChapter, { passive: true });
 window.addEventListener('resize', queueChapter);
-if ('ResizeObserver' in window) new ResizeObserver(queueChapter).observe(document.body);
+if ('ResizeObserver' in window) {
+  const layout = new ResizeObserver(queueChapter);
+  layout.observe(document.body);
+  layout.observe(mast);
+}
 markChapter();
