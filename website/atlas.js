@@ -70,7 +70,7 @@ export function atlas(pt) {
       <output for="filter" id="matches"></output>
     </div>
     ${cards}
-    <a href="#methods">↑ ${pt ? 'Voltar à busca' : 'Back to search'}</a>
+    <a href="#methods">↑ ${pt ? 'Voltar aos métodos' : 'Back to methods'}</a>
   </section>`;
 }
 
