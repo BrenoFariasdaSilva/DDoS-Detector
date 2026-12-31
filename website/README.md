@@ -96,3 +96,24 @@ including keyboard focus and a failed route. For the sharing card use the
 and record the source revision. Keep reference captures outside the build.
 
 See the [Pages release and recovery procedure](RELEASE.md) before connecting hosting.
+
+### Research walkthrough
+
+The first action opens the fixed UCI Wine result. The paths through the glass
+are schematic. Each terminal mark represents one held-out prediction grouped
+by predicted class. The diamond is the class 2 sample classified as class 1.
+The interactive breakdown groups by **actual** class. Check both views against
+the [pinned matrix](https://github.com/BrenoFariasdaSilva/DDoS-Detector/blob/13b95d8a69b1b70adb6c660d6c6b5628604cc40c/examples/wine/README.md#expected-values-and-limits)
+before changing the demo revision, copy, diagram or sharing image.
+
+The domain selector changes the input contract on the schematic architecture.
+The optional training path describes Stacking. Neither changes the Wine fixture
+or the independent synthetic comparison. To verify navigation, choose a class,
+domain, route and station, search for SVM, translate and reload. Confirm Back
+restores distinct choices. Search terms can appear in the URL. Use public
+method names only. The comparison permalink deliberately shares only that pair.
+
+Test each chapter with a direct fragment and a closed parent disclosure.
+Confirm that the arrow returns to the language and theme controls, the guides
+remain readable without scripts and the diagram stays still under reduced motion.
+Verify both the native size links and the ten local dashboard example rows.
