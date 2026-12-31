@@ -13,6 +13,9 @@ def test_language_inventory() -> None:
     report = language_inventory(root)
     assert set(report.categories) == set(tracked_paths(root))
     assert Counter(site.path for site in report.javascript) == {
+        "website/figure.js": 1,
+        "website/page.js": 1,
+        "website/public/navigation.js": 5,
         "Dashboards/research/augmentation.js": 64,
         "Dashboards/preferences_frontend/index.html": 4,
         "website/build.js": 2,
