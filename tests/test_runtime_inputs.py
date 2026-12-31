@@ -17,7 +17,7 @@ def test_runtime_inputs() -> None:
     evidence = (root / "Scripts/embedded_decisions.tsv").read_text(encoding="utf-8")
     result = embedded_inventory(sources, "checkout", mappings, evidence=evidence)
     assert not [location for location in result.unresolved if not location.path.startswith("tests/")]
-    assert len(result.unresolved) == 50
+    assert len(result.unresolved) == 44
     assert sum(site.kind == "Module" and not site.path.startswith("tests/") for site in result.python) == 8
 
 

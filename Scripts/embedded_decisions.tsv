@@ -124,9 +124,9 @@ tests/test_ablation_workflow.py	206	52	source	tests/test_ablation_workflow.py:14
 tests/test_container_inventory.py	18	55	data	-	Expected shell option in a command metadata assertion.	4bd637aee94bf755b3a4ea9581915529f6bf6395671ce2bba1a2bdffea823693
 tests/test_container_inventory.py	72	74	data	-	Expected shell option in a command metadata assertion.	eadf78203007ea83d3e95aad9daa5f2ec8bcff15d6e7e431ff82bd010da0c319
 tests/test_container_inventory.py	73	38	data	-	Expected shell option in a command metadata assertion.	c978629785f590eff98053946c3a82e01641c6b34ce470b3922a7b90fc8aa485
-tests/test_embedded_inventory.py	33	8	data	-	Synthetic host for unreviewed declaration detection.	220d1357d9ee4d1916043807796ee3e5783e645f131b62e16f9c40b607e853e5
-tests/test_embedded_inventory.py	34	8	data	-	Synthetic host for an unresolved class template.	9e52991f184b7c8afba156b0dbc54ab2082dd272305bdf82c9d3eb3a83b02213
-tests/test_embedded_inventory.py	36	8	data	-	Synthetic host for detecting an evaluation operand.	6fe046403bb20eff4f931b609cc9d5f864f792d8f479b4f0ab71b0c8b87b74ee
+tests/test_embedded_inventory.py	33	8	data	-	Synthetic host for unreviewed declaration detection.	7bd08d08735860864ceb287a9b8de27be5e97a6a9f53101bd4544d9a5221a3cd
+tests/test_embedded_inventory.py	34	8	data	-	Synthetic host for an unresolved class template.	70818d229dcc3f8031d0370954b0f0107fd363e0cdbf158cf430f2ffc5a106ac
+tests/test_embedded_inventory.py	36	8	data	-	Synthetic host for detecting an evaluation operand.	bf0ca6dd0ec33e5b49c98ed0f8e62fc08652483889f9183aa04c8e254dea2684
 tests/test_example_inventory.py	14	11	data	-	Markdown input for the nested shell example reader.	a0600a406b478aacf4e9413692d8e0da0d37da0c189ae0e3087871e2eb8c1be9
 tests/test_example_inventory.py	45	13	data	-	Workflow input for line and expression mapping.	bc23cbb1889a53d9f902c54fa217ee292519eb7d54500f0d25d2a802f3ce5e27
 tests/test_example_inventory.py	95	9	data	-	Container JSON input for position mapping.	6f7ef99432f22507b5942ffb4a67583335c2e63bd961b3161a0738883e905462
