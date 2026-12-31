@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from Scripts.help_evidence import routes
+from Scripts.help_expectations import expected_body, legacy_lines, root_expectations
 from Scripts.help_probe import guarded, prepare, state
-from Scripts.make_rules import public_rules
+from Scripts.make_rules import public_rules, tracked_rules
 from utils.ablation.configuration import parser
 
 MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
@@ -48,39 +50,21 @@ def invoke(root: Path, *args: str, executable: str = "make") -> subprocess.Compl
 
 def _legacy_lines(source: str, opening: str, goal: str) -> str:
     """Extract consecutive literal lines by content without trusting their routing condition."""
-    lines = source[source.index("$(info " + opening) :].splitlines()
-    result = []
-    for line in lines:
-        if not line.startswith("$(info "):
-            break
-        assert line.endswith(")")
-        result.append(line[7:-1].replace("$(HELP_PAGE)", goal))
-    return "\n".join(result) + "\n"
+    return legacy_lines(source, opening, goal)
 
 
 def _expected_body(goal: str) -> str:
-    """Bind each current family to its own body independently of the Make selectors."""
-    source = MAKEFILE.read_text(encoding="utf-8")
-    if goal == "help":
-        menu = _legacy_lines(source, "Ask about one command", goal)
-        names = sorted(public_rules(source, "Makefile"))
-        return menu.replace("$(sort $(PUBLIC_COMMANDS))", " ".join(names))
-    if goal == "check-docstrings":
-        from Scripts.help_documentation import documentation_check
-        from Scripts.help_pages import render_page
+    """Use the offline checker for family text while asserting headers independently."""
+    return expected_body(MAKEFILE.read_text(encoding="utf-8"), goal)
 
-        return render_page(goal, documentation_check()) + "\n"
-    if goal in {"stacking", "stacking-full"}:
-        return _legacy_lines(source, "Run classifier evaluation", goal)
-    if goal == "hyperparameters_optimization":
-        return _legacy_lines(source, "make hyperparameters_optimization ARGS=", goal)
-    if goal in {"demo-bootstrap", "demo-smoke", "demo-assets"}:
-        return _legacy_lines(source, "Use --demo-parent", goal)
-    if goal == "ablation" or (goal.startswith("ablation-") and goal != "ablation-test"):
-        usage = source.split("override define ABLATION_USAGE\n")[1].split("\nendef")[0]
-        return _legacy_lines(source, "Analyze published experiment results", goal) + usage + "\n"
-    # Still awaiting a family page. Do not silently accept another command's help.
-    return ""
+
+def test_legacy_blocks() -> None:
+    """Reject missing, repeated and unterminated content anchors independently of Make."""
+    line = "$(info Example $(HELP_PAGE))\n"
+    assert _legacy_lines(line, "Example", "clean") == "Example clean\n"
+    for malformed in ("", line + line, line + "$(info broken"):
+        with pytest.raises(ValueError):
+            _legacy_lines(malformed, "Example", "clean")
 
 
 @pytest.mark.parametrize("goal", sorted(public_rules(MAKEFILE.read_text(encoding="utf-8"), "Makefile")))
@@ -368,3 +352,44 @@ def test_reject_wrong_body(checkout: Path) -> None:
     path.write_text(source.replace(condition, "$(filter $(ABLATION_TARGETS) clean,$(HELP_PAGE))"), encoding="utf-8")
     with pytest.raises(AssertionError, match="unexpected help content"):
         test_help_routes(checkout, "clean")
+
+
+def test_root_expectations() -> None:
+    """Check all spellings, explicit review status and the boundary with generated reviewer help."""
+    source = MAKEFILE.read_bytes()
+    pages = root_expectations(source)
+    assert pages == root_expectations(source.replace(b"\n", b"\r\n"))
+    rules = tracked_rules(MAKEFILE.parent)
+    assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
+    assert {route.target for route, page in pages.items() if page.reviewed} == {"check-docstrings"}
+    bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
+    for route, page in pages.items():
+        goal = route.target or "help"
+        assert page.text.startswith(f"make {goal}\n")
+        assert page.text.endswith(bodies[goal])
+        assert page.reviewed == (goal == "check-docstrings")
+    for goal in {route.target for route in pages}:
+        assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
+
+
+def test_invalid_expectations() -> None:
+    """Reject stale generated text and ambiguous or truncated ablation usage before probing."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="stale"):
+        root_expectations(source.replace("HELP_PAGE_check-docstrings", "HELP_PAGE_other").encode())
+    marker = "override define ABLATION_USAGE\n"
+    for invalid in ("", marker * 2, marker + "truncated", marker + "\nendef\n"):
+        with pytest.raises(ValueError, match="ablation"):
+            expected_body(invalid, "ablation")
+
+
+def test_damaged_help_delimiters() -> None:
+    """Keep nested menu references and later Make blocks inside their own boundaries."""
+    source = MAKEFILE.read_text(encoding="utf-8")
+    menu = "$(info Public commands: $(sort $(PUBLIC_COMMANDS)))"
+    for damaged in (menu[:-1], menu + " extra)", menu + ")"):
+        with pytest.raises(ValueError, match="help"):
+            root_expectations(source.replace(menu, damaged).encode())
+    usage = "endef\n$(info $(value ABLATION_USAGE))"
+    with pytest.raises(ValueError, match="invalid ablation"):
+        expected_body(source.replace(usage, usage.removeprefix("endef\n")), "ablation")
