@@ -4,9 +4,11 @@ ABLATION_TARGETS := ablation-compare ablation-benchmark ablation-resources ablat
 ifneq ($(filter-out default undefined,$(origin MAKECMDGOALS)),)
 $(error MAKECMDGOALS is reserved for GNU Make)
 endif
+# Contract: Recognize standalone help switches with or without one pair of shell quotes.
 override HELP_FLAGS := --help -h '--help' '-h' "--help" "-h"
 # The bot only takes switches. Its parser accepts every long help prefix.
 ifneq ($(filter telegram_bot,$(MAKECMDGOALS)),)
+# Contract: Route the bot parser's unique long help prefixes before any prerequisite runs.
 override HELP_FLAGS += --h --he --hel '--h' '--he' '--hel' "--h" "--he" "--hel"
 ifneq ($(filter -h% --h%,$(subst ",,$(subst ',,$(filter-out $(HELP_FLAGS),$(value ARGS))))),)
 $(error Use make telegram_bot help without additional arguments)
