@@ -28,12 +28,12 @@ REVIEWS = r"""
   },
   {
     "path": "website/functions/api/star.js",
-    "sha256": "08a50ef7009ec9b6b27cacc34a89f9e677dccde2e3fcfaa9c3895b3c3f2cd788",
+    "sha256": "64262ed0bfcdc59300d51c1d4677920d5955d2ced25e871fd29235a62826f30a",
     "module": "Pages supplies HTTP requests and bindings to the star handler. No command arguments are read."
   },
   {
     "path": "website/star.test.js",
-    "sha256": "8a6f2a8b13e0089871902c5a0f3271fd15e4918b4318767adb06e0865d20d7f8",
+    "sha256": "ed8924e7f3f42eefb0c3f35b14563d09b44da792d8922df37538f1f0dd83765f",
     "module": "Node runs synthetic star transactions through its test runner without a script argument parser."
   },
   {
