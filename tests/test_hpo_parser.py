@@ -130,3 +130,43 @@ def test_duplicate_search_model(search_parser: argparse.ArgumentParser) -> None:
     assert len(args.trial_workers_by_model) == 2
     with pytest.raises(ValueError, match="Duplicate trial_workers_by_model"):
         hpo_controls.apply_overrides({}, args)
+
+
+def test_search_notes(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
+    """Pin redirected search guidance and pair exact model selection with its worker alias."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_search import search_notes
+
+    expected = snapshot(search_parser)
+    notes = search_notes()
+    assert {note.key for note in notes} == {(action.option_strings[0],) for action in search_parser._actions}
+    page = render_arguments(search_parser, expected, notes)
+    assert capsys.readouterr() == ("", "")
+    assert sha256(page.encode()).hexdigest() == "34256f98709a4beaccdf3dc3be409312f2628d8950aaacb1e5c881efae77f54c"
+    assert page == render_arguments(search_parser, expected, reversed(notes))
+    assert 'Use --models "MLP (Neural Net)" with the scheduler alias --trial-workers-by-model mlp=2' in page
+    args = search_parser.parse_args(["--models", "MLP (Neural Net)", "--trial-workers-by-model", "mlp=2"])
+    execution: dict[str, Any] = {}
+    hpo_controls.apply_overrides(execution, args)
+    assert execution["trial_workers_by_model"] == {args.models: 2}
+
+
+def test_missing_search_notes(search_parser: argparse.ArgumentParser) -> None:
+    """Reject an omitted search option even when all shared options have notes."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_search import search_notes
+
+    notes = [note for note in search_notes() if note.key != ("--csv",)]
+    with pytest.raises(ValueError, match="missing argument note.*--csv"):
+        render_arguments(search_parser, snapshot(search_parser), notes)
+
+
+def test_changed_search_action(search_parser: argparse.ArgumentParser) -> None:
+    """Reject a new declaration before publishing a stale search section."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_search import search_notes
+
+    expected = snapshot(search_parser)
+    search_parser.add_argument("--unreviewed")
+    with pytest.raises(ValueError, match="parser metadata differs from the reviewed snapshot"):
+        render_arguments(search_parser, expected, search_notes())
