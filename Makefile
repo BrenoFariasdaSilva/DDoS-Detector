@@ -81,6 +81,7 @@ $(info Ask about one command with make stacking-full help or make help clean.)
 $(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for target help.)
 $(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
+$(info make all   Run the default baseline evaluation through main)
 $(info make main  Train and evaluate baseline classifiers)
 $(info make check-help  Check public help and command arguments against local history)
 $(info make check-docstrings  Check for new documentation gaps against local origin/main)
@@ -120,6 +121,160 @@ $(info make stop-all-experiments  Stop all managed runs in this checkout (no arg
 else
 $(info Ordinary invocation: make $(HELP_PAGE))
 # Begin generated operation help
+
+# Contract: Store literal help for all. Read only through the Make value function.
+override define HELP_PAGE_all
+Target: all
+Purpose: Default goal for bare make. Delegate to main without additional flags. Train and evaluate baseline classifiers on the datasets selected in main.py.
+Invocation: make all
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./main.py. Detached runs use -m utils.detached launch with a log path and ./main.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./main.py in the foreground only.
+Prerequisites: The all goal requires main and has no recipe of its own. Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected script options, subcommands, positional inputs or flag abbreviations.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. Linux provider selection also checks telegram.enabled there. In the selected evaluation file, telegram.enabled controls notifications and telegram.verify_env controls environment verification (both boolean, default true). Service setup failure can suppress delivery. The models section does not select baseline classifiers.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: DATASETS in main.py selects Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv and Feature_Analysis/Genetic_Algorithm_Results.txt under that dataset directory. Strict provenance rejects this legacy feature list even when present because the training population is unknown. Compatibility mode warns and continues without feature selection if the list is missing.
+Outputs: Dataset Results directories hold classification reports, extended metrics and summaries.
+Side effects: Creates the log directory, clears the terminal and may provision Linux services, send Telegram notifications, record provenance and restart after OOM. Training can consume substantial CPU and memory. Successful evaluation can play a local completion sound on exit. Detached launch success does not establish training success.
+Logs: The application opens ./Logs/main.log, clearing it on the initial attempt. Unix detached output also opens LOG_DIR/LOG_FILE for append (defaults ./Logs and main.log). Use a distinct LOG_FILE name to separate these streams. These variables do not relocate the application log.
+Common errors: Check interpreter paths, terminal settings, service preparation, input files and label selection. Make reports failed recipes. Inspect detached logs for later errors.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before operational startup.
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from the script and its arguments
+  Usage: Last value wins. Surrounding whitespace is stripped. Quote spaces.
+  YAML: None for the baseline worker title
+  Precedence: CLI then generated name.
+  Parser default: null
+--config CONFIG  YAML configuration for classification, provenance, OOM and Telegram
+  Optional / store value / values per occurrence 1
+  Values: Existing YAML mapping file, use .yaml or .yml for recovery settings
+  Default: config.yaml in the working directory if present, otherwise built-in defaults
+  Usage: Last path wins. Quote spaces. Other extensions bypass primary-process supervision.
+  YAML: Selects the configuration file
+  Precedence: Explicit CLI path then local discovery.
+  Parser default: null
+--target-column TARGET_COLUMN  Override dataset.target_column
+  Optional / store value / values per occurrence 1
+  Values: Exact nonblank column name in the input
+  Default: Last column, rejecting ambiguous label candidates
+  Usage: Last value wins. An explicit name scopes results to that target.
+  YAML: dataset.target_column, null for detection. dataset.label_candidates guides detection.
+  Precedence: CLI then YAML then detection.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: main.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: main.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: main.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: main.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: main.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: main.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: main.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides main, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make all
+Example: make all ARGS='--config "profiles/local run.yaml" --target-column Label'
+Example: make all DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
+endef
 
 # Contract: Store literal help for check-docstrings. Read only through the Make value function.
 override define HELP_PAGE_check-docstrings
@@ -275,7 +430,7 @@ Prerequisites: Run GNU Make at the repository root. experiment-dependencies crea
 Presets: No injected script options, subcommands, positional inputs or flag abbreviations.
 Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
 Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
-YAML: Linux service preparation reads repository config.yaml independently of --config. Linux provider selection also checks telegram.enabled there. In the selected evaluation file, telegram.enabled controls notifications and telegram.verify_env controls environment verification (both boolean, default true). Service setup failure can suppress delivery.
+YAML: Linux service preparation reads repository config.yaml independently of --config. Linux provider selection also checks telegram.enabled there. In the selected evaluation file, telegram.enabled controls notifications and telegram.verify_env controls environment verification (both boolean, default true). Service setup failure can suppress delivery. The models section does not select baseline classifiers.
 Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
 Inputs: DATASETS in main.py selects Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv and Feature_Analysis/Genetic_Algorithm_Results.txt under that dataset directory. Strict provenance rejects this legacy feature list even when present because the training population is unknown. Compatibility mode warns and continues without feature selection if the list is missing.
 Outputs: Dataset Results directories hold classification reports, extended metrics and summaries.
@@ -417,6 +572,9 @@ Example: make main
 Example: make main ARGS='--config "profiles/local run.yaml" --target-column Label'
 Example: make main DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
 endef
+ifeq ($(HELP_PAGE),all)
+$(info $(value HELP_PAGE_all))
+endif
 ifeq ($(HELP_PAGE),check-docstrings)
 $(info $(value HELP_PAGE_check-docstrings))
 endif

@@ -367,6 +367,7 @@ def test_root_expectations() -> None:
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
     assert {route.target for route, page in pages.items() if page.reviewed} == {
+        "all",
         "check-docstrings",
         "check-help",
         "main",
@@ -376,7 +377,7 @@ def test_root_expectations() -> None:
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal in {"check-docstrings", "check-help", "main"})
+        assert page.reviewed == (goal in {"all", "check-docstrings", "check-help", "main"})
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
@@ -480,3 +481,21 @@ def test_main_help(checkout: Path) -> None:
     missing = section.replace("--target-column", "")
     assert verify_actions("main", options(), missing, pin).problem
     assert invoke(checkout, "main", "ARGS=--help --unknown").returncode == 2
+
+
+def test_default_evaluation() -> None:
+    """Require the documented default to delegate without adding a recipe or changing options."""
+    from Scripts.help_evaluation import default_evaluation, evaluation
+    from Scripts.help_pages import render_page
+
+    source = MAKEFILE.read_text(encoding="utf-8")
+    assert "\nall: main\n\n" in source
+    assert "\nmain: experiment-dependencies\n" in source
+    page = render_page("all", default_evaluation())
+    baseline = render_page("main", evaluation())
+    assert "Default goal for bare make" in page
+    assert "models section does not select baseline classifiers" in page
+    assert "Example: make all ARGS=" in page
+    assert page.split("\nPresets:")[1] == baseline.split("\nPresets:")[1].replace(
+        "Example: make main", "Example: make all"
+    )
