@@ -319,3 +319,252 @@ def _check_projection_drift(parser: argparse.ArgumentParser, expected: str) -> N
         isolated.setattr(parser._option_string_actions["-h"], "option_strings", ["--help"])
         with pytest.raises(ValueError, match="parser metadata differs"):
             render_arguments(parser, expected, notes)
+
+
+def cache_enabled(value: str) -> bool:
+    """Enable caching for 1, true, yes or y regardless of case, treating all other untrimmed tokens as false."""
+    return str(value).lower() in ("1", "true", "yes", "y")
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Build a fresh PCA parser for the supplied invocation or argparse's default without starting the worker."""
+    parser = argparse.ArgumentParser(prog=prog, description="PCA Feature Extraction & Evaluation Tool")
+    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml (overrides auto-detection)")
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )
+    parser.add_argument("--dataset_path", type=str, default=None, help="Path to the CSV dataset file")
+    parser.add_argument(
+        "--n_components",
+        type=int,
+        default=None,
+        help="Single number of PCA components to test (overrides n_components_list)",
+    )
+    parser.add_argument(
+        "--n_components_list", type=str, default=None, help="Comma-separated list of PCA component counts to test"
+    )
+    parser.add_argument(
+        "--random_state", type=int, default=None, help="Random seed for reproducibility (overrides config)"
+    )
+    parser.add_argument(
+        "--scale_data",
+        dest="scale_data",
+        action="store_true",
+        default=None,
+        help="Enable scaling (overrides config)",
+    )
+    parser.add_argument(
+        "--no-scale_data", dest="scale_data", action="store_false", help="Disable scaling (overrides config)"
+    )
+    parser.add_argument(
+        "--remove_zero_variance",
+        dest="remove_zero_variance",
+        action="store_true",
+        default=None,
+        help="Remove zero-variance features (overrides config)",
+    )
+    parser.add_argument(
+        "--no-remove_zero_variance",
+        dest="remove_zero_variance",
+        action="store_false",
+        help="Do not remove zero-variance features (overrides config)",
+    )
+    parser.add_argument("--max_workers", type=int, default=None, help="Number of parallel workers (overrides config)")
+    parser.add_argument(
+        "--n_folds", type=int, default=None, help="Number of CV folds (overrides config.cross_validation.n_folds)"
+    )
+    parser.add_argument(
+        "--n_jobs", type=int, default=None, help="Number of parallel jobs for estimators/CV (-1 uses all cores)"
+    )
+    parser.add_argument(
+        "--cpu_processes",
+        type=int,
+        default=None,
+        help="Number of CPU processes for multiprocessing (overrides config.multiprocessing.cpu_processes)",
+    )
+    parser.add_argument(
+        "--caching_enabled",
+        type=cache_enabled,
+        default=None,
+        help="Enable/disable caching (true/false). Overrides config.caching.enabled",
+    )
+    parser.add_argument("--pickle_protocol", type=int, default=None, help="Pickle protocol (0-5) to use when caching")
+    parser.add_argument("--verbose", action="store_true", default=None, help="Enable verbose output (overrides config)")
+    parser.add_argument(
+        "--skip_train_if_model_exists",
+        action="store_true",
+        default=None,
+        help="Skip training if exported model exists (overrides config)",
+    )
+    parser.add_argument(
+        "--results_dir",
+        type=str,
+        default=None,
+        help="Override results directory for PCA exports (overrides config.pca.export.results_dir)",
+    )
+    parser.add_argument(
+        "--results_filename",
+        type=str,
+        default=None,
+        help="Override results filename for PCA exports (overrides config.pca.export.results_filename)",
+    )
+    parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
+    add_oom_recovery_arguments(parser)
+    return parser
+
+
+def test_projection_factory(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match the worker declarations after replacing only the anonymous cache converter for metadata capture."""
+    original = projection.parse_cli_args()
+    reference = projection.captured[0]
+    candidate = build_cli_parser()
+    assert candidate.formatter_class is reference.formatter_class
+    assert candidate.format_help() == reference.format_help()
+    assert candidate.parse_args([]) == reference.parse_args([])
+    assert vars(candidate.parse_args([])) == {**original, "process_name": None}
+    action = reference._option_string_actions["--caching_enabled"]
+    assert action.type.__name__ == "<lambda>"
+    assert candidate._option_string_actions["--caching_enabled"].type is cache_enabled
+    with monkeypatch.context() as isolated:
+        isolated.setattr(action, "type", cache_enabled)
+        assert snapshot(candidate) == snapshot(reference)
+
+
+@pytest.mark.parametrize("value", ["1", "TrUe", "YES", "y", "0", "FALSE", " true ", "Y ", "unexpected", ""])
+def test_projection_conversion(projection: SimpleNamespace, value: str) -> None:
+    """Compare the named converter to the unmodified worker lambda through repeated CLI parsing."""
+    argv = ["--caching_enabled=yes", "--caching_enabled", value]
+    sys.argv[1:] = argv
+    original = projection.parse_cli_args()
+    assert build_cli_parser().parse_args(argv).caching_enabled is original["caching_enabled"]
+
+
+def projection_guidance(prog: str) -> str:
+    """Verify the baseline under its test delegate name and render the candidate's actual converter binding."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    parser = build_cli_parser("pca.py")
+    # Only the declared and effective converter names differ from the pinned structural metadata.
+    structure = snapshot(parser).replace(
+        f'"{__name__}.cache_enabled"', '"test_pca_parser.test_pca_contract.<locals>.cache_switch"'
+    )
+    if sha256(structure.encode()).hexdigest() != _STRUCTURE:
+        raise ValueError("PCA parser metadata differs from the reviewed structure")
+    parser.prog = prog
+    details = render_arguments(parser, snapshot(parser), projection_notes())
+    return parser.format_help() + "\nArgument details\n" + details
+
+
+@pytest.mark.parametrize("prog", ["pca.py", "alternate projection.py"])
+def test_offline_projection_guidance(
+    projection: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    prog: str,
+) -> None:
+    """Match worker help and all notes without reading settings, parsing live arguments or calling runtime services."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    sys.argv[0] = prog
+    projection.parse_cli_args()
+    reference = projection.captured[0]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(reference._option_string_actions["--caching_enabled"], "type", cache_enabled)
+        details = render_arguments(reference, snapshot(reference), projection_notes())
+    assert f"Converter: {__name__}.cache_enabled" in details
+    expected = reference.format_help() + "\nArgument details\n" + details
+    sys.argv[:] = ["other.py", "--config=missing.yaml", "--unknown"]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        assert projection_guidance(prog) == projection_guidance(prog) == expected
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+    projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
+    projection.selection_training.configure.assert_not_called()
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+def test_offline_projection_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject a changed split seed default before formatting an alternate invocation."""
+    changed = build_cli_parser("pca.py")
+    changed.set_defaults(random_state=0)
+    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        projection_guidance("alternate.py")
+
+
+def test_projection_inputs(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preserve the namespace, title removal and merged configuration for repeated switches and explicit zeros."""
+    argv = [
+        "--process-name=projection one",
+        "--dataset_path=training data.csv",
+        "--target-column=Attack Type",
+        "--random_state=0",
+        "--n_components_list=2, ,4",
+        "--n_components=3",
+        "--scale_data",
+        "--no-scale_data",
+        "--no-remove_zero_variance",
+        "--remove_zero_variance",
+        "--n_folds=3",
+        "--n_jobs=-1",
+        "--max_workers=4",
+        "--cpu_processes=2",
+        "--caching_enabled=false",
+        "--pickle_protocol=0",
+        "--verbose",
+        "--skip_train_if_model_exists",
+        "--results_dir=export folder",
+        "--results_filename=projection.csv",
+        "--no-auto-restart-on-oom",
+        "--oom-restart-delay=0",
+        "--disable-provenance",
+        "--boot-recovery=auto",
+    ]
+    sys.argv[1:] = argv
+    original = projection.parse_cli_args()
+    candidate = build_cli_parser().parse_args(argv)
+    assert candidate == projection.captured[0].parse_args(argv)
+    projection.set_runtime_process_name.assert_called_once_with(candidate.process_name, script_path=projection.__file__)
+    inputs = vars(candidate)
+    assert inputs.pop("process_name") == "projection one"
+    assert inputs == original
+    expected = projection.get_config()
+    monkeypatch.setitem(projection.get_config.__globals__, "parse_cli_args", Mock(return_value=inputs))
+    assert projection.get_config() == expected
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "argv, code",
+    [
+        (["-h"], 0),
+        (["--help"], 0),
+        (["--config=missing.yaml", "--help"], 0),
+        (["--dataset-path=sample.csv"], 2),
+        (["--n_components=bad"], 2),
+        (["--caching_enabled"], 2),
+        (["--no-scale_data=yes"], 2),
+        (["--boot-recovery=unknown"], 2),
+        (["--auto-restart-on-oom", "--no-auto-restart-on-oom"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+    ],
+)
+def test_projection_streams(
+    projection: SimpleNamespace, argv: list[str], code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Match native output, diagnostics and exit codes before naming or exception notification."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as original:
+        projection.parse_cli_args()
+    expected = capsys.readouterr()
+    with pytest.raises(SystemExit) as candidate:
+        build_cli_parser().parse_args(argv)
+    assert candidate.value.code == original.value.code == code
+    assert capsys.readouterr() == expected
+    projection.set_runtime_process_name.assert_not_called()
+    projection.send_exception_via_telegram.assert_not_called()
