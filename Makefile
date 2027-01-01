@@ -126,6 +126,8 @@ $(info make genetic_algorithm  Select features with a resumable genetic search)
 $(info make extratrees  Rank numeric features with Extra Trees)
 $(info make pca  Compare PCA component counts using training folds)
 $(info make rfe  Select predictors by recursive feature elimination)
+$(info make stacking  Evaluate classifiers with configured methods)
+$(info make stacking-full  Compare individual classifiers with stacking and AutoML disabled by preset)
 $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required))
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
@@ -3653,13 +3655,6 @@ ifeq ($(HELP_PAGE),zenodo-publish)
 $(info $(value HELP_PAGE_zenodo-publish))
 endif
 # End generated operation help
-ifneq ($(filter stacking stacking-full,$(HELP_PAGE)),)
-$(info Run classifier evaluation with an existing dataset and synthetic samples, for example:)
-$(info make $(HELP_PAGE) ARGS='--dataset-path "Datasets/Example" --enable-augmentation --test-augmentation --allow-generator-holdout')
-$(info --allow-generator-holdout is a CLI switch, default off, with no value. Requires compatibility provenance.)
-$(info Accept legacy generators trained on the original CSV for exploratory use. Scores may be optimistic.)
-$(info Results and caches use a GeneratorHoldout subdirectory. Repeat the switch on resume. See docs/augmentation.md.)
-endif
 ifneq ($(filter $(ABLATION_TARGETS),$(HELP_PAGE)),)
 # Keep the existing ablation parser surface available offline, including from -f.
 # The parser comparison in test_make_help.py checks every invocation and description.
