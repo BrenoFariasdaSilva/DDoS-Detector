@@ -437,3 +437,134 @@ def test_projection_conversion(projection: SimpleNamespace, value: str) -> None:
     sys.argv[1:] = argv
     original = projection.parse_cli_args()
     assert build_cli_parser().parse_args(argv).caching_enabled is original["caching_enabled"]
+
+
+def projection_guidance(prog: str) -> str:
+    """Verify the baseline under its test delegate name and render the candidate's actual converter binding."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    parser = build_cli_parser("pca.py")
+    # Only the declared and effective converter names differ from the pinned structural metadata.
+    structure = snapshot(parser).replace(
+        f'"{__name__}.cache_enabled"', '"test_pca_parser.test_pca_contract.<locals>.cache_switch"'
+    )
+    if sha256(structure.encode()).hexdigest() != _STRUCTURE:
+        raise ValueError("PCA parser metadata differs from the reviewed structure")
+    parser.prog = prog
+    details = render_arguments(parser, snapshot(parser), projection_notes())
+    return parser.format_help() + "\nArgument details\n" + details
+
+
+@pytest.mark.parametrize("prog", ["pca.py", "alternate projection.py"])
+def test_offline_projection_guidance(
+    projection: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    prog: str,
+) -> None:
+    """Match worker help and all notes without reading settings, parsing live arguments or calling runtime services."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    sys.argv[0] = prog
+    projection.parse_cli_args()
+    reference = projection.captured[0]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(reference._option_string_actions["--caching_enabled"], "type", cache_enabled)
+        details = render_arguments(reference, snapshot(reference), projection_notes())
+    assert f"Converter: {__name__}.cache_enabled" in details
+    expected = reference.format_help() + "\nArgument details\n" + details
+    sys.argv[:] = ["other.py", "--config=missing.yaml", "--unknown"]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        assert projection_guidance(prog) == projection_guidance(prog) == expected
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+    projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
+    projection.selection_training.configure.assert_not_called()
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+def test_offline_projection_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject a changed split seed default before formatting an alternate invocation."""
+    changed = build_cli_parser("pca.py")
+    changed.set_defaults(random_state=0)
+    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        projection_guidance("alternate.py")
+
+
+def test_projection_inputs(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preserve the namespace, title removal and merged configuration for repeated switches and explicit zeros."""
+    argv = [
+        "--process-name=projection one",
+        "--dataset_path=training data.csv",
+        "--target-column=Attack Type",
+        "--random_state=0",
+        "--n_components_list=2, ,4",
+        "--n_components=3",
+        "--scale_data",
+        "--no-scale_data",
+        "--no-remove_zero_variance",
+        "--remove_zero_variance",
+        "--n_folds=3",
+        "--n_jobs=-1",
+        "--max_workers=4",
+        "--cpu_processes=2",
+        "--caching_enabled=false",
+        "--pickle_protocol=0",
+        "--verbose",
+        "--skip_train_if_model_exists",
+        "--results_dir=export folder",
+        "--results_filename=projection.csv",
+        "--no-auto-restart-on-oom",
+        "--oom-restart-delay=0",
+        "--disable-provenance",
+        "--boot-recovery=auto",
+    ]
+    sys.argv[1:] = argv
+    original = projection.parse_cli_args()
+    candidate = build_cli_parser().parse_args(argv)
+    assert candidate == projection.captured[0].parse_args(argv)
+    projection.set_runtime_process_name.assert_called_once_with(candidate.process_name, script_path=projection.__file__)
+    inputs = vars(candidate)
+    assert inputs.pop("process_name") == "projection one"
+    assert inputs == original
+    expected = projection.get_config()
+    monkeypatch.setitem(projection.get_config.__globals__, "parse_cli_args", Mock(return_value=inputs))
+    assert projection.get_config() == expected
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "argv, code",
+    [
+        (["-h"], 0),
+        (["--help"], 0),
+        (["--config=missing.yaml", "--help"], 0),
+        (["--dataset-path=sample.csv"], 2),
+        (["--n_components=bad"], 2),
+        (["--caching_enabled"], 2),
+        (["--no-scale_data=yes"], 2),
+        (["--boot-recovery=unknown"], 2),
+        (["--auto-restart-on-oom", "--no-auto-restart-on-oom"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+    ],
+)
+def test_projection_streams(
+    projection: SimpleNamespace, argv: list[str], code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Match native output, diagnostics and exit codes before naming or exception notification."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as original:
+        projection.parse_cli_args()
+    expected = capsys.readouterr()
+    with pytest.raises(SystemExit) as candidate:
+        build_cli_parser().parse_args(argv)
+    assert candidate.value.code == original.value.code == code
+    assert capsys.readouterr() == expected
+    projection.set_runtime_process_name.assert_not_called()
+    projection.send_exception_via_telegram.assert_not_called()
