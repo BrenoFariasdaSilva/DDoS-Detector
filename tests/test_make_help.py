@@ -469,6 +469,7 @@ def test_main_help(checkout: Path) -> None:
         "main.oom_recovery.enabled",
         "telegram.enabled",
         "telegram.verify_env",
+        "local completion sound",
         "Strict provenance rejects this legacy feature list even when present",
         "Results",
         "Telegram",

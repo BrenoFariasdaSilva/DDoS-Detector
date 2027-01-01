@@ -47,6 +47,7 @@ def evaluation() -> Operation:
         effects=(
             "Creates the log directory, clears the terminal and may provision Linux services, send Telegram "
             "notifications, record provenance and restart after OOM. Training can consume substantial CPU and memory. "
+            "Successful evaluation can play a local completion sound on exit. "
             "Detached launch success does not establish training success."
         ),
         logs=(
