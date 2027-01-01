@@ -138,3 +138,37 @@ def test_descriptor_startup(descriptor: dict[str, Any]) -> None:
         call("sample one", script_path=path),
         call(None, script_path=path, config=config),
     ]
+
+
+def test_descriptor_nested_precedence(descriptor: dict[str, Any], tmp_path: Path) -> None:
+    """Apply descriptor CLI zero and false over YAML while preserving nulls and untouched defaults."""
+    import yaml
+
+    path = tmp_path / "profile.yaml"
+    path.write_text(
+        "dataset_descriptor: {round_decimals: 3, low_memory: true, class_column_name: null, tsne_jobs: 4}\n"
+        "execution: {verbose: false}\n",
+        encoding="utf-8",
+    )
+    profile = configuration.read_yaml(path, yaml.safe_load)
+    descriptor["load_config_file"].return_value = profile
+    cli = descriptor["parse_cli_args"](["--round_decimals=0", "--no-low-memory"])
+    merged = descriptor["get_config"](str(path), {**cli, "tsne_jobs": None})
+    expected = descriptor["get_default_config"]()
+    expected["dataset_descriptor"].update(round_decimals=0, low_memory=False, class_column_name=None, tsne_jobs=4)
+    expected["execution"]["verbose"] = False
+    assert merged == expected
+    assert merged["dataset_descriptor"]["low_memory"] is False
+    assert merged["dataset_descriptor"]["round_decimals"] is not False
+    assert profile == configuration.read_yaml(path, yaml.safe_load)
+    descriptor["load_config_file"].assert_called_once_with(str(path))
+
+
+def test_descriptor_missing_or_null_section(descriptor: dict[str, Any]) -> None:
+    """A missing descriptor mapping inherits defaults, whereas explicit YAML null blocks nested CLI writes."""
+    descriptor["load_config_file"].return_value = {}
+    assert descriptor["get_config"]() == descriptor["get_default_config"]()
+    descriptor["load_config_file"].return_value = {"dataset_descriptor": None}
+    assert descriptor["get_config"]()["dataset_descriptor"] is None
+    with pytest.raises(TypeError, match="does not support item assignment"):
+        descriptor["get_config"](cli_args={"low_memory": False})
