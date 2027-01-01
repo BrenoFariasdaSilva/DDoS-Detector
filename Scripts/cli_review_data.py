@@ -3,6 +3,12 @@
 REVIEWS = r"""
 [
   {
+    "path": "utils/stacking/cli_config.py",
+    "sha256": "eb97f91b9f8a8ff3e257264b9dbd64cba605c4ea31d8df7ad79acb5268f89008",
+    "entries": [],
+    "pending": "Stacking help pending in #641"
+  },
+  {
     "path": "Scripts/zenodo_publish.py",
     "sha256": "e44208b498b6474fce9c2d4da555e23071fe4b5250dfcff4f89d0d7e24ee88ca",
     "entries": ["python -m Scripts.zenodo_publish", "zenodo-publish"],

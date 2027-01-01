@@ -9,9 +9,8 @@ from utils.stacking.run_selection import register_workers
 from utils.stacking.target_resolution import TargetColumn
 
 
-def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
-    """Register pipeline, feature, cache, and memory options in legacy order."""
-    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+def _register_cache_recovery(parser):
+    """Add read-only recovery reporting with its historical summary default."""
     parser.add_argument(
         "--cache-recovery-only",
         action="store_true",
@@ -24,6 +23,58 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         default="summary",
         help="Read-only recovery report format, written to standard output",
     )
+
+
+def _register_cache_maintenance(parser):
+    """Keep statistics refresh and model pruning mutually exclusive without grouping retention flags."""
+    maintenance_group = parser.add_mutually_exclusive_group()
+    maintenance_group.add_argument(
+        '--cache-statistics-only',
+        action='store_true',
+        help='Refresh reports for all cached runs in the explicit dataset output directory; do not train',
+    )
+    maintenance_group.add_argument(
+        '--prune-completed-models',
+        choices=('preview', 'apply'),
+        default=None,
+        help=(
+            'Offline maintenance only: preview or delete verified completed classifier binaries for one '
+            'explicit --dataset-path; stop all other jobs first'
+        ),
+    )
+
+
+def _register_cache_counts(parser, validate_cached_rerun_count, validate_max_cached_experiments):
+    """Bind separate validators for the optional rerun count and required maximum value when supplied."""
+    parser.add_argument(
+        "--rerun-cached-experiments",
+        dest="rerun_cached_experiments",
+        nargs="?",
+        const=1,
+        default=None,
+        type=validate_cached_rerun_count,
+        help=(
+            "Ensure cached experiments have every run from 1 through requested total, "
+            "ordered by descending cached F1 score"
+        ),
+    )
+    parser.add_argument(
+        "--max-cached-experiments",
+        dest="max_cached_experiments",
+        type=validate_max_cached_experiments,
+        default=None,
+        help="Maximum total logical cached result runs allowed in cached rerun mode",
+    )
+
+
+def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
+    """Add Stacking options to the supplied parser in place, preserving native help and conflict order.
+
+    Registration stores the two cache count validators without calling them. During parsing, explicit
+    rerun and maximum values use their respective validators. A bare rerun flag supplies the integer 1.
+    """
+    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+    _register_cache_recovery(parser)
     parser.add_argument(
         '--skip-train-if-model-exists',
         dest='skip_train',
@@ -220,21 +271,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help='Avoid unnecessary completed classifier exports when no configured consumer needs them (default)',
     )
     parser.set_defaults(keep_trained_models=None)
-    maintenance_group = parser.add_mutually_exclusive_group()
-    maintenance_group.add_argument(
-        '--cache-statistics-only',
-        action='store_true',
-        help='Refresh reports for all cached runs in the explicit dataset output directory; do not train',
-    )
-    maintenance_group.add_argument(
-        '--prune-completed-models',
-        choices=('preview', 'apply'),
-        default=None,
-        help=(
-            'Offline maintenance only: preview or delete verified completed classifier binaries for one '
-            'explicit --dataset-path; stop all other jobs first'
-        ),
-    )
+    _register_cache_maintenance(parser)
     parser.add_argument(
         '--n-jobs',
         dest='n_jobs',
@@ -323,25 +360,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
     )
     # Leave config.yaml in control when neither pending-sort flag is supplied
     parser.set_defaults(sort_pending_by_elapsed_time=None)
-    parser.add_argument(  # Add read-only cache-driven rerun count.
-        "--rerun-cached-experiments",  # Define cached rerun CLI flag.
-        dest="rerun_cached_experiments",  # Store rerun count on parsed args.
-        nargs="?",  # Accept optional count after the flag.
-        const=1,  # Default to one rerun when flag has no count.
-        default=None,  # Keep normal behavior when flag is absent.
-        type=validate_cached_rerun_count,  # Validate positive integer input.
-        help=(  # Describe rerun count behavior.
-            "Ensure cached experiments have every run from 1 through requested total, "  # Describe target coverage.
-            "ordered by descending cached F1 score"  # Describe target ordering.
-        ),  # Finish cached rerun help text.
-    )  # Register cached rerun CLI argument.
-    parser.add_argument(  # Add cached-run maximum for rerun mode.
-        "--max-cached-experiments",  # Define cached-run maximum CLI flag.
-        dest="max_cached_experiments",  # Store maximum on parsed args.
-        type=validate_max_cached_experiments,  # Validate positive maximum input.
-        default=None,  # Keep unlimited cached runs when absent.
-        help="Maximum total logical cached result runs allowed in cached rerun mode",  # Explain scope.
-    )  # Register cached-run maximum CLI argument.
+    _register_cache_counts(parser, validate_cached_rerun_count, validate_max_cached_experiments)
     register_workers(parser)
     parser.add_argument(
         '--experiment-runs',
