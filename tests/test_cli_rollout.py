@@ -160,6 +160,7 @@ def test_checkout_pilot() -> None:
         Coverage("genetic_algorithm", 43, 44),
         Coverage("hyperparameters_optimization", 44, 60),
         Coverage("main", 15, 16),
+        Coverage("pca", 33, 34),
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python -m Scripts.zenodo_bundle", 9, 13),
         Coverage("python -m Scripts.zenodo_publish", 11, 12),
