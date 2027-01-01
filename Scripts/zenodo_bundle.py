@@ -1,6 +1,5 @@
 """Prepare or restore local results. See docs/zenodo.md."""
 
-import argparse
 import csv
 import hashlib
 import json
@@ -18,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from Dashboards.catalog import classify
+from Scripts.zenodo_roots import RESERVED_NAMES
 
 try:
     from colorama import Style
@@ -144,12 +144,23 @@ def system_metadata(path, mode):
 
 
 def discover(root, dataset, *, report=True):
+    """Return sorted dataset names or the single requested name in a list.
+
+    Inspect only immediate directories under root. Ignore generated names
+    case-insensitively, but require exact matches for explicit selections.
+    With report enabled, log discovery and selection.
+    Raise ValueError for an invalid root, empty discovery or an unknown name.
+    """
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Datasets must be an ordinary directory")
     names = sorted(
         p.name
         for p in root.iterdir()
-        if not p.is_symlink() and p.is_dir() and not p.name.startswith(".") and not metadata_directory(p.name)
+        if p.name.casefold() not in RESERVED_NAMES
+        and not p.name.startswith(".")
+        and not metadata_directory(p.name)
+        and not p.is_symlink()
+        and p.is_dir()
     )
     if report:
         log(f"\nDatasets ({len(names)} discovered)", BackgroundColors.BOLD + BackgroundColors.CYAN)
@@ -664,14 +675,15 @@ def restore(folder, destination):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("all")
-    commands.add_parser("dataset")
-    command = commands.add_parser("restore")
-    command.add_argument("folder", type=Path)
-    command.add_argument("destination", type=Path)
-    args = parser.parse_args()
+    """Parse one local bundle command and dispatch generation or verified restoration."""
+    from Scripts import help_bundle
+
+    try:
+        args = help_bundle.parser().parse_args()
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print(help_bundle.section(help_bundle.options()))
+        raise
     if args.command == "restore":
         if args.destination.resolve().is_relative_to(Path("Datasets").resolve()):
             raise ValueError("Restore outside Datasets")

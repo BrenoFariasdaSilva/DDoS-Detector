@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_converter, help_descriptor, help_ga, help_main, help_options, help_search
+from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -435,5 +435,19 @@ def check_checkout(root: Path, base: str) -> Rollout:
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)
+    bundle = help_bundle.options()
+    command = help_bundle.ENTRY
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            bundle,
+            help_bundle.section(bundle),
+            "a755e7f7b89eaa54d46e8e3a76396ed4da27e6014b341b1c0e93a60656a0331f",
+        ),
+        frozenset({"Scripts/zenodo_bundle.py", "Scripts/help_bundle.py", "Scripts/zenodo_roots.py"}),
+    )
+    for goal in ("zenodo-bundle-all", "zenodo-bundle-dataset"):
+        published, pin = reviewed_section(makefile, goal)
+        entries[goal] = Verified(verify_actions(goal, bundle, published, pin), entries[command].paths)
     entries["download_datasets"] = _download(makefile, current)
     return compare_sources(previous, current, entries)

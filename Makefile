@@ -118,6 +118,8 @@ $(info make telegram-registry  Prepare once and serve the private Telegram regis
 $(info make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH)
 $(info make telegram-registry-join TARGET=user@private-ip  Join the verified successor after relay enrollment)
 $(info make telegram-registry-prepare  Optional offline preparation for a fresh group)
+$(info make zenodo-bundle-all  Bundle all eligible datasets offline)
+$(info make zenodo-bundle-dataset  Bundle one dataset by name offline)
 $(info make zenodo-publish  Open the Zenodo publisher (ARGS="--help" for CLI options))
 $(info make hyperparameters_optimization  Tune classifiers with resumable trials)
 $(info make genetic_algorithm  Select features with a resumable genetic search)
@@ -2454,6 +2456,164 @@ Example: make main
 Example: make main ARGS='--config "profiles/local run.yaml" --target-column Label'
 Example: make main DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
 endef
+
+# Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
+override define HELP_PAGE_zenodo-bundle-all
+Target: zenodo-bundle-all
+Purpose: Prepare one local snapshot of all eligible datasets.
+Invocation: make zenodo-bundle-all
+Unix: python3 -m Scripts.zenodo_bundle all
+Windows: python -m Scripts.zenodo_bundle all (requires lsof, use a POSIX environment)
+Prerequisites: Use the Git checkout root with Python 3.12, Git, lsof and Zstandard CLI 1.5 or newer 1.x.
+Presets: Make supplies all. No script arguments via ARGS. Other subcommands below are standalone only.
+Make variables: Set PYTHON_CMD to override python3. DATASET is ignored.
+Environment: MODE defaults to results-only. Use full for private storage including models and traffic. ZSTD_LEVEL is an integer from 1 to 9 (default 3). DASHBOARD=1 adds verified results-only copies, any other value or omission disables them.
+YAML: None.
+Precedence: Make assignments override inherited environment values, then built-in defaults. Zero is invalid for ZSTD_LEVEL.
+Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and these generated names (exact, case-insensitive matches only at the root): ablation, Cache, Cache_Results, Classifiers, Classifiers_Hyperparameters, Converted, Data_Augmentation, Data_Separability, Dataset_Description, Explainability, Feature_Analysis, ga_progress, Hyperparameter_Optimization, Logs, Output, outputs, Preprocessing_Summary, Results, Stacking, __pycache__. Nested directories follow normal file rules.
+Outputs: A new Bundle/ snapshot with JSON manifest, compressed tar archive or parts and optional dashboard.
+Side effects: Runs offline in the foreground. Reads files and checks active writers. No upload.
+Common errors: Missing datasets, changing files, invalid mode or compression level and insufficient space stop generation.
+Quoting: Quote names with spaces. Supply Make assignments outside ARGS.
+Arguments
+top level / positional arguments
+Required command
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command all  Combine all eligible datasets in sorted order. Ignore DATASET.
+all / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command dataset  Package one exact directory name from the required DATASET variable.
+dataset / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command restore  Verify a local bundle and extract it outside Datasets.
+restore / positional arguments
+folder  Existing snapshot directory with one manifest and all archive parts.
+  Required / store value / values per occurrence 1
+  Values: Directory path
+  Default: Required
+  Usage: First, once.
+  YAML: None
+  Precedence: CLI only.
+  Parser default: null
+  Converter: pathlib.Path
+destination  New directory outside Datasets with an existing parent.
+  Required / store value / values per occurrence 1
+  Values: Directory path
+  Default: Required
+  Usage: Second, once.
+  YAML: None
+  Precedence: CLI only.
+  Parser default: null
+  Converter: pathlib.Path
+restore / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Example: make zenodo-bundle-all
+Example: make zenodo-bundle-all MODE=full ZSTD_LEVEL=5 DASHBOARD=1
+endef
+
+# Contract: Store literal help for zenodo-bundle-dataset. Read only through the Make value function.
+override define HELP_PAGE_zenodo-bundle-dataset
+Target: zenodo-bundle-dataset
+Purpose: Prepare one local snapshot of one named dataset.
+Invocation: make zenodo-bundle-dataset
+Unix: python3 -m Scripts.zenodo_bundle dataset
+Windows: python -m Scripts.zenodo_bundle dataset (requires lsof, use a POSIX environment)
+Prerequisites: Use the Git checkout root with Python 3.12, Git, lsof and Zstandard CLI 1.5 or newer 1.x.
+Presets: Make supplies dataset. No script arguments via ARGS. Other subcommands below are standalone only.
+Make variables: Set PYTHON_CMD to override python3. DATASET requires one exact name.
+Environment: MODE defaults to results-only. Use full for private storage including models and traffic. ZSTD_LEVEL is an integer from 1 to 9 (default 3). DASHBOARD=1 adds verified results-only copies, any other value or omission disables them.
+YAML: None.
+Precedence: Make assignments override inherited environment values, then built-in defaults. Zero is invalid for ZSTD_LEVEL.
+Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and these generated names (exact, case-insensitive matches only at the root): ablation, Cache, Cache_Results, Classifiers, Classifiers_Hyperparameters, Converted, Data_Augmentation, Data_Separability, Dataset_Description, Explainability, Feature_Analysis, ga_progress, Hyperparameter_Optimization, Logs, Output, outputs, Preprocessing_Summary, Results, Stacking, __pycache__. Nested directories follow normal file rules.
+Outputs: A new Bundle/ snapshot with JSON manifest, compressed tar archive or parts and optional dashboard.
+Side effects: Runs offline in the foreground. Reads files and checks active writers. No upload.
+Common errors: Missing datasets, changing files, invalid mode or compression level and insufficient space stop generation.
+Quoting: Quote names with spaces. Supply Make assignments outside ARGS.
+Arguments
+top level / positional arguments
+Required command
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command all  Combine all eligible datasets in sorted order. Ignore DATASET.
+all / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command dataset  Package one exact directory name from the required DATASET variable.
+dataset / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Command restore  Verify a local bundle and extract it outside Datasets.
+restore / positional arguments
+folder  Existing snapshot directory with one manifest and all archive parts.
+  Required / store value / values per occurrence 1
+  Values: Directory path
+  Default: Required
+  Usage: First, once.
+  YAML: None
+  Precedence: CLI only.
+  Parser default: null
+  Converter: pathlib.Path
+destination  New directory outside Datasets with an existing parent.
+  Required / store value / values per occurrence 1
+  Values: Directory path
+  Default: Required
+  Usage: Second, once.
+  YAML: None
+  Precedence: CLI only.
+  Parser default: null
+  Converter: pathlib.Path
+restore / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone at this command level.
+  YAML: None
+  Precedence: Exit before work.
+Example: make zenodo-bundle-dataset DATASET="Example Dataset"
+Example: make zenodo-bundle-dataset DATASET="Example Dataset" MODE=full ZSTD_LEVEL=5 DASHBOARD=1
+endef
 ifeq ($(HELP_PAGE),all)
 $(info $(value HELP_PAGE_all))
 endif
@@ -2483,6 +2643,12 @@ $(info $(value HELP_PAGE_hyperparameters_optimization))
 endif
 ifeq ($(HELP_PAGE),main)
 $(info $(value HELP_PAGE_main))
+endif
+ifeq ($(HELP_PAGE),zenodo-bundle-all)
+$(info $(value HELP_PAGE_zenodo-bundle-all))
+endif
+ifeq ($(HELP_PAGE),zenodo-bundle-dataset)
+$(info $(value HELP_PAGE_zenodo-bundle-dataset))
 endif
 # End generated operation help
 ifneq ($(filter stacking stacking-full,$(HELP_PAGE)),)

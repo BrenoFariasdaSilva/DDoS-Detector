@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -42,6 +43,73 @@ class BundleTests(unittest.TestCase):
         self.dataset.rename(self.base / "removed")
         with self.assertRaises(ValueError):
             bundle.discover(self.root, None)
+
+    def test_ablation_is_reserved_only_at_dataset_root(self):
+        """Skip cross-dataset outputs while preserving similar names and nested files."""
+        results = self.root / "ablation"
+        results.mkdir()
+        (results / "summary.txt").write_text("cross-dataset")
+        nested = self.dataset / "ablation" / "summary.txt"
+        nested.parent.mkdir()
+        nested.write_text("within dataset")
+        (self.root / "ablation-study").mkdir()
+
+        folder = self.pack(content="full")
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
+        self.assertEqual(index["selected"], [self.name, "ablation-study"])
+        dest = self.base / "restore"
+        bundle.restore(folder, dest)
+        self.assertFalse((dest / "ablation").exists())
+        self.assertEqual((dest / nested.relative_to(self.root)).read_text(), "within dataset")
+        with self.assertRaisesRegex(ValueError, "exactly one discovered"):
+            bundle.discover(self.root, "ablation", report=False)
+
+    def test_generated_roots_are_not_datasets(self):
+        """Reject whole output names regardless of case, preserving real names and nested results."""
+        names = (
+            "ablation",
+            "Cache",
+            "Cache_Results",
+            "Classifiers",
+            "Classifiers_Hyperparameters",
+            "Converted",
+            "Data_Augmentation",
+            "Data_Separability",
+            "Dataset_Description",
+            "Explainability",
+            "Feature_Analysis",
+            "ga_progress",
+            "Hyperparameter_Optimization",
+            "logs",
+            "Output",
+            "outputs",
+            "Preprocessing_Summary",
+            "Results",
+            "Stacking",
+            "__pycache__",
+        )
+        for name in names:
+            (self.root / name).mkdir()
+        (self.root / "Logs-2026").mkdir()
+        (self.root / "My_Stacking").mkdir()
+        expected = ["Logs-2026", "My_Stacking", self.name]
+        self.assertEqual(bundle.discover(self.root, None, report=False), expected)
+        for name in names:
+            (self.root / name).rename(self.base / name)
+            (self.root / name.swapcase()).mkdir()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "exactly one discovered"):
+                bundle.discover(self.root, name.swapcase(), report=False)
+        folder = self.pack()
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
+        self.assertEqual(index["selected"], expected)
+        self.assertIn(str(self.cache.relative_to(self.root)), index["included"])
+
+    def test_only_ablation_is_empty(self):
+        """Reject a results-only tree before creating any bundle output."""
+        self.dataset.rename(self.root / "ablation")
+        with self.assertRaisesRegex(ValueError, "No eligible datasets"):
+            self.pack()
+        self.assertFalse(self.out.exists())
 
     def test_roundtrip_and_repeat(self):
         (self.root / "A").mkdir()
@@ -483,6 +551,23 @@ class BundleTests(unittest.TestCase):
         self.out.symlink_to(self.root)
         with self.assertRaisesRegex(ValueError, "outside Datasets"):
             self.pack()
+
+    def test_offline_bundle_help(self):
+        """Every standalone help level must exit before discovery and leave the working directory empty."""
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as empty:
+            for command in ([], ["all"], ["dataset"], ["restore"]):
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "Scripts.zenodo_bundle", *command, "--help"],
+                    env=dict(os.environ, PYTHONPATH=str(repo), ZSTD_LEVEL="invalid"),
+                    cwd=empty,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Command dataset", result.stdout)
+                self.assertIn("destination  New directory outside Datasets", result.stdout)
+                self.assertEqual(list(Path(empty).iterdir()), [])
 
     def test_make(self):
         repo = Path(__file__).resolve().parents[1]
