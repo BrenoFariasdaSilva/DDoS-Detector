@@ -139,3 +139,140 @@ def test_target_conflicts(parser: argparse.ArgumentParser, capsys: pytest.Captur
     assert stopped.value.code == 2 and "conflicting --target-column values" in capsys.readouterr().err
     with pytest.raises(ValueError, match="nonempty column"):
         target_resolution.configure_target({}, parser.parse_args(["--target-column= "]))
+
+
+@pytest.fixture
+def settings() -> dict[str, Any]:
+    """Build fresh Stacking defaults for override checks without loading a YAML profile or creating a worker."""
+    from functools import partial
+
+    from utils.stacking import defaults
+
+    return defaults.get_default_config(
+        DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES=15.0,
+        get_default_explainability_config=defaults.get_default_explainability_config,
+        get_default_models_config=defaults.get_default_models_config,
+        get_default_stacking_config=partial(defaults.get_default_stacking_config, HPO_DEFAULT_POLICY="exact_or_single"),
+    )
+
+
+def test_method_guidance(parser: argparse.ArgumentParser) -> None:
+    """Distinguish AutoML trials and the regular stacking ensemble in the registered action order."""
+    from Scripts.help_stacking import method_notes
+
+    flags = (
+        "--enable-automl",
+        "--disable-automl",
+        "--automl-trials",
+        "--automl-stacking-trials",
+        "--automl-timeout",
+        "--enable-hyperparameters",
+        "--disable-hyperparameters",
+        "--enable-stacking",
+        "--disable-stacking",
+        "--stacking-only",
+        "--automl-only",
+    )
+    pages = _pages(parser, flags, method_notes())
+    for flag, key in zip(
+        flags,
+        (
+            "stacking.methods.automl",
+            "stacking.methods.automl",
+            "automl.n_trials",
+            "automl.stacking_trials",
+            "automl.timeout",
+            "stacking.methods.hyperparameter_optimization",
+            "stacking.methods.hyperparameter_optimization",
+            "stacking.methods.stacking",
+            "stacking.methods.stacking",
+            "stacking.stacking_only",
+            "stacking.automl_only",
+        ),
+        strict=True,
+    ):
+        assert key in pages[flag]
+    for flag in ("--disable-automl", "--disable-stacking"):
+        assert "stacking-full" in pages[flag]
+
+
+def test_method_inputs(parser: argparse.ArgumentParser, settings: dict[str, Any]) -> None:
+    """Preserve native defaults and forward signed trial values without applying artificial parser bounds."""
+    methods = settings["stacking"]["methods"]
+    budget = settings["automl"]
+    assert methods["automl"] and methods["stacking"] and methods["hyperparameter_optimization"]
+    assert budget["enabled"] is False
+    assert [budget[key] for key in ("n_trials", "stacking_trials", "timeout")] == [50, 20, 3600]
+    args = parser.parse_args(
+        [
+            "--disable-stacking",
+            "--disable-automl",
+            "--enable-hyperparameters",
+            "--enable-stacking",
+            "--enable-automl",
+            "--disable-hyperparameters",
+            "--automl-trials=5",
+            "--automl-trials=-1",
+            "--automl-stacking-trials=0",
+            "--automl-timeout=0",
+        ]
+    )
+    cli_config.apply_execution_overrides(settings, args)
+    assert methods["automl"] and methods["stacking"] and not methods["hyperparameter_optimization"]
+    assert [budget[key] for key in ("n_trials", "stacking_trials", "timeout")] == [-1, 0, 0]
+
+
+@pytest.mark.parametrize("mode, other", [("stacking", "automl"), ("automl", "stacking")])
+def test_isolated_methods(parser: argparse.ArgumentParser, settings: dict[str, Any], mode: str, other: str) -> None:
+    """Check that one isolated CLI mode cancels its YAML rival and overrides even later explicit switches."""
+    settings["stacking"][other + "_only"] = True
+    args = parser.parse_args(
+        [
+            f"--{mode}-only",
+            f"--disable-{mode}",
+            f"--enable-{other}",
+            "--enable-memory-watcher",
+            "--test-augmentation",
+            "--enable-explainability",
+            "--enable-feature-selection",
+            "--enable-hyperparameters",
+        ]
+    )
+    cli_config.apply_execution_overrides(settings, args)
+    cli_config.apply_feature_and_memory_overrides(settings, args)
+    cli_config.apply_stacking_only_mode(settings)
+    cli_config.apply_automl_only_mode(settings)
+    assert settings["stacking"][mode + "_only"] and not settings["stacking"][other + "_only"]
+    methods = settings["stacking"]["methods"]
+    assert methods[mode] and not methods[other]
+    assert not any(methods[key] for key in ("hyperparameter_optimization", "feature_selection", "augmentation"))
+    assert not settings["execution"]["test_data_augmentation"]
+    assert not settings["memory_watcher"]["enabled"] and not settings["explainability"]["enabled"]
+
+
+def test_method_conflicts(parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
+    """Fail on simultaneous isolated modes in the CLI or YAML and reject a fractional study timeout."""
+    for argv in (["--stacking-only", "--automl-only"], ["--automl-timeout=0.5"]):
+        with pytest.raises(SystemExit) as stopped:
+            parser.parse_args(argv)
+        assert stopped.value.code == 2 and "error:" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="cannot both be true"):
+        cli_config.apply_automl_only_mode({"stacking": {"stacking_only": True, "automl_only": True}})
+
+
+@pytest.mark.parametrize("trials", [-1, 0, 1])
+def test_ensemble_search_gate(parser: argparse.ArgumentParser, settings: dict[str, Any], trials: int) -> None:
+    """Check the independent AutoML ensemble budget with an inert search that returns no candidate."""
+    from unittest.mock import Mock
+
+    from utils.stacking.automl_pipeline import run_automl_stacking_phase
+
+    args = parser.parse_args(["--disable-stacking", f"--automl-stacking-trials={trials}"])
+    cli_config.apply_execution_overrides(settings, args)
+    runtime = Mock()
+    runtime.run_automl_stacking_search.return_value = (None, None)
+    result = run_automl_stacking_phase(None, None, None, None, None, "data file", settings, _runtime=runtime)
+    assert result == (None, None, None)
+    assert runtime.run_automl_stacking_search.call_count == int(trials > 0)
+    runtime.build_automl_stacking_model.assert_not_called()
+    runtime.send_exception_via_telegram.assert_not_called()
