@@ -379,6 +379,7 @@ def test_root_expectations() -> None:
         "dataset_converter",
         "dataset_descriptor",
         "download_datasets",
+        "genetic_algorithm",
         "hyperparameters_optimization",
         "main",
     }
@@ -733,3 +734,34 @@ def test_optimization_help(checkout: Path, system: str) -> None:
     ):
         assert phrase in result.stdout
     assert invoke(checkout, target, "ARGS=--help --csv private.csv").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_feature_search_help(checkout: Path, system: str) -> None:
+    """Require all GA options, recovery limits and effective paths without launching the experiment."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_ga import options
+
+    target = "genetic_algorithm"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make genetic_algorithm  Select features" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    coverage = verify_actions(target, options(), section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (43, 44, "")
+    assert verify_actions(target, options(), section.replace("--hybrid-cpu-budget", ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", f"HELP_PAGE_{target}=bad")
+    assert result.returncode == 0 and not result.stderr and result.stdout.count(section) == 1
+    for phrase in (
+        "run-experiment ./genetic_algorithm.py",
+        "prepare-experiment",
+        "utils.ga_cli.build_cli_parser",
+        "genetic_algorithm.multiprocessing.hybrid_cpu_budget",
+        "genetic_algorithm.oom_recovery.enabled",
+        "execution.resume_progress",
+        "Training-v1 rejects any nonempty legacy source",
+        "paths.logs_dir/genetic_algorithm.log",
+        "Example: make genetic_algorithm DETACH=1",
+    ):
+        assert phrase in result.stdout
+    assert invoke(checkout, target, "ARGS=--help --runs 2").returncode == 2
