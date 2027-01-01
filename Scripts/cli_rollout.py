@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_converter, help_main, help_options
+from Scripts import help_converter, help_descriptor, help_main, help_options
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -328,6 +328,27 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "dataset_converter"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, converter, published, pin), entries[command].paths)
+    descriptor = help_descriptor.options()
+    command = "python dataset_descriptor.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            descriptor,
+            help_descriptor.section(descriptor),
+            "f6009c3454f3bbe20471b01542ea48ce9316ca49467b1f23bd25c4588476aac1",
+        ),
+        frozenset(
+            {
+                "dataset_descriptor.py",
+                "utils/descriptor_cli.py",
+                "Scripts/help_descriptor.py",
+                "utils/oom_supervisor.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)

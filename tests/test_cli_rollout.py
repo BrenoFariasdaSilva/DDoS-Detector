@@ -111,6 +111,10 @@ def test_checkout_pilot() -> None:
         "dataset_converter.py",
         "utils/converter_cli.py",
         "Scripts/help_converter.py",
+        "dataset_descriptor.py",
+        "utils/descriptor_cli.py",
+        "Scripts/help_descriptor.py",
+        "utils/oom_supervisor.py",
         "Scripts/help_main.py",
         "utils/boot_policy.py",
         "utils/oom_policy.py",
@@ -135,6 +139,7 @@ def test_checkout_pilot() -> None:
         Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python dataset_converter.py", 22, 27),
+        Coverage("python dataset_descriptor.py", 43, 44),
         Coverage("python main.py", 15, 16),
     )
     assert [item.path for item in result.excluded] == assets
