@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+from Scripts import help_extratrees
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -359,6 +360,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "dataset_converter"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, converter, published, pin), entries[command].paths)
+    selector = help_extratrees.options()
+    command = "python extratrees.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            selector,
+            help_extratrees.section(selector),
+            "bf57f63986446a1c13d4b0471b8b94eb30bf15a64ba98adeadb180fbb9df815a",
+        ),
+        frozenset(
+            {
+                "extratrees.py",
+                "utils/extratrees_cli.py",
+                "Scripts/help_extratrees.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     feature = help_ga.options()
     command = "python genetic_algorithm.py"
     entries[command] = Verified(
