@@ -6,8 +6,8 @@ from hashlib import sha256
 
 import pytest
 
+from Scripts import help_descriptor
 from Scripts.help_arguments import render_arguments
-from Scripts.help_descriptor import descriptor_notes
 from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
 from utils import descriptor_cli
@@ -21,9 +21,12 @@ def parser(prog: str, *, help_enabled: bool = False) -> argparse.ArgumentParser:
 
 
 def options() -> Arguments:
-    """Exercise the discovery parser and reviewed notes together before publication."""
+    """Check that discovery adds only the historical heading to the help-enabled parser."""
     cli = parser("dataset_descriptor.py", help_enabled=True)
-    return Arguments(cli, snapshot(cli), descriptor_notes())
+    cli.description = "Dataset descriptor options"
+    published = help_descriptor.options()
+    assert published.snapshot == snapshot(cli)
+    return published
 
 
 def test_descriptor_parity() -> None:
@@ -90,3 +93,21 @@ def test_descriptor_drift() -> None:
     cli.add_argument("--unexpected")
     with pytest.raises(ValueError):
         render_arguments(cli, expected, notes)
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_descriptor_supervisor_help(
+    flag: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check the supervisor exits before handshake or config reads, even with mixed arguments."""
+    import sys
+
+    from utils.oom_supervisor import maybe_supervise
+
+    monkeypatch.setattr(sys, "argv", ["dataset_descriptor.py", "--config", "missing.yaml", flag])
+    with pytest.raises(SystemExit) as stopped:
+        maybe_supervise(sys.argv[0], "dataset_descriptor")
+    assert stopped.value.code == 0
+    arguments = options()
+    expected = arguments.parser.format_help() + "\nArgument details\n" + help_descriptor.section(arguments) + "\n"
+    assert capsys.readouterr() == (expected, "")

@@ -1,7 +1,10 @@
 """Explain descriptor settings separately from their import-safe parser declarations."""
 
-from Scripts.help_arguments import Note
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
+from Scripts.parser_metadata import snapshot
+from utils.descriptor_cli import parser
 
 
 def _setting(flag: str, values: str, default: str, usage: str, description: str = "") -> Note:
@@ -207,3 +210,24 @@ def _sampling() -> tuple[Note, ...]:
 def descriptor_notes() -> tuple[Note, ...]:
     """Combine effective worker settings with the shared recovery and provenance controls."""
     return (*_startup(), *_report(), *_sampling(), *recovery_notes("dataset_descriptor"))
+
+
+def options(prog: str = "dataset_descriptor.py") -> Arguments:
+    """Build discovery arguments with the descriptor's historical usage heading."""
+    cli = parser(prog, help_enabled=True)
+    cli.description = "Dataset descriptor options"
+    return Arguments(cli, snapshot(cli), descriptor_notes())
+
+
+def section(arguments: Arguments) -> str:
+    """Render the same reviewed section for native and Make help."""
+    return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+
+
+def print_help(prog: str) -> None:
+    """Print native usage and effective settings without parsing operational arguments."""
+    arguments = options(prog)
+    details = section(arguments)
+    arguments.parser.print_help()
+    print("\nArgument details")
+    print(details)
