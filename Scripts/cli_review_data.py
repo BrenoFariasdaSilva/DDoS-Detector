@@ -124,19 +124,19 @@ REVIEWS = r"""
   {
     "path": "genetic_algorithm.py",
     "sha256": "1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c",
-    "entries": ["python genetic_algorithm.py"],
+    "entries": ["genetic_algorithm", "python genetic_algorithm.py"],
     "pending": ""
   },
   {
     "path": "utils/ga_cli.py",
     "sha256": "205112a753c2886ee57db447eddc8b4c5927dd32cf717b1da3301726447be79c",
-    "entries": ["python genetic_algorithm.py"],
+    "entries": ["genetic_algorithm", "python genetic_algorithm.py"],
     "pending": ""
   },
   {
     "path": "Scripts/help_ga.py",
     "sha256": "be0184504a7c7600f2afc06a97c1f067c7abe007b1cccee16325c23efb669b87",
-    "entries": ["python genetic_algorithm.py"],
+    "entries": ["genetic_algorithm", "python genetic_algorithm.py"],
     "pending": ""
   },
   {
@@ -151,7 +151,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "python genetic_algorithm.py", "python main.py"],
+                "genetic_algorithm", "python genetic_algorithm.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -160,7 +160,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "python genetic_algorithm.py", "python main.py"],
+                "genetic_algorithm", "python genetic_algorithm.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -169,7 +169,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "python genetic_algorithm.py", "python main.py"],
+                "genetic_algorithm", "python genetic_algorithm.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

@@ -379,6 +379,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
+    goal = "genetic_algorithm"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, feature, published, pin), entries[command].paths)
     search = help_search.options()
     command = "python hyperparameters_optimization.py"
     entries[command] = Verified(
