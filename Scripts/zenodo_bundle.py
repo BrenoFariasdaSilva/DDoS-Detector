@@ -228,7 +228,18 @@ def verify_inventory(before, after):
         raise ValueError(f"Results changed during packaging ({action}): {name}")
 
 
+def _configuration_plot(p):
+    """Match only the case-sensitive graph path produced by the Stacking Statistics exporter."""
+    return len(p.parts) >= 5 and p.parts[-4:] == ("Stacking", "Statistics", "Across_Runs", "Configuration_Means.png")
+
+
 def exclusion(p, mode, content="results-only"):
+    """Return a path-based exclusion reason or None for a candidate requiring content checks.
+
+    Use the dataset-relative path p and its lstat mode. Both content modes
+    screen private paths, including ancestors of the Statistics graph.
+    Active SQLite journals raise ValueError before packaging.
+    """
     dirs = {d.lower() for d in p.parts[1:-1]}
     name = p.name.lower()
     ext = p.suffix.lower()
@@ -240,8 +251,9 @@ def exclusion(p, mode, content="results-only"):
         raise ValueError(f"Possible active SQLite journal: {p}")
     if any(d.startswith(".") for d in p.parts) or ext in {".lock", ".log", ".tmp"} or dirs & {"logs", "memory_watch"}:
         return "transient, backup or private"
+    private_parts = p.parts[1:-1] if _configuration_plot(p) else p.parts[1:]
     if ext in {".key", ".pem", ".pfx", ".p12", ".env"} or re.search(
-        r"credential|secret|token|password|private|config|id_(rsa|ed25519|ecdsa|dsa)", "/".join(p.parts[1:]).lower()
+        r"credential|secret|token|password|private|config|id_(rsa|ed25519|ecdsa|dsa)", "/".join(private_parts).lower()
     ):
         return "private configuration candidate"
     if (
@@ -318,6 +330,12 @@ def digest(path, screen=False):
 
 
 def statistics(root, name, included):
+    """Return the member paths of one complete Statistics manifest under root.
+
+    Compare each SHA-256 with the included inventory and read CSVs to
+    verify row counts. Reject inconsistent snapshots, invalid members
+    and disguised configuration plots with ValueError.
+    """
     members = set()
     timestamps = set()
     with (root / name).open(encoding="utf-8-sig", newline="") as f:
@@ -333,6 +351,12 @@ def statistics(root, name, included):
                 or included[path]["sha256"] != row.get("sha256")
             ):
                 raise ValueError(f"Invalid Statistics member: {path}")
+            if _configuration_plot(Path(path)):
+                if Path(path).parent.parent != Path(name).parent:
+                    raise ValueError(f"Wrong Statistics manifest: {path}")
+                with (root / path).open("rb") as source:
+                    if source.read(8) != b"\x89PNG\r\n\x1a\n":
+                        raise ValueError(f"Invalid Statistics PNG: {path}")
             if path.lower().endswith(".csv"):
                 with (root / path).open(encoding="utf-8-sig", newline="") as source:
                     rows = csv.reader(source, strict=True)
@@ -350,9 +374,32 @@ def statistics(root, name, included):
     return members
 
 
+def verify_configuration_plots(root, included):
+    """Verify graph membership in an extracted results bundle before publication.
+
+    Use the archive-verified included hashes and files beneath root.
+    Raise ValueError if a graph lacks its owning Statistics manifest or
+    that manifest does not verify the graph.
+    """
+    for name in included:
+        path = Path(name)
+        if _configuration_plot(path):
+            manifest = str(path.parent.parent / "Manifest.csv")
+            if manifest not in included or name not in statistics(root, manifest, included):
+                raise ValueError(f"Unverified Statistics graph: {name}")
+
+
 def plan(root, names, content, companion):
+    """Inventory selected trees and validate complete Statistics reports before writing.
+
+    Read the dataset names under root, screen candidates using the selected
+    content mode and collect results-only dashboard paths when companion
+    is enabled. Return the inventory, included and excluded file metadata,
+    and sorted dashboard paths. Invalid reports raise ValueError.
+    """
     state = inventory(root, names)
     included, excluded, dashboard = {}, {}, set()
+    pending_plots = set()
     for name, (mode, size, *_) in state.items():
         if stat.S_ISDIR(mode):
             continue
@@ -361,7 +408,10 @@ def plan(root, names, content, companion):
         if not reason:
             safe(name)
             opaque = p.suffix.lower() in MODEL_SUFFIXES or p.suffix.lower() in {".png", ".jpg", ".jpeg", ".sqlite3"}
-            sha = digest(root / name, screen=not opaque)
+            plot = _configuration_plot(p)
+            sha = digest(root / name, screen=plot or not opaque)
+            if plot and sha:
+                pending_plots.add(name)
             if not sha:
                 reason = "possible credential or machine identifier; review privately"
         if reason:
@@ -375,12 +425,16 @@ def plan(root, names, content, companion):
             if name not in included:
                 raise ValueError(f"Excluded Statistics manifest: {name}")
             members = statistics(root, name, included)
+            pending_plots.difference_update(members)
             if companion:
                 for member in members:
                     if exclusion(Path(member), state[member][0], "results-only"):
                         raise ValueError(f"Full-only Statistics dependency cannot enter dashboard: {member}")
                 dashboard.add(name)
                 dashboard.update(members)
+    for name in sorted(pending_plots):
+        excluded[name] = dict(size=included.pop(name)["size"], reason="private configuration candidate")
+        dashboard.discard(name)
     log("\nInventory", BackgroundColors.BOLD + BackgroundColors.CYAN)
     log("  No active result writers detected", BackgroundColors.GREEN)
     log(f"  Included files: {len(included):,}", BackgroundColors.GREEN)
