@@ -1,0 +1,245 @@
+"""Characterize the complete Stacking parser and Make presets without running entry-point initialization."""
+
+import argparse
+import ast
+from hashlib import sha256
+from pathlib import Path
+import shlex
+import sys
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from Scripts.parser_metadata import snapshot
+from utils.stacking import (
+    cli_config,
+    gradient_prediction,
+    gradient_training,
+    random_forest_prediction,
+    run_configuration,
+)
+
+_ROOT = Path(__file__).resolve().parents[1]
+_SOURCE = "9d3cbd9a56781802e5fad1a65d6a5a611e1e0eda417444905ee79a7277fc9913"
+_METADATA = "7bfed9ebaa0f1cc0a13acab63605280dd9b1a6055eb9ab106be82763914d0952"
+
+
+@pytest.fixture
+def pipeline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    """Load only the reviewed Stacking parser and four count adapters with guarded runtime boundaries."""
+    path = _ROOT / "stacking.py"
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    if sha256(data).hexdigest() != _SOURCE:
+        pytest.fail("review Stacking parser and count validators before extracting definitions")
+    functions = {node.lineno: node for node in ast.parse(data).body if isinstance(node, ast.FunctionDef)}
+    selected: list[ast.stmt] = [functions[line] for line in (1397, 1628, 1640, 1654, 1694)]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [path.name])
+    captured: list[argparse.ArgumentParser] = []
+
+    def record(**kwargs: Any) -> argparse.ArgumentParser:
+        """Capture the complete Stacking declaration set even when native parsing exits early."""
+        captured.append(argparse.ArgumentParser(**kwargs))
+        return captured[-1]
+
+    forbidden = Mock(side_effect=AssertionError("unexpected Stacking startup"))
+    scope: dict[str, Any] = {
+        "__name__": "stacking",
+        "Any": Any,
+        "argparse": SimpleNamespace(ArgumentParser=record),
+        "sys": sys,
+        "cli_config": cli_config,
+        "run_configuration": run_configuration,
+        "validate_gradient_training_workers": gradient_training.validate_gradient_training_workers,
+        "validate_gradient_prediction_rows": gradient_prediction.validate_gradient_prediction_rows,
+        "validate_rf_prediction_workers": random_forest_prediction.validate_rf_prediction_workers,
+        "send_exception_via_telegram": forbidden,
+        "maybe_stacking_boot_launch": forbidden,
+        "_initial_title": forbidden,
+        "initialize_config": forbidden,
+        "initialize_logger": forbidden,
+        "main": forbidden,
+        "captured": captured,
+    }
+    exec(compile(ast.Module(body=selected, type_ignores=[]), path.name, "exec"), scope)
+    return SimpleNamespace(**scope)
+
+
+def test_stacking_contract(pipeline: SimpleNamespace) -> None:
+    """Bind all facade and pipeline declarations, native defaults and the exact injected cache callbacks."""
+    args = pipeline.parse_cli_args()
+    parser = pipeline.captured[0]
+    assert len(parser._actions) == 86
+    assert sum(len(action.option_strings) for action in parser._actions) == 88
+    assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    actions = parser._option_string_actions
+    assert actions["--rerun-cached-experiments"].type is pipeline.validate_cached_rerun_count
+    assert actions["--max-cached-experiments"].type is pipeline.validate_max_cached_experiments
+    assert args.config is args.process_name is args.rf_profile is None
+    assert args.gb_training_workers is args.gb_prediction_block_rows is args.rf_prediction_workers is None
+    assert args.enable_automl is args.enable_stacking is args.enable_augmentation is None
+    assert args.allow_generator_holdout is args.verbose is args.test_augmentation is False
+    assert args.experiment_run_workers is args.pending_metric_sort is args.auto_restart_on_oom is None
+    parser.set_defaults(rf_profile=False)
+    assert sha256(snapshot(parser).encode()).hexdigest() != _METADATA
+
+
+def _preset(target: str) -> list[str]:
+    """Read the literal Make recipe between its worker and trailing ARGS without evaluating Make or a shell."""
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split(f"\n{target}: experiment-dependencies\n", 1)[1].split("\n\n", 1)[0]
+    command = recipe.splitlines()[-1]
+    prefix = "\t$(call RUN_AND_LOG, ./stacking.py "
+    suffix = "$(ARGS))"
+    assert command.startswith(prefix) and command.endswith(suffix)
+    return shlex.split(command[len(prefix) : -len(suffix)])
+
+
+def test_stacking_presets(pipeline: SimpleNamespace) -> None:
+    """Verify both Make recipes and show that trailing CLI switches can reverse both disabled methods."""
+    assert _preset("stacking") == []
+    baseline = pipeline.parse_cli_args()
+    preset = _preset("stacking-full")
+    sys.argv[1:] = preset
+    full = pipeline.parse_cli_args()
+    assert vars(full) == {
+        **vars(baseline),
+        "verbose": True,
+        "combined_files_flag": True,
+        "enable_stacking": False,
+        "enable_augmentation": True,
+        "test_augmentation": True,
+        "enable_feature_selection": True,
+        "enable_hyperparameters": True,
+        "enable_automl": False,
+        "dataset_file_format": "csv",
+        "augmentation_file_format": "csv",
+        "enable_memory_watcher": True,
+    }
+    sys.argv.extend(
+        [
+            "--enable-stacking",
+            "--enable-automl",
+            "--enable-augmentation",
+            "--disable-augmentation",
+            "--no-test-augmentation",
+            "--separate-files",
+            "--disable-memory-watcher",
+        ]
+    )
+    changed = pipeline.parse_cli_args()
+    assert changed.enable_stacking is changed.enable_automl is True
+    assert changed.enable_augmentation is changed.test_augmentation is False
+    assert changed.combined_files_flag is changed.enable_memory_watcher is False
+
+
+def test_stacking_runtime_inputs(pipeline: SimpleNamespace) -> None:
+    """Preserve spaced paths, exact holdout consent, worker assignments and independent recovery controls."""
+    sys.argv.extend(
+        [
+            "--config=profiles/stacking one.yaml",
+            "--process-name=stacking one",
+            "--dataset-path",
+            "data set/input.csv",
+            "--gb-profile-dir=profile output",
+            "--gb-detailed-profile",
+            "--gb-training-workers=4",
+            "--gb-prediction-block-rows=0",
+            "--rf-prediction-workers=8",
+            "--no-rf-profile",
+            "--allow-generator-holdout",
+            "--experiment-run-workers=6=1,2=1,1=0",
+            "--no-auto-restart-on-oom",
+            "--oom-restart-delay=0",
+            "--boot-recovery=disabled",
+            "--disable-provenance",
+            "--disable-model-recovery",
+            "--rerun-cached-experiments=+2",
+            "--max-cached-experiments=8",
+        ]
+    )
+    args = pipeline.parse_cli_args()
+    assert args.config == "profiles/stacking one.yaml" and args.process_name == "stacking one"
+    assert args.dataset_path == "data set/input.csv" and args.gb_profile_dir == "profile output"
+    assert args.gb_detailed_profile is args.allow_generator_holdout is True
+    assert (args.gb_training_workers, args.gb_prediction_block_rows, args.rf_prediction_workers) == (4, 0, 8)
+    assert args.experiment_run_workers == {6: 1, 2: 1, 1: 0}
+    assert args.rf_profile is args.auto_restart_on_oom is args.provenance_enabled is args.enable_model_recovery is False
+    assert args.oom_restart_delay == 0 and args.boot_recovery == "disabled"
+    assert (args.rerun_cached_experiments, args.max_cached_experiments) == (2, 8)
+
+
+@pytest.mark.parametrize("metric", ["f1", "accuracy", "metrics"])
+def test_stacking_pending_sort(pipeline: SimpleNamespace, metric: str) -> None:
+    """Map each dynamically registered metric to its own pending-sort value before configuration validation."""
+    sys.argv.extend([f"--sort-pending-by-{metric}", "--cache-recovery-only", "--cache-recovery-format=json"])
+    args = pipeline.parse_cli_args()
+    assert args.pending_metric_sort == metric and args.sort_pending_by_elapsed_time is None
+    assert args.cache_recovery_only is True and args.cache_recovery_format == "json"
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--allow-generator-hold"], "Spell --allow-generator-holdout in full to acknowledge generator exposure"),
+        (["--cache-statistics-only"], "--cache-statistics-only requires an explicit --dataset-path"),
+        (
+            ["--prune-completed-models=preview"],
+            "--prune-completed-models requires an explicit --dataset-path (one CSV or one combined dataset directory)",
+        ),
+        (["--max-cached-experiments=3"], "--max-cached-experiments requires --rerun-cached-experiments"),
+        (["--max-cached-experiments=0"], "--max-cached-experiments must be a positive integer"),
+        (["--rerun-cached-experiments=2.5"], "--rerun-cached-experiments must be a positive integer"),
+        (["--gb-training-workers=5"], "invalid validate_gradient_training_workers value"),
+        (["--gb-prediction-block-rows=-1"], "invalid validate_gradient_prediction_rows value"),
+        (["--rf-prediction-workers=9"], "invalid validate_rf_prediction_workers value"),
+        (["--rf-profile", "--no-rf-profile"], "not allowed with argument --rf-profile"),
+        (["--experiment-run-workers=01=1"], "expects RUN=0 or RUN=1"),
+        (["--experiment-run-workers=1=1,1=0"], "Duplicate --experiment-run-workers entry for Run 1"),
+        (["--experiment-run-workers=1=1", "--experiment-run-workers=2=1"], "supply one comma-separated map"),
+        (
+            ["--sort-pending-by-accuracy", "--sort-pending-by-f1"],
+            "not allowed with argument --sort-pending-by-accuracy",
+        ),
+        (["--no-auto-restart-on-oom", "--auto-restart-on-oom"], "not allowed with argument --no-auto-restart-on-oom"),
+    ],
+)
+def test_stacking_parse_errors(
+    pipeline: SimpleNamespace, argv: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Require native Stacking errors and post-parse conflicts to exit on stderr without a notification."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as stopped:
+        pipeline.parse_cli_args()
+    assert stopped.value.code == 2
+    out, err = capsys.readouterr()
+    assert not out and err.startswith("usage: stacking.py ")
+    assert "stacking.py: error:" in err and message in err.splitlines()[-1]
+    pipeline.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize("argv", [["-h"], ["--help"], ["--cache-statistics-only", "--help"]])
+def test_stacking_native_help(
+    pipeline: SimpleNamespace, argv: list[str], capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Capture the full native help stream before Stacking cross-option checks and runtime initialization."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as stopped:
+        pipeline.parse_cli_args()
+    assert stopped.value.code == 0
+    assert capsys.readouterr() == (pipeline.captured[0].format_help(), "")
+    assert not list(tmp_path.iterdir())
+    pipeline.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["--cache-statistics-only", "--prune-completed-models=preview"])
+def test_stacking_maintenance_path(pipeline: SimpleNamespace, mode: str, tmp_path: Path) -> None:
+    """Accept an explicit maintenance path at parse time without probing its existence or opening the cache."""
+    sys.argv.extend([mode, "--dataset-path", "missing data/sample.csv"])
+    args = pipeline.parse_cli_args()
+    assert args.dataset_path == "missing data/sample.csv"
+    assert args.cache_statistics_only is (mode == "--cache-statistics-only")
+    assert args.prune_completed_models == (None if args.cache_statistics_only else "preview")
+    assert not list(tmp_path.iterdir())
