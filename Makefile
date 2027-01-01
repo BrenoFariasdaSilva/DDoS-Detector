@@ -1657,17 +1657,6 @@ ifeq ($(HELP_PAGE),main)
 $(info $(value HELP_PAGE_main))
 endif
 # End generated operation help
-ifeq ($(HELP_PAGE),hyperparameters_optimization)
-$(info make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv --classifier-workers 2 --trial-workers-by-model logistic_regression=4 --trial-workers-by-model mlp=2')
-$(info --trial-workers-by-model MODEL=COUNT selects managed CPU trials. Repeat once per enabled classifier.)
-$(info Use a positive integer. Managed default 1. CLI replaces hyperparameters_optimization.execution.trial_workers_by_model by name.)
-$(info Quote names with spaces. Duplicate aliases fail. Torch requires 1. CPU and memory can reduce grants.)
-$(info --adaptive-trials refills freed CPU slots while other trials run. Requires a trial limit above 1.)
-$(info --no-adaptive-trials restores fixed batches. Default off. Last switch overrides hyperparameters_optimization.execution.adaptive_trials.)
-$(info Logistic Regression, Gradient Boosting and MLP can reduce estimates after private memory sampling. Automatic OOM retries run serially.)
-$(info Parallel fits use one job each. Stop the previous writer first. Unchanged studies resume completed trials.)
-$(info See README.md for scheduling and output paths. Use python hyperparameters_optimization.py --help for all options.)
-endif
 ifneq ($(filter stacking stacking-full,$(HELP_PAGE)),)
 $(info Run classifier evaluation with an existing dataset and synthetic samples, for example:)
 $(info make $(HELP_PAGE) ARGS='--dataset-path "Datasets/Example" --enable-augmentation --test-augmentation --allow-generator-holdout')

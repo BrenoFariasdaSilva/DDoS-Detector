@@ -9,6 +9,7 @@ from Scripts.help_documentation import documentation_check
 from Scripts.help_download import dataset_download
 from Scripts.help_evaluation import default_evaluation, evaluation
 from Scripts.help_literals import encode_pages, page_reference
+from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 
 # Admit a factory only after reviewing the public text and argument evidence.
@@ -20,6 +21,7 @@ OPERATIONS = {
     "dataset_converter": conversion,
     "dataset_descriptor": description,
     "download_datasets": dataset_download,
+    "hyperparameters_optimization": optimization,
     "main": evaluation,
 }
 

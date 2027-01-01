@@ -38,8 +38,6 @@ def expected_body(source: str, goal: str) -> str:
         return render_page(goal, OPERATIONS[goal]()) + "\n"
     if goal in {"stacking", "stacking-full"}:
         return legacy_lines(source, "Run classifier evaluation", goal)
-    if goal == "hyperparameters_optimization":
-        return legacy_lines(source, "make hyperparameters_optimization ARGS=", goal)
     if goal in {"demo-bootstrap", "demo-smoke", "demo-assets"}:
         return legacy_lines(source, "Use --demo-parent", goal)
     if goal == "ablation" or (goal.startswith("ablation-") and goal != "ablation-test"):
