@@ -6,8 +6,11 @@ Never construct operational parsers or include live settings in published data.
 
 import argparse
 from dataclasses import dataclass
+from functools import partial
 import json
 import math
+import sys
+from types import FunctionType
 from typing import TypeAlias, cast
 
 Scalar: TypeAlias = str | int | float | bool | None
@@ -41,11 +44,35 @@ def _text(value: object) -> str | None:
 
 def _symbol(value: object) -> str:
     """Identify a named converter or action by its binding without calling it."""
+    if isinstance(value, partial):
+        return _bound_converter(value)
     module = getattr(value, "__module__", None)
     name = getattr(value, "__qualname__", None)
     if not module or not name or "<lambda>" in name:
         raise ValueError("a stable named parser binding is required")
-    return f"{module}.{name}"
+    symbol = f"{module}.{name}"
+    if symbol.startswith("partial("):
+        raise ValueError("reserved parser binding")
+    return symbol
+
+
+def _bound_converter(value: partial) -> str:
+    """Record one scheduling field bound to a named module function without running the converter."""
+    if type(value) is not partial or value.keywords or len(value.args) != 1:
+        raise ValueError("expected a single bound parser key")
+    key = value.args[0]
+    if type(key) is not str or not key.isascii() or not key.isidentifier():
+        raise ValueError("expected a plain parser field name")
+    function = value.func
+    if type(function) is not FunctionType or function.__closure__ or not function.__qualname__.isidentifier():
+        raise ValueError("expected a module-level parser converter")
+    module = function.__module__
+    if type(module) is not str or not all(part.isidentifier() for part in module.split(".")):
+        raise ValueError("invalid converter module")
+    owner = sys.modules.get(module)
+    if owner is None or vars(owner).get(function.__qualname__) is not function:
+        raise ValueError("unresolved parser converter")
+    return f"partial({_symbol(function)}, {key!r})"
 
 
 @dataclass(frozen=True)

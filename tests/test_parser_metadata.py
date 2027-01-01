@@ -1,6 +1,7 @@
 """Verify offline parser records without invoking any workflow or converter."""
 
 import argparse
+from functools import partial
 import json
 
 import pytest
@@ -196,3 +197,66 @@ def test_nested_converter_overrides_change_snapshot(key: type | None) -> None:
     assert type(cli.parse_args(["nested", "--count", "3"]).count) is float
     with pytest.raises(ValueError, match="metadata differs"):
         verify_snapshot(cli, initial)
+
+
+def _never_run(field: object, text: str) -> int:
+    """Fail if the snapshot invokes a bound converter."""
+    raise AssertionError("converter executed")
+
+
+def test_scheduling_bindings() -> None:
+    """Capture every bound classifier setting without changing scheduling or native help."""
+    from utils import hpo_controls
+
+    cli = argparse.ArgumentParser(prog="fixture")
+    hpo_controls.add_arguments(cli)
+    before = cli.format_help()
+    actions = json.loads(snapshot(cli))["parser"]["actions"]
+    bound = [item for item in actions if item["converter"]]
+    assert len(bound) == 6
+    for item in bound:
+        field = item["dest"]
+        name = "_parse_override" if field in hpo_controls.MAP_FIELDS else "_parse_count"
+        assert item["converter"] == item["effective_converter"] == f"partial(utils.hpo_controls.{name}, '{field}')"
+    assert cli.format_help() == before
+    assert cli.parse_args(["--classifier-workers", "2"]).classifier_workers == 2
+
+
+def test_bound_converter_freshness() -> None:
+    """Reject changed fields, functions and effective registry overrides even when flags are unchanged."""
+    from utils.hpo_controls import _parse_count
+
+    cli = argparse.ArgumentParser(prog="fixture")
+    original = partial(_never_run, "workers")
+    action = cli.add_argument("--workers", type=original)
+    expected = snapshot(cli)
+    for other in (partial(_never_run, "threads"), partial(_parse_count, "workers")):
+        action.type = other
+        with pytest.raises(ValueError, match="metadata differs"):
+            verify_snapshot(cli, expected)
+    action.type = original
+    cli.register("type", original, partial(_never_run, "threads"))
+    with pytest.raises(ValueError, match="metadata differs"):
+        verify_snapshot(cli, expected)
+
+
+def test_unsupported_converter_bindings() -> None:
+    """Fail closed on unknown state or keys that cannot identify a scheduling field."""
+    cli = argparse.ArgumentParser(prog="fixture")
+    action = cli.add_argument("--workers")
+
+    def local(field: str, text: str) -> str:
+        """Represent a converter with no stable module binding."""
+        return text
+
+    for converter in (
+        partial(_never_run),
+        partial(_never_run, object()),
+        partial(_never_run, "bad\nkey"),
+        partial(_never_run, "workers", "extra"),
+        partial(_never_run, field="workers"),
+        partial(local, "workers"),
+    ):
+        action.type = converter
+        with pytest.raises(ValueError):
+            snapshot(cli)
