@@ -3,6 +3,24 @@
 REVIEWS = r"""
 [
   {
+    "path": "telegram_bot.py",
+    "sha256": "810b9cd103b71667da5672a65b5e2e350296050d2a0fa3932ea60eba89bdcf0a",
+    "entries": ["python telegram_bot.py", "telegram_bot"],
+    "pending": ""
+  },
+  {
+    "path": "utils/telegram_bot_cli.py",
+    "sha256": "570d34fc3f1d3448743f7fbfc5cda388ce63529b0b837811e06fe99ae0d169b9",
+    "entries": ["python telegram_bot.py", "telegram_bot"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_bot.py",
+    "sha256": "4819f390d385667123d4cedcc617a1b34de3202e20b973e1bedaca9bffac6fec",
+    "entries": ["python telegram_bot.py", "telegram_bot"],
+    "pending": ""
+  },
+  {
     "path": "utils/stacking/memory_cli.py",
     "sha256": "35364e44ffa5ffe22a3eba3f39751100b0a6f0a10ef1d77e311e0be359e2b1b1",
     "entries": ["python -B -m utils.stacking.memory_telemetry"],
