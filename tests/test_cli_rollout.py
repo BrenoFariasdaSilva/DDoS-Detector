@@ -134,6 +134,7 @@ def test_checkout_pilot() -> None:
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
         _STACK,
+        "utils/stacking/run_selection.py",
         "stacking.py",
         "utils/stacking/target_resolution.py",
         "utils/descriptor_cli.py",
@@ -187,6 +188,7 @@ def test_checkout_pilot() -> None:
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert f"{_STACK} {_PENDING}" in result.pending
+    assert f"utils/stacking/run_selection.py {_PENDING}" in result.pending
     assert f"stacking.py {_PENDING}" in result.pending
     assert all(path not in message for path in assets for message in result.pending)
 
@@ -394,6 +396,19 @@ def test_stacking_structure() -> None:
             assert not _stacking_transfer(before, changed)
 
 
+def _assert_pending_only(path: str, base: dict[str, bytes], current: dict[str, bytes]) -> dict[str, Verified]:
+    """Check the migration preserves existing credit and still blocks final coverage, then return the control."""
+    one = Verified(Coverage("one", 1, 1), frozenset({_TOOL}))
+    verified = {"one": one}
+    result = compare_sources(base, current, verified)
+    result.require_valid(final=False)
+    assert result.pending == (f"{path} {_PENDING}",)
+    assert result.entries == (one.coverage,)
+    with pytest.raises(ValueError, match="unknown argument"):
+        result.require_valid(final=True)
+    return verified
+
+
 def test_stacking_assembly_scope() -> None:
     """Rebuild the exact pre-extraction worker and reject other edits even with an updated registry."""
     path = "stacking.py"
@@ -412,14 +427,7 @@ def test_stacking_assembly_scope() -> None:
     before = b"".join(lines[:1396]) + header + declarations + b"\n" + b"".join(lines[1458:])
     base = {**_BASE, path: before}
     current = _stack_snapshot(after, path)
-    one = Verified(Coverage("one", 1, 1), frozenset({_TOOL}))
-    verified = {"one": one}
-    result = compare_sources(base, current, verified)
-    result.require_valid(final=False)
-    assert result.pending == (f"{path} {_PENDING}",)
-    assert result.entries == (one.coverage,)
-    with pytest.raises(ValueError, match="unknown argument"):
-        result.require_valid(final=True)
+    verified = _assert_pending_only(path, base, current)
     for old, new in (
         ({**base, path: before + b"\n"}, current),
         (base, _stack_snapshot(after + b"\n", path)),
@@ -434,3 +442,22 @@ def test_stacking_assembly_scope() -> None:
         pair = (sha256(before).hexdigest(), sha256(source).hexdigest())
         with patch("Scripts.cli_rollout._STACKING_ASSEMBLY", pair):
             assert compare_sources(base, _stack_snapshot(source, path), verified).problems
+
+
+def test_selection_import_scope() -> None:
+    """Keep the YAML import move pending and reject registration, launch and configuration changes."""
+    path = "utils/stacking/run_selection.py"
+    after = (Path(__file__).resolve().parents[1] / path).read_bytes().replace(b"\r\n", b"\n")
+    lines = after.splitlines(keepends=True)
+    old_doc = b'    """Check the original spellings and duplicates before SafeLoader constructs dictionaries."""\n'
+    before = b"".join(lines[:10] + [b"import yaml\n\n"] + lines[10:78] + [old_doc] + lines[85:])
+    base = {**_BASE, path: before}
+    current = _stack_snapshot(after, path)
+    verified = _assert_pending_only(path, base, current)
+    assert compare_sources(_stack_snapshot(before, path), current, verified).problems
+    assert compare_sources(base, _stack_snapshot(after + b"\n", path), verified).problems
+    for text in (b"--experiment-run-workers", b"import yaml", b"loader.dispose()", b"--both"):
+        other = after.replace(text, text + b" ", 1)
+        pair = (sha256(before).hexdigest(), sha256(other).hexdigest())
+        with patch("Scripts.cli_rollout._SELECTION_IMPORT", pair):
+            assert compare_sources(base, _stack_snapshot(other, path), verified).problems

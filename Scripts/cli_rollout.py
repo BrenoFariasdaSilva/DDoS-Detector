@@ -19,6 +19,11 @@ from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_review_data.py"
+_SELECTION_PATH = "utils/stacking/run_selection.py"
+_SELECTION_IMPORT = (
+    "d71e5662dc32e47146c1676eca8e1589c8d69467a7da2cd48fd94dc0f306a55d",
+    "5e032b1f1761dc77231443424f86ee8e5a3e5db148c73b93724a536cc38a0fdd",
+)
 _STACKING_WORKER = "stacking.py"
 _STACKING_ASSEMBLY = (
     "9d3cbd9a56781802e5fad1a65d6a5a611e1e0eda417444905ee79a7277fc9913",
@@ -174,7 +179,7 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
             or not (entries or pending.strip())
         ):
             raise ValueError(f"invalid source decision {path}")
-        if path in (_STACKING_PATH, _STACKING_WORKER) and pending != pending.strip():
+        if path in (_STACKING_PATH, _STACKING_WORKER, _SELECTION_PATH) and pending != pending.strip():
             raise ValueError("padded Stacking review")
         result[path] = Review(tuple(entries), pending.strip())
     return result
@@ -299,6 +304,20 @@ def _stacking_assembly(before: bytes, after: bytes) -> bool:
     )
 
 
+def _selection_import(before: bytes, after: bytes) -> bool:
+    """Verify the exact PyYAML import relocation pending delivery in #641, without running either source."""
+    if (sha256(before).hexdigest(), sha256(after).hexdigest()) != _SELECTION_IMPORT:
+        return False
+    original, candidate = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    return (
+        original[:10] == candidate[:10]
+        and original[10:12] == [b"import yaml\n", b"\n"]
+        and original[12:80] == candidate[10:78]
+        and candidate[83:85] == [b"    import yaml\n", b"\n"]
+        and original[81:] == candidate[85:]
+    )
+
+
 def compare_sources(
     base: Mapping[str, bytes], current: Mapping[str, bytes], verified: Mapping[str, Verified]
 ) -> Rollout:
@@ -354,6 +373,7 @@ def compare_sources(
                         and review == Review((), "Stacking help pending in #641")
                         and (
                             (path == _STACKING_PATH and _stacking_transfer(base[path], current[path]))
+                            or (path == _SELECTION_PATH and _selection_import(base[path], current[path]))
                             or (path == _STACKING_WORKER and _stacking_assembly(base[path], current[path]))
                         )
                     )
