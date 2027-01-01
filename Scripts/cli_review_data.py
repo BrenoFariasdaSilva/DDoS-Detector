@@ -3,6 +3,24 @@
 REVIEWS = r"""
 [
   {
+    "path": "utils/service_setup.py",
+    "sha256": "98b33ddb0d1df9939e2ab90f882a7a8dd784acef0dc8fb2f4c4f90afcbe2a905",
+    "entries": ["python -B -m utils.service_setup", "python -B utils/service_setup.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/service_cli.py",
+    "sha256": "966ba8bcd8e3d34685fb51505249a0277cd5794cacaf96b12e22e55e65cf3778",
+    "entries": ["python -B -m utils.service_setup", "python -B utils/service_setup.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_service.py",
+    "sha256": "1109dfd5c4adb990d02d0c5e90ac4be4951c4f83c794d6e893d5d053eae445da",
+    "entries": ["python -B -m utils.service_setup", "python -B utils/service_setup.py"],
+    "pending": ""
+  },
+  {
     "path": "utils/table_images.py",
     "sha256": "5159a6da497a2589ead629e8d25861bc3c522f201f1690c9b44759f7ece2be99",
     "entries": ["python -B -m utils.table_images", "python -B utils/table_images.py"],
