@@ -83,6 +83,7 @@ $(info Keep Make assignments outside ARGS. Do not combine operational options wi
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
 $(info make dataset_converter  Convert local datasets to other formats)
+$(info make dataset-descriptor  Alias for dataset_descriptor)
 $(info make dataset_descriptor  Summarize CSV datasets and assess class separability)
 $(info make download_datasets  Download and extract three dataset archives)
 $(info make main  Train and evaluate baseline classifiers)
@@ -420,6 +421,412 @@ top level / options
 Example: make check-help
 Example: make check-help ARGS='--base 5571a611b6963e2c67962d59d154f91333a0fccd'
 Example: make check-help ARGS=--final
+endef
+
+# Contract: Store literal help for dataset-descriptor. Read only through the Make value function.
+override define HELP_PAGE_dataset-descriptor
+Target: dataset-descriptor
+Purpose: Alias for dataset_descriptor. Delegate to dataset_descriptor without additional flags. Summarize CSV datasets and assess class separability with t-SNE.
+Invocation: make dataset-descriptor
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./dataset_descriptor.py. Detached runs use -m utils.detached launch with a log path and ./dataset_descriptor.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./dataset_descriptor.py in the foreground only.
+Prerequisites: The dataset-descriptor goal requires dataset_descriptor and has no recipe of its own. Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected options, positional inputs or subcommands. Use full option spellings. The worker discards unknown arguments, so a typo can leave a default in effect. The supervisor rejects --version, -V, --dry-run and --dry_run. Make setup can still run first.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. Provider selection checks telegram.enabled. In the selected file, telegram.enabled and telegram.verify_env are booleans defaulting to true. Service setup failure can suppress delivery. execution.cross_dataset_validate (boolean, true) requests a comparison for multiple dataset names. execution.play_sound (boolean, true) allows a completion sound outside Windows. paths.logs_dir sets the application log directory (path, default ./Logs).
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Map dataset names to lists of CSV files or directories in dataset_descriptor.datasets. An empty mapping falls back to top-level datasets. Both default to empty. Generated outputs are excluded. The ignore_dirs lists under execution, dataset_descriptor and paths add directory exclusions. paths.ignore_files and dataset_descriptor.ignore_files list names or trailing paths. execution.ignore_files adds filename substrings except reserved output suffixes. These case-insensitive filters also apply to explicit CSV inputs. User lists default to empty. Check dataset_descriptor.dataset_labels for per-dataset class columns.
+Outputs: Reports use paths.dataset_description_subdir (Dataset_Description) and dataset_descriptor.csv_output_suffix (_description, with .csv appended when missing). Look for TSNE_sampling_summary.csv under the working directory's report folder. Projection plots and sampling metadata use paths.data_separability_subdir (Data_Separability).
+Side effects: Creates the log directory, clears the terminal and may provision Linux services, send Telegram messages, restart after OOM and reuse verified projections. File and pooled t-SNE can consume substantial memory and CPU. Detached launch success does not establish report completion.
+Logs: The application opens paths.logs_dir/dataset_descriptor.log, clearing it on the initial attempt. Unix detached output also opens LOG_DIR/LOG_FILE for append (defaults ./Logs and dataset_descriptor.log). Use a distinct LOG_FILE name to separate these streams. These variables do not relocate the application log.
+Common errors: Check missing inputs, class columns, write permissions and memory limits. Inspect the sampling summary and logs for skipped inputs or failed comparisons even on success.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --low-memory, --no-low-memory
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone. Prefer full option names across startup parsers.
+  YAML: None
+  Precedence: Help exits before analysis.
+--process-name PROCESS_NAME  Set a preliminary process title
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Requires setproctitle. Applied before reading configuration and removed from overrides.
+  YAML: process_name, runtime.process_name, execution.process_name or dataset_descriptor.process_name
+  Precedence: After loading, the first configured title in that order or a generated title replaces the CLI title.
+  Parser default: null
+  Converter: builtins.str
+--low-memory  Enable low-memory mode for readers that accept it
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Repeatable. Opposing switches conflict. The chunked projection reader sets low_memory to false.
+  YAML: dataset_descriptor.low_memory
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-low-memory  Disable low-memory mode for readers that accept it
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Repeatable. Opposing switches conflict. The chunked projection reader sets low_memory to false.
+  YAML: dataset_descriptor.low_memory
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--include_preprocessing_metrics  Set the preference for preprocessing metrics to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.include_preprocessing_metrics
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-include_preprocessing_metrics  Set the preference for preprocessing metrics to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.include_preprocessing_metrics
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--include_data_augmentation_info  Set the preference for augmentation information to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.include_data_augmentation_info
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-include_data_augmentation_info  Set the preference for augmentation information to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.include_data_augmentation_info
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--generate_table_image  Set the preference for table images to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.generate_table_image
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-generate_table_image  Set the preference for table images to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.generate_table_image
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--table_image_format TABLE_IMAGE_FORMAT  Choose the report image extension
+  Optional / store value / values per occurrence 1
+  Values: Extension string without a leading dot
+  Default: png
+  Usage: Last value wins. Use png. The renderer produces PNG bytes even if the suffix changes. Tables over 100 rows skip this export.
+  YAML: dataset_descriptor.table_image_format
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+--csv_output_suffix CSV_OUTPUT_SUFFIX  Name descriptor CSV reports
+  Optional / store value / values per occurrence 1
+  Values: Filename suffix string
+  Default: _description
+  Usage: Last value wins. Use a plain filename component. The report resolver appends .csv if absent.
+  YAML: dataset_descriptor.csv_output_suffix
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+--class_column_name CLASS_COLUMN_NAME  Request the class column
+  Optional / store value / values per occurrence 1
+  Values: Column name string
+  Default: Label
+  Usage: Last value wins. Quote spaces. The descriptor strips surrounding whitespace.
+  YAML: dataset_descriptor.class_column_name and dataset_descriptor.dataset_labels
+  Precedence: A dataset-specific label overrides even the CLI name, then CLI, YAML name and default.
+  Parser default: null
+--dropna_before_analysis  Set the preference for dropping missing rows to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.dropna_before_analysis
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-dropna_before_analysis  Set the preference for dropping missing rows to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.dropna_before_analysis
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--compute_class_distribution  Set the preference for class distribution to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.compute_class_distribution
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-compute_class_distribution  Set the preference for class distribution to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.compute_class_distribution
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--compute_feature_statistics  Set the preference for feature statistics to true
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.compute_feature_statistics
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-compute_feature_statistics  Set the preference for feature statistics to false
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Validated and stored. The current report path does not branch on this setting.
+  YAML: dataset_descriptor.compute_feature_statistics
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--round_decimals ROUND_DECIMALS  Set the decimal precision preference
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 4
+  Usage: Last value wins. Validated and stored. The current report code does not use this value to round statistics.
+  YAML: dataset_descriptor.round_decimals
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--batch_threshold_gb BATCH_THRESHOLD_GB  Limit the target size of CSV batches
+  Optional / store value / values per occurrence 1
+  Values: Positive number in GiB, or YAML null
+  Default: null (automatic chunk sizing)
+  Usage: Last value wins. Can lower the streaming chunk target. Does not guarantee a process memory limit.
+  YAML: dataset_descriptor.batch_threshold_gb
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--config CONFIG  Choose descriptor settings and dataset paths
+  Optional / store value / values per occurrence 1
+  Values: YAML mapping file path
+  Default: config.yaml in the working directory
+  Usage: Last value wins. Quote spaces. An existing non-YAML extension bypasses primary-process supervision.
+  YAML: dataset_descriptor.datasets then top-level datasets, both default to no inputs
+  Precedence: CLI selects the file. The worker treats missing or unreadable files as empty overrides.
+  Parser default: "config.yaml"
+--descriptor-memory-mb DESCRIPTOR_MEMORY_MB  Descriptor workspace budget in MiB (default 24576)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 256 MiB
+  Default: 24576 MiB
+  Usage: Last value wins. Soft workspace budget. Streaming also checks available memory. This is not a process limit.
+  YAML: dataset_descriptor.descriptor_memory_mb
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--tsne-drop-empty-columns  When no rows survive, retry projections without entirely missing non-target columns
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last value wins. Projection-only retry. Report statistics retain the original columns.
+  YAML: dataset_descriptor.tsne_drop_empty_columns
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--retry-skipped  Recheck skipped t-SNE samples
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last value wins. Bypasses the normal completed-report shortcut. Does not relax sample acceptance.
+  YAML: dataset_descriptor.retry_skipped
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--dataset-tsne  Pool files by dataset for t-SNE
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last value wins. Last of the paired switches wins. Adds a pooled projection to the per-file analysis.
+  YAML: dataset_descriptor.dataset_tsne
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-dataset-tsne  Disable the additional pooled projection
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Pooling enabled
+  Usage: Last of the paired switches wins. Per-file projections remain eligible.
+  YAML: dataset_descriptor.dataset_tsne
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: false
+--tsne-variability-percent TSNE_VARIABILITY_PERCENT  Minimum per-class variance agreement in percent (0, 100], default 95
+  Optional / store value / values per occurrence 1
+  Values: Number greater than 0 and at most 100
+  Default: 95 percent
+  Usage: Last value wins. At 95 the relative variance tolerance is 5 percent. All classes must pass or the projection is skipped.
+  YAML: dataset_descriptor.tsne_variability_percent
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--tsne-max-samples TSNE_MAX_SAMPLES  Maximum rows per embedding (default 2000000)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 32 rows
+  Default: 2000000 rows
+  Usage: Last value wins. Upper bound on the selected sample. Class quotas, population and workspace can limit the sample. The first search tier is capped at 150000 rows. Larger tiers follow failed searches.
+  YAML: dataset_descriptor.tsne_max_samples
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--tsne-max-iter TSNE_MAX_ITER  Maximum iterations per embedding (minimum 251)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 251
+  Default: 1000
+  Usage: Last value wins. Upper bound per embedding. Does not control sample selection.
+  YAML: dataset_descriptor.tsne_max_iter
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--tsne-jobs TSNE_JOBS  Worker count for t-SNE (default 1)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 1
+  Default: 1
+  Usage: Last value wins. Sets n_jobs and limits OpenMP during fitting. BLAS is limited to one thread.
+  YAML: dataset_descriptor.tsne_jobs
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--tsne-heartbeat-seconds TSNE_HEARTBEAT_SECONDS  Stage heartbeat interval (default 60 seconds)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 1 second
+  Default: 60 seconds
+  Usage: Last value wins. Controls stage progress messages during long calls.
+  YAML: dataset_descriptor.tsne_heartbeat_seconds
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: dataset_descriptor.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: dataset_descriptor.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: dataset_descriptor.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: dataset_descriptor.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: dataset_descriptor.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: dataset_descriptor.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: dataset_descriptor.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides dataset_descriptor, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make dataset-descriptor
+Example: make dataset-descriptor ARGS='--config "profiles/sample set.yaml" --no-dataset-tsne'
+Example: make dataset-descriptor DETACH=1 LOG_FILE=descriptor-launch.log ARGS=--tsne-jobs=1
 endef
 
 # Contract: Store literal help for dataset_converter. Read only through the Make value function.
@@ -1233,6 +1640,9 @@ $(info $(value HELP_PAGE_check-docstrings))
 endif
 ifeq ($(HELP_PAGE),check-help)
 $(info $(value HELP_PAGE_check-help))
+endif
+ifeq ($(HELP_PAGE),dataset-descriptor)
+$(info $(value HELP_PAGE_dataset-descriptor))
 endif
 ifeq ($(HELP_PAGE),dataset_converter)
 $(info $(value HELP_PAGE_dataset_converter))

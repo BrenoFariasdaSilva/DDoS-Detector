@@ -375,6 +375,7 @@ def test_root_expectations() -> None:
         "all",
         "check-docstrings",
         "check-help",
+        "dataset-descriptor",
         "dataset_converter",
         "dataset_descriptor",
         "download_datasets",
@@ -531,13 +532,24 @@ def test_all_help(checkout: Path) -> None:
 
 @pytest.mark.parametrize("system", ["Linux", "Windows"])
 def test_default_recipe_parity(checkout: Path, system: str) -> None:
+    """Keep bare make and all equivalent to main."""
+    _compare_plans(checkout, system, "main", ([], ["all"], ["main"]))
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_descriptor_recipe_parity(checkout: Path, system: str) -> None:
+    """Keep the alias on the canonical descriptor worker without injecting any options."""
+    _compare_plans(checkout, system, "dataset_descriptor", (["dataset-descriptor"], ["dataset_descriptor"]))
+
+
+def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[list[str], ...]) -> None:
     """Compare ordinary launch plans with an inert shell and no installed commands."""
     make = shutil.which("make")
     assert make
     _install_probe(checkout)
     before = _state(checkout)
     plans = []
-    for goals in ([], ["all"], ["main"]):
+    for goals in variants:
         result = subprocess.run(
             [
                 make,
@@ -556,7 +568,7 @@ def test_default_recipe_parity(checkout: Path, system: str) -> None:
             timeout=10,
         )
         assert result.returncode == 0 and not result.stderr
-        assert 'run-experiment ./main.py --config "local run.yaml"' in " ".join(result.stdout.split())
+        assert f'run-experiment ./{script}.py --config "local run.yaml"' in " ".join(result.stdout.split())
         assert ("prepare-experiment" in result.stdout) == (system == "Linux")
         assert _state(checkout) == before
         plans.append(result.stdout)
@@ -663,3 +675,28 @@ def test_descriptor_help(checkout: Path, system: str) -> None:
     ):
         assert token in page.stdout
     assert invoke(checkout, target, "ARGS=--help --tsne-jobs=2").returncode == 2
+
+
+def test_descriptor_alias_help(checkout: Path) -> None:
+    """Bind both spellings to identical argument text and independent publication reviews."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_descriptor import options
+    from Scripts.help_documentation import reviewed_section
+
+    alias = "dataset-descriptor"
+    source = MAKEFILE.read_text(encoding="utf-8")
+    section, pin = reviewed_section(source, alias)
+    canonical, other = reviewed_section(source, "dataset_descriptor")
+    assert section == canonical
+    assert not verify_actions(alias, options(), section, pin).problem
+    assert verify_actions(alias, options(), section, other).problem
+    assert verify_actions(alias, options(), section.replace("--tsne-jobs", ""), pin).problem
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make dataset-descriptor  Alias for dataset_descriptor" in menu.stdout
+    result = invoke(checkout, alias, "help")
+    assert result.returncode == 0 and not result.stderr and section in result.stdout
+    assert "requires dataset_descriptor and has no recipe" in result.stdout
+    assert "run-experiment ./dataset_descriptor.py" in result.stdout
+    assert "paths.logs_dir/dataset_descriptor.log" in result.stdout
+    assert "Example: make dataset-descriptor ARGS=" in result.stdout
+    assert "Example: make dataset_descriptor" not in result.stdout

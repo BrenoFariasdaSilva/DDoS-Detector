@@ -104,13 +104,18 @@ def evaluation() -> Operation:
     )
 
 
+def delegate(target: str, operation: Operation, purpose: str) -> Operation:
+    """Retain the actual launcher and settings for an alias with a single prerequisite and no recipe."""
+    source = operation.target
+    return replace(
+        operation,
+        target=target,
+        purpose=f"{purpose} Delegate to {source} without additional flags. " + operation.purpose,
+        prerequisites=f"The {target} goal requires {source} and has no recipe of its own. " + operation.prerequisites,
+        examples=tuple(example.replace(f"make {source}", f"make {target}", 1) for example in operation.examples),
+    )
+
+
 def default_evaluation() -> Operation:
     """Expose the default goal with main's launcher, options and operational requirements."""
-    main = evaluation()
-    return replace(
-        main,
-        target="all",
-        purpose="Default goal for bare make. Delegate to main without additional flags. " + main.purpose,
-        prerequisites="The all goal requires main and has no recipe of its own. " + main.prerequisites,
-        examples=tuple(example.replace("make main", "make all", 1) for example in main.examples),
-    )
+    return delegate("all", evaluation(), "Default goal for bare make.")
