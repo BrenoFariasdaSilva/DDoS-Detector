@@ -5,8 +5,8 @@ from dataclasses import replace
 from Scripts.help_pages import NoArguments, Operation
 
 _MAKE = (
-    "VENV selects the environment directory (default venv). PYTHON selects the environment executable"
-    " (default VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows). ARGS is not forwarded."
+    "VENV selects the environment directory and defaults to venv. PYTHON selects the executable"
+    " and defaults to VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows. ARGS is not forwarded."
 )
 _ORDER = (
     "Command-line Make assignments override ordinary Makefile defaults and inherited settings."
@@ -28,7 +28,7 @@ def _packages(target: str, purpose: str, files: str, install: str) -> Operation:
             " both steps even if incomplete. The package install runs on each invocation."
         ),
         presets="Fixed pip arguments. No package selectors or additional flags.",
-        make=_MAKE + " PYTHON_CMD is the bootstrap executable (python3 on Unix, python on Windows).",
+        make=_MAKE + " PYTHON_CMD bootstraps with python3 on Unix or python on Windows by default.",
         environment="OS selects the platform. Check PATH for Python and pip settings for indexes and proxies.",
         yaml="No YAML settings. Neither execution nor telegram controls package installation.",
         precedence=_ORDER,
