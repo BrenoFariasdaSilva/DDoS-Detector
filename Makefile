@@ -19,6 +19,9 @@ ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
 override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
 # Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
 override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
+else ifneq ($(filter comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer,$(MAKECMDGOALS)),)
+# Contract: Reject maintenance help prefixes and malformed assignments before dependencies.
+override help_candidate = $(filter -h -h=% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
 else
 # Contract: Other parsers retain their literal help spellings.
 override help_candidate = $(filter $(HELP_FLAGS),$(1))
@@ -125,6 +128,12 @@ $(info make fix-style  Rewrite tracked Python files with Black and selected Ruff
 $(info make generate_requirements  Overwrite requirements.txt with pip freeze)
 $(info make check-help  Check public help and command arguments against local history)
 $(info make check-docstrings  Check for new documentation gaps against local origin/main)
+$(info Source maintenance)
+$(info make comments_standardizer  Rewrite comments in Python files)
+$(info make configuration_sections_standardizer  Rewrite config.yaml and its example)
+$(info make function_order_validator  Report duplicate definitions and call order)
+$(info make function_size_reporter  Report function sizes)
+$(info make functions_committer  Rewrite source, create commits and push)
 $(info Provenance and analysis)
 $(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
 $(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)
