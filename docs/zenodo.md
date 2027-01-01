@@ -116,6 +116,11 @@ DDoS-Detector-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst
   are copied without opening a database. Journal, WAL or SHM files block the
   snapshot. Other databases require review.
 * Both modes exclude hidden files and suspected private configuration.
+  The Stacking exporter writes a chart named
+  `Stacking/Statistics/Across_Runs/Configuration_Means.png`. Both modes
+  accept this exact path under a dataset only when the chart has a PNG
+  signature and its own `Statistics/Manifest.csv` verifies the hash.
+  Private parent directories and unlisted copies remain excluded.
   A text scan flags common credential and machine
   path markers. **Everything remains private pending human review**, including
   names in the index, images, opaque binaries, metadata and classifier matches.
