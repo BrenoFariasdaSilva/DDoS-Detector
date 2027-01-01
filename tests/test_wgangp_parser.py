@@ -23,7 +23,7 @@ _METADATA = "844dc85e4b23f74acdbadcf81d1e0fc3b15395b3a290665b78e017dcf76690df"
 
 @pytest.fixture
 def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    """Isolate native parsing, overrides and objective validation with temporary argv and a working directory."""
+    """Isolate parsing and settings with a fake device adapter, temporary argv and a scratch working directory."""
     path = Path(__file__).resolve().parents[1] / "wgangp.py"
     data = path.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
@@ -37,6 +37,8 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         3826: "parse_args",
         4060: "apply_core_cli_overrides",
         4101: "apply_training_and_model_cli_overrides",
+        5632: "select_wgangp_device",
+        5673: "active_wgangp_cuda_devices",
     }
     selected: list[ast.stmt] = []
     for node in module.body:
@@ -57,6 +59,9 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
     scope: dict[str, Any] = {
         "__name__": "wgangp",
         "Dict": dict,
+        "Any": Any,
+        "List": list,
+        "torch": SimpleNamespace(cuda=Mock(), device=Mock()),
         "math": math,
         "OPTIONAL_GENERATOR_OBJECTIVES": ast.literal_eval(objectives.value),
         "argparse": SimpleNamespace(ArgumentParser=record, BooleanOptionalAction=argparse.BooleanOptionalAction),
@@ -168,6 +173,19 @@ def _render_notes(parser: argparse.ArgumentParser, flags: tuple[str, ...], notes
     return pages
 
 
+def _verified_pages(
+    parser: argparse.ArgumentParser, flags: tuple[str, ...], notes: tuple[Note, ...], expected: str
+) -> dict[str, str]:
+    """Check the full reviewed text of one action family and prove every single omission is detected."""
+    pages = _render_notes(parser, flags, notes)
+    for index in range(len(notes)):
+        with pytest.raises(AssertionError):
+            _render_notes(parser, flags, notes[:index] + notes[index + 1 :])
+    digest = sha256("\n".join(pages.values()).encode()).hexdigest()
+    assert digest == expected
+    return pages
+
+
 def test_input_guidance(generator: SimpleNamespace) -> None:
     """Require all launch notes in native order with real configuration keys and independently reviewed content."""
     from Scripts.help_wgangp_inputs import input_notes
@@ -188,7 +206,7 @@ def test_input_guidance(generator: SimpleNamespace) -> None:
         "--logs_dir",
     )
     notes = input_notes()
-    pages = _render_notes(parser, flags, notes)
+    pages = _verified_pages(parser, flags, notes, "6735decc65f76d30e2c5a9922513ce8ef7a22f57e3539d73cd9f73ba880bcdde")
     for flag, key in zip(
         flags,
         (
@@ -207,11 +225,6 @@ def test_input_guidance(generator: SimpleNamespace) -> None:
         strict=True,
     ):
         assert key in pages[flag]
-    for index in range(len(notes)):
-        with pytest.raises(AssertionError):
-            _render_notes(parser, flags, notes[:index] + notes[index + 1 :])
-    digest = sha256("\n".join(pages.values()).encode()).hexdigest()
-    assert digest == "6735decc65f76d30e2c5a9922513ce8ef7a22f57e3539d73cd9f73ba880bcdde"
 
 
 def test_input_overrides(generator: SimpleNamespace) -> None:
@@ -289,13 +302,9 @@ def test_training_guidance(generator: SimpleNamespace) -> None:
         "--lambda_gp",
     )
     notes = training_notes()
-    pages = _render_notes(parser, flags, notes)
-    for index, flag in enumerate(flags):
+    pages = _verified_pages(parser, flags, notes, "b9f21cf1af9b655aa3a15bcf667c34978c79b45c842bc2369393fe562294a571")
+    for flag in flags:
         assert "training." + flag[2:].replace("-", "_") in pages[flag]
-        with pytest.raises(AssertionError):
-            _render_notes(parser, flags, notes[:index] + notes[index + 1 :])
-    digest = sha256("\n".join(pages.values()).encode()).hexdigest()
-    assert digest == "b9f21cf1af9b655aa3a15bcf667c34978c79b45c842bc2369393fe562294a571"
 
 
 def test_training_overrides(generator: SimpleNamespace) -> None:
@@ -357,3 +366,102 @@ def test_fidelity_boundaries(generator: SimpleNamespace) -> None:
         for value in (True, -0.1, math.inf, math.nan):
             with pytest.raises(ValueError, match=key):
                 weights({"training": {key: value, "fidelity_batch_size": 8}})
+
+
+def test_runtime_guidance(generator: SimpleNamespace) -> None:
+    """Verify worker settings and launch warnings for all runtime switches in native order."""
+    from Scripts.help_wgangp_runtime import runtime_notes
+
+    generator.parse_args()
+    parser = generator.captured[0]
+    flags = (
+        "--seed",
+        "--save_every",
+        "--log_interval",
+        "--sample_batch",
+        "--force_cpu",
+        "--gpu",
+        "--use_amp",
+        "--compile",
+        "--critic-execution",
+        "--coalesce-critic-forwards",
+        "--from_scratch",
+    )
+    notes = runtime_notes()
+    pages = _verified_pages(parser, flags, notes, "9e811f598fe0997fb4d1dbb7abed6fab7d8634af01ec56ea7ed8b51c22846b24")
+    for flag in flags:
+        section = "wgangp" if flag in {"--seed", "--force_cpu", "--gpu", "--from_scratch"} else "training"
+        assert section + "." + flag[2:].replace("-", "_") in pages[flag]
+
+
+def test_runtime_override_order(generator: SimpleNamespace) -> None:
+    """Keep zero and explicit opt-outs separate from absence when Make presets precede user options."""
+    sys.argv[1:] = [
+        "--use_amp",
+        "--compile",
+        "--from_scratch",
+        "--seed=0",
+        "--gpu=1",
+        "--gpu=0",
+        "--force_cpu",
+        "--save_every=2",
+        "--log_interval=3",
+        "--sample_batch=0",
+        "--critic-execution=legacy",
+        "--coalesce-critic-forwards",
+        "--no-coalesce-critic-forwards",
+    ]
+    args = generator.parse_args()
+    overrides: dict[str, Any] = {}
+    generator.apply_core_cli_overrides(args, overrides)
+    generator.apply_training_and_model_cli_overrides(args, overrides)
+    assert overrides["wgangp"] == {"seed": 0, "gpu": 0, "force_cpu": True, "from_scratch": True}
+    assert overrides["training"] == {
+        "use_amp": True,
+        "compile": True,
+        "save_every": 2,
+        "log_interval": 3,
+        "sample_batch": 0,
+        "critic_execution": "legacy",
+        "coalesce_critic_forwards": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("flags", "visible", "selected", "active"),
+    [
+        ([], 2, 0, [0, 1]),
+        (["--gpu=1"], 2, 1, [1]),
+        (["--gpu=5"], 2, 0, [0]),
+        (["--gpu=0"], 0, None, []),
+        (["--force_cpu", "--gpu=1"], 2, None, []),
+    ],
+)
+def test_runtime_selection(
+    generator: SimpleNamespace, flags: list[str], visible: int, selected: int | None, active: list[int]
+) -> None:
+    """Record device selection and active indices with a simulated CUDA adapter even for out-of-range pins."""
+    sys.argv[1:] = flags
+    args = generator.parse_args()
+    cuda = generator.torch.cuda
+    cuda.is_available.return_value = bool(visible)
+    cuda.device_count.return_value = visible
+    device = generator.torch.device.return_value
+    device.type = "cpu" if selected is None else "cuda"
+    device.index = selected
+    assert generator.select_wgangp_device(args) is device
+    generator.torch.device.assert_called_once_with("cpu" if selected is None else f"cuda:{selected}")
+    assert args._selected_cuda_gpu == selected
+    if selected is None:
+        cuda.set_device.assert_not_called()
+    else:
+        cuda.set_device.assert_called_once_with(selected)
+    assert generator.active_wgangp_cuda_devices(args, device) == active
+
+
+def test_invalid_pin_before_cpu_selection(generator: SimpleNamespace) -> None:
+    """Preserve negative GPU rejection before forced CPU fallback or device access."""
+    sys.argv[1:] = ["--force_cpu", "--gpu=-1"]
+    with pytest.raises(ValueError, match="nonnegative"):
+        generator.select_wgangp_device(generator.parse_args())
+    generator.torch.cuda.is_available.assert_not_called()
