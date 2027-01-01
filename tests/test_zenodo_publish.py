@@ -749,6 +749,24 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(cli.main(self.approve(folder) + ["--publish"]), 0)
         self.assertTrue(draft["submitted"])
 
+    def test_partial_review_preserves_explicit_fields(self):
+        """Respect a fallback title and cleared contributors while appending new attribution."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        parent = self.records["21"]["metadata"]
+        parent.update(title="Previous", contributors=[{"name": "Former", "type": "Other"}])
+        self.file.write_text("changed")
+        folder = self.pack()
+        index, files = cli.verify(folder)
+        _, metadata, _, path = cli.proposal(index, files, self.local)
+        name = index["selected"][0]
+        review = {"title": metadata["title"], "contributors": [], "attribution": {name: "Updated"}}
+        path.write_text(json.dumps(review))
+        self.assertEqual(cli.main(["--bundle", str(folder), "--draft-only"]), 0)
+        draft = self.records["22"]["metadata"]
+        self.assertEqual(draft["title"], review["title"])
+        self.assertEqual(draft["contributors"], [])
+        self.assertEqual(draft["description"], parent["description"] + f"\n{name} — Updated")
+
     def test_version_draft_partial_deletion_and_prior_draft_guard(self):
         """Reject foreign drafts and unexpected files, then safely resume an interrupted replacement."""
         cli.main(self.approve(self.pack()) + ["--publish"])
@@ -814,10 +832,12 @@ class PublisherTests(unittest.TestCase):
             "references": ["Both", "Current paper"],
             "related_identifiers": [{"identifier": "https://example.com/new", "relation": "isCompiledBy"}],
         }
-        cleared = api.version_metadata(prior, dict(current, related_identifiers=[]), "Default title")
+        cleared = api.version_metadata(
+            prior, dict(current, related_identifiers=[]), {"title", "description", "related_identifiers"}
+        )
         self.assertEqual(cleared["related_identifiers"], [])
         original = deepcopy(current)
-        merged = api.version_metadata(prior, current, "Default title")
+        merged = api.version_metadata(prior, current, {"title", "description"})
         self.assertEqual(original, current)
         for field in ("description", "title", "version", "related_identifiers"):
             self.assertEqual(merged[field], current[field])

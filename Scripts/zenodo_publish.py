@@ -342,6 +342,11 @@ def proposal(index, files, local):
     review. Return the series key, metadata, blockers and review path.
     Descriptive fields cannot stand in for approval of this exact manifest.
     """
+    return _proposal(index, files, local)[:4]
+
+
+def _proposal(index, files, local):
+    """Return the preview and explicit review keys from one screened read for draft inheritance."""
     names = index["selected"]
     key = hashlib.sha256(json.dumps(names if len(names) == 1 else []).encode()).hexdigest()
     identity = index["sha256"]
@@ -384,7 +389,7 @@ def proposal(index, files, local):
         blockers.append("ownership, authors, contributors, license and privacy sign-off")
     if not index["included"]:
         blockers.append("empty results")
-    return key, metadata, blockers, path
+    return key, metadata, blockers, path, frozenset(review)
 
 
 def main(argv=None):
@@ -479,7 +484,7 @@ def process_bundle(folder, action):
         log("Private local bundle. Upload disabled.", BackgroundColors.YELLOW)
         return 1 if action in ("publish", "draft-only") else 0
     local = ROOT / ".zenodo-local"
-    key, metadata, blockers, path = proposal(index, files, local)
+    key, metadata, blockers, path, review_fields = _proposal(index, files, local)
     log(f"Mandatory Zenodo community: {COMMUNITY_URL}")
     log("Proposed metadata for public release after review " + json.dumps(metadata, ensure_ascii=False))
     log(
@@ -513,7 +518,7 @@ def process_bundle(folder, action):
             save,
             local=local,
             on_public=citations.track,
-            default_title=default_title(index["selected"]),
+            review_fields=review_fields,
         )
 
 

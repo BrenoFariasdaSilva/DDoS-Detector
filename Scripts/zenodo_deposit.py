@@ -260,7 +260,7 @@ def check_account(token, local):
     return local_owner(local)
 
 
-def version_metadata(prior, current, default_title):
+def version_metadata(prior, current, review_fields):
     """Fill a draft proposal with reusable fields from its verified published parent.
 
     Keep the current identity, access policy and explicit values. Replace the
@@ -270,11 +270,12 @@ def version_metadata(prior, current, default_title):
     DOI, approval, publication date or community. Neither input is modified.
     """
     result = dict(current)
-    for field in ("description", "creators", "contributors", "license", "language"):
-        if not current.get(field) and prior.get(field):
+    for field in ("title", "creators", "contributors", "license", "language"):
+        if field not in review_fields and prior.get(field):
             result[field] = prior[field]
-    if prior.get("title") and current.get("title") == default_title:
-        result["title"] = prior["title"]
+    if "description" not in review_fields and prior.get("description"):
+        # A partial review can add attribution without supplying a description.
+        result["description"] = prior["description"] + current["description"]
     topics = [k for k in prior.get("keywords", []) if not k.casefold().startswith(("ddos-series-", "ddos-snapshot-"))]
     result["keywords"] = list(dict.fromkeys([*current["keywords"], *topics]))
     result["references"] = list(dict.fromkeys([*current["references"], *prior.get("references", [])]))
@@ -381,14 +382,26 @@ def verified_upload(path, expected):
 
 
 def deposit(
-    token, owner, folder, files, metadata, blockers, publish, state, save, *, local, on_public, default_title=None
+    token,
+    owner,
+    folder,
+    files,
+    metadata,
+    blockers,
+    publish,
+    state,
+    save,
+    *,
+    local,
+    on_public,
+    review_fields=frozenset(),
 ):
     """Save the verified files to a private draft or publish after manifest approval.
 
     Use the authenticated owner and locked local series journal. Persist state
     through save before non-idempotent operations. Draft-only version updates
-    may use parent metadata in place of missing review details and the supplied
-    default title. Only a publication request without blockers can submit.
+    inherit missing fields unless explicitly supplied in review_fields.
+    Only a publication request without blockers can submit.
     Reconcile existing releases through on_public. Return 1 for an initial
     unapproved publication left in draft, or raise Blocked for unsafe retries.
     """
@@ -445,7 +458,7 @@ def deposit(
             # identity already installed. Preserve subsequent manual edits.
             if draft["metadata"].get("version") != identity:
                 require(draft["metadata"].get("version") == parent["metadata"]["version"], "Unexpected draft version")
-                proposal = version_metadata(parent["metadata"], metadata, default_title) if blockers else metadata
+                proposal = version_metadata(parent["metadata"], metadata, review_fields) if blockers else metadata
                 call("PUT", path, {"metadata": proposal})
                 updated = fetch()
                 require(
