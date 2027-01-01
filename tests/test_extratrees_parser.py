@@ -15,9 +15,9 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.extratrees_cli import build_cli_parser
 
-_SOURCE = "849d48005ff07ebffcef223bd8a5e74471638af8eec04f2d77c00d68e0e397ec"
+_SOURCE = "fa1ec9aaccd237355fb14736cd8ac3dfbdb2c9d338bb9ff7f5cf0f43f6adc970"
 _METADATA = "95ffe365271aee13a15cacff657b44551fa00fdf049f14013831833f8e979d28"
 
 
@@ -30,7 +30,7 @@ def selector(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace
         pytest.fail("review Extra Trees parser and configuration functions before extraction")
     body = ast.parse(data).body
     functions = {node.lineno: node for node in body if isinstance(node, ast.FunctionDef)}
-    lines = (179, 213, 230, 242, 324, 379, 396, 423, 439, 451)
+    lines = (197, 231, 248, 260, 275, 330, 347, 374, 390, 402)
     selected: list[ast.stmt] = [functions[line] for line in lines]
     (columns,) = [
         n for n in body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "DEFAULT_RESULTS_CSV_COLUMNS"
@@ -39,14 +39,14 @@ def selector(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace
     monkeypatch.setattr(sys, "argv", [source.name])
     captured: list[argparse.ArgumentParser] = []
 
-    def record(**kwargs: Any) -> argparse.ArgumentParser:
+    def record() -> argparse.ArgumentParser:
         """Retain each real parser for metadata and output comparisons."""
-        captured.append(argparse.ArgumentParser(**kwargs))
+        captured.append(build_cli_parser())
         return captured[-1]
 
     scope: dict[str, Any] = {
         "__file__": source.name,
-        "argparse": SimpleNamespace(ArgumentParser=record, Namespace=argparse.Namespace),
+        "argparse": argparse,
         "Any": Any,
         "Optional": Optional,
         "Path": Path,
@@ -54,7 +54,7 @@ def selector(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace
         "yaml": yaml,
         "configuration": configuration,
         "DEFAULT_RESULTS_CSV_COLUMNS": ast.literal_eval(columns.value),
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "build_cli_parser": record,
         "set_runtime_process_name": Mock(),
         "selection_training": SimpleNamespace(configure=Mock()),
         "captured": captured,
@@ -284,73 +284,6 @@ def test_selector_guidance_drift(selector: SimpleNamespace) -> None:
         render_arguments(parser, expected, notes)
 
 
-def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
-    """Build the selector parser for an optional invocation name without parsing arguments or starting the worker."""
-    parser = argparse.ArgumentParser(prog=prog, description="Extra Trees feature selection for DDoS-Detector")
-    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")
-    parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
-    add_oom_recovery_arguments(parser)
-    parser.add_argument(
-        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-    )
-    parser.add_argument(
-        "--dataset-path", "--dataset_path", dest="dataset_path", type=str, default=None, help="Path to dataset CSV"
-    )
-    parser.add_argument(
-        "--combined-files",
-        dest="combined_files",
-        action="store_true",
-        default=False,
-        help="Treat dataset path as a directory of CSV files and combine them in memory",
-    )
-    parser.add_argument(
-        "--n-features-to-select",
-        dest="n_features_to_select",
-        type=int,
-        default=None,
-        help="Number of Extra Trees features to select",
-    )
-    parser.add_argument(
-        "--n-estimators", dest="n_estimators", type=int, default=None, help="Number of Extra Trees estimators"
-    )
-    parser.add_argument("--random-state", dest="random_state", type=int, default=None, help="Random seed")
-    parser.add_argument("--n-jobs", dest="n_jobs", type=int, default=None, help="Extra Trees worker threads")
-    parser.add_argument(
-        "--cv-folds",
-        dest="cv_folds",
-        type=int,
-        default=None,
-        help="Training-partition StratifiedKFold count for selector diagnostics",
-    )
-    parser.add_argument(
-        "--disable-cv",
-        dest="disable_cv",
-        action="store_true",
-        default=False,
-        help="Disable training-partition CV diagnostics",
-    )
-    parser.add_argument(
-        "--results-dir",
-        "--results_dir",
-        dest="results_dir",
-        type=str,
-        default=None,
-        help="Results directory relative to dataset directory",
-    )
-    parser.add_argument(
-        "--results-filename", dest="results_filename", type=str, default=None, help="Results CSV filename"
-    )
-    parser.add_argument(
-        "--results-csv-columns",
-        dest="results_csv_columns",
-        type=str,
-        default=None,
-        help="Comma-separated Extra Trees result CSV columns",
-    )
-    parser.add_argument("--verbose", action="store_true", default=False, help="Enable verbose logging")
-    return parser
-
-
 def test_selector_factory(selector: SimpleNamespace) -> None:
     """Match the pinned declarations, native formatter, help text and omitted defaults."""
     original = selector.parse_cli_args()
@@ -400,19 +333,6 @@ def test_selector_factory_overrides(selector: SimpleNamespace, reverse: bool) ->
     selector.set_runtime_process_name.assert_called_once_with("selector one", script_path="extratrees.py")
 
 
-def selector_guidance(prog: str) -> str:
-    """Return native help and reviewed arguments for prog, rejecting declaration drift before formatting."""
-    from Scripts.help_arguments import render_arguments
-    from Scripts.help_extratrees import selector_notes
-
-    parser = build_cli_parser("extratrees.py")
-    if sha256(snapshot(parser).encode()).hexdigest() != _METADATA:
-        raise ValueError("Extra Trees parser metadata differs from the reviewed snapshot")
-    parser.prog = prog
-    details = render_arguments(parser, snapshot(parser), selector_notes())
-    return parser.format_help() + "\nArgument details\n" + details
-
-
 @pytest.mark.parametrize("prog", ["extratrees.py", "alternate selector.py"])
 def test_offline_selector_guidance(
     prog: str,
@@ -423,7 +343,7 @@ def test_offline_selector_guidance(
 ) -> None:
     """Use the supplied invocation and match the worker page without reading files, parsing argv or naming a process."""
     from Scripts.help_arguments import render_arguments
-    from Scripts.help_extratrees import selector_notes
+    from Scripts.help_extratrees import options, section, selector_notes, show_help
 
     sys.argv[0] = prog
     selector.parse_cli_args()
@@ -438,20 +358,30 @@ def test_offline_selector_guidance(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
-        assert selector_guidance(prog) == selector_guidance(prog) == expected
+        for _ in range(2):
+            arguments = options(prog)
+            assert arguments.parser.prog == prog
+            assert arguments.parser.format_help() + "\nArgument details\n" + section(arguments) == expected
+        sys.argv[0] = prog
+        with pytest.raises(SystemExit) as result:
+            show_help(["--config=missing.yaml", "--help"])
+        assert result.value.code == 0
+        assert capsys.readouterr() == (expected + "\n", "")
     selector.set_runtime_process_name.assert_called_once_with(None, script_path="extratrees.py")
     selector.selection_training.configure.assert_not_called()
     assert capsys.readouterr() == ("", "")
     assert not list(tmp_path.iterdir())
 
 
-def test_offline_selector_drift(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Reject a changed model default even when the requested display name differs from the pinned name."""
-    changed = build_cli_parser("extratrees.py")
-    changed.set_defaults(n_estimators=100)
-    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+def test_offline_selector_drift() -> None:
+    """Pin the default page to the reviewed worker and reject model drift after binding an alternate name."""
+    from Scripts.help_extratrees import options, section
+
+    assert sha256(options().snapshot.encode()).hexdigest() == _METADATA
+    arguments = options("alternate.py")
+    arguments.parser.set_defaults(n_estimators=100)
     with pytest.raises(ValueError, match="parser metadata differs"):
-        selector_guidance("alternate.py")
+        section(arguments)
 
 
 @pytest.mark.parametrize(
