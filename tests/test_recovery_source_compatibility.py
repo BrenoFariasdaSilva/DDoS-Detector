@@ -426,14 +426,15 @@ def test_notification_guards_and_call_arguments_require_exact_review():
 
 
 @pytest.mark.parametrize("name", SELECTOR_RAW)
-def test_training_selector_preserves_reviewed_identity(name):
-    """Retain the training-only identity across the exact offline PCA parser extraction."""
+def test_training_selector_uses_unaliased_source(name):
+    """Require the original training source to resolve to itself, including after parser extraction."""
     path = ROOT / name
     raw = SELECTOR_RAW[name]
     if name == "pca.py":
         raw = "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3"
     assert oom_artifact.file_sha256(path) == raw
     assert oom_artifact.scientific_source_sha256(path) == SELECTOR_RAW[name]
+    assert oom_artifact.compatible_source_digest(path, SELECTOR_RAW[name]) == SELECTOR_RAW[name]
     assert SELECTOR_RAW[name] != SOURCE_BASELINES[name]["raw"]
 
 

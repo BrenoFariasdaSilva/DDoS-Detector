@@ -14,7 +14,7 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.pca_cli import build_cli_parser, cache_enabled
+from utils import pca_cli
 
 _SOURCE = "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3"
 _METADATA = "c85331cf6c52c05a4652938b3d272de9549642225f964835ceb204e79c4cf53b"
@@ -70,7 +70,16 @@ def test_pca_contract(
     projection.send_exception_via_telegram.assert_not_called()
     expected = snapshot(parser)
     assert sha256(expected.encode()).hexdigest() == _METADATA
-    assert parser._option_string_actions["--caching_enabled"].type is cache_enabled
+    action = parser._option_string_actions["--caching_enabled"]
+    assert action.type is pca_cli.cache_enabled
+
+    def cache_switch() -> dict[str, bool]:
+        """Supply legacy results for case variants and whitespace around the same true token."""
+        return {"true": True, "TRUE": True, " true": False, "true ": False, "true\n": False}
+
+    for token, enabled in cache_switch().items():
+        assert action.type(token) is enabled
+        assert parser.parse_args(["--caching_enabled", token]).caching_enabled is enabled
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
@@ -309,6 +318,22 @@ def _check_projection_drift(parser: argparse.ArgumentParser, expected: str) -> N
             render_arguments(parser, expected, notes)
 
 
+def cache_enabled(value: str) -> bool:
+    """Verify the named converter against the original repeated-option cases and return the expected result."""
+    expected = value in {"1", "TrUe", "YES", "y"}
+    assert pca_cli.cache_enabled(value) is expected
+    return expected
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Check the worker invocation name and require the reviewed metadata for every canonical parser."""
+    parser = pca_cli.build_cli_parser(prog)
+    assert parser.prog == (Path(sys.argv[0]).name if prog is None else prog)
+    if parser.prog == "pca.py":
+        assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    return parser
+
+
 def test_projection_factory(projection: SimpleNamespace) -> None:
     """Keep native help, omitted values and title removal aligned with the shared parser."""
     original = projection.parse_cli_args()
@@ -323,7 +348,16 @@ def test_projection_conversion(projection: SimpleNamespace, value: str) -> None:
     """Preserve the last untrimmed cache value when repeated through the worker entry point."""
     argv = ["--caching_enabled=yes", "--caching_enabled", value]
     sys.argv[1:] = argv
-    assert projection.parse_cli_args()["caching_enabled"] is (value in {"1", "TrUe", "YES", "y"})
+    assert projection.parse_cli_args()["caching_enabled"] is cache_enabled(value)
+
+
+def projection_guidance(prog: str) -> str:
+    """Check the invoked name and combine native usage with the production argument section."""
+    from Scripts.help_pca import options, section
+
+    arguments = options(prog)
+    assert arguments.parser.prog == prog
+    return arguments.parser.format_help() + "\nArgument details\n" + section(arguments)
 
 
 @pytest.mark.parametrize("prog", ["pca.py", "alternate projection.py"])
@@ -336,7 +370,7 @@ def test_offline_projection_guidance(
 ) -> None:
     """Match worker help and all notes without reading settings, parsing live arguments or calling runtime services."""
     from Scripts.help_arguments import render_arguments
-    from Scripts.help_pca import options, projection_notes, section, show_help
+    from Scripts.help_pca import projection_notes, show_help
 
     sys.argv[0] = prog
     projection.parse_cli_args()
@@ -348,9 +382,7 @@ def test_offline_projection_guidance(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
-        arguments = options(prog)
-        assert arguments.parser.prog == prog
-        assert section(arguments) == section(options(prog)) == details
+        assert projection_guidance(prog) == projection_guidance(prog) == expected
         sys.argv[0] = prog
         with pytest.raises(SystemExit) as result:
             show_help(["--config=missing.yaml", "--help"])
