@@ -1,9 +1,12 @@
 """Verify offline descriptor declarations without loading the analysis runtime."""
 
+from dataclasses import replace
 from hashlib import sha256
 
 import pytest
 
+from Scripts.help_arguments import render_arguments
+from Scripts.help_descriptor import options
 from Scripts.parser_metadata import snapshot
 from utils.descriptor_cli import parser
 
@@ -30,3 +33,45 @@ def test_descriptor_discovery(flag: str, capsys: pytest.CaptureFixture[str]) -> 
     with pytest.raises(SystemExit) as error:
         cli.parse_args(["--low-memory", "--no-low-memory"])
     assert error.value.code == 2
+
+
+def test_descriptor_notes(capsys: pytest.CaptureFixture[str]) -> None:
+    """Keep every worker option and both help spellings connected to effective behavior."""
+    arguments = options()
+    page = render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+    assert len(arguments.notes) == len(arguments.parser._actions) == 43
+    assert sum(len(action.option_strings) for action in arguments.parser._actions) == 44
+    assert capsys.readouterr() == ("", "")
+    for phrase in (
+        "At most one of --low-memory, --no-low-memory",
+        "dataset_descriptor.datasets then top-level datasets",
+        "dataset_descriptor.dataset_labels",
+        "dataset_descriptor.process_name",
+        "dataset_descriptor.oom_recovery.enabled",
+        "dataset_descriptor.boot_recovery.policy",
+        "provenance.enabled",
+        "does not branch on this setting",
+        "Projection-only retry",
+        "Integer >= 256 MiB",
+        "Integer >= 32 rows",
+        "Integer >= 251",
+        "relative variance tolerance is 5 percent",
+        "150000 rows",
+        "Per-file projections remain eligible",
+    ):
+        assert phrase in page
+    again = options()
+    assert render_arguments(again.parser, again.snapshot, again.notes) == page
+
+
+def test_descriptor_drift() -> None:
+    """Fail closed on missing guidance, blank semantics or changed option declarations."""
+    arguments = options()
+    cli, expected, notes = arguments.parser, arguments.snapshot, arguments.notes
+    with pytest.raises(ValueError, match="missing argument note"):
+        render_arguments(cli, expected, notes[1:])
+    with pytest.raises(ValueError, match="missing argument detail"):
+        render_arguments(cli, expected, (replace(notes[0], values=" "), *notes[1:]))
+    cli.add_argument("--unexpected")
+    with pytest.raises(ValueError):
+        render_arguments(cli, expected, notes)

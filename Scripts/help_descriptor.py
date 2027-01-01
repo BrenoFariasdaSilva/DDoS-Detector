@@ -1,6 +1,10 @@
 """Explain descriptor settings separately from their import-safe parser declarations."""
 
 from Scripts.help_arguments import Note
+from Scripts.help_pages import Arguments
+from Scripts.help_recovery import recovery_notes
+from Scripts.parser_metadata import snapshot
+from utils.descriptor_cli import parser
 
 
 def _setting(flag: str, values: str, default: str, usage: str, description: str = "") -> Note:
@@ -130,3 +134,81 @@ def _startup() -> tuple[Note, ...]:
             for flag, verb in (("--low-memory", "Enable"), ("--no-low-memory", "Disable"))
         ),
     )
+
+
+def _sampling() -> tuple[Note, ...]:
+    """Document validated limits separately from workload-dependent sampling decisions."""
+    switch = "Switch, YAML boolean"
+    return (
+        _setting(
+            "--descriptor-memory-mb",
+            "Integer >= 256 MiB",
+            "24576 MiB",
+            "Soft workspace budget. Streaming also checks available memory. This is not a process limit.",
+        ),
+        _setting(
+            "--tsne-drop-empty-columns",
+            switch,
+            "false",
+            "Projection-only retry. Report statistics retain the original columns.",
+        ),
+        _setting(
+            "--retry-skipped",
+            switch,
+            "false",
+            "Bypasses the normal completed-report shortcut. Does not relax sample acceptance.",
+        ),
+        _setting(
+            "--dataset-tsne",
+            switch,
+            "true",
+            "Last of the paired switches wins. Adds a pooled projection to the per-file analysis.",
+        ),
+        Note(
+            ("--no-dataset-tsne",),
+            switch,
+            "Pooling enabled",
+            "Last of the paired switches wins. Per-file projections remain eligible.",
+            "dataset_descriptor.dataset_tsne",
+            "CLI then YAML then built-in default.",
+            "Disable the additional pooled projection",
+        ),
+        _setting(
+            "--tsne-variability-percent",
+            "Number greater than 0 and at most 100",
+            "95 percent",
+            "At 95 the relative variance tolerance is 5 percent. All classes must pass or the projection is skipped.",
+        ),
+        _setting(
+            "--tsne-max-samples",
+            "Integer >= 32 rows",
+            "2000000 rows",
+            "Upper bound on the selected sample. Class quotas, population and workspace can limit the sample. "
+            "The first search tier is capped at 150000 rows. Larger tiers follow failed searches.",
+        ),
+        _setting(
+            "--tsne-max-iter",
+            "Integer >= 251",
+            "1000",
+            "Upper bound per embedding. Does not control sample selection.",
+        ),
+        _setting(
+            "--tsne-jobs",
+            "Integer >= 1",
+            "1",
+            "Sets n_jobs and limits OpenMP during fitting. BLAS is limited to one thread.",
+        ),
+        _setting(
+            "--tsne-heartbeat-seconds",
+            "Integer >= 1 second",
+            "60 seconds",
+            "Controls stage progress messages during long calls.",
+        ),
+    )
+
+
+def options() -> Arguments:
+    """Collect descriptor and inherited settings against the parser used for offline discovery."""
+    cli = parser("dataset_descriptor.py", help_enabled=True)
+    notes = (*_startup(), *_report(), *_sampling(), *recovery_notes("dataset_descriptor"))
+    return Arguments(cli, snapshot(cli), notes)
