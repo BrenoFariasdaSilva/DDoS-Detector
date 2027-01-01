@@ -398,3 +398,87 @@ def test_selector_factory_overrides(selector: SimpleNamespace, reverse: bool) ->
     assert candidate == original
     assert selector.build_cli_overrides(candidate) == selector.build_cli_overrides(original)
     selector.set_runtime_process_name.assert_called_once_with("selector one", script_path="extratrees.py")
+
+
+def selector_guidance(prog: str) -> str:
+    """Return native help and reviewed arguments for prog, rejecting declaration drift before formatting."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_extratrees import selector_notes
+
+    parser = build_cli_parser("extratrees.py")
+    if sha256(snapshot(parser).encode()).hexdigest() != _METADATA:
+        raise ValueError("Extra Trees parser metadata differs from the reviewed snapshot")
+    parser.prog = prog
+    details = render_arguments(parser, snapshot(parser), selector_notes())
+    return parser.format_help() + "\nArgument details\n" + details
+
+
+@pytest.mark.parametrize("prog", ["extratrees.py", "alternate selector.py"])
+def test_offline_selector_guidance(
+    prog: str,
+    selector: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the supplied invocation and match the worker page without reading files, parsing argv or naming a process."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_extratrees import selector_notes
+
+    sys.argv[0] = prog
+    selector.parse_cli_args()
+    reference = selector.captured[0]
+    assert reference.prog == prog
+    expected = (
+        reference.format_help()
+        + "\nArgument details\n"
+        + render_arguments(reference, snapshot(reference), selector_notes())
+    )
+    sys.argv[:] = ["unrelated.py", "--config=missing.yaml", "--unknown"]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        assert selector_guidance(prog) == selector_guidance(prog) == expected
+    selector.set_runtime_process_name.assert_called_once_with(None, script_path="extratrees.py")
+    selector.selection_training.configure.assert_not_called()
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+
+
+def test_offline_selector_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject a changed model default even when the requested display name differs from the pinned name."""
+    changed = build_cli_parser("extratrees.py")
+    changed.set_defaults(n_estimators=100)
+    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        selector_guidance("alternate.py")
+
+
+@pytest.mark.parametrize(
+    "argv, code",
+    [
+        (["-h"], 0),
+        (["--help"], 0),
+        (["--config=missing.yaml", "--help"], 0),
+        (["--unknown"], 2),
+        (["--dataset_path"], 2),
+        (["--disable-cv=yes"], 2),
+        (["--n-estimators=invalid"], 2),
+        (["--boot-recovery=unknown"], 2),
+        (["--auto-restart-on-oom", "--no-auto-restart-on-oom"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+    ],
+)
+def test_offline_selector_streams(
+    argv: list[str], code: int, selector: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Match native help, invalid input and recovery conflicts on both streams with identical exit codes."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as original:
+        selector.parse_cli_args()
+    expected = capsys.readouterr()
+    with pytest.raises(SystemExit) as candidate:
+        build_cli_parser().parse_args(argv)
+    assert candidate.value.code == original.value.code == code
+    assert capsys.readouterr() == expected
+    selector.set_runtime_process_name.assert_not_called()
