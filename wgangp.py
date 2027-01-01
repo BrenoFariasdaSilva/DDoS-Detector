@@ -58,6 +58,23 @@ Assumptions & Notes:
     - CUDA is used if available; use --force_cpu to disable
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Let argparse reject ambiguous --h and malformed help before naming or supervision.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_wgangp import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
