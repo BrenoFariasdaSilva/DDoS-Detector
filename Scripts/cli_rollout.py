@@ -19,6 +19,11 @@ from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_review_data.py"
+_STACKING_PATH = "utils/stacking/cli_config.py"
+_STACKING_TRANSFER = (
+    "e79bbd402b35a0058e8c51b364ba87da557df63f5f5862f60ef5aa35fb1889e5",
+    "eb97f91b9f8a8ff3e257264b9dbd64cba605c4ea31d8df7ad79acb5268f89008",
+)
 
 
 class Review(NamedTuple):
@@ -163,6 +168,8 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
             or not (entries or pending.strip())
         ):
             raise ValueError(f"invalid source decision {path}")
+        if path == _STACKING_PATH and pending != pending.strip():
+            raise ValueError("padded Stacking review")
         result[path] = Review(tuple(entries), pending.strip())
     return result
 
@@ -195,6 +202,75 @@ def _descriptor_help_change(path: str, before: bytes, after: bytes, entries: tup
         return False
     renderer = after[len(prefix) : -len(suffix)]
     return sha256(renderer).hexdigest() == "8638b02e24ef33aebef5ce340538a61cc05ad366d1fb8afbc30b57e67ee6f81d"
+
+
+def _stacking_pipeline(tree: ast.Module) -> ast.FunctionDef | None:
+    """Remove only the unique pipeline registration docstring from a disposable syntax tree."""
+    name = "register_pipeline_options"
+    matches = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    if len(matches) != 1 or not ast.get_docstring(matches[0]):
+        return None
+    matches[0].body.pop(0)
+    return matches[0]
+
+
+def _stacking_transfer(before: bytes, after: bytes) -> bool:
+    """Prove the pinned cache helper extraction without executing the supplied modules.
+
+    The original registration body must reappear in full when each helper
+    is inlined once with its original positional bindings. Only the four
+    registration docstrings may differ. The hash pair also binds comments,
+    helper placement and the reviewed local scope of the maintenance group.
+    """
+    if (sha256(before).hexdigest(), sha256(after).hexdigest()) != _STACKING_TRANSFER:
+        return False
+    original, candidate = ast.parse(before), ast.parse(after)
+    validators = ("parser", "validate_cached_rerun_count", "validate_max_cached_experiments")
+    signatures = {
+        "_register_cache_recovery": ("parser",),
+        "_register_cache_maintenance": ("parser",),
+        "_register_cache_counts": validators,
+    }
+    helpers: dict[str, ast.FunctionDef] = {}
+    for node in candidate.body:
+        if isinstance(node, ast.FunctionDef) and node.name in signatures:
+            args = node.args
+            if (
+                node.name in helpers
+                or node.decorator_list
+                or node.returns
+                or bool(getattr(node, "type_params", ()))
+                or not ast.get_docstring(node)
+                or args.defaults
+                or args.posonlyargs
+                or args.kwonlyargs
+                or args.vararg
+                or args.kwarg
+                or any(arg.annotation for arg in args.args)
+                or tuple(arg.arg for arg in args.args) != signatures[node.name]
+            ):
+                return False
+            helpers[node.name] = node
+    if helpers.keys() != signatures.keys():
+        return False
+    candidate.body = [stmt for stmt in candidate.body if stmt not in helpers.values()]
+    pipeline = _stacking_pipeline(candidate)
+    if pipeline is None or _stacking_pipeline(original) is None:
+        return False
+    expanded: list[ast.stmt] = []
+    for stmt in pipeline.body:
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if isinstance(call.func, ast.Name) and call.func.id in signatures:
+                key = call.func.id
+                forwarded = tuple(arg.id if isinstance(arg, ast.Name) else None for arg in call.args)
+                if key not in helpers or call.keywords or forwarded != signatures[key]:
+                    return False
+                expanded.extend(helpers.pop(key).body[1:])
+                continue
+        expanded.append(stmt)
+    pipeline.body = expanded
+    return not helpers and ast.dump(original) == ast.dump(candidate)
 
 
 def compare_sources(
@@ -245,6 +321,14 @@ def compare_sources(
                 or (
                     review.pending
                     and not _descriptor_help_change(path, base.get(path, b""), current[path], review.entries)
+                    and not (
+                        path == _STACKING_PATH
+                        and path in old
+                        and path in new
+                        and path not in prior
+                        and review == Review((), "Stacking help pending in #641")
+                        and _stacking_transfer(base[path], current[path])
+                    )
                 )
             ):
                 problems.append(f"changed CLI source needs complete evidence {path}")
