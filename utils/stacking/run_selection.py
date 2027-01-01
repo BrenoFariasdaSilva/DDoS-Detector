@@ -8,8 +8,6 @@ import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-import yaml
-
 _SETTING = "experiment_run_workers"
 _SOURCE = "evaluation." + _SETTING
 # The existing seed derivation repeats after this many runs.
@@ -78,7 +76,13 @@ def register_workers(parser: argparse.ArgumentParser) -> None:
 
 
 def load_yaml(stream: Any) -> Any:
-    """Check the original spellings and duplicates before SafeLoader constructs dictionaries."""
+    """Load one document, checking run-worker spellings and duplicates before building dictionaries.
+
+    Require PyYAML only here. Return None for an empty stream. Invalid worker maps raise
+    RunSelectionError and YAML errors propagate. Dispose the loader but leave the caller's stream open.
+    """
+    import yaml
+
     loader = yaml.SafeLoader(stream)
     try:
         root = loader.get_single_node()
