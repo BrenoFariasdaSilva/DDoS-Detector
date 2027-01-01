@@ -16,9 +16,9 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import ga_cli
 
-_SOURCE = "7e90a713aef95ee27f8929ea7d6b6757a8d1217e90e096aa0e9cccf7b1de36bb"
+_SOURCE = "1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c"
 _METADATA = "4796dbdc6c9e3b20c88d82ea65d1923ec4b05209385e07a08ce9c8da0ad85674"
 
 
@@ -29,24 +29,21 @@ def feature_search(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNam
     data = source.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review genetic search source before extracting parser declarations")
-    lines = (65, 270, 367, 451, 498, 548, 586, 603, 635, 676, 756, 788)
+    lines = (82, 288, 308, 392, 439, 489, 527, 544, 576, 617, 697, 729)
     functions = {node.lineno: node for node in ast.walk(ast.parse(data)) if isinstance(node, ast.FunctionDef)}
     selected: list[ast.stmt] = [functions[line] for line in lines]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [source.name])
     captured: list[argparse.ArgumentParser] = []
 
-    def record(**kwargs: Any) -> argparse.ArgumentParser:
+    def record() -> argparse.ArgumentParser:
         """Retain the actual full parser while leaving parse_args and its error handling intact."""
-        captured.append(argparse.ArgumentParser(**kwargs))
+        captured.append(build_cli_parser())
         return captured[-1]
 
     scope: dict[str, Any] = {
         "__file__": source.name,
-        "argparse": SimpleNamespace(
-            ArgumentParser=record, RawDescriptionHelpFormatter=argparse.RawDescriptionHelpFormatter
-        ),
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "build_cli_parser": record,
         "configuration": configuration,
         "selection_training": SimpleNamespace(configure=Mock()),
         "verify_filepath_exists": os.path.exists,
@@ -292,77 +289,11 @@ def test_feature_guidance_drift(feature_search: SimpleNamespace) -> None:
 
 
 def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
-    """Construct the feature selection parser without parsing arguments or initializing a worker."""
-    parser = argparse.ArgumentParser(
-        prog=prog,
-        description="Genetic Algorithm for Feature Selection",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-
-    parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
-    parser.add_argument("--csv-path", type=str, help="Path to CSV dataset file or directory")
-    parser.add_argument("--files-to-ignore", type=str, nargs="*", help="List of files to ignore")
-    parser.add_argument("--test-size", type=float, help="Test set size (0.0-1.0)")
-
-    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
-    parser.add_argument("--runs", type=int, help="Number of GA runs")
-    parser.add_argument("--skip-train", action="store_true", help="Skip training if model exists")
-    parser.add_argument("--no-resume", action="store_true", help="Disable progress resumption")
-    add_oom_recovery_arguments(parser)
-    parser.add_argument("--no-sound", action="store_true", help="Disable sound notification")
-
-    parser.add_argument("--n-generations", type=int, help="Number of GA generations")
-    parser.add_argument("--min-pop", type=int, help="Minimum population size")
-    parser.add_argument("--max-pop", type=int, help="Maximum population size")
-    parser.add_argument("--cxpb", type=float, help="Crossover probability")
-    parser.add_argument("--mutpb", type=float, help="Mutation probability")
-
-    parser.add_argument("--cv-folds", type=int, help="Number of cross-validation folds")
-
-    parser.add_argument("--early-stop-acc", type=float, help="Early stop accuracy threshold")
-    parser.add_argument("--early-stop-folds", type=int, help="Early stop folds")
-    parser.add_argument("--early-stop-gens", type=int, help="Early stop generations")
-
-    parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")
-    parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")
-    parser.add_argument(
-        "--hybrid-cpu-budget",
-        type=int,
-        help="Total RF job budget across concurrent GA masks; reallocate between folds",
-    )
-    parser.add_argument(
-        "--ga-performance-candidate",
-        action="store_true",
-        help="Opt in to experimental GA performance execution; validate before production",
-    )
-    parser.add_argument("--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)")
-    parser.add_argument(
-        "--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress"
-    )
-
-    parser.add_argument(
-        "--telegram-progress-pct",
-        type=int,
-        help="Send Telegram progress updates every N percent of generations (default from config)",
-    )
-
-    parser.add_argument("--no-monitor", action="store_true", help="Disable resource monitoring")
-    parser.add_argument("--monitor-interval", type=int, help="Monitor interval in seconds")
-
-    parser.add_argument("--config", type=str, help="Path to configuration file (YAML or .env)")
-    parser.add_argument(
-        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-    )
-    parser.add_argument(
-        "--results_dir",
-        type=str,
-        help="Override results directory for GA exports (overrides genetic_algorithm.export.results_dir)",
-    )
-    parser.add_argument(
-        "--results_filename",
-        type=str,
-        help="Override results filename for GA exports (overrides genetic_algorithm.export.results_filename)",
-    )
+    """Check the production parser's invocation name and the original worker contract on every construction."""
+    parser = ga_cli.build_cli_parser(prog)
+    assert parser.prog == ("genetic_algorithm.py" if prog is None else prog)
+    if prog is None:
+        assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
     return parser
 
 
@@ -379,11 +310,9 @@ def test_feature_factory(feature_search: SimpleNamespace) -> None:
 
 def feature_guidance(prog: str) -> str:
     """Render complete search guidance from a fresh parser without reading configuration."""
-    from Scripts.help_arguments import render_arguments
-    from Scripts.help_ga import feature_notes
+    from Scripts.help_ga import options, section
 
-    parser = build_cli_parser(prog)
-    return render_arguments(parser, snapshot(parser), feature_notes())
+    return section(options(prog))
 
 
 def test_offline_feature_guidance(

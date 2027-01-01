@@ -104,6 +104,24 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "genetic_algorithm.py",
+    "sha256": "1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c",
+    "entries": ["python genetic_algorithm.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/ga_cli.py",
+    "sha256": "205112a753c2886ee57db447eddc8b4c5927dd32cf717b1da3301726447be79c",
+    "entries": ["python genetic_algorithm.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_ga.py",
+    "sha256": "be0184504a7c7600f2afc06a97c1f067c7abe007b1cccee16325c23efb669b87",
+    "entries": ["python genetic_algorithm.py"],
+    "pending": ""
+  },
+  {
     "path": "utils/oom_supervisor.py",
     "sha256": "a323af0b223222c498cad31fa622f48d454de1512e23ac9d07de520bbd3946fd",
     "entries": ["dataset-descriptor", "dataset_descriptor", "python dataset_descriptor.py"],
@@ -114,7 +132,8 @@ REVIEWS = r"""
     "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py",
+                "python genetic_algorithm.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -122,7 +141,8 @@ REVIEWS = r"""
     "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py",
+                "python genetic_algorithm.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -130,7 +150,8 @@ REVIEWS = r"""
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py",
+                "python genetic_algorithm.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

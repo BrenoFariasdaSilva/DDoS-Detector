@@ -51,6 +51,23 @@ Dependencies:
     seaborn, colorama, pyyaml. Optional: psutil, python-telegram-bot, python-dotenv.
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Route help prefixes and malformed forms through argparse before naming or supervision.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_ga import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -92,10 +109,11 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.ga_cli import build_cli_parser
+from utils.oom_policy import add_oom_recovery_arguments  # noqa: F401 - historical module export
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import exit_if_memory_exhaustion
-import argparse  # For command-line argument parsing
+import argparse
 import csv  # For writing metrics/features CSVs
 from utils import runtime_timing
 from utils import dataset_paths
@@ -275,84 +293,7 @@ def parse_cli_args():
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        parser = argparse.ArgumentParser(
-            description="Genetic Algorithm for Feature Selection",
-            formatter_class=argparse.RawDescriptionHelpFormatter,
-        )  # Create argument parser
-
-        parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
-        parser.add_argument("--csv-path", type=str, help="Path to CSV dataset file or directory")  # CSV path argument
-        parser.add_argument("--files-to-ignore", type=str, nargs="*", help="List of files to ignore")  # Files to ignore
-        parser.add_argument("--test-size", type=float, help="Test set size (0.0-1.0)")  # Test size argument
-
-        parser.add_argument("--verbose", action="store_true", help="Enable verbose output")  # Verbose flag
-        parser.add_argument("--runs", type=int, help="Number of GA runs")  # Number of runs
-        parser.add_argument(
-            "--skip-train", action="store_true", help="Skip training if model exists"
-        )  # Skip training flag
-        parser.add_argument(
-            "--no-resume", action="store_true", help="Disable progress resumption"
-        )  # Disable resume flag
-        add_oom_recovery_arguments(parser)
-        parser.add_argument("--no-sound", action="store_true", help="Disable sound notification")  # Disable sound flag
-
-        parser.add_argument("--n-generations", type=int, help="Number of GA generations")  # Generations argument
-        parser.add_argument("--min-pop", type=int, help="Minimum population size")  # Minimum population
-        parser.add_argument("--max-pop", type=int, help="Maximum population size")  # Maximum population
-        parser.add_argument("--cxpb", type=float, help="Crossover probability")  # Crossover probability
-        parser.add_argument("--mutpb", type=float, help="Mutation probability")  # Mutation probability
-
-        parser.add_argument("--cv-folds", type=int, help="Number of cross-validation folds")  # CV folds argument
-
-        parser.add_argument(
-            "--early-stop-acc", type=float, help="Early stop accuracy threshold"
-        )  # Early stop threshold
-        parser.add_argument("--early-stop-folds", type=int, help="Early stop folds")  # Early stop folds
-        parser.add_argument("--early-stop-gens", type=int, help="Early stop generations")  # Early stop generations
-
-        parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")  # N jobs argument
-        parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")  # CPU processes argument
-        parser.add_argument(
-            "--hybrid-cpu-budget",
-            type=int,
-            help="Total RF job budget across concurrent GA masks; reallocate between folds",
-        )
-        parser.add_argument(
-            "--ga-performance-candidate",
-            action="store_true",
-            help="Opt in to experimental GA performance execution; validate before production",
-        )
-        parser.add_argument(
-            "--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)"
-        )
-        parser.add_argument(
-            "--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress"
-        )
-
-        parser.add_argument(
-            "--telegram-progress-pct",
-            type=int,
-            help="Send Telegram progress updates every N percent of generations (default from config)",
-        )  # Telegram progress percent
-
-        parser.add_argument("--no-monitor", action="store_true", help="Disable resource monitoring")  # Disable monitor
-        parser.add_argument("--monitor-interval", type=int, help="Monitor interval in seconds")  # Monitor interval
-
-        parser.add_argument("--config", type=str, help="Path to configuration file (YAML or .env)")  # Config file path
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument(
-            "--results_dir",
-            type=str,
-            help="Override results directory for GA exports (overrides genetic_algorithm.export.results_dir)",
-        )
-        parser.add_argument(
-            "--results_filename",
-            type=str,
-            help="Override results filename for GA exports (overrides genetic_algorithm.export.results_filename)",
-        )
-
+        parser: argparse.ArgumentParser = build_cli_parser()
         cli_args = parser.parse_args()  # Parse the genetic-algorithm arguments.
         set_runtime_process_name(
             cli_args.process_name, script_path=__file__

@@ -139,7 +139,7 @@ SELECTOR_RAW = {
     'extratrees.py': '849d48005ff07ebffcef223bd8a5e74471638af8eec04f2d77c00d68e0e397ec',
     'pca.py': 'e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c',
     'rfe.py': '02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04',
-    'genetic_algorithm.py': '7e90a713aef95ee27f8929ea7d6b6757a8d1217e90e096aa0e9cccf7b1de36bb',
+    'genetic_algorithm.py': '1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c',
 }
 
 PRIOR_SELECTOR_ALIASES = {
@@ -154,8 +154,8 @@ PRIOR_SELECTOR_ALIASES = {
 }
 
 # Training-only fitness, split validation and reviewed GA lock behavior.
-GA_LOCK_REVIEWED_SOURCE_AST = '3526d0703d29e084b52856debc0e7649bae122d508238756a8b9a86edbf6b6c7'
-GA_LOCK_REVIEWED_DELIVERY_AST = '0e10de3b00eab5c1017f2315b20b11f0c8020d0c3ca6c3e448f00ad887664fc3'
+GA_LOCK_REVIEWED_SOURCE_AST = '481c277551e4c7ff5be1b5dc43d2c808bf34f4e82f688fb7bc211621b517a7d6'
+GA_LOCK_REVIEWED_DELIVERY_AST = '58af2838829ae536255e345f6871e7d4cc7300f2b2b3d992b192d0105de04305'
 
 NOTIFICATION_CALLS = {
     'main.py': {'1b9e869d7095895624bb1bbf1f88a89d0c47bf663e6e82bd29204d23a594134d': 1},
@@ -388,6 +388,7 @@ def test_reviewed_entry_sources_match_expected_ast(name):
 
 
 def test_ga_lock_admission_preserves_other_module_nodes():
+    """Pin the reviewed launcher and every module node outside the lock changes."""
     tree = ast.parse((ROOT / 'genetic_algorithm.py').read_text(), type_comments=True)
     changed = {
         'SweepLockError',
@@ -402,7 +403,7 @@ def test_ga_lock_admission_preserves_other_module_nodes():
     untouched = [node for node in tree.body[:-1] if getattr(node, 'name', None) not in changed]
     assert (
         _digest(ast.Module(body=untouched, type_ignores=[]))
-        == 'a1d4e73d93e9eed6dbcde23a5787f45a3cc3af4610551e7c7016377888075853'
+        == '1d67ff73c268f84dae5e88ab017d7f2c7bb129de45e32d19285d3881a32dc727'
     )
 
 
@@ -463,6 +464,7 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
 
 
 def test_ga_training_fitness_is_distinct_from_reviewed_operational_revisions(monkeypatch):
+    """Keep the exact parser relocation compatible with Training-v1 while rejecting legacy and changed fits."""
     sources = tuple((ROOT / name).read_text() for name in GA_SOURCE_NAMES)
     assert semantic_sources(legacy_raw_v3_sources()) == RAW_V3_SEMANTIC_DIGESTS
     previous = ('genetic_algorithm.py', 'd8fdba8d6056b84a6bf59343519ad9e39e09948a98888d4b19b7aa91bbedc253')
@@ -475,10 +477,15 @@ def test_ga_training_fitness_is_distinct_from_reviewed_operational_revisions(mon
     )
     assert current != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
     assert ('genetic_algorithm.py', current[1]) not in TYPING_SOURCE_SEMANTIC_DIGESTS
+    reviewed = 'genetic_algorithm.py', 'cbc777da0e6a68466b33e6beb65cd89e0e2cd025d7ed8e76e83900cd1706b54c'
+    assert TYPING_SOURCE_SEMANTIC_DIGESTS[reviewed] == current[1]
     for alias in tuple(TYPING_SOURCE_SEMANTIC_DIGESTS):
-        if alias[0] == "genetic_algorithm.py":
+        if alias[0] == "genetic_algorithm.py" and alias != reviewed:
             monkeypatch.delitem(TYPING_SOURCE_SEMANTIC_DIGESTS, alias)
     assert semantic_sources(sources) == current
+    monkeypatch.delitem(TYPING_SOURCE_SEMANTIC_DIGESTS, reviewed)
+    assert semantic_sources(sources) == (current[0], reviewed[1], *current[2:])
+    monkeypatch.setitem(TYPING_SOURCE_SEMANTIC_DIGESTS, reviewed, current[1])
     changed = list(sources)
     changed[0] = changed[0].replace("configured == 0", "configured == 1", 1)
     assert changed[0] != sources[0]

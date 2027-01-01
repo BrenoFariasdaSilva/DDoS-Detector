@@ -285,6 +285,9 @@ def _options(script):
     sources = [ROOT / script]
     if script == "stacking.py":
         sources.append(ROOT / "utils/stacking/cli_config.py")
+    elif script == "genetic_algorithm.py":
+        assert "from utils.ga_cli import build_cli_parser" in sources[0].read_text()
+        sources.append(ROOT / "utils/ga_cli.py")
     elif script == "hyperparameters_optimization.py":
         assert "from utils.hpo_cli import build_cli_parser as parser" in sources[0].read_text()
         sources.append(ROOT / "utils/hpo_cli.py")

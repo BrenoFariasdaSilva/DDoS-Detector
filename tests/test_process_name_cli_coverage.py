@@ -77,6 +77,12 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 self.assertIn("args.process_name", source)
                 path = repository_root / "utils/descriptor_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
+            elif script_name == "genetic_algorithm.py":
+                self.assertIn("from utils.ga_cli import build_cli_parser", source)
+                self.assertIn("parser: argparse.ArgumentParser = build_cli_parser()", source)
+                self.assertIn("cli_args.process_name", source)
+                path = repository_root / "utils/ga_cli.py"
+                declarations = ast.parse(path.read_bytes(), filename=str(path))
             elif script_name == "hyperparameters_optimization.py":
                 self.assertIn("from utils.hpo_cli import build_cli_parser as parser", source)
                 self.assertIn("return parser()", source)
