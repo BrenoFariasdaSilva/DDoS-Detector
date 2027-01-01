@@ -84,3 +84,81 @@ def _selection() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _execution() -> tuple[Note, ...]:
+    """Include runtime overrides that change effective resource settings after parsing."""
+
+    def setting(flag: str, values: str, default: str, behavior: str) -> Note:
+        """Map the first spelling to its execution key."""
+        return Note(
+            (flag,),
+            values,
+            default,
+            "Last value wins. " + behavior,
+            _ROOT + "execution." + flag[2:].replace("-", "_"),
+            _ORDER,
+        )
+
+    return (
+        setting(
+            "--n-jobs",
+            "Nonzero integer",
+            "-2",
+            "Positive counts are capped at available CPUs. -1 uses all and -2 reserves one."
+            " Each further decrement reserves another, leaving at least one. Managed search sets n_jobs to one.",
+        ),
+        setting(
+            "--sample-fraction",
+            "Float greater than zero and at most one",
+            "null (full training split)",
+            "Fractions below one select a stratified training sample. Each class needs ten sampled rows for CV.",
+        ),
+        setting(
+            "--svm-max-iter",
+            "Integer, -1 or a nonnegative iteration count",
+            "-1",
+            "Use -1 for unlimited SVC iterations. Substituted LinearSVC uses 10000 for a negative setting.",
+        ),
+    )
+
+
+def _switches() -> tuple[Note, ...]:
+    """Describe both polarities with one effective default and destination per preference."""
+    pairs = (
+        ("verbose", "false", "Enabling verbose output forces low-memory CSV reads."),
+        ("low-memory", "false", "Controls pandas CSV parsing. Verbose mode forces true even after --no-low-memory."),
+        (
+            "skip-train-if-model-exists",
+            "false",
+            "Reuse requires verified exports. Restart attempts also request reuse. Trial recovery is separate.",
+        ),
+        (
+            "use-linear-svc-for-linear-kernel",
+            "false",
+            "Substitute LinearSVC only for linear SVM trials. Changing this setting can change results.",
+        ),
+        (
+            "enable-parallel-for-non-n-jobs-classifiers",
+            "true",
+            (
+                "Allow parallel trials for SVM, Nearest Centroid, Gradient Boosting and MLP."
+                " Managed scheduling disables this path. ThunderSVM is excluded."
+            ),
+        ),
+    )
+    notes = []
+    for key, default, behavior in pairs:
+        negative = key.replace("enable-", "disable-") if key.startswith("enable-") else "no-" + key
+        for flag in (key, negative):
+            notes.append(
+                Note(
+                    ("--" + flag,),
+                    "Switch, YAML boolean",
+                    default,
+                    "Last switch wins. " + behavior,
+                    _ROOT + "execution." + key.replace("-", "_"),
+                    _ORDER,
+                )
+            )
+    return tuple(notes)
