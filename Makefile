@@ -124,6 +124,7 @@ $(info make zenodo-publish  Open the Zenodo publisher (ARGS="--help" for CLI opt
 $(info make hyperparameters_optimization  Tune classifiers with resumable trials)
 $(info make genetic_algorithm  Select features with a resumable genetic search)
 $(info make extratrees  Rank numeric features with Extra Trees)
+$(info make pca  Compare PCA component counts using training folds)
 $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required))
 $(info make stop-all-experiments  Stop all managed runs in this checkout (no arguments))
 else
