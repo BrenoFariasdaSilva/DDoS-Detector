@@ -14,11 +14,10 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
 from utils.pca_cli import build_cli_parser, cache_enabled
 
-_SOURCE = "e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c"
-_STRUCTURE = "47055bc3ac91b1ec000cb0e940e22610e841d8125a9a5ce22b583679eef11d2c"
+_SOURCE = "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3"
+_METADATA = "c85331cf6c52c05a4652938b3d272de9549642225f964835ceb204e79c4cf53b"
 
 
 @pytest.fixture
@@ -29,25 +28,25 @@ def projection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespa
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review PCA parser and configuration functions before extraction")
     functions = {node.lineno: node for node in ast.parse(data).body if isinstance(node, ast.FunctionDef)}
-    lines = (308, 376, 401, 518, 538, 589, 616, 643, 670, 695, 752, 779, 806, 845, 882, 920)
+    lines = (326, 394, 419, 441, 461, 512, 539, 566, 593, 618, 675, 702, 729, 768, 805, 843)
     selected: list[ast.stmt] = [functions[line] for line in lines]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [source.name])
     captured: list[argparse.ArgumentParser] = []
 
-    def record(**kwargs: Any) -> argparse.ArgumentParser:
+    def record() -> argparse.ArgumentParser:
         """Keep the real parser for declaration and stream comparisons."""
-        captured.append(argparse.ArgumentParser(**kwargs))
+        captured.append(build_cli_parser())
         return captured[-1]
 
     scope: dict[str, Any] = {
         "__file__": str(tmp_path / source.name),
-        "argparse": SimpleNamespace(ArgumentParser=record),
+        "argparse": argparse,
         "Any": Any,
         "Path": Path,
         "yaml": yaml,
         "configuration": configuration,
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "build_cli_parser": record,
         "set_runtime_process_name": Mock(),
         "selection_training": SimpleNamespace(configure=Mock()),
         "send_exception_via_telegram": Mock(),
@@ -60,7 +59,7 @@ def projection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespa
 def test_pca_contract(
     projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Pin structural metadata with a temporary named delegate while keeping anonymous converters unsupported."""
+    """Pin real PCA metadata, including the named converter, and verify complete offline argument notes."""
     cli = projection.parse_cli_args()
     parser = projection.captured[0]
     assert len(parser._actions) == 33
@@ -69,28 +68,16 @@ def test_pca_contract(
     assert "process_name" not in cli and "provenance_enabled" not in cli
     projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
     projection.send_exception_via_telegram.assert_not_called()
-    action = parser._option_string_actions["--caching_enabled"]
-    convert = action.type
-    with pytest.raises(ValueError, match="stable named parser binding"):
-        snapshot(parser)
-
-    def cache_switch(value: str) -> bool:
-        """Delegate to the original caching converter solely for this test's structural comparison."""
-        return convert(value)
-
+    expected = snapshot(parser)
+    assert sha256(expected.encode()).hexdigest() == _METADATA
+    assert parser._option_string_actions["--caching_enabled"].type is cache_enabled
     with monkeypatch.context() as isolated:
-        isolated.setattr(action, "type", cache_switch)
-        # Pytest may qualify this test module with its package under importlib mode.
-        expected = snapshot(parser)
-        structure = expected.replace(f"{__name__}.test_pca_contract.", "test_pca_parser.test_pca_contract.")
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
         _check_projection_notes(parser, expected)
         _check_projection_drift(parser, expected)
     assert capsys.readouterr() == ("", "")
     assert not list(tmp_path.iterdir())
-    assert action.type is convert
-    assert sha256(structure.encode()).hexdigest() == _STRUCTURE
 
 
 @pytest.mark.parametrize("value", ["1", "TRUE", "Yes", "Y", "0", "false", " true ", "unexpected", ""])
@@ -269,7 +256,7 @@ def test_pca_configuration_errors(projection: SimpleNamespace, option: str, mess
 
 
 def _check_projection_notes(parser: argparse.ArgumentParser, expected: str) -> None:
-    """Check test-only rendering for every spelling and the settings that differ from native descriptions."""
+    """Check reviewed PCA guidance for every spelling and the settings that differ from native descriptions."""
     from Scripts.help_arguments import render_arguments
     from Scripts.help_pca import projection_notes
 
@@ -306,7 +293,7 @@ def _check_projection_notes(parser: argparse.ArgumentParser, expected: str) -> N
 
 
 def _check_projection_drift(parser: argparse.ArgumentParser, expected: str) -> None:
-    """Reject omitted notes, duplicate coverage and changed help aliases under the bounded test conversion."""
+    """Reject omitted notes, duplicate coverage and changed help aliases against the captured parser."""
     from Scripts.help_arguments import render_arguments
     from Scripts.help_pca import projection_notes
 
@@ -322,47 +309,21 @@ def _check_projection_drift(parser: argparse.ArgumentParser, expected: str) -> N
             render_arguments(parser, expected, notes)
 
 
-def test_projection_factory(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Match the worker declarations after replacing only the anonymous cache converter for metadata capture."""
+def test_projection_factory(projection: SimpleNamespace) -> None:
+    """Keep native help, omitted values and title removal aligned with the shared parser."""
     original = projection.parse_cli_args()
-    reference = projection.captured[0]
-    candidate = build_cli_parser()
-    assert candidate.formatter_class is reference.formatter_class
-    assert candidate.format_help() == reference.format_help()
-    assert candidate.parse_args([]) == reference.parse_args([])
-    assert vars(candidate.parse_args([])) == {**original, "process_name": None}
-    action = reference._option_string_actions["--caching_enabled"]
-    assert action.type.__name__ == "<lambda>"
-    assert candidate._option_string_actions["--caching_enabled"].type is cache_enabled
-    with monkeypatch.context() as isolated:
-        isolated.setattr(action, "type", cache_enabled)
-        assert snapshot(candidate) == snapshot(reference)
+    parser = projection.captured[0]
+    assert parser.formatter_class is argparse.HelpFormatter
+    assert parser.format_help() == build_cli_parser().format_help()
+    assert vars(parser.parse_args([])) == {**original, "process_name": None}
 
 
 @pytest.mark.parametrize("value", ["1", "TrUe", "YES", "y", "0", "FALSE", " true ", "Y ", "unexpected", ""])
 def test_projection_conversion(projection: SimpleNamespace, value: str) -> None:
-    """Compare the named converter to the unmodified worker lambda through repeated CLI parsing."""
+    """Preserve the last untrimmed cache value when repeated through the worker entry point."""
     argv = ["--caching_enabled=yes", "--caching_enabled", value]
     sys.argv[1:] = argv
-    original = projection.parse_cli_args()
-    assert build_cli_parser().parse_args(argv).caching_enabled is original["caching_enabled"]
-
-
-def projection_guidance(prog: str) -> str:
-    """Verify the baseline under its test delegate name and render the candidate's actual converter binding."""
-    from Scripts.help_arguments import render_arguments
-    from Scripts.help_pca import projection_notes
-
-    parser = build_cli_parser("pca.py")
-    # Only the declared and effective converter names differ from the pinned structural metadata.
-    structure = snapshot(parser).replace(
-        f'"{__name__}.cache_enabled"', '"test_pca_parser.test_pca_contract.<locals>.cache_switch"'
-    )
-    if sha256(structure.encode()).hexdigest() != _STRUCTURE:
-        raise ValueError("PCA parser metadata differs from the reviewed structure")
-    parser.prog = prog
-    details = render_arguments(parser, snapshot(parser), projection_notes())
-    return parser.format_help() + "\nArgument details\n" + details
+    assert projection.parse_cli_args()["caching_enabled"] is (value in {"1", "TrUe", "YES", "y"})
 
 
 @pytest.mark.parametrize("prog", ["pca.py", "alternate projection.py"])
@@ -375,21 +336,26 @@ def test_offline_projection_guidance(
 ) -> None:
     """Match worker help and all notes without reading settings, parsing live arguments or calling runtime services."""
     from Scripts.help_arguments import render_arguments
-    from Scripts.help_pca import projection_notes
+    from Scripts.help_pca import options, projection_notes, section, show_help
 
     sys.argv[0] = prog
     projection.parse_cli_args()
     reference = projection.captured[0]
-    with monkeypatch.context() as isolated:
-        isolated.setattr(reference._option_string_actions["--caching_enabled"], "type", cache_enabled)
-        details = render_arguments(reference, snapshot(reference), projection_notes())
-    assert f"Converter: {__name__}.cache_enabled" in details
+    details = render_arguments(reference, snapshot(reference), projection_notes())
+    assert "Converter: utils.pca_cli.cache_enabled" in details
     expected = reference.format_help() + "\nArgument details\n" + details
     sys.argv[:] = ["other.py", "--config=missing.yaml", "--unknown"]
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
-        assert projection_guidance(prog) == projection_guidance(prog) == expected
+        arguments = options(prog)
+        assert arguments.parser.prog == prog
+        assert section(arguments) == section(options(prog)) == details
+        sys.argv[0] = prog
+        with pytest.raises(SystemExit) as result:
+            show_help(["--config=missing.yaml", "--help"])
+        assert result.value.code == 0
+        assert capsys.readouterr() == (expected + "\n", "")
     assert capsys.readouterr() == ("", "")
     assert not list(tmp_path.iterdir())
     projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
@@ -397,16 +363,18 @@ def test_offline_projection_guidance(
     projection.send_exception_via_telegram.assert_not_called()
 
 
-def test_offline_projection_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_offline_projection_drift() -> None:
     """Reject a changed split seed default before formatting an alternate invocation."""
-    changed = build_cli_parser("pca.py")
-    changed.set_defaults(random_state=0)
-    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+    from Scripts.help_pca import options, section
+
+    assert sha256(options().snapshot.encode()).hexdigest() == _METADATA
+    arguments = options("alternate.py")
+    arguments.parser.set_defaults(random_state=0)
     with pytest.raises(ValueError, match="parser metadata differs"):
-        projection_guidance("alternate.py")
+        section(arguments)
 
 
-def test_projection_inputs(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_projection_inputs(projection: SimpleNamespace) -> None:
     """Preserve the namespace, title removal and merged configuration for repeated switches and explicit zeros."""
     argv = [
         "--process-name=projection one",
@@ -442,9 +410,9 @@ def test_projection_inputs(projection: SimpleNamespace, monkeypatch: pytest.Monk
     inputs = vars(candidate)
     assert inputs.pop("process_name") == "projection one"
     assert inputs == original
-    expected = projection.get_config()
-    monkeypatch.setitem(projection.get_config.__globals__, "parse_cli_args", Mock(return_value=inputs))
-    assert projection.get_config() == expected
+    config, _ = projection.get_config()
+    assert config["pca"]["dimensionality"] == {"n_components": 3, "n_components_list": [3]}
+    assert config["pca"]["caching"] == {"enabled": False, "pickle_protocol": 0}
     projection.send_exception_via_telegram.assert_not_called()
 
 
