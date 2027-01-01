@@ -384,6 +384,7 @@ def test_root_expectations() -> None:
         "hyperparameters_optimization",
         "main",
         "pca",
+        "rfe",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
         "zenodo-publish",
@@ -808,9 +809,9 @@ def test_selection_help(checkout: Path, system: str) -> None:
 
 
 @pytest.mark.parametrize("system", ["Linux", "Windows"])
-@pytest.mark.parametrize("target", ["extratrees", "pca"])
+@pytest.mark.parametrize("target", ["extratrees", "pca", "rfe"])
 def test_selection_recipe_parity(checkout: Path, system: str, target: str) -> None:
-    """Keep both selector launches equivalent to explicit foreground execution with quoted arguments."""
+    """Keep all three selector launches equivalent to explicit foreground execution with quoted arguments."""
     _compare_plans(checkout, system, target, ([target], [target, "DETACH="]))
 
 
@@ -849,4 +850,46 @@ def test_projection_help(checkout: Path, system: str) -> None:
         assert phrase in result.stdout
     assert invoke(checkout, target, "ARGS=--n_components 3 --help").returncode == 2
     assert invoke(checkout, target, "help", "experiment-dependencies").returncode == 2
+    assert invoke(checkout, target, "help", "unknown-target").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_elimination_help(checkout: Path, system: str) -> None:
+    """Check RFE menu text, complete option evidence and worker-specific behavior behind the shell sentinel."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_rfe import options
+
+    target = "rfe"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make rfe  Select predictors by recursive feature elimination" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    coverage = verify_actions(target, options(), section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (29, 30, "")
+    for spelling in ("--n_features_to_select", "--step", "utils.rfe_cli.cache_enabled"):
+        assert verify_actions(target, options(), section.replace(spelling, ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", "HELP_PAGE_rfe=bad")
+    assert result.returncode == 0 and not result.stderr and result.stdout.count(section) == 1
+    for phrase in (
+        "run-experiment ./rfe.py",
+        "prepare-experiment",
+        "utils.rfe_cli.build_cli_parser",
+        "a strict majority of folds",
+        "rfe.selection.step",
+        "rfe.oom_recovery.enabled",
+        "rfe.boot_recovery.policy",
+        "Root telegram.enabled",
+        "Training-v1",
+        ".selection.json",
+        ".oom_recovery",
+        "The worker clears ./Logs/rfe.log on the initial unsupervised attempt",
+        (
+            "Example: make rfe ARGS='--dataset_path \"data set/sample.csv\" --target-column Class "
+            "--n_features_to_select 5'"
+        ),
+        "Example: make rfe DETACH=1",
+    ):
+        assert phrase in result.stdout
+    assert invoke(checkout, target, "ARGS=--step 2 --help").returncode == 2
+    assert invoke(checkout, target, "help", "pca").returncode == 2
     assert invoke(checkout, target, "help", "unknown-target").returncode == 2
