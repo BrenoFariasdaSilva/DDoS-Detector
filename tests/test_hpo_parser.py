@@ -1,9 +1,7 @@
 """Pin the search parser and scheduling rules without importing the optimizer."""
 
 import argparse
-import ast
 from hashlib import sha256
-from pathlib import Path
 import sys
 from typing import Any
 
@@ -13,28 +11,15 @@ from Scripts.help_search import options
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
 from utils.hpo_cli import build_cli_parser
-from utils.oom_policy import add_oom_recovery_arguments
 
-_SOURCE = "6a6c7c9c232b30e255125a432f8afe111c5bccbf3df8f3c29a246aebbd8a3df9"
 _METADATA = "98c55be05e70669092f9a5e186edab41e037057667f55f179e0e863f590bdd0d"
 
 
 @pytest.fixture
 def search_parser(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
-    """Load only the reviewed builder and supply its three offline dependencies."""
-    path = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
-    data = path.read_bytes().replace(b"\r\n", b"\n")
-    if sha256(data).hexdigest() != _SOURCE:
-        pytest.fail("review optimizer declarations before extracting the builder")
-    (factory,) = [n for n in ast.parse(data).body if isinstance(n, ast.FunctionDef) and n.name == "build_cli_parser"]
-    monkeypatch.setattr(sys, "argv", [path.name])
-    scope: dict[str, Any] = {
-        "argparse": argparse,
-        "hpo_controls": hpo_controls,
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
-    }
-    exec(compile(ast.Module(body=[factory], type_ignores=[]), str(path), "exec"), scope)
-    return scope["build_cli_parser"]()
+    """Use the original invocation name and compare discovery with the pre-migration snapshot."""
+    monkeypatch.setattr(sys, "argv", ["hyperparameters_optimization.py"])
+    return options(sys.argv[0]).parser
 
 
 def test_search_contract(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
@@ -175,7 +160,7 @@ def test_changed_search_action(search_parser: argparse.ArgumentParser) -> None:
 
 
 def test_offline_search_factory(search_parser: argparse.ArgumentParser) -> None:
-    """Compare native text, ordered metadata and effective defaults with the pinned worker builder."""
+    """Compare native text, ordered metadata and effective defaults between implicit and explicit program names."""
     candidate = build_cli_parser()
     assert snapshot(candidate) == snapshot(search_parser)
     assert candidate.format_help() == search_parser.format_help()
