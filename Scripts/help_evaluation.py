@@ -1,0 +1,72 @@
+"""Describe the baseline Make launcher without importing the experiment."""
+
+from Scripts.help_main import options
+from Scripts.help_pages import Operation
+
+
+def evaluation() -> Operation:
+    """Describe the main recipe separately from its shared parser and recovery options."""
+    return Operation(
+        target="main",
+        purpose="Train and evaluate baseline classifiers on the datasets selected in main.py.",
+        unix=(
+            "venv/bin/python3 -m utils.service_setup prepare-experiment before launch. "
+            "Foreground uses the same interpreter with -m utils.service_setup run-experiment ./main.py. "
+            "Detached runs use -m utils.detached launch with a log path and ./main.py."
+        ),
+        windows="venv/Scripts/python.exe -m utils.service_setup run-experiment ./main.py in the foreground only.",
+        prerequisites=(
+            "Run GNU Make at the repository root. experiment-dependencies creates a missing venv with "
+            "python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt "
+            "and runs utils.table_images. Allow network access for installation."
+        ),
+        presets="No injected script options, subcommands, positional inputs or flag abbreviations.",
+        make=(
+            "VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. "
+            "PYTHON overrides the environment interpreter for installation and launch. "
+            "Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch."
+        ),
+        environment=(
+            "OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). "
+            "Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached."
+        ),
+        yaml=(
+            "Linux service preparation reads repository config.yaml independently of --config. "
+            "Linux provider selection also checks telegram.enabled there. In the selected evaluation file, "
+            "telegram.enabled controls notifications and telegram.verify_env controls environment verification "
+            "(both boolean, default true). Service setup failure can suppress delivery."
+        ),
+        precedence="Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.",
+        inputs=(
+            "DATASETS in main.py selects Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv and "
+            "Feature_Analysis/Genetic_Algorithm_Results.txt under that dataset directory. "
+            "Strict provenance rejects this legacy feature list even when present because the training population "
+            "is unknown. Compatibility mode warns and continues without feature selection if the list is missing."
+        ),
+        outputs="Dataset Results directories hold classification reports, extended metrics and summaries.",
+        effects=(
+            "Creates the log directory, clears the terminal and may provision Linux services, send Telegram "
+            "notifications, record provenance and restart after OOM. Training can consume substantial CPU and memory. "
+            "Successful evaluation can play a local completion sound on exit. "
+            "Detached launch success does not establish training success."
+        ),
+        logs=(
+            "The application opens ./Logs/main.log, clearing it on the initial attempt. Unix detached output also opens"
+            " LOG_DIR/LOG_FILE for append (defaults ./Logs and main.log). Use a distinct LOG_FILE name to separate"
+            " these streams. These variables do not relocate the application log."
+        ),
+        errors=(
+            "Check interpreter paths, terminal settings, service preparation, input files and label selection. "
+            "Make reports failed recipes. Inspect detached logs for later errors."
+        ),
+        quoting=(
+            "Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. "
+            "Examples use POSIX quoting with double quotes around paths containing spaces."
+        ),
+        examples=(
+            "make main",
+            """make main ARGS='--config "profiles/local run.yaml" --target-column Label'""",
+            "make main DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2",
+        ),
+        arguments=options(),
+    )
