@@ -28,6 +28,12 @@ Register a GitHub App with account Starring read/write, no webhooks and no
 other optional permissions. Use user authorization without an account installation. Set
 `https://ddos-detector.pages.dev/api/star` as the only callback. In Pages
 production only set `STAR_CLIENT_ID` and encrypt `STAR_CLIENT_SECRET`.
+Use the user authorization flow without an installation repository ID.
+Starring is an account permission. Keep the PUT destination fixed in the
+handler. Never accept a destination from the browser. If authorization
+fails, check the app credential and callback notices before rotating a
+secret. Restart expired transactions from the header. Report only the
+localized message and never the callback URL.
 Never put values in Git, public assets, logs or previews. Review every
 production build and function change for access to these credentials.
 Redeploy after changing bindings. To disable, revoke the secret on GitHub,
