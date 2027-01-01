@@ -175,6 +175,7 @@ def test_checkout_pilot() -> None:
         Coverage("python main.py", 15, 16),
         Coverage("python pca.py", 33, 34),
         Coverage("python rfe.py", 29, 30),
+        Coverage("rfe", 29, 30),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
         Coverage("zenodo-publish", 11, 12),

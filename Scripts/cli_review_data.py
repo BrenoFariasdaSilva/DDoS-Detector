@@ -178,19 +178,19 @@ REVIEWS = r"""
   {
     "path": "rfe.py",
     "sha256": "54064256373be07ff2e2f4a7941f0112bc75e7fc9b903806008ab21baf9254be",
-    "entries": ["python rfe.py"],
+    "entries": ["rfe", "python rfe.py"],
     "pending": ""
   },
   {
     "path": "utils/rfe_cli.py",
     "sha256": "a4b1fcbef7b2ff61713fe8e1982c88c85a16aa213dfa5726550d47689137ca21",
-    "entries": ["python rfe.py"],
+    "entries": ["rfe", "python rfe.py"],
     "pending": ""
   },
   {
     "path": "Scripts/help_rfe.py",
     "sha256": "329d47cf7d589f1bb9958509967bb550f82c085389b4e95eacc9a76cd7d9f5ae",
-    "entries": ["python rfe.py"],
+    "entries": ["rfe", "python rfe.py"],
     "pending": ""
   },
   {
@@ -224,7 +224,7 @@ REVIEWS = r"""
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
-                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py"],
+                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py", "rfe"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -234,7 +234,7 @@ REVIEWS = r"""
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
-                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py"],
+                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py", "rfe"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -244,7 +244,7 @@ REVIEWS = r"""
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
-                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py"],
+                "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py", "rfe"],
     "pending": "Other producers and artifact consumers await review."
   },
   {
