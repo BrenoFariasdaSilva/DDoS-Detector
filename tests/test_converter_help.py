@@ -5,11 +5,18 @@ from hashlib import sha256
 
 import pytest
 
+from Scripts import help_converter
 from Scripts.help_arguments import render_arguments
-from Scripts.help_converter import conversion_notes
 from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
-from utils.converter_cli import parser
+from utils import converter_cli
+
+
+def parser(prog: str = "dataset_converter.py") -> argparse.ArgumentParser:
+    """Require the worker to expose the same actions as the standalone help command."""
+    cli = converter_cli.parser(prog)
+    assert snapshot(cli) == help_converter.options().snapshot
+    return cli
 
 
 def test_original_declarations() -> None:
@@ -48,8 +55,10 @@ def test_repeated_and_abbreviated_options() -> None:
 
 
 def options(cli: argparse.ArgumentParser) -> Arguments:
-    """Connect the staged parser to the reviewed notes for offline verification."""
-    return Arguments(cli, snapshot(cli), conversion_notes())
+    """Check that the published notes describe a fresh worker parser exactly."""
+    published = help_converter.options()
+    assert help_converter.section(published) == render_arguments(cli, snapshot(cli), published.notes)
+    return published
 
 
 def test_converter_notes(capsys: pytest.CaptureFixture[str]) -> None:
