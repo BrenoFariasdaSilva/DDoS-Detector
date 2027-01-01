@@ -4,12 +4,14 @@ The repository owner gives standing authorization for the full workflow below on
 
 ## Mandatory task branch workflow
 
-- Never work directly on `main`. Inspect the working tree and worktrees, then reuse the matching task issue or create it if missing. This applies to documentation and configuration changes too.
-- Use `<type>/<short-kebab-case-description>` for task branches, such as `fix/bundle-output`, `feat/result-export` or `docs/branch-workflow`. Use Conventional Commits style for commit subjects and issue and PR titles. Never include AI or assistant branding in branch names, commits, issues or PRs.
-- Before the first edit, create the dedicated task branch with `gh issue develop <number> --base main --name <branch> --checkout`. For an existing task branch, switch to it and link it in the issue's Development section. Verify the active branch before editing, staging or committing.
-- Confirm the issue lists the branch with `gh issue develop <number> --list` before opening the PR. GitHub replaces this entry with the PR in Development once the PR opens.
-- Commit and push the task branch. Use that exact branch as the PR head against `main`. Apply the metadata and review rules below to both records.
-- Review the diff and run applicable local checks and CI on the final PR head. Once all required checks pass and actionable findings are resolved, merge through the PR and complete the cleanup below. Never commit or push directly to `main` or bypass protections. If blocked, keep the PR open and report the blocker.
+Use a separate Git worktree for every task, including documentation and configuration changes. Never implement in the original checkout or directly on `main`. Use Git, `gh`, APIs and scripts wherever possible. Use interactive computer control only when no programmatic route exists.
+
+1. Inspect the original clone, status, branches and `git worktree list --porcelain`. Record the original state and track resources created by this task. Use absolute paths, quote every shell path and variable expansion, and pass paths as individual arguments in scripts. Preserve spaces when reading paths, including with `git worktree list --porcelain -z`.
+2. Fetch `origin/main`. Create a unique directory outside the clone for the task with `git worktree add --detach "$task_dir" origin/main`. Verify its root and base SHA. Resume an existing worktree only after verifying exclusive ownership for this same task. Run task commands in that worktree, for example with `git -C "$task_dir"`. Isolate temporary files, environments, ports and generated outputs. Never force a branch out of another worktree.
+3. Reuse the matching issue or create it. Use Conventional Commits style for issue and PR titles, commit subjects and merge messages. Use matching `<type>/<short-kebab-case-description>` branches such as `fix/bundle-output` or `docs/branch-workflow`. Never include AI or assistant branding.
+4. In the task worktree, create and publish the branch with `gh issue develop "$number" --base main --name "$branch" --checkout` before editing. For an existing branch, switch to it there, verify its upstream and reconcile remote changes without rewriting published history. Link it in the issue's Development section. Verify the branch, base and remote tip before work starts. Confirm `gh issue develop "$number" --list` shows the branch before opening the PR. GitHub replaces this entry with the PR.
+5. Assign implementation to specialized subagents with explicit file ownership. Serialize writes to each worktree. Verify the worktree and branch before editing, staging or committing. Review staged paths and diffs. Push small, cohesive, independently verifiable commits. Open a PR from that exact branch against `main` and apply the metadata rules below.
+6. Have a different specialized subagent independently review the final diff, evidence and all five SOLID principles. Resolve confirmed findings, repeat affected checks and obtain fresh independent review after changes. Recheck the latest base for overlapping changes and validate their integration. Merge through GitHub only after all required checks and approvals pass. Never bypass protections or push directly to `main`. Report blockers and keep blocked PRs open.
 
 ### Issue and PR metadata
 
@@ -24,6 +26,9 @@ Check the repository's templates, enabled issue types, labels and applicable pro
 
 ### Review and verification
 
+- Choose checks by risk. For prose-only edits check the diff, links, formatting and affected documentation contracts. Run focused tests for isolated behavior changes. Reserve the full suite for broad regression risk, final audits or explicit requirements. Always honor required CI.
+- For UI or architecture changes, attach legible high-DPI screenshots of the affected views or diagrams to the PR. For website changes include labeled before and after screenshots from the merge base and final head with the same viewport, fixture and interaction state. Automate capture, check for sensitive data and verify the published images are accessible independently of local files. Keep generated screenshots out of Git.
+
 - When the PR is ready, request review from `BrenoFariasdaSilva` if someone else authored it. GitHub disallows requesting review from the author.
 - For owner-authored PRs, inspect the diff and submit a `COMMENT` review from the owner's account on the final head SHA. Summarize findings and validation. A self-review cannot satisfy a required approval.
 - Read back each record after creation and again before merge. Verify the assignee, titles, type, labels, planning details, issue link and review request or submitted review as applicable. Correct omissions, repeat review and checks after head changes, and leave the PR open if a required check or approval is outstanding.
@@ -31,9 +36,10 @@ Check the repository's templates, enabled issue types, labels and applicable pro
 ### Mandatory cleanup after every task PR merge
 
 1. Confirm the PR merged into `main`. Fetch the remote, verify the merge is on `origin/main` and confirm the task branch tips have no changes beyond the reviewed PR head. For squash or rebase merges, check the PR merge record and integrated changes.
-2. Return the primary checkout to `main` and fast-forward it to `origin/main`. Inspect `git worktree list` and remove every clean temporary worktree created for the task with `git worktree remove`.
-3. Delete the task branch both locally and on the remote. If the remote already deleted it, remove any stale remote-tracking reference for that branch.
-4. Verify the task branch is absent with `git branch --list` and `git ls-remote --heads`. Confirm no task worktrees remain and local `main` matches `origin/main`. Report any incomplete cleanup explicitly.
+2. Verify issue closure and integrated behavior. Stop only task-owned processes and services. Remove disposable temporary and generated files, caches, environments, patches and local screenshots, including before and after captures once durable PR evidence is verified. Keep required tracked deliverables. On interruption, retain only what safe continuation requires.
+3. From outside each task worktree, verify ownership, branch, HEAD, active users, staged, unstaged, untracked and ignored files. Remove only clean, idle task worktrees with `git worktree remove "$task_dir"`. Never force cleanup. Recheck the reviewed branch tips, then delete the task branch locally and remotely. Remove only its stale tracking reference if the remote branch is already gone.
+4. Update the original clone after every merge. Fetch and fast-forward local `main` to `origin/main`. If the original checkout is clean, idle and on `main`, use `git merge --ff-only origin/main` there. If another branch is active and `main` is checked out nowhere, use `git fetch origin refs/heads/main:refs/heads/main` without force. Never switch a busy checkout or another user's branch, reset, stash or overwrite local work. Defer unsafe synchronization and report the blocker.
+5. Verify branch deletion with `git branch --list` and `git ls-remote --heads`. Confirm no task worktrees or disposable resources remain, local `main` matches `origin/main` and unrelated checkouts are preserved. Report any outstanding cleanup.
 
 Preserve unrelated branches, worktrees and files, including the `image-data` branch. Never discard unmerged commits or unsaved work to finish cleanup. If cleanup is unsafe, preserve the affected work and report the specific blocker.
 
