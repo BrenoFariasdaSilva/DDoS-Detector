@@ -1,0 +1,60 @@
+"""Isolate legacy maintenance inspection from all operational code and dependencies."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from Scripts import maintenance_help
+from Scripts.help_arguments import render_arguments
+from Scripts.help_maintenance import options
+
+
+@pytest.mark.parametrize(
+    ("name", "warning"),
+    [
+        ("comments_standardizer", "../Logs"),
+        ("configuration_sections_standardizer", "without redaction"),
+        ("function_order_validator", "functions_order_report.json"),
+        ("function_size_reporter", "function_size_report-general.json"),
+        ("functions_committer", "git push"),
+    ],
+)
+@pytest.mark.parametrize("module", [True, False])
+def test_maintenance_help(tmp_path: Path, name: str, warning: str, module: bool) -> None:
+    """Require offline help and reject mixed requests without creating even a log or bytecode cache."""
+    root = tmp_path / "empty copy"
+    scripts = root / "Scripts"
+    scripts.mkdir(parents=True)
+    for file in ("maintenance_help.py", name + ".py"):
+        shutil.copyfile(Path(maintenance_help.__file__).with_name(file), scripts / file)
+    before = {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+    launch = ["-B", "-m", "Scripts." + name] if module else ["Scripts/" + name + ".py"]
+    for args in (["--help"], ["-h"], ["--help", "extra"], ["--help=bad"], ["--hel"]):
+        result = subprocess.run(
+            [sys.executable, "-S", "-W", "error", *launch, *args],
+            cwd=root,
+            env={"HOME": str(root), "PATH": str(root), "COLUMNS": "80", "PYTHONUTF8": "1"},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert before == {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+        if args in (["--help"], ["-h"]):
+            assert result.returncode == 0 and not result.stderr
+            assert warning in " ".join(result.stdout.split()) and "No operational flags" in result.stdout
+        else:
+            assert result.returncode == 2 and "use -h or --help alone" in result.stderr
+    metadata = options(name)
+    with pytest.raises(ValueError, match="missing argument note"):
+        render_arguments(metadata.parser, metadata.snapshot, ())
+
+
+def test_ordinary_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass ordinary legacy tokens unchanged without entering a maintenance program."""
+    argv = ["comments_standardizer.py", "--helper", "path/--help", "--name=--help"]
+    monkeypatch.setattr(sys, "argv", argv.copy())
+    maintenance_help.intercept_help(argv[0])
+    assert sys.argv == argv

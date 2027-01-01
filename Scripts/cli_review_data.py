@@ -3,6 +3,85 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/comments_standardizer.py",
+    "sha256": "b45e46dc7bb8b0e7aff8897769e1ce770af1c3b73acdcb3530acc718f2915a35",
+    "entries": [
+      "python -B Scripts/comments_standardizer.py",
+      "python -B -m Scripts.comments_standardizer"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/configuration_sections_standardizer.py",
+    "sha256": "f3b155155ea2f806d358b795909ece152f23f36a4ebc25aaaadefc1e2e8043fa",
+    "entries": [
+      "python -B Scripts/configuration_sections_standardizer.py",
+      "python -B -m Scripts.configuration_sections_standardizer"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/function_order_validator.py",
+    "sha256": "cfe911764531bca282e1929e35578ce8206d4b77c47a76d46c0bbd96e40c5e43",
+    "entries": [
+      "python -B Scripts/function_order_validator.py",
+      "python -B -m Scripts.function_order_validator"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/function_size_reporter.py",
+    "sha256": "321579fbf08b965cb8090b7c343088d1f66cb04d19d712cacff78de6e5a8ee16",
+    "entries": [
+      "python -B Scripts/function_size_reporter.py",
+      "python -B -m Scripts.function_size_reporter"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/functions_committer.py",
+    "sha256": "39028f44ecb9ebf894965f5de66de48c3261eb97486dab3ec27351387863b139",
+    "entries": [
+      "python -B Scripts/functions_committer.py",
+      "python -B -m Scripts.functions_committer"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/maintenance_help.py",
+    "sha256": "62c442914a522ad83d5d38ac9804a4a79221f40d99cda39951dd5ca8dc5f97eb",
+    "entries": [
+      "python -B -m Scripts.comments_standardizer",
+      "python -B -m Scripts.configuration_sections_standardizer",
+      "python -B -m Scripts.function_order_validator",
+      "python -B -m Scripts.function_size_reporter",
+      "python -B -m Scripts.functions_committer",
+      "python -B Scripts/comments_standardizer.py",
+      "python -B Scripts/configuration_sections_standardizer.py",
+      "python -B Scripts/function_order_validator.py",
+      "python -B Scripts/function_size_reporter.py",
+      "python -B Scripts/functions_committer.py"
+    ],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_maintenance.py",
+    "sha256": "6db4b51de9912994527e6857792174a37a4884f27ff5ee9a9ac4e333ef408196",
+    "entries": [
+      "python -B -m Scripts.comments_standardizer",
+      "python -B -m Scripts.configuration_sections_standardizer",
+      "python -B -m Scripts.function_order_validator",
+      "python -B -m Scripts.function_size_reporter",
+      "python -B -m Scripts.functions_committer",
+      "python -B Scripts/comments_standardizer.py",
+      "python -B Scripts/configuration_sections_standardizer.py",
+      "python -B Scripts/function_order_validator.py",
+      "python -B Scripts/function_size_reporter.py",
+      "python -B Scripts/functions_committer.py"
+    ],
+    "pending": ""
+  },
+  {
     "path": "utils/service_setup.py",
     "sha256": "98b33ddb0d1df9939e2ab90f882a7a8dd784acef0dc8fb2f4c4f90afcbe2a905",
     "entries": ["python -B -m utils.service_setup", "python -B utils/service_setup.py"],

@@ -48,6 +48,23 @@ Assumptions & Notes:
         - Files are rewritten only if modifications are detected.
 """
 
+if __name__ == "__main__":
+    import sys as _sys
+    from typing import TYPE_CHECKING
+
+    _previous = _sys.dont_write_bytecode
+    _sys.dont_write_bytecode = True
+    try:
+        if TYPE_CHECKING or __package__:
+            from Scripts.maintenance_help import intercept_help
+        else:
+            from maintenance_help import intercept_help
+
+        intercept_help(__file__)
+    finally:
+        _sys.dont_write_bytecode = _previous
+
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle

@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
-from Scripts import help_service, help_table_images, help_wgangp
+from Scripts import help_maintenance, help_service, help_table_images, help_wgangp
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
@@ -21,6 +21,28 @@ from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_review_data.py"
+_MAINTENANCE = {
+    "comments_standardizer": (
+        "113c431d2eab4794399ead3f3e596a7a8c4e86daf1bd89a67efd656e4cd470b5",
+        "95fbb691aa9c1d7fb216066c4e702b88218f4add9c60848332583ccfe186aecf",
+    ),
+    "configuration_sections_standardizer": (
+        "0e222b8c94b9244d450a6678f2475fb179c50bc5b70c33a338a1e31423c15afc",
+        "e82a9910ee1ea09a21fb5adbba85437498f9b33d58c5b44e07fb251eff47ae93",
+    ),
+    "function_order_validator": (
+        "7c94595abc17289f8defd3dcb64b845a01b4d385fd8044638ab60f118cc69a4b",
+        "434a7318a56ddb9e395e06068fdf89d6bdaae2a71aab7637de6afd39b03ebc8b",
+    ),
+    "function_size_reporter": (
+        "7289f4277d19245c831668bedd9e3d646639d7aaf5300f8331e32396f6810ea6",
+        "3d1daa843da63584513767730de10b4d87f0c68eff2da4a8545b6cf62d8833e2",
+    ),
+    "functions_committer": (
+        "88545f2ef35a8ec91a3e91e882b777a461c7c07d4c91d5fce624cb6d48f59e75",
+        "d610b640ed02349848abe4709548f5c90cb9fb9a5f952b0fd7fd105c4c560320",
+    ),
+}
 _SELECTION_PATH = "utils/stacking/run_selection.py"
 _SELECTION_IMPORT = (
     "d71e5662dc32e47146c1676eca8e1589c8d69467a7da2cd48fd94dc0f306a55d",
@@ -487,6 +509,18 @@ def check_checkout(root: Path, base: str) -> Rollout:
         target: wrapper,
         help_main.ENTRY: evaluation,
     }
+    for name, (script_pin, module_pin) in _MAINTENANCE.items():
+        arguments = help_maintenance.options(name)
+        rendered = render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+        path = f"Scripts/{name}.py"
+        for label, approved in (
+            (f"python -B {path}", script_pin),
+            (f"python -B -m Scripts.{name}", module_pin),
+        ):
+            entries[label] = Verified(
+                verify_actions(label, arguments, rendered, approved),
+                frozenset({path, "Scripts/maintenance_help.py", "Scripts/help_maintenance.py"}),
+            )
     bot = help_bot.options()
     command = "python telegram_bot.py"
     entries[command] = Verified(
