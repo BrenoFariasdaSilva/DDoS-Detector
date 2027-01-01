@@ -308,7 +308,12 @@ function discovery(root, paths) {
     assert.match(html, /Breno Farias da Silva/);
     assert.doesNotMatch(html, /id="motion"/);
     assert.ok(header.includes('<details class="language" name="header-menu">'));
-    assert.ok(header.includes((route === 'en' ? 'English' : 'Português') + '</summary>'));
+    const name = route === 'en' ? 'English' : 'Português';
+    const code = route === 'en' ? 'EN' : 'PT';
+    assert.ok(header.includes(`class="locale-name">${name}</span>`));
+    assert.ok(header.includes(`class="locale-code">${code}</span>`));
+    assert.ok(header.includes(`aria-label="${code} · ${route === 'en' ? 'Language' : 'Idioma'}, ${name}"`));
+    assert.ok(header.includes('<summary aria-label="Menu">'));
     assert.ok(header.includes('id="locale"'));
     assert.ok(html.includes('class="back-top" href="#top"'));
     assert.ok(styles.includes('.back-top {\n  position: fixed'));

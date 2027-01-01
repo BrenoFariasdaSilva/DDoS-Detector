@@ -421,7 +421,15 @@ button.star { font-family: inherit; line-height: inherit }
 @media (max-width: 92rem) {
   .wide { display: none }
   .compact { display: block }
-  .compact summary { padding: .65rem 0 }
+  .compact summary {
+    display: grid; place-items: center; width: 44px; height: 44px;
+    list-style: none; border-radius: 50%;
+  }
+  .compact summary::-webkit-details-marker { display: none }
+  .compact:not([open]) path:last-child, .compact[open] path:first-child { display: none }
+  .compact[open] summary, .compact summary:hover { background: var(--tint); color: var(--accent) }
+  .mast .compact nav { box-shadow: 0 14px 38px #07132e29 }
+  .mast .compact nav a:focus-visible { outline-offset: -3px }
 }
 @media (max-width: 53rem) {
   .mast { width: 94%; gap: .45rem }
@@ -430,24 +438,9 @@ button.star { font-family: inherit; line-height: inherit }
   .mast .brand img { width: 28px; height: 28px }
   .star { padding: .5rem .75rem; gap: .4rem }
 }
-@media (max-width: 28rem), (min-width: 34rem) and (max-width: 56rem) {
+@media (max-width: 56rem) {
   .star span:first-of-type { display: none }
   .star .short { display: inline }
-}
-@media (max-width: 22rem), (min-width: 34rem) and (max-width: 41rem) {
-  .star { padding-inline: .45rem; gap: .25rem }
-  #star-count { padding-inline-start: .25rem; min-width: 2.5ch }
-  .star .short { display: none }
-}
-@media (min-width: 34rem) and (max-width: 37rem) {
-  .mast { width: 98%; gap: .2rem }
-  .mast .brand img { display: none }
-  .tools { gap: .2rem }
-}
-@media (width < 34rem) {
-  :root { --mast-height: 6.5rem }
-  .mast .tools { width: 100%; justify-content: space-between }
-  .mast { padding-block: .4rem; row-gap: .1rem }
 }
 @media (max-height: 28rem) and (min-width: 34rem) {
   .mast { min-height: 3.25rem; padding-block: .25rem }
@@ -531,6 +524,32 @@ footer.wrap { padding-right: max(4rem, env(safe-area-inset-right)) }
   .language summary { padding-inline: .6rem }
   .back-top { width: 44px; height: 44px; right: max(.65rem, env(safe-area-inset-right)) }
 }
-@media (width < 34rem) {
-  :root:not([data-controls]) .language > div { left: 0; right: auto }
+.locale-code { display: none }
+@media (max-width: 41rem) {
+  :root { --mast-height: 57px }
+  .mast { min-height: 56px; padding-block: 6px; gap: 6px }
+  .mast .brand { min-height: 44px; white-space: nowrap }
+  .star .short { display: none }
+  .star { padding-inline: .5rem; gap: .3rem }
+  #star-count { padding-inline-start: .35rem; min-width: 2ch }
+  .tools { gap: 0 }
+  #theme { width: 44px; height: 44px; border: none; font-size: 1.35rem }
+  .language summary { border: none; gap: .25rem; padding-inline: .45rem }
+  .mast :focus-visible { outline-offset: -2px }
+}
+@media (max-width: 29rem) {
+  .locale-code { display: inline }
+  .locale-name { display: none }
+  .mast { width: calc(100% - 16px); gap: 2px }
+  .mast .brand { font-size: clamp(.875rem, 4vw, 1rem) }
+  .mast .brand img { width: 24px; height: 24px }
+  .language { position: static }
+  .language > div { top: 100%; right: 44px; max-width: calc(100% - 44px) }
+  .language summary { min-width: 44px; justify-content: center; padding-inline: .25rem }
+  .star { padding-inline: .375rem; gap: .2rem }
+}
+@media (max-width: 22rem) {
+  .mast .brand img { display: none }
+  .star { padding-inline: .25rem; min-width: 44px; justify-content: center }
+  #star-count { padding-inline-start: .2rem }
 }

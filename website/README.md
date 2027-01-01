@@ -138,6 +138,11 @@ Verify preserved reading position. Without scripts, on previews or without
 configuration, choose **Star** on GitHub. If the function quota is exhausted,
 use the repository link instead.
 
+At phone widths check a single row with the product name, star and count,
+theme, language and menu. EN and PT expand to full names in the language
+list. Confirm both menus fit the viewport and Escape returns focus.
+Check the chapter links by swiping horizontally and tabbing past the edge.
+
 Keep the measured header height, chapter offset and current-section threshold
 aligned. Verify the opening, a direct guide fragment and the footer after
 switching languages, rotating a phone and resizing with the menu expanded.

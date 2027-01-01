@@ -50,8 +50,8 @@ _BROWSER = {
 _MODULES = {
     "website/functions/api/star.js": "4cb190804acf1728f0c2f60eaba6b1b7028df64672cf36ed0f5073901fe25e3e",
     "website/star.test.js": "ed8924e7f3f42eefb0c3f35b14563d09b44da792d8922df37538f1f0dd83765f",
-    "website/build.test.js": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
-    "website/page.js": "3598f17a8804258cec1f0f6f8a39bdebb3398f4df684306c8e3c8f898e834917",
+    "website/build.test.js": "0066e4779fe49dd6f671f6be4c5d5ccf24ab4c03474d39362197f248b82638fa",
+    "website/page.js": "c86f9bf6fdc0f9fbdd100ac1897d0ac7c8de35be515740c3dba1ec207e1ed24f",
     "website/public/navigation.js": "89a514b194ee30db1b45d66c8d65affb88c1f88628ddc953c19029cadbeb487e",
     "website/public/trace.js": "9e78fb604f293df00ad95a66c4cb09f0f9e96e25a3c9f119820f18172fb391c0",
 }

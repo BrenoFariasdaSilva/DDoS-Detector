@@ -74,12 +74,12 @@ REVIEWS = r"""
   },
   {
     "path": "website/build.test.js",
-    "sha256": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
+    "sha256": "0066e4779fe49dd6f671f6be4c5d5ccf24ab4c03474d39362197f248b82638fa",
     "module": "Node tests pass fixture arguments to child processes and read a CI flag. They define no CLI options."
   },
   {
     "path": "website/page.js",
-    "sha256": "3598f17a8804258cec1f0f6f8a39bdebb3398f4df684306c8e3c8f898e834917",
+    "sha256": "c86f9bf6fdc0f9fbdd100ac1897d0ac7c8de35be515740c3dba1ec207e1ed24f",
     "module": "The website builder imports localized markup and passes the language directly to the renderer."
   },
   {

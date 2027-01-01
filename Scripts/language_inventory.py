@@ -85,19 +85,22 @@ def language_inventory(root: Path, revision: str | None = None) -> LanguageInven
                     "debc8b1418d9c7fdbe8c281c7a76715ae6f353c3534821f39f25e2ab46b73213"
                 ),
                 "website/public/evidence.css": "bb0c5abcd314c5099dba3281773db1f3f1f75490571bcfcaefe13f8a8c3e56aa",
-                "website/public/interaction.css": "d559f2eb758b276584b673fa143ab816ac974f83f5ad98820a618144833ef046",
+                "website/public/interaction.css": "bef57abf998536fadfd36f946c05463e993f254206e923fba110863d55f1d810",
                 "website/public/routes.css": "5e733ac09e4acad9c42b1543a6c90ff47191a23c84dbd279bab44c3e05db86b9",
-                "website/public/studio.css": "5e56fe205fe2c150b86edb0857a2266bb0865e1937d0d0ece996a5574fc15426",
-                "website/public/site.css": "cef2f7ba626f9e2e1f214dcff23b1be6053fe22c063de16c507ccb31c5ab3324",
+                "website/public/studio.css": "ee87ae99e2df51d4e570235aedfcb47136043f3377ca4e573417d21cc4bbec25",
+                "website/public/site.css": "1114d226c180fcd56741475e178c7a5385ebcaca1f74584ea477f8723d49f531",
             }
             accepted = {stylesheets.get(path)}
             if revision is not None and path == "website/public/studio.css":
+                accepted.add("5e56fe205fe2c150b86edb0857a2266bb0865e1937d0d0ece996a5574fc15426")  # Before #997
                 accepted.add("0a6e4e60f94992aae30d7ab14b5b66b6eb4701250b1ed050d38d2f32e92584df")  # Before #976
             if revision is not None and path == "website/public/interaction.css":
+                accepted.add("d559f2eb758b276584b673fa143ab816ac974f83f5ad98820a618144833ef046")  # Before #997
                 accepted.add("3fc3e1a2c51f850d4eee65d743b93a86899966092329365ec16cc6270b9a342b")  # Before #976
             if revision is not None and path == "website/public/routes.css":
                 accepted.add("7b01b0d9b5f97bcbf894164c203240f27214460086d9b1deb81b377160f9a630")  # Before #976
             if revision is not None and path == "website/public/site.css":
+                accepted.add("cef2f7ba626f9e2e1f214dcff23b1be6053fe22c063de16c507ccb31c5ab3324")  # Before #997
                 # Previously reviewed releases must remain readable as comparison bases.
                 accepted.update(
                     {

@@ -98,15 +98,19 @@ export function page(pt) {
   <div class="tools">
     <button type="button" id="theme" aria-label="${pt ? 'Tema escuro' : 'Dark theme'}" hidden></button>
     <details class="language" name="header-menu">
-      <summary><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+      <summary aria-label="${pt ? 'PT · Idioma, Português' : 'EN · Language, English'}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
         <circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/>
-      </svg>${pt ? 'Português' : 'English'}</summary>
+      </svg><span class="locale-name">${pt ? 'Português' : 'English'}</span><span class="locale-code">${pt ? 'PT' : 'EN'}</span></summary>
       <div role="group" aria-label="${pt ? 'Idioma' : 'Language'}">
         <span aria-current="true">${pt ? 'Português' : 'English'}<span aria-hidden="true">✓</span></span>
         <a id="locale" lang="${other}" hreflang="${other}" href="/${other}/">${pt ? 'English' : 'Português'}</a>
       </div>
     </details>
-    <details class="compact" name="header-menu"><summary>Menu</summary><nav>${links}</nav></details>
+    <details class="compact" name="header-menu"><summary aria-label="Menu">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M3 6h18M3 12h18M3 18h18"/><path d="M5 5l14 14M19 5 5 19"/>
+      </svg>
+    </summary><nav>${links}</nav></details>
   </div>
 </div></header>
 <main id="overview" tabindex="-1">

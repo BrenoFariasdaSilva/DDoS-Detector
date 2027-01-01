@@ -76,8 +76,6 @@ main {
   .byline { font-size: .8rem }
 }
 @media (max-width: 34rem) {
-  .mast { padding-block: .45rem; row-gap: .12rem }
-  .compact summary { padding-block: .5rem }
   .wine-run dl { gap: .75rem 1rem; margin-block: 1rem }
   .wine-run dt { font-size: .8rem }
   .wine-run dd { font-size: 1.03rem }
@@ -103,10 +101,4 @@ main {
 @media (max-width: 41rem) {
   .prism figcaption { gap: .45rem; padding-inline: 0; letter-spacing: .03em }
   .intro .actions a { padding-inline: .85em }
-}
-@media (orientation: landscape) and (min-width: 34rem) and (max-width: 42rem) {
-  .mast { width: 94%; gap: .4rem }
-  .mast .brand { font-size: 1rem; gap: .25rem }
-  .mast .brand img { width: 28px; height: 28px }
-  .mast .compact:not([open]) summary { padding-block: .6rem }
 }

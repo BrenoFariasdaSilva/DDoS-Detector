@@ -24,6 +24,10 @@
   background: var(--paper);
   box-shadow: 8px 0 8px -5px var(--paper);
 }
+@media (max-width: 41rem), (max-height: 28rem) {
+  .chapters .wrap { scrollbar-width: none }
+  .chapters .wrap a { padding-block: .6rem }
+}
 @media (max-height: 28rem) {
   .chapters { position: sticky }
   html { scroll-padding-top: 4rem }
