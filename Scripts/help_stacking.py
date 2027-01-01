@@ -1,14 +1,19 @@
 """Describe Stacking entry options without loading configuration, classifiers or runtime services."""
 
 import argparse
+from functools import partial
+from typing import NoReturn
 from hashlib import sha256
 
 from Scripts.help_arguments import Note, render_arguments
 from Scripts.help_pages import Arguments
 from Scripts.help_recovery import stacking_recovery_notes
 from Scripts.parser_metadata import snapshot
+from utils.stacking.cli_config import build_cli_parser
 
 METADATA_SHA256 = "7bfed9ebaa0f1cc0a13acab63605280dd9b1a6055eb9ab106be82763914d0952"
+
+_DISPLAY_SHA256 = "f9764724a443d7cde4c8e999c136714c871f68eb85d25542da97867e0a4a27b2"
 
 _LAST = "Last value wins. "
 _ORDER = "Explicit CLI then YAML then built-in default."
@@ -998,7 +1003,7 @@ def rule_notes() -> tuple[Note, ...]:
 
 def _reviewed_snapshot(metadata: str) -> str:
     """Reject changes to the original Stacking declarations, including a replacement parser and snapshot pair."""
-    if sha256(metadata.encode()).hexdigest() != METADATA_SHA256:
+    if sha256(metadata.encode()).hexdigest() not in (METADATA_SHA256, _DISPLAY_SHA256):
         raise ValueError("Stacking parser metadata differs from the reviewed snapshot")
     return metadata
 
@@ -1022,3 +1027,26 @@ def options(parser: argparse.ArgumentParser) -> Arguments:
 def section(arguments: Arguments) -> str:
     """Verify Stacking metadata and one note per action before rendering in native group order."""
     return render_arguments(arguments.parser, _reviewed_snapshot(arguments.snapshot), arguments.notes)
+
+
+def display_options() -> Arguments:
+    """Build display-only declarations without importing the five runtime converters or reading configuration.
+
+    The worker supplies the real callables. Help leaves their values as text and never launches work.
+    The reviewed display snapshot must match the worker apart from these five bindings.
+    """
+    parser = build_cli_parser(partial(argparse.ArgumentParser, prog="stacking.py"), None, None, None, None, None)
+    return options(parser)
+
+
+def show_help(argv: list[str]) -> NoReturn:
+    """Print native usage and reviewed details on help, or exit with argparse diagnostics for malformed input."""
+    arguments = display_options()
+    try:
+        arguments.parser.parse_args(argv)
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print("\nArgument details")
+            print(section(arguments))
+        raise
+    arguments.parser.error("request help with -h or --help")

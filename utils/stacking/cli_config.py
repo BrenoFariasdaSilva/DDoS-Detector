@@ -858,3 +858,68 @@ def apply_automl_only_mode(config):
     # Prevent an additional watcher process in isolated AutoML mode.
     config.setdefault("memory_watcher", {})["enabled"] = False
     return config  # Return the normalized isolated AutoML configuration.
+
+
+def build_cli_parser(
+    parser_factory,
+    validate_gradient_training_workers,
+    validate_gradient_prediction_rows,
+    validate_rf_prediction_workers,
+    validate_cached_rerun_count,
+    validate_max_cached_experiments,
+):
+    """Return a fresh Stacking parser with the supplied converters without reading arguments or running validators."""
+    parser = parser_factory(
+        description=(
+            "Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
+        )
+    )  # Create argument parser
+    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
+    parser.add_argument(
+        "--gb-profile-dir",
+        default=None,
+        help="Opt-in Gradient Boosting profile directory outside experiment caches",
+    )
+    parser.add_argument(
+        "--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits"
+    )
+    parser.add_argument(
+        "--gb-training-workers",
+        type=validate_gradient_training_workers,
+        default=None,
+        help="Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap",
+    )
+    parser.add_argument(
+        "--gb-prediction-block-rows",
+        type=validate_gradient_prediction_rows,
+        default=None,
+        help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)",
+    )
+    parser.add_argument(
+        "--rf-prediction-workers",
+        type=validate_rf_prediction_workers,
+        default=None,
+        help=(
+            "Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap;"
+            " does not change fitting"
+        ),
+    )
+    rf_profile_group = parser.add_mutually_exclusive_group()
+    rf_profile_group.add_argument(
+        "--rf-profile",
+        dest="rf_profile",
+        action="store_true",
+        help="Log Random Forest inference admission and timing",
+    )
+    rf_profile_group.add_argument(
+        "--no-rf-profile",
+        dest="rf_profile",
+        action="store_false",
+        help="Disable Random Forest inference diagnostics",
+    )
+    parser.set_defaults(rf_profile=None)
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )  # Allow concurrent runs to have distinct operating-system identities.
+    register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
+    return parser
