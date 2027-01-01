@@ -518,3 +518,59 @@ def method_notes() -> tuple[Note, ...]:
         ),
         *_isolated_modes(),
     )
+
+
+def _augmentation_notes() -> tuple[Note, ...]:
+    """Describe training-only augmentation, consent boundaries and deterministic row selection."""
+    tests = "execution.test_data_augmentation"
+    order = (
+        "The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true."
+        " stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off."
+    )
+    return (
+        Note(
+            ("--test-augmentation",),
+            _SWITCH,
+            "Off on CLI, on in stacking-full",
+            "Repeatable. With stacking.methods.augmentation enabled and usable samples, compare original training"
+            " with training that includes synthetic rows. Evaluation keeps the original test data fixed.",
+            tests,
+            order,
+        ),
+        Note(
+            ("--no-test-augmentation",),
+            _SWITCH,
+            "Testing off on CLI, on in stacking-full",
+            "Repeatable. Skip synthetic training comparisons while preserving the augmentation method setting.",
+            tests,
+            order,
+        ),
+        Note(
+            ("--allow-generator-holdout",),
+            "Switch, no value",
+            "Off",
+            "Repeatable. Spell --allow-generator-holdout in full. Under compatibility provenance only, allow"
+            " a generator source path matching an original classification CSV for legacy manifests lacking"
+            " both training_input_population and population. Other validation still applies. The generator may"
+            " have seen test rows, making scores optimistic. Treat results as exploratory. This consent alone"
+            " does not enable augmentation.",
+            "CLI only. Strict provenance conflicts even with optional recording disabled.",
+            "Consent is required on each invocation. Saved consent is discarded. Results, caches and models"
+            " use a separate GeneratorHoldout directory. Comparison filenames gain a GeneratorHoldout- prefix."
+            " Cached augmented rows with mismatched consent are rejected.",
+        ),
+        Note(
+            ("--augmentation-selection",),
+            "String, legacy or nested_v1",
+            "legacy",
+            _LAST
+            + "Sample without replacement by class. Legacy uses ratio-specific seeds for 0.25, 0.50, 0.75"
+            " and 1.00 synthetic rows per original training row. nested_v1 also accepts 0.05, 0.10 and 0.15"
+            " and takes prefixes of a fixed per-class priority order for the same seed and population."
+            " Available samples can limit quotas. The policy enters augmented model identity.",
+            "stacking.augmentation_selection, stacking.augmentation_ratios, stacking.augmentation_allocation"
+            " and evaluation.random_state",
+            "CLI overrides the selection policy only. Ratios default to the four legacy values and allocation"
+            " defaults to proportional. The evaluation seed defaults to 42 before run adjustments.",
+        ),
+    )
