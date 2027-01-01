@@ -21,6 +21,9 @@ def checkout(tmp_path: Path) -> Path:
         "pca.py",
         "utils/pca_cli.py",
         "Scripts/help_pca.py",
+        "rfe.py",
+        "utils/rfe_cli.py",
+        "Scripts/help_rfe.py",
         "extratrees.py",
         "Scripts/help_extratrees.py",
         "utils/extratrees_cli.py",
@@ -189,23 +192,26 @@ def test_invalid_feature_search_discovery(checkout: Path, argv: tuple[str, ...])
     assert "error:" in result.stderr and "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("script", ["extratrees.py", "pca.py"])
+@pytest.mark.parametrize("script", ["extratrees.py", "pca.py", "rfe.py"])
 @pytest.mark.parametrize("flag", ["-h", "--help", "--h", "--he", "--hel", "-hh"])
 def test_selector_discovery(checkout: Path, script: str, flag: str) -> None:
     """Show the complete selector page before supervisor, naming or dataset access."""
-    from Scripts import help_extratrees, help_pca
+    from Scripts import help_extratrees, help_pca, help_rfe
 
-    guidance = help_pca if script == "pca.py" else help_extratrees
+    guidance, switch = {
+        "extratrees.py": (help_extratrees, "--combined-files"),
+        "pca.py": (help_pca, "--no-scale_data"),
+        "rfe.py": (help_rfe, "--caching_enabled=false"),
+    }[script]
     args = guidance.options()
     expected = args.parser.format_help() + "\nArgument details\n" + guidance.section(args) + "\n"
-    switch = "--no-scale_data" if script == "pca.py" else "--combined-files"
     for prefix in ((), ("--config", "config.yaml", "--dataset_path", "missing data.csv", switch)):
         result = invoke(checkout, *prefix, flag, script=script)
         assert result.returncode == 0 and not result.stderr
         assert result.stdout == expected
 
 
-@pytest.mark.parametrize("script", ["extratrees.py", "pca.py"])
+@pytest.mark.parametrize("script", ["extratrees.py", "pca.py", "rfe.py"])
 @pytest.mark.parametrize(
     "argv", [("--config", "--help"), ("--help=value",), ("-h=value",), ("--he=value",), ("--", "--help")]
 )
