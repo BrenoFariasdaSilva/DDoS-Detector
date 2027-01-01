@@ -26,6 +26,7 @@ def workflow_sites(step: WorkflowProgram, revision: str) -> list[ExampleSite]:
 # Retain the merge-base selection for historical comparisons. The later
 # selections add only literal LOG_DIR guidance for experiments and downloads.
 _BUILD_INPUTS = {
+    "09cdb31b2f3618ca285bc6ac7e062595956f3e9ca89de941725c5bbe8ba46f45",
     "4564cfdac404fc9c64d34272e57a99e34bbed86fbf9cab4e77cb35cd7e3db002",
     "debd29f472fd09ce67f9948a4f2155e97918e4b47647d97742c58be9e3c7df29",
     "74f96501ed44a1af84816427986d5570f2bea61d2c6c9167f1bce34538d88043",

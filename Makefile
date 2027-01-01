@@ -82,6 +82,7 @@ $(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for t
 $(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
+$(info make dataset_converter  Convert local datasets to other formats)
 $(info make download_datasets  Download and extract three dataset archives)
 $(info make main  Train and evaluate baseline classifiers)
 $(info make check-help  Check public help and command arguments against local history)
