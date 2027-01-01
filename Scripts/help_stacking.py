@@ -689,3 +689,90 @@ def selection_notes() -> tuple[Note, ...]:
             feature_order,
         ),
     )
+
+
+def _job_notes() -> tuple[Note, ...]:
+    """Distinguish estimator parallelism, PCA thread limits and combined-grid feature workers."""
+    guard = (
+        " Low-memory mode or total RAM at or below evaluation.ram_threshold_gb forces one"
+        " (128 GiB built in, 32 GiB in config.yaml.example)."
+    )
+    return (
+        Note(
+            ("--n-jobs",),
+            "Nonzero integer job count",
+            "1",
+            _LAST
+            + "Request parallelism for supported estimators. Use -1 for all processors or 1 for serial work."
+            " CLI accepts other negatives but estimator support varies. evaluation.threads_limit equal to 1"
+            " also forces one job. A reduction can send a Telegram notice."
+            + guard,
+            "evaluation.n_jobs",
+            "CLI then YAML then default, subject to the resource guard after startup summaries.",
+        ),
+        Note(
+            ("--feature-extraction-n-jobs",),
+            "Integer thread count, -1 or positive",
+            "1",
+            _LAST
+            + "Set PCA numerical threads independently of estimator jobs. Use -1 for the CPU count."
+            " Positive requests are capped at the CPU count with a fallback of one CPU."
+            + guard,
+            "evaluation.feature_extraction_n_jobs",
+            _ORDER,
+        ),
+        Note(
+            ("--feature-set-workers",),
+            "Comma-separated full, ga, pca, rfe or extra_trees assignments to integer 0 or 1, or YAML mapping",
+            "All zero, sequential feature processing",
+            _LAST
+            + "Example full=1,ga=1. Text keys ignore case and surrounding spaces. Empty entries are skipped."
+            " An empty text map, duplicate text keys or unknown names fail. With any positive count, assign one"
+            " worker to every active combined-grid strategy and none to inactive ones. Explicit Features are"
+            " unsupported. Workers spawn and memory pressure can limit simultaneous work. Linux adds termination"
+            " on coordinator death. With selected run IDs only one ID in combined mode is compatible.",
+            "evaluation.feature_set_workers",
+            "CLI replaces the whole YAML map. Omitted keys are zero. YAML null disables feature workers.",
+        ),
+    )
+
+
+def _run_notes() -> tuple[Note, ...]:
+    """Describe sparse run selection, ordinary repetition and the reporting cadence for active or waiting jobs."""
+    return (
+        Note(
+            ("--experiment-run-workers",),
+            "One comma-separated RUN=0 or RUN=1 map. Decimal IDs 1 through 4294967295 without leading zeros",
+            "Empty map",
+            "Example 2=1,6=1. No spaces, duplicate IDs, empty entries or repeated flags. Positive entries select"
+            " only those IDs in numeric admission order regardless of --experiment-runs. Multiple IDs require"
+            " Linux or macOS for execution and all feature workers off. Cache recovery can inspect multiple IDs"
+            " on other platforms. CPU, memory and disk budgets can defer work. Positive selection conflicts with"
+            " cached reruns, cache statistics and model pruning. Use 1=0 to clear selection.",
+            "evaluation.experiment_run_workers, YAML mapping with integer or decimal string IDs and integer 0 or 1",
+            "CLI replaces YAML. Malformed YAML run maps can fail before overrides. Positive selection requires"
+            " valid integer seeds in the range 0 through 4294967295.",
+        ),
+        Note(
+            ("--experiment-runs",),
+            "Integer run count >= 1",
+            "1",
+            _LAST
+            + "An absent or all-zero worker map normally schedules runs 1 through this count sequentially."
+            " Run 1 keeps configured seeds. Later runs add the run ID minus one modulo 4294967295 to each base"
+            " seed. Keep IDs distinct for recovery.",
+            "stacking.experiment_runs",
+            "CLI then YAML then default. Positive run selection and cache-driven reruns have their own allocation."
+            " The count must remain valid even when selecting specific IDs.",
+        ),
+        Note(
+            ("--training-progress-interval-minutes",),
+            "Positive finite number of minutes",
+            "15 minutes",
+            _LAST
+            + "Set the recurring training, prediction and admission wait reporting interval. Fractional minutes"
+            " are allowed. Phase changes can report sooner. Watcher sampling uses a separate seconds setting.",
+            "evaluation.training_progress_interval_minutes",
+            _ORDER,
+        ),
+    )
