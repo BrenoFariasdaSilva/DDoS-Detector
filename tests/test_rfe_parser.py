@@ -1,0 +1,126 @@
+"""Characterize RFE argument parsing and option precedence without importing the worker."""
+
+import argparse
+import ast
+from hashlib import sha256
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from typing import Any, Dict, Optional, Tuple
+from unittest.mock import Mock
+
+import pytest
+import yaml
+
+from Scripts.parser_metadata import snapshot
+from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+
+_SOURCE = "02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04"
+_STRUCTURE = "24573f961c803384cb156feebf64cdf80d98391cc7e5362834442d2151a9269c"
+
+
+@pytest.fixture
+def elimination(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    """Extract six RFE functions with temporary YAML paths and inert naming, target and notification hooks."""
+    source = Path(__file__).resolve().parents[1] / "rfe.py"
+    data = source.read_bytes().replace(b"\r\n", b"\n")
+    if sha256(data).hexdigest() != _SOURCE:
+        pytest.fail("review RFE parser and configuration functions before extraction")
+    functions = {node.lineno: node for node in ast.parse(data).body if isinstance(node, ast.FunctionDef)}
+    lines = (395, 454, 486, 539, 556, 622)
+    selected: list[ast.stmt] = [functions[line] for line in lines]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [source.name])
+    captured: list[argparse.ArgumentParser] = []
+
+    def record(**kwargs: Any) -> argparse.ArgumentParser:
+        """Capture the RFE parser before it consumes the fixture's argument vector."""
+        captured.append(argparse.ArgumentParser(**kwargs))
+        return captured[-1]
+
+    scope: dict[str, Any] = {
+        "__file__": str(tmp_path / source.name),
+        "argparse": SimpleNamespace(ArgumentParser=record),
+        "Any": Any,
+        "Dict": Dict,
+        "Optional": Optional,
+        "Tuple": Tuple,
+        "Path": Path,
+        "yaml": yaml,
+        "configuration": configuration,
+        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "set_runtime_process_name": Mock(),
+        "selection_training": SimpleNamespace(configure=Mock()),
+        "send_exception_via_telegram": Mock(),
+        "captured": captured,
+    }
+    exec(compile(ast.Module(body=selected, type_ignores=[]), source.name, "exec"), scope)
+    return SimpleNamespace(**scope)
+
+
+def test_rfe_contract(elimination: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin RFE declarations using a scoped delegate only after checking rejection of anonymous cache conversion."""
+    cli = elimination.parse_cli_args()
+    parser = elimination.captured[0]
+    assert len(parser._actions) == 29
+    assert sum(len(action.option_strings) for action in parser._actions) == 30
+    assert cli.pop("verbose") is cli.pop("skip_train_if_model_exists") is False
+    assert len(cli) == 20 and all(value is None for value in cli.values())
+    assert "process_name" not in cli and "provenance_enabled" not in cli
+    elimination.set_runtime_process_name.assert_called_once_with(None, script_path=elimination.__file__)
+    elimination.send_exception_via_telegram.assert_not_called()
+    action = parser._option_string_actions["--caching_enabled"]
+    convert = action.type
+    with pytest.raises(ValueError, match="stable named parser binding"):
+        snapshot(parser)
+
+    def cache_switch(value: str) -> bool:
+        """Forward values to the RFE caching lambda during metadata capture."""
+        return convert(value)
+
+    with monkeypatch.context() as isolated:
+        isolated.setattr(action, "type", cache_switch)
+        # Pytest may qualify this test module with its package under importlib mode.
+        structure = snapshot(parser).replace(f"{__name__}.test_rfe_contract.", "test_rfe_parser.test_rfe_contract.")
+    assert action.type is convert
+    assert sha256(structure.encode()).hexdigest() == _STRUCTURE
+
+
+@pytest.mark.parametrize("value", ["1", "TRUE", "Yes", "Y", "0", "false", " true ", "unexpected", ""])
+def test_rfe_cache_switch(elimination: SimpleNamespace, value: str) -> None:
+    """Check which untrimmed strings enable caching through the original RFE converter."""
+    sys.argv.append(f"--caching_enabled={value}")
+    assert elimination.parse_cli_args()["caching_enabled"] is (value in {"1", "TRUE", "Yes", "Y"})
+
+
+@pytest.mark.parametrize(
+    "argv, code",
+    [
+        (["-h"], 0),
+        (["--config=missing.yaml", "--help"], 0),
+        (["--dataset-path=sample.csv"], 2),
+        (["--n_features_to_select=bad"], 2),
+        (["--verbose=false"], 2),
+        (["--n_folds"], 2),
+        (["--boot-recovery=unknown"], 2),
+        (["--auto-restart-on-oom", "--no-auto-restart-on-oom"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+    ],
+)
+def test_rfe_streams(
+    elimination: SimpleNamespace, argv: list[str], code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Compare RFE parser exits and streams before the worker's outer handler can intercept SystemExit."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as stopped:
+        elimination.parse_cli_args()
+    assert stopped.value.code == code
+    out, err = capsys.readouterr()
+    if code:
+        assert not out and "error:" in err
+    else:
+        assert not err and out == elimination.captured[0].format_help()
+    elimination.set_runtime_process_name.assert_not_called()
+    elimination.selection_training.configure.assert_not_called()
+    elimination.send_exception_via_telegram.assert_not_called()
