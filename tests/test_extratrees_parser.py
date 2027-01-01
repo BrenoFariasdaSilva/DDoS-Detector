@@ -15,7 +15,7 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.extratrees_cli import build_cli_parser
+from utils import extratrees_cli
 
 _SOURCE = "fa1ec9aaccd237355fb14736cd8ac3dfbdb2c9d338bb9ff7f5cf0f43f6adc970"
 _METADATA = "95ffe365271aee13a15cacff657b44551fa00fdf049f14013831833f8e979d28"
@@ -284,6 +284,15 @@ def test_selector_guidance_drift(selector: SimpleNamespace) -> None:
         render_arguments(parser, expected, notes)
 
 
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Check the selector invocation and compare standard launches with the pre-extraction metadata."""
+    parser = extratrees_cli.build_cli_parser(prog)
+    assert parser.prog == (Path(sys.argv[0]).name if prog is None else prog)
+    if parser.prog == "extratrees.py":
+        assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    return parser
+
+
 def test_selector_factory(selector: SimpleNamespace) -> None:
     """Match the pinned declarations, native formatter, help text and omitted defaults."""
     original = selector.parse_cli_args()
@@ -333,6 +342,15 @@ def test_selector_factory_overrides(selector: SimpleNamespace, reverse: bool) ->
     selector.set_runtime_process_name.assert_called_once_with("selector one", script_path="extratrees.py")
 
 
+def selector_guidance(prog: str) -> str:
+    """Check the requested display name before composing the native selector page and option details."""
+    from Scripts.help_extratrees import options, section
+
+    arguments = options(prog)
+    assert arguments.parser.prog == prog
+    return arguments.parser.format_help() + "\nArgument details\n" + section(arguments)
+
+
 @pytest.mark.parametrize("prog", ["extratrees.py", "alternate selector.py"])
 def test_offline_selector_guidance(
     prog: str,
@@ -343,7 +361,7 @@ def test_offline_selector_guidance(
 ) -> None:
     """Use the supplied invocation and match the worker page without reading files, parsing argv or naming a process."""
     from Scripts.help_arguments import render_arguments
-    from Scripts.help_extratrees import options, section, selector_notes, show_help
+    from Scripts.help_extratrees import selector_notes, show_help
 
     sys.argv[0] = prog
     selector.parse_cli_args()
@@ -358,10 +376,7 @@ def test_offline_selector_guidance(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
         isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
-        for _ in range(2):
-            arguments = options(prog)
-            assert arguments.parser.prog == prog
-            assert arguments.parser.format_help() + "\nArgument details\n" + section(arguments) == expected
+        assert selector_guidance(prog) == selector_guidance(prog) == expected
         sys.argv[0] = prog
         with pytest.raises(SystemExit) as result:
             show_help(["--config=missing.yaml", "--help"])
