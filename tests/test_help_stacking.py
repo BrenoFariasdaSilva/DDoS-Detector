@@ -432,3 +432,86 @@ def test_selection_errors(parser: argparse.ArgumentParser, settings: dict[str, A
     for flag in ("--features=, ", "--feature-sets=unknown"):
         with pytest.raises(ValueError, match=flag.partition("=")[0]):
             cli_config.apply_feature_and_memory_overrides(settings, parser.parse_args([flag]))
+
+
+def test_resource_guidance(parser: argparse.ArgumentParser) -> None:
+    """Verify worker, progress and watcher guidance against the registered keys and their independent scopes."""
+    from Scripts.help_stacking import resource_notes
+
+    flags = (
+        "--n-jobs",
+        "--feature-extraction-n-jobs",
+        "--feature-set-workers",
+        "--experiment-run-workers",
+        "--experiment-runs",
+        "--training-progress-interval-minutes",
+        "--low-memory",
+        "--enable-memory-watcher",
+        "--disable-memory-watcher",
+        "--memory-watch-interval-seconds",
+        "--memory-watch-threshold-percent",
+        "--enable-memory-tracemalloc",
+    )
+    pages = _pages(parser, flags, resource_notes())
+    for flag, key in zip(
+        flags,
+        (
+            "evaluation.n_jobs",
+            "evaluation.feature_extraction_n_jobs",
+            "evaluation.feature_set_workers",
+            "evaluation.experiment_run_workers",
+            "stacking.experiment_runs",
+            "evaluation.training_progress_interval_minutes",
+            "execution.low_memory",
+            "memory_watcher.enabled",
+            "memory_watcher.enabled",
+            "memory_watcher.sample_interval_seconds",
+            "memory_watcher.system_memory_threshold_percent",
+            "memory_watcher.capture_tracemalloc",
+        ),
+        strict=True,
+    ):
+        assert key in pages[flag]
+    assert "4294967295" in pages["--experiment-run-workers"]
+    assert "0.1 seconds" in pages["--memory-watch-interval-seconds"]
+    assert "even with the watcher disabled" in pages["--memory-watch-threshold-percent"]
+
+
+def test_run_admission(
+    parser: argparse.ArgumentParser, settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve sparse run IDs before launch and restore the sequential count with an explicit all-zero map."""
+    from utils.stacking import run_selection
+
+    settings["evaluation"]["experiment_run_workers"] = {3: 1}
+    settings["stacking"]["experiment_runs"] = 2
+    args = parser.parse_args(["--experiment-run-workers=4294967295=1,5=0,2=1"])
+    monkeypatch.setattr("sys.platform", "linux")
+    run_selection.apply_selection(settings, args)
+    assert run_selection.experiment_run_ids(settings) == (2, 4294967295)
+    monkeypatch.setattr("sys.platform", "win32")
+    with pytest.raises(run_selection.RunSelectionError, match="Linux or macOS"):
+        run_selection.apply_selection(settings, args)
+    run_selection.apply_selection(settings, parser.parse_args(["--experiment-run-workers=4=0"]))
+    assert run_selection.experiment_run_ids(settings) == range(1, 3)
+
+
+def test_run_worker_conflicts(parser: argparse.ArgumentParser, settings: dict[str, Any]) -> None:
+    """Reject parallel run selection with feature workers and require combined mode for one selected run."""
+    from utils.stacking import run_selection
+
+    settings["evaluation"]["feature_set_workers"]["full"] = 1
+    for workers, mode, detail in (("3=1,2=1", "--combined-files", "Multiple"), ("3=1", "--both", "--combined-files")):
+        args = parser.parse_args([f"--experiment-run-workers={workers}", mode])
+        with pytest.raises(run_selection.RunSelectionError, match=detail):
+            run_selection.apply_selection(settings, args)
+    run_selection.apply_selection(settings, parser.parse_args(["--experiment-run-workers=3=1", "--combined-files"]))
+    assert run_selection.experiment_run_ids(settings) == (3,)
+
+
+@pytest.mark.parametrize("entry", ["0=1", "4294967296=1", "01=1", "2=2", "1=1, 2=1", "1=1,1=0"])
+def test_invalid_run_maps(parser: argparse.ArgumentParser, entry: str) -> None:
+    """Reject out-of-range, ambiguous and duplicate run assignments during argument parsing."""
+    with pytest.raises(SystemExit) as stopped:
+        parser.parse_args([f"--experiment-run-workers={entry}"])
+    assert stopped.value.code == 2
