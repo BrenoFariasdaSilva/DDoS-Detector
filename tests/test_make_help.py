@@ -383,6 +383,7 @@ def test_root_expectations() -> None:
         "genetic_algorithm",
         "hyperparameters_optimization",
         "main",
+        "pca",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
         "zenodo-publish",
@@ -807,6 +808,45 @@ def test_selection_help(checkout: Path, system: str) -> None:
 
 
 @pytest.mark.parametrize("system", ["Linux", "Windows"])
-def test_selection_recipe_parity(checkout: Path, system: str) -> None:
-    """Keep the default selector launch equivalent to explicit foreground execution with quoted arguments."""
-    _compare_plans(checkout, system, "extratrees", (["extratrees"], ["extratrees", "DETACH="]))
+@pytest.mark.parametrize("target", ["extratrees", "pca"])
+def test_selection_recipe_parity(checkout: Path, system: str, target: str) -> None:
+    """Keep both selector launches equivalent to explicit foreground execution with quoted arguments."""
+    _compare_plans(checkout, system, target, ([target], [target, "DETACH="]))
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_projection_help(checkout: Path, system: str) -> None:
+    """Verify the PCA menu, argument evidence and training boundaries with every shell invocation blocked."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_pca import options
+
+    target = "pca"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make pca  Compare PCA component counts using training folds" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    coverage = verify_actions(target, options(), section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (33, 34, "")
+    for spelling in ("--no-scale_data", "--n_components_list", "utils.pca_cli.cache_enabled"):
+        assert verify_actions(target, options(), section.replace(spelling, ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", "HELP_PAGE_pca=bad")
+    assert result.returncode == 0 and not result.stderr and result.stdout.count(section) == 1
+    for phrase in (
+        "run-experiment ./pca.py",
+        "prepare-experiment",
+        "utils.pca_cli.build_cli_parser",
+        "mean weighted F1 across folds",
+        "only the winner on the 20 percent holdout",
+        "pca.oom_recovery.enabled",
+        "Training-v1",
+        ".selection.json",
+        ".oom_recovery",
+        "paths.logs_dir/pca.log",
+        "logging.clean",
+        """Example: make pca ARGS='--dataset_path "data set/sample.csv" --target-column Class --n_components 2'""",
+        "Example: make pca DETACH=1",
+    ):
+        assert phrase in result.stdout
+    assert invoke(checkout, target, "ARGS=--n_components 3 --help").returncode == 2
+    assert invoke(checkout, target, "help", "experiment-dependencies").returncode == 2
+    assert invoke(checkout, target, "help", "unknown-target").returncode == 2
