@@ -49,6 +49,24 @@ Limitations / TODO
     - Consider structured logging instead of printing/redirecting stdout.
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Preserve the supervisor's exact help spellings and mixed-argument early exit.
+    if any(token.partition("=")[0] in {"-h", "--help"} for token in sys.argv[1:]):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_descriptor import print_help
+
+            if not any(token in {"-h", "--help"} for token in sys.argv[1:]):
+                print("dataset_descriptor.py: error: help takes no value", file=sys.stderr)
+                raise SystemExit(2)
+            print_help("dataset_descriptor.py")
+            raise SystemExit(0)
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -79,7 +97,7 @@ from utils.oom_artifact import (
     output_lock,
     publish_bundle_completion,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import descriptor_cli as _descriptor_cli
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
 import argparse  # For parsing CLI arguments
@@ -149,6 +167,8 @@ from typing import (
     Optional,
 )  # For type hinting and streaming batch generator
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
+
+add_oom_recovery_arguments = _descriptor_cli.add_oom_recovery_arguments  # Preserve the existing module export.
 
 setup_global_exception_hook()  # Install global exception handler to catch unhandled exceptions
 
@@ -315,71 +335,7 @@ def parse_cli_args(argv=None) -> dict:
     :return: Dictionary of config overrides based on CLI arguments.
     """
 
-    parser = argparse.ArgumentParser(add_help=False)  # Create argument parser without default help option
-    parser.add_argument(
-        "--process-name", type=str, default=None
-    )  # Allow concurrent runs to have distinct operating-system identities.
-    low_memory_group = parser.add_mutually_exclusive_group()
-    low_memory_group.add_argument("--low-memory", dest="low_memory", action="store_true", default=None)
-    low_memory_group.add_argument("--no-low-memory", dest="low_memory", action="store_false", default=None)
-    parser.add_argument(
-        "--include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_true", default=None
-    )
-    parser.add_argument(
-        "--no-include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_false", default=None
-    )
-    parser.add_argument(
-        "--include_data_augmentation_info", dest="include_data_augmentation_info", action="store_true", default=None
-    )
-    parser.add_argument(
-        "--no-include_data_augmentation_info", dest="include_data_augmentation_info", action="store_false", default=None
-    )
-    parser.add_argument("--generate_table_image", dest="generate_table_image", action="store_true", default=None)
-    parser.add_argument("--no-generate_table_image", dest="generate_table_image", action="store_false", default=None)
-    parser.add_argument("--table_image_format", dest="table_image_format", default=None)
-    parser.add_argument("--csv_output_suffix", dest="csv_output_suffix", default=None)
-    parser.add_argument("--class_column_name", dest="class_column_name", default=None)
-    parser.add_argument("--dropna_before_analysis", dest="dropna_before_analysis", action="store_true", default=None)
-    parser.add_argument(
-        "--no-dropna_before_analysis", dest="dropna_before_analysis", action="store_false", default=None
-    )
-    parser.add_argument(
-        "--compute_class_distribution", dest="compute_class_distribution", action="store_true", default=None
-    )
-    parser.add_argument(
-        "--no-compute_class_distribution", dest="compute_class_distribution", action="store_false", default=None
-    )
-    parser.add_argument(
-        "--compute_feature_statistics", dest="compute_feature_statistics", action="store_true", default=None
-    )
-    parser.add_argument(
-        "--no-compute_feature_statistics", dest="compute_feature_statistics", action="store_false", default=None
-    )
-    parser.add_argument("--round_decimals", dest="round_decimals", type=int, default=None)
-    parser.add_argument(
-        "--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None
-    )  # Threshold in GB above which batched loading is activated
-    parser.add_argument("--config", dest="config", default="config.yaml")
-    parser.add_argument("--descriptor-memory-mb", type=int, help="Descriptor workspace budget in MiB (default 24576)")
-    parser.add_argument(
-        "--tsne-drop-empty-columns",
-        action="store_true",
-        default=None,
-        help="When no rows survive, retry projections without entirely missing non-target columns",
-    )
-    parser.add_argument("--retry-skipped", action="store_true", default=None, help="Recheck skipped t-SNE samples")
-    parser.add_argument("--dataset-tsne", action="store_true", default=None, help="Pool files by dataset for t-SNE")
-    parser.add_argument("--no-dataset-tsne", dest="dataset_tsne", action="store_false", default=None)
-    parser.add_argument(
-        "--tsne-variability-percent",
-        type=float,
-        help="Minimum per-class variance agreement in percent (0, 100], default 95",
-    )
-    parser.add_argument("--tsne-max-samples", type=int, help="Maximum rows per embedding (default 2000000)")
-    parser.add_argument("--tsne-max-iter", type=int, help="Maximum iterations per embedding (minimum 251)")
-    parser.add_argument("--tsne-jobs", type=int, help="Worker count for t-SNE (default 1)")
-    parser.add_argument("--tsne-heartbeat-seconds", type=int, help="Stage heartbeat interval (default 60 seconds)")
-    add_oom_recovery_arguments(parser)
+    parser = _descriptor_cli.parser()
     args, _ = parser.parse_known_args(argv)  # Parse known args and discard unknown entries
     set_runtime_process_name(
         args.process_name, script_path=__file__
@@ -2551,6 +2507,10 @@ def _restore_verified_projection(checkpoint, record):
         previous = compatible_source_digest(Path(__file__).resolve(), raw)
         if previous != raw:
             verified = restore_projection(checkpoint, dict(record, descriptor_sha256=previous))
+            # Pre-extraction workers persisted the raw script hash alongside the resolved implementation.
+            prior_raw = "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
+            if verified is None and compatible_source_digest(Path(__file__).resolve(), prior_raw) == previous:
+                verified = restore_projection(checkpoint, dict(record, descriptor_sha256=prior_raw))
     return verified
 
 
