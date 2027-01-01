@@ -126,6 +126,7 @@ def test_checkout_pilot() -> None:
     assert result.entries == (
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
+        Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python main.py", 15, 16),
     )

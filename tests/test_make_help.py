@@ -444,3 +444,35 @@ def test_help_check_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(SystemExit) as error:
             make_check_help.launch()
         assert error.value.code == 2 and verify.call_count == 1
+
+
+def test_main_help(checkout: Path) -> None:
+    """Require inert baseline instructions and reject missing public options."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_main import options
+
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make main  Train and evaluate" in menu.stdout
+    page = invoke(checkout, "main", "ARGS=--help", "DETACH=1", "HELP_PAGE_main=invalid")
+    assert page.returncode == 0 and not page.stderr
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), "main")
+    assert section in page.stdout
+    for token in (
+        "experiment-dependencies",
+        "prepare-experiment",
+        "run-experiment ./main.py",
+        "venv/Scripts/python.exe",
+        "utils.detached launch",
+        "LOG_FILE",
+        "dataset.target_column",
+        "main.oom_recovery.enabled",
+        "Results",
+        "Telegram",
+        "Example: make main ARGS=",
+    ):
+        assert token in page.stdout
+    assert not verify_actions("main", options(), section, pin).problem
+    missing = section.replace("--target-column", "")
+    assert verify_actions("main", options(), missing, pin).problem
+    assert invoke(checkout, "main", "ARGS=--help --unknown").returncode == 2
