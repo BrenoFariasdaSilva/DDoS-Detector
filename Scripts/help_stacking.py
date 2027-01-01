@@ -776,3 +776,74 @@ def _run_notes() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def resource_notes() -> tuple[Note, ...]:
+    """Supply ordered Stacking resource controls without starting a worker or sampling live telemetry."""
+    watcher = "memory_watcher.enabled"
+    order = (
+        "The last watcher switch wins over YAML. stacking passes only ARGS. stacking-full enables the watcher"
+        " before ARGS. Both isolated modes force it off."
+    )
+    return (
+        *_job_notes(),
+        *_run_notes(),
+        Note(
+            ("--low-memory",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Enable pandas low_memory for CSV and tab-separated TXT reads. The guard limits estimator"
+            " jobs and PCA threads to one. This does not impose a process memory cap.",
+            "execution.low_memory",
+            "The switch enables this over YAML. Omission preserves YAML. No inverse switch.",
+        ),
+        Note(
+            ("--enable-memory-watcher",),
+            _SWITCH,
+            "Off, on in stacking-full",
+            "Repeatable. Normal execution attempts to start a diagnostic process. A unique directory under"
+            " memory_watcher.output_directory (default Logs/Memory_Watch relative to the project) holds memory"
+            " samples, phase events and a summary. Process tree capture defaults on and GPU capture defaults off.",
+            watcher,
+            order,
+        ),
+        Note(
+            ("--disable-memory-watcher",),
+            _SWITCH,
+            "Watcher off, on in stacking-full",
+            "Repeatable. Skip watcher startup and its allocation reports. Resource admission still applies.",
+            watcher,
+            order,
+        ),
+        Note(
+            ("--memory-watch-interval-seconds",),
+            "Float seconds, use a finite positive value",
+            "2 seconds",
+            _LAST
+            + "The parser imposes no range check. The watcher sleeps at least 0.1 seconds between samples even"
+            " for zero or negative requests. Sampling itself adds time. This option does not start the watcher.",
+            "memory_watcher.sample_interval_seconds",
+            _ORDER,
+        ),
+        Note(
+            ("--memory-watch-threshold-percent",),
+            "Float percent, use 0 through 100",
+            "90 percent",
+            _LAST
+            + "The parser imposes no range check. The watcher uses the supplied threshold for entry at or above"
+            " it and exit below it. Run and feature worker admission clamp to 0 through 100 even with the watcher"
+            " disabled. Low values reduce available memory for scheduling.",
+            "memory_watcher.system_memory_threshold_percent",
+            _ORDER,
+        ),
+        Note(
+            ("--enable-memory-tracemalloc",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Requires an enabled watcher for reports. Python allocation snapshots at selected phase"
+            " boundaries add overhead and can miss native allocations. Text reports use the watcher run directory."
+            " memory_watcher.tracemalloc_frame_depth defaults to 25 frames.",
+            "memory_watcher.capture_tracemalloc",
+            "The switch enables tracing over YAML. Omission preserves YAML. It does not enable the watcher.",
+        ),
+    )
