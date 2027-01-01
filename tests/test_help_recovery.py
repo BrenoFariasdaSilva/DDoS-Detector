@@ -1,6 +1,8 @@
 """Check published recovery notes against parser actions and effective policy."""
 
 import argparse
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -103,3 +105,112 @@ def test_recovery_drift(parser: argparse.ArgumentParser) -> None:
         render_arguments(parser, snapshot(parser), notes)
     with pytest.raises(ValueError, match="standard recovery precedence"):
         recovery_notes("stacking")
+
+
+def test_stacking_policy_layers(parser: argparse.ArgumentParser) -> None:
+    """Compare shared, legacy, nested and explicit retry controls, including a zero budget and delay."""
+    from utils.oom_policy import RestartPolicy, apply_oom_cli_overrides
+
+    shared = {"enabled": False, "max_restart_attempts": 7, "restart_delay_seconds": 12}
+    legacy = {"auto_restart_on_oom": False, "oom_max_restart_attempts": 5}
+    config: dict[str, Any] = {"execution": {"oom_recovery": shared}}
+    assert resolve_restart_policy(config, "main").enabled is False
+    assert resolve_restart_policy(config, "stacking") == RestartPolicy(max_restart_attempts=7, restart_delay_seconds=12)
+    config["stacking"] = legacy
+    assert resolve_restart_policy(config, "stacking") == RestartPolicy(False, 5, 12)
+    config["stacking"]["oom_recovery"] = {"enabled": True, "max_restart_attempts": 2, "backoff_factor": 3}
+    policy = resolve_restart_policy(config, "stacking")
+    assert policy == RestartPolicy(True, 2, 12, 3)
+    assert policy.delay_for(2) == 36
+    args = parser.parse_args(
+        [
+            "--no-auto-restart-on-oom",
+            "--oom-max-restart-attempts=1",
+            "--oom-max-restart-attempts=0",
+            "--oom-restart-delay=0",
+            "--oom-restart-backoff-factor=1",
+            "--oom-restart-max-delay=0",
+        ]
+    )
+    early = resolve_restart_policy(config, "stacking", args)
+    assert early == RestartPolicy(False, 0, 0, 1, 0)
+    apply_oom_cli_overrides(config, "stacking", args)
+    assert resolve_restart_policy(config, "stacking") == early
+    assert config["execution"]["oom_recovery"] == {
+        "enabled": False,
+        "max_restart_attempts": 7,
+        "restart_delay_seconds": 12,
+    }
+
+
+def test_stacking_boot_and_provenance(parser: argparse.ArgumentParser, tmp_path: Path) -> None:
+    """Reject contradictory boot preferences and preserve strict artifact policy when recording is disabled."""
+    config = {
+        "execution": {"boot_recovery": {"policy": "disabled"}},
+        "stacking": {"boot_recovery": {"policy": "auto"}},
+        "provenance": {"enabled": True, "policy": "compatibility"},
+    }
+    oom = resolve_restart_policy(config, "stacking")
+    assert resolve_boot_policy(config, "stacking").requested(oom)
+    directory = tmp_path / "optional records"
+    args = parser.parse_args(
+        [
+            "--boot-recovery=disabled",
+            "--disable-provenance",
+            "--provenance-policy=strict",
+            "--provenance-dir",
+            str(directory),
+        ]
+    )
+    with pytest.raises(ValueError, match="cannot be disabled"):
+        resolve_boot_policy(config, "stacking", args).requested(oom)
+    explicit = parser.parse_args(["--boot-recovery=enabled", "--no-auto-restart-on-oom"])
+    assert resolve_boot_policy(config, "stacking", explicit).requested(
+        resolve_restart_policy(config, "stacking", explicit)
+    )
+    settings = resolve(config, args)
+    assert settings.policy == "strict" and not settings.enabled
+    assert settings.directory == directory and not directory.exists()
+
+
+def test_stacking_recovery_notes(parser: argparse.ArgumentParser) -> None:
+    """Check all delegated declarations and distinguish legacy Stacking controls from the shared retry keys."""
+    from Scripts.help_recovery import stacking_recovery_notes
+
+    expected = snapshot(parser)
+    notes = stacking_recovery_notes()
+    assert len(notes) == len(parser._actions) == 11
+    assert [note.key for note in notes] == [(action.option_strings[0],) for action in parser._actions]
+    text = render_arguments(parser, expected, notes)
+    assert text == render_arguments(parser, expected, stacking_recovery_notes())
+    for detail in (
+        "stacking.boot_recovery.policy",
+        "execution.boot_recovery.policy",
+        "stacking.auto_restart_on_oom",
+        "stacking.oom_max_restart_attempts",
+        "Stacking ignores execution.oom_recovery.enabled",
+        "Boot has a separate attempt budget",
+        "even when recording is disabled",
+        "stacking.oom_recovery.enabled",
+        "execution.oom_recovery.enabled",
+        "stacking.oom_recovery.max_restart_attempts",
+        "execution.oom_recovery.max_restart_attempts",
+        "stacking.oom_recovery.restart_delay_seconds",
+        "stacking.oom_recovery.backoff_factor",
+        "stacking.oom_recovery.max_restart_delay_seconds",
+        "provenance.enabled",
+        "provenance.directory",
+        "provenance.policy",
+        "At most one of --auto-restart-on-oom, --no-auto-restart-on-oom",
+    ):
+        assert detail in text
+    defaults = {note.key[0]: note.default for note in notes}
+    policy = resolve_restart_policy({}, "stacking")
+    assert policy.enabled and defaults["--boot-recovery"] == resolve_boot_policy({}, "stacking").policy
+    assert defaults["--oom-max-restart-attempts"] == str(policy.max_restart_attempts)
+    assert defaults["--oom-restart-delay"] == f"{policy.restart_delay_seconds:g} seconds"
+    assert defaults["--oom-restart-backoff-factor"] == f"{policy.backoff_factor:g}"
+    assert defaults["--oom-restart-max-delay"] == f"{policy.max_restart_delay_seconds:g} seconds"
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
