@@ -70,37 +70,37 @@ REVIEWS = r"""
   {
     "path": "hyperparameters_optimization.py",
     "sha256": "ca5ac0604427ed1ca0c62f7f79b2b9052330b93af37013c5fa5df6a58f3ceafb",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
     "path": "utils/hpo_cli.py",
     "sha256": "205ecd94a50cc16609e6fb24efd611fab19999fae104ac47ae161262c2758849",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
     "path": "utils/hpo_controls.py",
     "sha256": "e80c77b0ecead2de3d06f44175664fa115ee4522bd7483ce2342b240e1430370",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
     "path": "Scripts/help_search.py",
     "sha256": "0aedbc881abad1611e0aea219e8980d518509dd817a97e114c1c628f59383fb3",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
     "path": "Scripts/help_scheduling.py",
     "sha256": "d17539e90d50dadc13da13cf8b131fd4602e8d01d804192ab4a7301bc4e89b34",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
     "path": "utils/stacking/target_resolution.py",
     "sha256": "4c8cbc1621242379ec398e8ded8a34cc42b7f67f78548989a6868dc703c9e282",
-    "entries": ["python hyperparameters_optimization.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py"],
     "pending": ""
   },
   {
@@ -114,7 +114,7 @@ REVIEWS = r"""
     "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -122,7 +122,7 @@ REVIEWS = r"""
     "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -130,7 +130,7 @@ REVIEWS = r"""
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
-                "python hyperparameters_optimization.py", "python main.py"],
+                "hyperparameters_optimization", "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {
