@@ -260,12 +260,62 @@ def check_account(token, local):
     return local_owner(local)
 
 
+def version_metadata(prior, current, default_title):
+    """Fill a draft proposal with reusable fields from its verified published parent.
+
+    Keep the current identity, access policy and explicit values. Replace the
+    generated default title only when the parent has a title. Combine citations
+    and subject keywords in first-seen order, current first. Retain source links
+    only when the current proposal supplies no links. Never import the parent's
+    DOI, approval, publication date or community. Neither input is modified.
+    """
+    result = dict(current)
+    for field in ("description", "creators", "contributors", "license", "language"):
+        if not current.get(field) and prior.get(field):
+            result[field] = prior[field]
+    if prior.get("title") and current.get("title") == default_title:
+        result["title"] = prior["title"]
+    topics = [k for k in prior.get("keywords", []) if not k.casefold().startswith(("ddos-series-", "ddos-snapshot-"))]
+    result["keywords"] = list(dict.fromkeys([*current["keywords"], *topics]))
+    result["references"] = list(dict.fromkeys([*current["references"], *prior.get("references", [])]))
+    if "related_identifiers" not in current:
+        sources = [
+            link
+            for link in prior.get("related_identifiers", [])
+            if link.get("relation", "").lower() in {"isderivedfrom", "references"}
+        ]
+        if sources:
+            result["related_identifiers"] = sources
+    return result
+
+
+def previous_version(call, state, owner):
+    """Read the published parent and its journal entry, rejecting mismatched identities or files."""
+    previous = identifier(state["latest"])
+    parent = call("GET", f"{BASE}/{previous}")
+    require(owned(parent, owner, state["concept"]) == previous and parent["submitted"], "Invalid previous version")
+    entry = state["published"].get(parent["metadata"]["version"])
+    require(entry and identifier(entry["id"]) == previous, "Previous version differs from the journal")
+    compare(inventory(parent), entry["files"])
+    return parent, entry
+
+
+def check_inherited(remote, inherited, previous):
+    """Allow only unchanged parent files remaining after zero or more interrupted deletions."""
+    require(remote.keys() <= set(inherited) <= previous.keys(), "Unexpected files in version draft")
+    compare(remote, {name: previous[name] for name in remote})
+
+
 def create(call, state, save, owner, metadata):
+    """Create a first draft or recover a version draft belonging to this exact series.
+
+    Persist the intent through save before requesting a new deposit. Validate
+    the account, draft identity and inherited inventory before recording the
+    draft in state. Raise Blocked on conflicting identities or unowned work.
+    """
     previous = state.get("latest")
     if previous:
-        parent = call("GET", f"{BASE}/{previous}")
-        require(owned(parent, owner, state["concept"]) == previous and parent["submitted"], "Invalid previous version")
-        compare(inventory(parent), state["published"][parent["metadata"]["version"]]["files"])
+        parent, entry = previous_version(call, state, owner)
         prior_draft = parent["links"].get("latest_draft", "").rstrip("/").split("/")[-1]
         if state.get("phase") != "versioning":
             require(prior_draft in ("", previous), "A separate version draft already exists")
@@ -282,7 +332,7 @@ def create(call, state, save, owner, metadata):
         draft = call("GET", f"{BASE}/{draft_id}")
         require(owned(draft, owner, state["concept"]) == draft_id and not draft["submitted"], "Invalid version draft")
         require(draft["metadata"]["version"] == parent["metadata"]["version"], "Existing draft needs review")
-        compare(inventory(draft), state["published"][parent["metadata"]["version"]]["files"])
+        compare(inventory(draft), entry["files"])
         state["inherited"] = list(inventory(draft))
     else:
         # A lost POST response must never trigger another blind creation.
@@ -330,7 +380,18 @@ def verified_upload(path, expected):
         yield staged
 
 
-def deposit(token, owner, folder, files, metadata, blockers, publish, state, save, *, local, on_public):
+def deposit(
+    token, owner, folder, files, metadata, blockers, publish, state, save, *, local, on_public, default_title=None
+):
+    """Save the verified files to a private draft or publish after manifest approval.
+
+    Use the authenticated owner and locked local series journal. Persist state
+    through save before non-idempotent operations. Draft-only version updates
+    may use parent metadata in place of missing review details and the supplied
+    default title. Only a publication request without blockers can submit.
+    Reconcile existing releases through on_public. Return 1 for an initial
+    unapproved publication left in draft, or raise Blocked for unsafe retries.
+    """
     call = partial(request, token)
 
     check_community(call)
@@ -348,11 +409,11 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         on_public(local, doi, published, old.get("references", metadata["references"]))
         log(f"NO CHANGE https://{HOST}/records/{rid} {doi}", BackgroundColors.GREEN)
         return
-    require(not (state.get("latest") and blockers), "Review required before replacing inherited version files")
+    require(not (publish and state.get("latest") and blockers), "Review required before publishing a new version")
     manifest_hash = next(iter(files.values()))["sha256"]
-    if state.get("draft"):
+    if state.get("draft") or state.get("phase") == "versioning":
         require(state.get("manifest") == manifest_hash, "Resume using the original manifest")
-    else:
+    if not state.get("draft"):
         state["manifest"] = manifest_hash
         create(call, state, save, owner, metadata)
         owner = state["owner"]
@@ -361,6 +422,7 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
     require(identity == state["identity"], "Another snapshot has an unfinished draft")
 
     def fetch():
+        """Read the journaled deposit and verify the owner, concept and draft ID."""
         draft = call("GET", path)
         require(owned(draft, owner, state["concept"]) == rid, "Draft ID mismatch")
         return draft
@@ -377,10 +439,21 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
         require(re.fullmatch(r"https://zenodo\.org/api/files/[a-zA-Z0-9-]+", bucket), "Invalid bucket")
         remote = inventory(draft)
         if state.get("inherited"):
-            old = next(v for v in state["published"].values() if v["id"] == state["latest"])
-            require(remote.keys() <= set(state["inherited"]), "Unexpected files in version draft")
-            compare(remote, {name: old["files"][name] for name in remote})
-            call("PUT", path, {"metadata": metadata})
+            parent, old = previous_version(call, state, owner)
+            check_inherited(remote, state["inherited"], old["files"])
+            # A lost PUT response or interrupted deletion may leave the new
+            # identity already installed. Preserve subsequent manual edits.
+            if draft["metadata"].get("version") != identity:
+                require(draft["metadata"].get("version") == parent["metadata"]["version"], "Unexpected draft version")
+                proposal = version_metadata(parent["metadata"], metadata, default_title) if blockers else metadata
+                call("PUT", path, {"metadata": proposal})
+                updated = fetch()
+                require(
+                    not updated["submitted"] and updated["metadata"].get("version") == identity,
+                    "Draft version mismatch",
+                )
+                remote = inventory(updated)
+                check_inherited(remote, state["inherited"], old["files"])
             for file in remote.values():
                 call("DELETE", path + "/files/" + quote(str(file["id"]), safe=""))
             remote = inventory(fetch())
@@ -396,7 +469,12 @@ def deposit(token, owner, folder, files, metadata, blockers, publish, state, sav
                     call("PUT", bucket.removeprefix("https://zenodo.org") + "/" + quote(name, safe=""), source)
                 state["completed"].append(name)
                 save()
-        compare(inventory(fetch()), files)
+        uploaded = fetch()
+        compare(inventory(uploaded), files)
+        if state.get("latest") and blockers:
+            require(
+                not uploaded["submitted"] and uploaded["metadata"].get("version") == identity, "Draft version mismatch"
+            )
         if blockers:
             community_route(call, rid, owner, state["concept"], select=False)
             log("DRAFT. Missing review: " + ", ".join(blockers), BackgroundColors.YELLOW)

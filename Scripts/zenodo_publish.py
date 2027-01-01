@@ -294,9 +294,55 @@ def menu(requested=None):
     return [(folder, requested)]
 
 
-def proposal(index, files, local):
-    names = index["selected"]
+def default_title(names):
+    """Return the fallback Zenodo title for one dataset or the combined series."""
     series = names[0] if len(names) == 1 else "ALL-DATASETS"
+    return f"DDoS-Detector results — {series}"
+
+
+def reviewed_fields(review, metadata):
+    """Apply optional descriptive fields to a new proposal, keeping its identity markers.
+
+    Read only the supported keys of the manifest review. Raise Blocked for
+    invalid values or reserved keywords before any deposition requests.
+    """
+    if "title" in review:
+        title = review["title"]
+        require(isinstance(title, str) and title.strip(), "Expected a nonempty title")
+        metadata["title"] = title.strip()
+    if "language" in review:
+        language = review["language"]
+        require(isinstance(language, str) and re.fullmatch("[a-z]{3}", language), "Expected a three-letter language")
+        metadata["language"] = language
+    keywords = review.get("keywords", [])
+    require(isinstance(keywords, list), "Expected a list of keywords")
+    for word in keywords:
+        require(isinstance(word, str) and word.strip(), "Expected a nonempty keyword")
+        word = word.strip()
+        require(not word.casefold().startswith(("ddos-series-", "ddos-snapshot-")), "Reserved Zenodo keyword")
+        if word not in metadata["keywords"]:
+            metadata["keywords"].append(word)
+    if "related_identifiers" in review:
+        links = review["related_identifiers"]
+        require(isinstance(links, list), "Expected a list of related identifiers")
+        for link in links:
+            require(
+                isinstance(link, dict)
+                and {"identifier", "relation"} <= link.keys() <= {"identifier", "relation", "resource_type", "scheme"}
+                and all(isinstance(value, str) and value.strip() for value in link.values()),
+                "Invalid related identifier",
+            )
+        metadata["related_identifiers"] = links
+
+
+def proposal(index, files, local):
+    """Build the public metadata preview and approval blockers for the verified snapshot.
+
+    Use the first file's manifest digest to select and screen the local
+    review. Return the series key, metadata, blockers and review path.
+    Descriptive fields cannot stand in for approval of this exact manifest.
+    """
+    names = index["selected"]
     key = hashlib.sha256(json.dumps(names if len(names) == 1 else []).encode()).hexdigest()
     identity = index["sha256"]
     manifest_hash = next(iter(files.values()))["sha256"]
@@ -306,7 +352,7 @@ def proposal(index, files, local):
     review = json.loads(path.read_text()) if path.is_file() else {}
     rights = review.get("attribution", {})
     metadata = dict(
-        title=f"DDoS-Detector results — {series}",
+        title=default_title(names),
         upload_type="dataset",
         version=identity,
         keywords=[f"ddos-series-{key}", f"ddos-snapshot-{identity}"],
@@ -316,6 +362,7 @@ def proposal(index, files, local):
         license=review.get("license", ""),
         access_right="open",
     )
+    reviewed_fields(review, metadata)
     blockers = []
     for field in ("description", "creators", "license"):
         if not metadata[field] or (isinstance(metadata[field], str) and not metadata[field].strip()):
@@ -410,6 +457,12 @@ def main(argv=None):
 
 
 def process_bundle(folder, action):
+    """Verify one snapshot, preview the proposal and perform the selected action.
+
+    Prompt for an omitted action only for an eligible results snapshot.
+    Dry runs stop before authentication. Keep the series journal locked
+    during deposition and propagate blocked operations to the batch handler.
+    """
     index, files = verify(folder)
     log(f"VERIFIED {folder} {index['prepared_utc']} {index['selected']} {index['mode']}", BackgroundColors.GREEN)
     for field in ("included", "excluded"):
@@ -460,6 +513,7 @@ def process_bundle(folder, action):
             save,
             local=local,
             on_public=citations.track,
+            default_title=default_title(index["selected"]),
         )
 
 
