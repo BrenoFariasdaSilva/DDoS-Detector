@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from Scripts.help_bot_page import bot
 from Scripts.help_bundle import combined, individual
 from Scripts.help_conversion import conversion
 from Scripts.help_coverage import coverage_check
@@ -34,6 +35,7 @@ OPERATIONS = {
     "rfe": elimination,
     "stacking": stacking,
     "stacking-full": stacking_full,
+    "telegram_bot": bot,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
     "zenodo-publish": publication,

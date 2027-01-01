@@ -114,6 +114,7 @@ $(info make ablation-force  Rebuild reports from existing results)
 $(info make ablation-compare  Compare two supplied results-only bundle manifests offline)
 $(info make ablation-benchmark  Time verified results-only runs in isolated temporary reports)
 $(info make ablation-test  Run the results-only regression suite)
+$(info make telegram_bot  Inspect usage or explicitly queue a real Telegram test)
 $(info make telegram-registry  Prepare once and serve the private Telegram registry)
 $(info make telegram-registry TARGET=user@private-ip  Move an unused registry over SSH)
 $(info make telegram-registry-join TARGET=user@private-ip  Join the verified successor after relay enrollment)
@@ -4919,6 +4920,48 @@ Example: make stacking-full ARGS='--dataset-path "Datasets/Example" --enable-aug
 Example: make stacking-full DETACH=1 LOG_FILE=training-launch.log ARGS=--config=training.yaml
 endef
 
+# Contract: Store literal help for telegram_bot. Read only through the Make value function.
+override define HELP_PAGE_telegram_bot
+Target: telegram_bot
+Purpose: Inspect the bot CLI or explicitly queue one real test notification. Use make telegram_bot help for offline inspection. The bare target runs setup first, then the script prints usage without a test.
+Invocation: make telegram_bot
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./telegram_bot.py. Detached launches use -m utils.detached launch with a log path and the same script and provider checks.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./telegram_bot.py. Offline help works. Real queue writes require POSIX file locks and are unsupported on native Windows.
+Prerequisites: Use GNU Make at the repository root. dependencies runs experiment-dependencies to create a missing virtual environment, upgrade pip on creation, install requirements.txt and run utils.table_images. Recursive make services-setup runs utils.service_setup. Allow network access for installation.
+Presets: No injected flags, positional arguments or subcommands. ARGS goes to utils.telegram_bot_cli.build_cli_parser. Delivery worker and relay options are unsupported. There is no dry run for --send-test.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD sets the bootstrap interpreter (python3 on Unix, python on Windows). PYTHON overrides the environment interpreter. Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests detachment.
+Environment: OS selects the platform. Unix detachment sets PYTHONUNBUFFERED=1. DDOS_NOTIFICATIONS_DISABLED=1 blocks acceptance. On Linux with Telegram enabled, DDOS_NOTIFICATION_SETUP_FAILED=1 also disables notifications for this launch. Linux checks XDG_CONFIG_HOME (default ~/.config) for ddos-telegram providers.
+YAML: The script has no YAML options. Linux services-setup reads repository config.yaml when present. telegram.enabled (boolean, default true) controls Telegram service setup and Linux launch provider selection. False skips Telegram setup and provider selection. The bot can still queue a real test. telegram.verify_env does not gate this command.
+Precedence: Make command-line assignments override defaults and inherited ARGS (empty by default). Linux provider selection prefers a configured producer or local role, with checkout .env fallback. The selected provider replaces inherited Telegram settings. Without a provider, a complete unrouted environment can suffice. The script loads .env without overriding existing variables.
+Inputs: Only use the final example on POSIX with explicit permission to send to the verified chat. Supply TELEGRAM_API_KEY and CHAT_ID privately and grant the bot permission to send.
+Outputs: A successful test queues Test message in a private host and account outbox under XDG_STATE_HOME/ddos-detector/telegram (default ~/.local/state/ddos-detector/telegram). Portable routing uses the home-based location. Queue acceptance does not confirm delivery.
+Side effects: Make creates the log directory, clears the terminal and may provision Linux boot recovery and Telegram services. A test can wake or launch a delivery worker, contact Telegram and play a completion sound. Repeating the command can send another notification.
+Logs: Foreground prints to the terminal. Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and telegram_bot.log). Detached startup does not confirm queue acceptance.
+Common errors: Linux provider errors can stop launch. Missing credentials can also produce a warning and normal exit without queuing. Check private provider permissions, queue storage, locks and delivery worker status before retrying.
+Quoting: Keep credentials out of ARGS. Quote Make path assignments with spaces. The last example requests a real test.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Usage also appears without arguments
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit during parsing.
+--send-test  durably queue a real Telegram test notification
+  Optional / enable / values per occurrence 0
+  Values: Boolean switch without a value
+  Default: Off, show usage
+  Usage: Repeat for the same single request. Even unique prefixes such as --s can send. Only use with permission to send a real message. A private outbox entry can trigger background delivery. Acceptance does not confirm receipt.
+  YAML: No bot CLI key
+  Precedence: Explicit switch only. DDOS_NOTIFICATIONS_DISABLED=1 blocks acceptance.
+  Parser default: false
+  Constant: true
+Example: make telegram_bot help
+Example: make telegram_bot ARGS="--help"
+Example: make telegram_bot ARGS="--send-test"
+endef
+
 # Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
 override define HELP_PAGE_zenodo-bundle-all
 Target: zenodo-bundle-all
@@ -5242,6 +5285,9 @@ $(info $(value HELP_PAGE_stacking))
 endif
 ifeq ($(HELP_PAGE),stacking-full)
 $(info $(value HELP_PAGE_stacking-full))
+endif
+ifeq ($(HELP_PAGE),telegram_bot)
+$(info $(value HELP_PAGE_telegram_bot))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-all)
 $(info $(value HELP_PAGE_zenodo-bundle-all))
