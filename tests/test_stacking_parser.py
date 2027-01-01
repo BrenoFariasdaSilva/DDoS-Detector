@@ -482,7 +482,7 @@ def test_early_stacking_help(tmp_path: Path) -> None:
         (root / path).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(_ROOT / path, root / path)
     for name in ("setproctitle", "utils/boot_recovery"):
-        (root / f"{name}.py").write_text('raise AssertionError("unexpected startup")\n')
+        (root / f"{name}.py").write_text('"Fail on startup imports."\nraise AssertionError("startup")\n')
     files = set(root.rglob("*"))
     expected = help_stacking.section(help_stacking.display_options())
     for argv in (["--help"], ["-h"], ["--cache-statistics-only", "--help"], ["--help=bad"], ["-h=bad"]):
