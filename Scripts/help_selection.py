@@ -1,4 +1,4 @@
-"""Describe selection and projection recipes without loading data or starting workers."""
+"""Describe selection, projection and elimination recipes without loading data or starting workers."""
 
 from dataclasses import replace
 
@@ -6,6 +6,7 @@ from Scripts.help_evaluation import experiment
 from Scripts.help_extratrees import options
 from Scripts.help_pages import Operation
 from Scripts.help_pca import options as projection_options
+from Scripts.help_rfe import options as elimination_options
 
 
 def selection() -> Operation:
@@ -121,3 +122,57 @@ def projection() -> Operation:
         arguments=projection_options(),
     )
     return _worker_logs(page)
+
+
+def elimination() -> Operation:
+    """Describe the RFE launch, training-only feature selection, verified retries and fixed log location."""
+    page = experiment(
+        "rfe",
+        purpose=(
+            "Select predictors by recursive feature elimination. Fit scaling and selection on training data only. "
+            "Evaluate the final random forest on the 20 percent holdout."
+        ),
+        presets=(
+            "No injected options, subcommands or positional inputs. Use the full spellings from "
+            "utils.rfe_cli.build_cli_parser. The feature count applies per fit."
+        ),
+        yaml=(
+            "Linux service preparation and provider selection consult repository config.yaml independently of "
+            "--config. The supervisor reads recovery settings before the worker merges rfe and dataset settings. "
+            "Root telegram.enabled can affect service setup. The worker still defaults to checking the repository "
+            ".env file. Neither logging.clean nor paths.logs_dir controls the RFE worker log."
+        ),
+        inputs=(
+            "Supply one labeled CSV with unique headers, numeric predictors and at least two training classes "
+            "after cleaning and splitting. Each fit needs a varying predictor."
+        ),
+        outputs=(
+            "Training-v1 holds the CSV report, .selection.json receipts and optional PNG table. Models contains "
+            "the classifier, scaler, selected features and parameters. CV can also write .rfe_folds_meta.json "
+            "dashboard records. Supervised retries can reuse verified folds and the matching final model bundle."
+        ),
+        effects=(
+            "Creates log and output directories, clears the terminal and checks table rendering, which may install "
+            "Chromium. Can prepare Linux services, send Telegram messages, record provenance and restart after OOM. "
+            "Successful runs can play a sound on exit outside Windows regardless of execution.play_sound. "
+            "Detached startup does not confirm completion."
+        ),
+        errors=(
+            "Check target spelling, class counts, selection settings, output permissions and available memory. "
+            "Keep receipts with their artifacts and never edit active checkpoints. Inspect detached logs for failures."
+        ),
+        examples=(
+            """make rfe ARGS='--dataset_path "data set/sample.csv" --target-column Class --n_features_to_select 5'""",
+            "make rfe ARGS='--config elimination.yaml --step 2 --n_folds 5 --n_jobs -1'",
+            "make rfe DETACH=1 LOG_FILE=elimination-launch.log ARGS=--config=elimination.yaml",
+        ),
+        arguments=elimination_options(),
+    )
+    return replace(
+        page,
+        logs=(
+            "The worker clears ./Logs/rfe.log on the initial unsupervised attempt and appends otherwise. "
+            "Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and rfe.log). "
+            "Choose a distinct LOG_FILE to separate streams. Make log settings do not relocate the worker log."
+        ),
+    )

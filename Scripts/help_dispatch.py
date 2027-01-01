@@ -14,7 +14,7 @@ from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
-from Scripts.help_selection import projection, selection
+from Scripts.help_selection import elimination, projection, selection
 
 # Admit a factory only after reviewing the public text and argument evidence.
 OPERATIONS = {
@@ -30,6 +30,7 @@ OPERATIONS = {
     "hyperparameters_optimization": optimization,
     "main": evaluation,
     "pca": projection,
+    "rfe": elimination,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
     "zenodo-publish": publication,
