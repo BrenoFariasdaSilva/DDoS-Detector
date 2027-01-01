@@ -465,3 +465,100 @@ def test_invalid_pin_before_cpu_selection(generator: SimpleNamespace) -> None:
     with pytest.raises(ValueError, match="nonnegative"):
         generator.select_wgangp_device(generator.parse_args())
     generator.torch.cuda.is_available.assert_not_called()
+
+
+def test_model_guidance(generator: SimpleNamespace) -> None:
+    """Match all eight topology notes to the native parser and distinguish the two embedding settings."""
+    from Scripts.help_wgangp_model import model_notes
+
+    generator.parse_args()
+    flags = (
+        "--latent_dim",
+        "--g_hidden",
+        "--g_embed_dim",
+        "--n_resblocks",
+        "--g_leaky_relu_alpha",
+        "--d_hidden",
+        "--d_embed_dim",
+        "--d_leaky_relu_alpha",
+    )
+    pages = _verified_pages(
+        generator.captured[0], flags, model_notes(), "0dce03041d24e78d87c066dd0399df27635a530a90b28b9e5cae2d859282688c"
+    )
+    for flag, key in zip(
+        flags,
+        (
+            "generator.latent_dim",
+            "generator.hidden_dims",
+            "generator.embed_dim",
+            "generator.n_resblocks",
+            "generator.leaky_relu_alpha",
+            "discriminator.hidden_dims",
+            "discriminator.embed_dim",
+            "discriminator.leaky_relu_alpha",
+        ),
+        strict=True,
+    ):
+        assert key in pages[flag]
+    assert "generator.embed_dim" in pages["--d_embed_dim"]
+
+
+def test_model_section_overrides(generator: SimpleNamespace) -> None:
+    """Keep distinct parsed embedding values, ordered hidden lists and explicit zero residual count and slopes."""
+    sys.argv[1:] = [
+        "--latent_dim=64",
+        "--g_hidden",
+        "9",
+        "--g_hidden",
+        "32",
+        "128",
+        "--g_embed_dim=12",
+        "--n_resblocks=0",
+        "--g_leaky_relu_alpha=0",
+        "--d_hidden",
+        "128",
+        "32",
+        "--d_embed_dim=40",
+        "--d_leaky_relu_alpha=0.25",
+    ]
+    overrides: dict[str, Any] = {}
+    generator.apply_training_and_model_cli_overrides(generator.parse_args(), overrides)
+    assert overrides == {
+        "generator": {
+            "latent_dim": 64,
+            "hidden_dims": [32, 128],
+            "embed_dim": 12,
+            "n_resblocks": 0,
+            "leaky_relu_alpha": 0.0,
+        },
+        "discriminator": {"hidden_dims": [128, 32], "embed_dim": 40, "leaky_relu_alpha": 0.25},
+    }
+
+
+def test_shared_embedding_width() -> None:
+    """Check the actual namespace and constructor expressions without importing PyTorch or building models."""
+    path = Path(__file__).resolve().parents[1] / "wgangp.py"
+    tree = ast.parse(path.read_bytes())
+    namespace = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ConfigNamespace")
+    assignments = [
+        ast.unparse(node.value)
+        for node in ast.walk(namespace)
+        if isinstance(node, ast.Assign) and any(ast.unparse(target) == "self.embed_dim" for target in node.targets)
+    ]
+    assert assignments == ["int(cfg.get('generator', {}).get('embed_dim', 32))"]
+    for name, expected in (
+        ("create_models_and_optimizers", {"Generator": "args.g_hidden", "Discriminator": "args.d_hidden"}),
+        ("build_and_load_generator", {"Generator": "args.g_hidden"}),
+    ):
+        factory = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+        calls = [
+            node
+            for node in ast.walk(factory)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in expected
+        ]
+        assert len(calls) == len(expected)
+        assert {ast.unparse(call.func) for call in calls} == set(expected)
+        for call in calls:
+            arguments = {keyword.arg: ast.unparse(keyword.value) for keyword in call.keywords}
+            assert arguments["embed_dim"] == "args.embed_dim"
+            assert arguments["hidden_dims"] == expected[ast.unparse(call.func)]
