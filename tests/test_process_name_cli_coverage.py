@@ -71,6 +71,12 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 self.assertIn("cli_args.process_name", source)
                 path = repository_root / "utils/converter_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
+            elif script_name == "dataset_descriptor.py":
+                self.assertIn("from utils import descriptor_cli as _descriptor_cli", source)
+                self.assertIn("parser = _descriptor_cli.parser()", source)
+                self.assertIn("args.process_name", source)
+                path = repository_root / "utils/descriptor_cli.py"
+                declarations = ast.parse(path.read_bytes(), filename=str(path))
             process_option_found = any(
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)

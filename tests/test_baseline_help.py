@@ -21,6 +21,9 @@ def checkout(tmp_path: Path) -> Path:
         "dataset_converter.py",
         "Scripts/help_converter.py",
         "utils/converter_cli.py",
+        "dataset_descriptor.py",
+        "Scripts/help_descriptor.py",
+        "utils/descriptor_cli.py",
         "Scripts/help_main.py",
         "Scripts/help_arguments.py",
         "Scripts/help_pages.py",
@@ -100,3 +103,22 @@ def test_invalid_converter_help(checkout: Path, argv: tuple[str, ...]) -> None:
     result = invoke(checkout, *argv, script="dataset_converter.py")
     assert result.returncode == 2 and not result.stdout
     assert "error:" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_descriptor_help(checkout: Path, flag: str) -> None:
+    """Render every descriptor setting before naming the process or opening configuration."""
+    from Scripts import help_descriptor
+
+    result = invoke(checkout, "--config", "missing.yaml", flag, script="dataset_descriptor.py")
+    assert result.returncode == 0 and not result.stderr
+    args = help_descriptor.options()
+    assert result.stdout == args.parser.format_help() + "\nArgument details\n" + help_descriptor.section(args) + "\n"
+
+
+@pytest.mark.parametrize("flag", ["-h=value", "--help=value"])
+def test_invalid_descriptor_help(checkout: Path, flag: str) -> None:
+    """Reject help values without entering analysis."""
+    result = invoke(checkout, flag, script="dataset_descriptor.py")
+    assert result.returncode == 2 and not result.stdout
+    assert "help takes no value" in result.stderr and "Traceback" not in result.stderr

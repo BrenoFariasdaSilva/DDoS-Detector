@@ -168,8 +168,8 @@ def test_descriptor_help_exits_before_work_and_keeps_source_identity(tmp_path, m
     )
     assert result.returncode == 0, result.stderr
     assert '--boot-recovery' in result.stdout and '--auto-restart-on-oom' in result.stdout
-    tree = ast.parse(source.read_bytes())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'parse_cli_args')
+    tree = ast.parse((root / 'utils/descriptor_cli.py').read_bytes())
+    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'parser')
     options = [
         ast.literal_eval(value)
         for node in ast.walk(function)

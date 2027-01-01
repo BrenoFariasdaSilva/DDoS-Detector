@@ -1,6 +1,5 @@
 """Characterize descriptor parsing and configuration before any operational imports."""
 
-import argparse
 import ast
 from hashlib import sha256
 from pathlib import Path
@@ -13,9 +12,9 @@ import pytest
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import descriptor_cli
 
-_SOURCE = "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
+_SOURCE = "6a5a1f994e2e1026ee4fd20e3582ef3591af514b3540c5a63a0dbfa533bc27e4"
 _METADATA = "ebd21c64f5f8fccdc3a38c03365c9aee62e40c0d4d2b0cc54812511184d0d9b2"
 
 
@@ -32,13 +31,11 @@ def descriptor(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     startup = functions["main"].body[2]
     assert isinstance(startup, ast.Try)
     monkeypatch.setattr(sys, "argv", [path.name])
-    parser = argparse.ArgumentParser(add_help=False)
     scope: dict[str, Any] = {
         "__file__": str(path),
-        "argparse": SimpleNamespace(ArgumentParser=Mock(return_value=parser)),
+        "_descriptor_cli": SimpleNamespace(parser=Mock(return_value=descriptor_cli.parser())),
         "configuration": configuration,
         "TSNE_DEFAULTS": ast.literal_eval(defaults.value),
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
         "set_runtime_process_name": Mock(),
         "load_config_file": Mock(return_value={"dataset_descriptor": {"round_decimals": 2, "tsne_jobs": 3}}),
     }
@@ -52,8 +49,8 @@ def descriptor(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_descriptor_contract(descriptor: dict[str, Any]) -> None:
     """Bind every declaration, suppressed default and group without adding native parser help."""
     assert descriptor["parse_cli_args"]([]) == {"config": "config.yaml"}
-    factory = descriptor["argparse"].ArgumentParser
-    factory.assert_called_once_with(add_help=False)
+    factory = descriptor["_descriptor_cli"].parser
+    factory.assert_called_once_with()
     parser = factory.return_value
     assert len(parser._actions) == sum(len(action.option_strings) for action in parser._actions) == 42
     assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
