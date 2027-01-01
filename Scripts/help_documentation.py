@@ -1,4 +1,4 @@
-"""Describe the check-docstrings command for the offline Make help registry."""
+"""Describe offline options for the standalone documentation report and Make regression check."""
 
 from hashlib import sha256
 
@@ -22,22 +22,19 @@ def _option(key: str, values: str, default: str) -> Note:
     )
 
 
-def documentation_check() -> Operation:
-    """Bind reviewed behavior to the English Python 3.12 regression parser.
-
-    On declaration drift, review the snapshot and notes before updating the
-    digest and regenerating the Makefile. Never load a profile or resolve Git
-    references to calculate help defaults.
-    """
-    cli = parser(check=True)
-    metadata = snapshot(cli)
-    if sha256(metadata.encode()).hexdigest() != _PARSER:
-        raise ValueError("review check-docstrings parser changes")
+def _notes(*, check: bool) -> tuple[Note, ...]:
+    """Share documentation option semantics while distinguishing implicit Make comparison from snapshot mode."""
     defaults = Options()
     commit = "40 hexadecimal digits, quote in YAML"
     mapping = "Nonempty path to a reviewed JSON Lines file"
-    notes = (
-        Note(("-h",), "Switch", "Off", "Use alone.", "None", "Make intercepts help before execution."),
+    help_order = (
+        "Make intercepts help before execution."
+        if check
+        else "Print native help and exit before reading YAML, sources or Git history."
+    )
+    mapping_base = mapping if check else mapping + ". Requires a comparison base from --base or documentation.base."
+    return (
+        Note(("-h",), "Switch", "Off", "Use alone.", "None", help_order),
         Note(("--config",), "YAML file path", "None", "Last path wins.", "None", "CLI selects the file."),
         _option("format", "String", defaults.format),
         _option(
@@ -50,9 +47,28 @@ def documentation_check() -> Operation:
         ),
         _option("revision", commit, "Tracked checkout including local edits"),
         _option("mappings", mapping, "No mappings"),
-        _option("base", commit, "Local origin/main"),
-        _option("base_mappings", mapping, "No merge-base mappings"),
+        _option("base", commit, "Local origin/main" if check else "Full snapshot, no comparison"),
+        _option("base_mappings", mapping_base, "No merge-base mappings"),
     )
+
+
+def report_arguments() -> Arguments:
+    """Describe the standalone snapshot parser without resolving a base or examining the checkout."""
+    cli = parser(check=False)
+    return Arguments(cli, snapshot(cli), _notes(check=False))
+
+
+def documentation_check() -> Operation:
+    """Bind reviewed behavior to the English Python 3.12 regression parser.
+
+    On declaration drift, review the snapshot and notes before updating the
+    digest and regenerating the Makefile. Never load a profile or resolve Git
+    references to calculate help defaults.
+    """
+    cli = parser(check=True)
+    metadata = snapshot(cli)
+    if sha256(metadata.encode()).hexdigest() != _PARSER:
+        raise ValueError("review check-docstrings parser changes")
     return Operation(
         target="check-docstrings",
         purpose=str(cli.description),
@@ -90,7 +106,7 @@ def documentation_check() -> Operation:
             """make check-docstrings ARGS='--config "profiles/quality checks.yaml" --no-details'""",
             "make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66'",
         ),
-        arguments=Arguments(cli, metadata, notes),
+        arguments=Arguments(cli, metadata, _notes(check=True)),
     )
 
 
