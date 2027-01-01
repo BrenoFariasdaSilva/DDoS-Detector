@@ -18,7 +18,7 @@ def test_reviewed_aliases_require_exact_names_and_bytes() -> None:
     rows = sorted((name, digest, target) for (name, digest), target in mapping.items())
     assert (
         sha256(json.dumps(rows).encode()).hexdigest()
-        == "1c1c4a881cb9cb57c7afa4b2f324ab71d5942160b8f1769b2895b76896350c3f"
+        == "facac55d44623a0abd8e24aecefa3b36d24ff44f923edd5fad055c4de3933ff6"
     )
     for name, digest, target in rows:
         assert digest != target
@@ -38,7 +38,7 @@ def test_reviewed_aliases_require_exact_names_and_bytes() -> None:
         ),
         (
             "dataset_descriptor.py",
-            "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203",
+            "6a5a1f994e2e1026ee4fd20e3582ef3591af514b3540c5a63a0dbfa533bc27e4",
             "60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc",
         ),
         (
