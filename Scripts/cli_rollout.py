@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees, help_pca, help_publication
+from Scripts import help_extratrees, help_pca, help_publication, help_rfe
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -407,6 +407,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "pca"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, projection, published, pin), entries[command].paths)
+    elimination = help_rfe.options()
+    command = "python rfe.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            elimination,
+            help_rfe.section(elimination),
+            "7ec45ffb50eafabd83a18c4bf03ad8e563c8c61a4913940c8917de9fb8bfc0aa",
+        ),
+        frozenset(
+            {
+                "rfe.py",
+                "utils/rfe_cli.py",
+                "Scripts/help_rfe.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     feature = help_ga.options()
     command = "python genetic_algorithm.py"
     entries[command] = Verified(
