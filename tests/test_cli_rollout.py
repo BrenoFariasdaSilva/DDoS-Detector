@@ -114,6 +114,9 @@ def test_checkout_pilot() -> None:
         "Scripts/help_converter.py",
         "dataset_descriptor.py",
         "hyperparameters_optimization.py",
+        "genetic_algorithm.py",
+        "utils/ga_cli.py",
+        "Scripts/help_ga.py",
         "utils/hpo_cli.py",
         "utils/hpo_controls.py",
         "Scripts/help_search.py",
@@ -150,6 +153,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python dataset_converter.py", 22, 27),
         Coverage("python dataset_descriptor.py", 43, 44),
+        Coverage("python genetic_algorithm.py", 43, 44),
         Coverage("python hyperparameters_optimization.py", 44, 60),
         Coverage("python main.py", 15, 16),
     )

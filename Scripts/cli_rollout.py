@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_converter, help_descriptor, help_main, help_options, help_search
+from Scripts import help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -359,6 +359,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "dataset_converter"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, converter, published, pin), entries[command].paths)
+    feature = help_ga.options()
+    command = "python genetic_algorithm.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            feature,
+            help_ga.section(feature),
+            "778ba0b17354db1700b018a2900eadeab67d9ad45fc5aba69e38b3fd294029b2",
+        ),
+        frozenset(
+            {
+                "genetic_algorithm.py",
+                "utils/ga_cli.py",
+                "Scripts/help_ga.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     search = help_search.options()
     command = "python hyperparameters_optimization.py"
     entries[command] = Verified(
