@@ -1,7 +1,12 @@
 """Describe Extra Trees options without loading datasets, worker modules or configuration."""
 
-from Scripts.help_arguments import Note
+from typing import NoReturn
+
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
+from Scripts.parser_metadata import snapshot
+from utils.extratrees_cli import build_cli_parser
 
 _LAST = "Last value wins. "
 _SWITCH = "Switch, YAML boolean"
@@ -147,3 +152,27 @@ def selector_notes() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def options(prog: str | None = "extratrees.py") -> Arguments:
+    """Bind a fresh parser to its reviewed notes, using the invoked name when prog is None."""
+    parser = build_cli_parser(prog)
+    return Arguments(parser, snapshot(parser), selector_notes())
+
+
+def section(arguments: Arguments) -> str:
+    """Share one deterministic option listing across standalone help and coverage checks."""
+    return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+
+
+def show_help(argv: list[str]) -> NoReturn:
+    """Preserve native help and errors, appending reviewed details only on successful help."""
+    arguments = options(None)
+    try:
+        arguments.parser.parse_args(argv)
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print("\nArgument details")
+            print(section(arguments))
+        raise
+    arguments.parser.error("request help with -h or --help")
