@@ -120,3 +120,139 @@ def test_pca_streams(
     projection.set_runtime_process_name.assert_not_called()
     projection.selection_training.configure.assert_not_called()
     projection.send_exception_via_telegram.assert_not_called()
+
+
+def test_pca_runtime_only(projection: SimpleNamespace) -> None:
+    """Keep naming, recovery and max_workers outside PCA overrides and retain built-in sources."""
+    sys.argv.extend(
+        [
+            "--process-name=first",
+            "--process-name=projection one",
+            "--max_workers=5",
+            "--no-auto-restart-on-oom",
+            "--oom-restart-delay=0",
+            "--disable-provenance",
+            "--boot-recovery=auto",
+        ]
+    )
+    cli = projection.parse_cli_args()
+    assert "process_name" not in cli
+    assert cli["max_workers"] == 5 and cli["cpu_processes"] is None
+    assert cli["auto_restart_on_oom"] is False and cli["oom_restart_delay"] == 0
+    assert cli["provenance_enabled"] is False and cli["boot_recovery"] == "auto"
+    projection.set_runtime_process_name.assert_called_once_with("projection one", script_path=projection.__file__)
+    config, sources = projection.get_config()
+    assert config == projection.get_default_config()
+    assert config["pca"]["multiprocessing"] == {"n_jobs": -1, "cpu_processes": 1}
+    assert sources == {"pca": dict.fromkeys(config["pca"], "default")}
+    projection.selection_training.configure.assert_called_once_with(config, None)
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+def test_pca_discovery(projection: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Search beside the script, prefer local YAML to the example and resolve explicit paths from the caller."""
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    for file, seed in (("config.yaml.example", 11), ("config.yaml", 12), ("caller/profile one.yaml", 13)):
+        profile = {"pca": {"model": {"random_state": seed}, "preprocessing": {"scale_data": False}}}
+        with (tmp_path / file).open("w", encoding="utf-8") as stream:
+            yaml.safe_dump(profile, stream)
+        if seed == 13:
+            sys.argv.append("--config=profile one.yaml")
+        config, sources = projection.get_config()
+        assert config["pca"]["model"] == {"estimator": "RandomForestClassifier", "random_state": seed}
+        assert config["pca"]["preprocessing"] == {"scale_data": False, "remove_zero_variance": True}
+        assert sources["pca"]["model"] == sources["pca"]["preprocessing"] == "config"
+        assert sources["pca"]["execution"] == "default"
+
+
+def test_pca_overrides(projection: SimpleNamespace) -> None:
+    """Report section-level CLI precedence while retaining unmodified YAML and explicit false or zero values."""
+    profile = {
+        "pca": {
+            "execution": {"dataset_path": "old.csv"},
+            "model": {"random_state": 99},
+            "dimensionality": {"n_components": 3, "n_components_list": [3, 5]},
+            "preprocessing": {"remove_zero_variance": False},
+            "caching": {"enabled": True, "pickle_protocol": 5},
+        }
+    }
+    with Path("config.yaml").open("w", encoding="utf-8") as stream:
+        yaml.safe_dump(profile, stream)
+    sys.argv.extend(
+        [
+            "--target-column=Attack Type",
+            "--dataset_path=new input.csv",
+            "--verbose",
+            "--skip_train_if_model_exists",
+            "--random_state=0",
+            "--n_components_list=1,2",
+            "--n_components_list=4, ,2,4,",
+            "--scale_data",
+            "--no-scale_data",
+            "--no-remove_zero_variance",
+            "--remove_zero_variance",
+            "--n_folds=3",
+            "--n_jobs=-2",
+            "--cpu_processes=3",
+            "--max_workers=12",
+            "--caching_enabled=no",
+            "--pickle_protocol=0",
+            "--results_dir=export folder",
+            "--results_filename=sample.csv",
+        ]
+    )
+    config, sources = projection.get_config()
+    projection.selection_training.configure.assert_called_once_with(config, "Attack Type")
+    pca = config["pca"]
+    assert pca["execution"] == {"dataset_path": "new input.csv", "verbose": True, "skip_train_if_model_exists": True}
+    assert pca["model"] == {"estimator": "RandomForestClassifier", "random_state": 0}
+    assert pca["dimensionality"] == {"n_components": 3, "n_components_list": [4, 2, 4]}
+    assert pca["preprocessing"] == {"scale_data": False, "remove_zero_variance": True}
+    assert pca["cross_validation"] == {"n_folds": 3}
+    assert pca["multiprocessing"] == {"n_jobs": -2, "cpu_processes": 3}
+    assert pca["caching"] == {"enabled": False, "pickle_protocol": 0}
+    assert pca["export"]["results_dir"] == "export folder"
+    assert pca["export"]["results_filename"] == "sample.csv"
+    assert sources == {"pca": dict.fromkeys(pca, "cli")}
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "argv, single, counts",
+    [
+        (["--n_components=3", "--n_components_list=bad"], 3, [3]),
+        (["--n_components_list=2,5", "--n_components=4"], 4, [4]),
+        (["--n_components=6", "--n_components=2"], 2, [2]),
+        (["--n_components_list=, ,"], 8, []),
+        (["--n_components_list=0,-1,4"], 8, [0, -1, 4]),
+    ],
+)
+def test_pca_components(projection: SimpleNamespace, argv: list[str], single: int, counts: list[int]) -> None:
+    """Prefer a single count in either order and distinguish list parsing from later training validation."""
+    sys.argv[1:] = argv
+    config, sources = projection.get_config()
+    assert config["pca"]["dimensionality"] == {"n_components": single, "n_components_list": counts}
+    assert sources["pca"]["dimensionality"] == "cli"
+    projection.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "option, message",
+    [
+        ("--n_components=0", "n_components' must be an integer > 0"),
+        ("--n_components_list=2,bad", "must be a comma-separated list of integers"),
+        ("--n_folds=1", "n_folds' must be an integer >= 2"),
+        ("--config=invalid.yaml", "must contain a YAML mapping"),
+    ],
+)
+def test_pca_configuration_errors(projection: SimpleNamespace, option: str, message: str) -> None:
+    """Surface conversion, validation and YAML errors to the caller with notification attempts confined to a mock."""
+    with Path("invalid.yaml").open("w", encoding="utf-8") as stream:
+        yaml.safe_dump(["unexpected"], stream)
+    sys.argv.append(option)
+    with pytest.raises(ValueError, match=message) as raised:
+        projection.get_config()
+    projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
+    assert projection.send_exception_via_telegram.call_args.args[:2] == (ValueError, raised.value)
