@@ -10,7 +10,11 @@ def description() -> Operation:
     return experiment(
         "dataset_descriptor",
         purpose="Summarize CSV datasets and assess class separability with t-SNE.",
-        presets="No injected options, positional inputs or subcommands. Use full option spellings.",
+        presets=(
+            "No injected options, positional inputs or subcommands. Use full option spellings. "
+            "The worker discards unknown arguments, so a typo can leave a default in effect. "
+            "The supervisor rejects --version, -V, --dry-run and --dry_run. Make setup can still run first."
+        ),
         yaml=(
             "Linux service preparation reads repository config.yaml independently of --config. "
             "Provider selection checks telegram.enabled. In the selected file, telegram.enabled and "
@@ -22,8 +26,10 @@ def description() -> Operation:
         inputs=(
             "Map dataset names to lists of CSV files or directories in dataset_descriptor.datasets. "
             "An empty mapping falls back to top-level datasets. Both default to empty. "
-            "Generated outputs are excluded. "
-            "The ignore_dirs lists under execution, dataset_descriptor and paths add directory exclusions. "
+            "Generated outputs are excluded. The ignore_dirs lists under execution, dataset_descriptor and "
+            "paths add directory exclusions. paths.ignore_files and dataset_descriptor.ignore_files list names "
+            "or trailing paths. execution.ignore_files adds filename substrings except reserved output suffixes. "
+            "These case-insensitive filters also apply to explicit CSV inputs. User lists default to empty. "
             "Check dataset_descriptor.dataset_labels for per-dataset class columns."
         ),
         outputs=(
