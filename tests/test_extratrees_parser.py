@@ -214,3 +214,71 @@ def test_selector_invalid_override(selector: SimpleNamespace, option: str, messa
     assert selector.build_cli_overrides(args)
     with pytest.raises(ValueError, match=message):
         selector.get_config(args)
+
+
+def test_selector_guidance(
+    selector: SimpleNamespace, capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Render all spellings twice without accessing live settings, writing files or changing the title."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_extratrees import selector_notes
+
+    selector.parse_cli_args()
+    parser = selector.captured[0]
+    expected = snapshot(parser)
+    assert sha256(expected.encode()).hexdigest() == _METADATA
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        notes = selector_notes()
+        assert len(notes) == 27
+        page = render_arguments(parser, expected, notes)
+        assert page == render_arguments(parser, expected, selector_notes())
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+    selector.set_runtime_process_name.assert_called_once_with(None, script_path="extratrees.py")
+    selector.selection_training.configure.assert_not_called()
+    words = page.replace(",", " ").split()
+    for action in parser._actions:
+        for flag in action.option_strings:
+            assert flag in words
+    for detail in (
+        "including config.yaml.example, disables OOM supervision",
+        "extra_trees.oom_recovery.enabled",
+        "extra_trees.process_name or extratrees.process_name",
+        "extra_trees.execution.dataset_path or execution.dataset_path",
+        "extra_trees.dataset.target_column or dataset.target_column",
+        "extra_trees.dataset.random_state or dataset.random_state, plus extra_trees.model.random_state",
+        "Zero is explicit",
+        "Export the full ranking",
+        "smallest training class size",
+        "Skip diagnostics below two effective folds",
+        "Final fitting and holdout evaluation still run",
+        "CSV parent or combined input directory",
+        "Training-v1/<24-character digest of the input basename>/",
+        f"Default: {', '.join(selector.DEFAULT_RESULTS_CSV_COLUMNS)}",
+        "feature_name, extra_trees_importance, importance_rank and selected",
+        "Insert missing hardware after elapsed_time_s or append it if absent",
+        "Duplicate hardware aliases fail",
+        "logs progress regardless of this value",
+    ):
+        assert detail in page
+
+
+def test_selector_guidance_drift(selector: SimpleNamespace) -> None:
+    """Reject every single omission, duplicate coverage and an unreviewed alias change."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_extratrees import selector_notes
+
+    selector.parse_cli_args()
+    parser = selector.captured[0]
+    expected = snapshot(parser)
+    notes = selector_notes()
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
+    with pytest.raises(ValueError, match="duplicate argument note"):
+        render_arguments(parser, expected, (*notes, notes[0]))
+    parser._option_string_actions["--dataset-path"].option_strings.remove("--dataset_path")
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        render_arguments(parser, expected, notes)
