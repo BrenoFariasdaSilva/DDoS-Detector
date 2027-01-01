@@ -385,6 +385,7 @@ def test_root_expectations() -> None:
         "main",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
+        "zenodo-publish",
     }
     assert {route.target for route, page in pages.items() if page.reviewed} == reviewed
     bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}

@@ -101,6 +101,7 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        "zenodo-publish": "bc0b612304fbc96a417d006fa917256fb5d7e69ccb4a3a5ac3a909510c887f97",
         "zenodo-bundle-all": "75225150a34898771adaefaa09b8dad8f22351cce7b98df9e860e98cf4a63350",
         "zenodo-bundle-dataset": "cc8f8ed37d36a87c0a6576ad09f1f1c974cd9765c9a25d2b06b9701b0910a150",
         "extratrees": "c7ae29135194c6424277cddf1699597a67ce12791d9cc4b993aee7fe05df4902",
