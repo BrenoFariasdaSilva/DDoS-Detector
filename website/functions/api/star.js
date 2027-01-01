@@ -84,19 +84,27 @@ async function begin(request, env) {
 async function star(env, send, code, verifier) {
   const common = { Accept: 'application/json', 'User-Agent': 'DDoS-Detector-Website' };
   const exchange = await send('https://github.com/login/oauth/access_token', {
-    method: 'POST', redirect: 'manual', headers: common,
+    method: 'POST', redirect: 'manual',
+    headers: { ...common, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      client_id: env.STAR_CLIENT_ID, client_secret: env.STAR_CLIENT_SECRET,
-      repository_id: '1071127573', redirect_uri: callback, code, code_verifier: verifier,
-    }),
+      client_id: env.STAR_CLIENT_ID, client_secret: env.STAR_CLIENT_SECRET.trim(),
+      // This user-only app has no repository installation. The PUT target is fixed below.
+      redirect_uri: callback, code, code_verifier: verifier,
+    }).toString(),
   });
-  if (!exchange.ok) return 'exchange';
+  if (exchange.status !== 200) return 'exchange';
   const token = await exchange.json();
-  if (token.error || typeof token.access_token !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(token.access_token)) return 'exchange';
+  if (token.error === 'incorrect_client_credentials') return 'client';
+  if (token.error === 'redirect_uri_mismatch') return 'callback';
+  if (token.error === 'bad_verification_code') return 'code';
+  if (token.error) return 'rejected';
+  // Accept the RFC 6750 bearer alphabet without assuming a GitHub token prefix or length.
+  if (typeof token.access_token !== 'string' || !/^[A-Za-z0-9._~+\/-]+=*$/.test(token.access_token)) return 'invalid';
   const response = await send('https://api.github.com/user/starred/' + repository, {
     method: 'PUT', redirect: 'manual', body: '',
     headers: { ...common, Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token.access_token },
   });
+  if (response.status === 403 || response.status === 404) return 'access';
   return response.status === 204 ? 'confirmed' : 'write';
 }
 
@@ -122,12 +130,17 @@ async function finish(request, env, send) {
   try {
     const outcome = await star(env, send, codes[0], verifier);
     if (outcome === 'confirmed') return result(200, pt, true);
-    if (outcome === 'exchange') {
-      return result(502, pt, true, pt ? 'A autorização falhou. Tente novamente pelo site.'
-        : 'Authorization failed. Start again from the site.');
-    }
-    return result(502, pt, true, pt ? 'O GitHub não confirmou a estrela. Confira o projeto no GitHub.'
-      : 'GitHub did not confirm the star. Check the repository on GitHub.');
+    const messages = {
+      exchange: ['Authorization failed. Try again later.', 'A autorização falhou. Tente novamente mais tarde.'],
+      client: ['The site owner needs to check the app credentials.', 'O responsável pelo site precisa verificar as credenciais do aplicativo.'],
+      callback: ['The app callback needs updating.', 'É preciso atualizar o endereço de retorno do aplicativo.'],
+      code: ['GitHub rejected the one-time code. Start again from the site.', 'O GitHub recusou o código temporário. Recomece pelo site.'],
+      rejected: ['GitHub declined authorization. Check your account settings.', 'O GitHub recusou a autorização. Confira as configurações da conta.'],
+      invalid: ['GitHub returned an unusable token.', 'O GitHub retornou um token inválido.'],
+      access: ['GitHub denied access to the repository.', 'O GitHub negou acesso ao projeto.'],
+      write: ['GitHub did not confirm the star. Check the repository on GitHub.', 'O GitHub não confirmou a estrela. Confira o projeto no GitHub.'],
+    };
+    return result(502, pt, true, messages[outcome][pt ? 1 : 0]);
   } catch {
     return result(502, pt, true, pt ? 'Falha na comunicação com o GitHub. Confira o projeto antes de tentar novamente.'
       : 'Could not reach GitHub reliably. Check the repository before retrying.');

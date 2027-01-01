@@ -9,7 +9,7 @@ const endpoint = origin + '/api/star';
 const repository = 'https://github.com/BrenoFariasdaSilva/DDoS-Detector';
 const env = { STAR_CLIENT_ID: 'fixture-client', STAR_CLIENT_SECRET: 'fixture-secret' };
 const code = 'synthetic-code-01234';
-const token = 'synthetic-visitor-token';
+const token = 'synthetic-visitor-token.~+/==';
 
 /** Construct the same URL-encoded POST as the localized form, optionally overriding its source or host. */
 function start(lang, source = origin, host = origin) {
@@ -71,7 +71,14 @@ test('star authorization requires a deliberate local start and the matching tran
 
 /** Record synthetic provider traffic and verify that only a confirmed write can yield a success page. */
 async function complete() {
-  for (const outcome of ['en', 'pt-br', 'exchangeRedirect', 'writeRedirect', 'denied', 'forbidden', 'unexpected', 'offline']) {
+  const failures = [
+    ['bad_verification_code', 'one-time code'],
+    ['incorrect_client_credentials', 'app credentials'],
+    ['redirect_uri_mismatch', 'app callback'],
+    ['private provider detail', 'declined authorization'],
+    ['', 'unusable token'],
+  ];
+  for (const outcome of ['en', 'pt-br', 'exchangeRedirect', 'writeRedirect', ...failures, 'forbidden', 'unexpected', 'offline']) {
     const { state, challenge, cookie } = await authorize(outcome === 'pt-br' ? 'pt-br' : 'en');
     const requests = [];
 
@@ -83,14 +90,14 @@ async function complete() {
         return Response.redirect('https://example.invalid/private', 307);
       }
       if (outcome === 'offline') throw new Error('private transport detail');
-      if (outcome === 'denied') return Response.json({ error: 'bad_verification_code' });
+      if (Array.isArray(outcome)) return Response.json({ error: outcome[0], access_token: 'invalid token' });
       if (requests.length === 1) return Response.json({ access_token: token, token_type: 'bearer' });
       const status = outcome === 'forbidden' ? 403 : outcome === 'unexpected' ? 200 : 204;
       return new Response(null, { status });
     }
 
     const request = new Request(endpoint + '?code=' + code + '&state=' + state, { headers: { Cookie: cookie } });
-    const response = await handleStar(request, env, send);
+    const response = await handleStar(request, { ...env, STAR_CLIENT_SECRET: ' ' + env.STAR_CLIENT_SECRET + '\n' }, send);
     const success = outcome === 'en' || outcome === 'pt-br';
     assert.equal(response.status, success ? 200 : 502, outcome);
     assert.match(response.headers.get('Cache-Control'), /no-store/);
@@ -103,20 +110,23 @@ async function complete() {
       assert.ok(!visible.includes(value));
     }
 
-    const rejected = outcome === 'denied' || outcome === 'exchangeRedirect';
+    const rejected = Array.isArray(outcome) || outcome === 'exchangeRedirect';
     assert.equal(requests.length, rejected || outcome === 'offline' ? 1 : 2);
     for (const sent of requests) assert.equal(sent.redirect, 'manual');
     assert.ok(!visible.includes('example.invalid'));
-    if (rejected) assert.match(body, /Authorization failed/);
+    assert.ok(!visible.includes('private provider detail'));
+    if (Array.isArray(outcome)) assert.ok(body.includes(outcome[1]));
+    if (outcome === 'exchangeRedirect') assert.match(body, /Authorization failed/);
+    if (outcome === 'forbidden') assert.match(body, /denied access/);
     if (outcome === 'offline') assert.match(body, /before retrying/);
-    if (outcome === 'writeRedirect' || outcome === 'forbidden') assert.match(body, /did not confirm/);
+    if (outcome === 'writeRedirect' || outcome === 'unexpected') assert.match(body, /did not confirm/);
     const [exchange, write] = requests;
     assert.equal(exchange.url, 'https://github.com/login/oauth/access_token');
     assert.equal(exchange.method, 'POST');
-    const fields = exchange.headers.get('Content-Type').includes('application/json')
-      ? await exchange.json() : Object.fromEntries(await exchange.formData());
+    assert.equal(exchange.headers.get('Content-Type'), 'application/x-www-form-urlencoded');
+    const fields = Object.fromEntries(await exchange.formData());
     assert.equal(fields.client_secret, env.STAR_CLIENT_SECRET);
-    assert.equal(fields.repository_id, '1071127573');
+    assert.deepEqual(Object.keys(fields).sort(), ['client_id', 'client_secret', 'code', 'code_verifier', 'redirect_uri']);
     assert.equal(fields.code, code);
     assert.equal(fields.redirect_uri, endpoint);
     assert.equal(createHash('sha256').update(fields.code_verifier).digest('base64url'), challenge);
