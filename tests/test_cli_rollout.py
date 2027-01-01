@@ -95,6 +95,7 @@ def test_checkout_pilot() -> None:
     root = Path(__file__).resolve().parents[1]
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     assets = [
+        "Scripts/help_stacking.py",
         "Scripts/parser_metadata.py",
         "website/build.test.js",
         "website/functions/api/star.js",
@@ -215,9 +216,9 @@ def test_module_review_requires_independent_bytes() -> None:
             compare_sources(_BASE, current, {})
 
 
-def test_metadata_review_rejects_new_commands() -> None:
+@pytest.mark.parametrize("path", ("Scripts/help_stacking.py", "Scripts/parser_metadata.py"))
+def test_metadata_review_rejects_new_commands(path: str) -> None:
     """A new CLI invalidates the annotation-only decision even after updating the registry digest."""
-    path = "Scripts/parser_metadata.py"
     script = (Path(__file__).resolve().parents[1] / path).read_bytes()
     changed = script + b"\nargparse.ArgumentParser().parse_args()\n"
     row = {"path": path, "sha256": sha256(changed).hexdigest(), "module": "No command"}

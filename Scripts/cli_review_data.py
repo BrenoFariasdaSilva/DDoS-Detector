@@ -45,6 +45,11 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "Scripts/help_stacking.py",
+    "sha256": "2e7226b26dcc926442aaf4f4ddff886e8800f70a83f31a605af0f7ff0c7c734e",
+    "module": "ArgumentParser is an annotation. This provider renders a supplied parser without reading CLI input."
+  },
+  {
     "path": "Scripts/parser_metadata.py",
     "sha256": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
     "module": "ArgumentParser appears only in annotations. This helper inspects parsers and reads no CLI input."

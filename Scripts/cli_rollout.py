@@ -54,6 +54,7 @@ _BROWSER = {
 # Independently reviewed support modules, browser code and test fixtures.
 # Only these exact bytes qualify. Keep standalone DOM scripts under the stricter filter below.
 _MODULES = {
+    "Scripts/help_stacking.py": "2e7226b26dcc926442aaf4f4ddff886e8800f70a83f31a605af0f7ff0c7c734e",
     "Scripts/parser_metadata.py": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
     "website/functions/api/star.js": "4cb190804acf1728f0c2f60eaba6b1b7028df64672cf36ed0f5073901fe25e3e",
     "website/star.test.js": "ed8924e7f3f42eefb0c3f35b14563d09b44da792d8922df37538f1f0dd83765f",
