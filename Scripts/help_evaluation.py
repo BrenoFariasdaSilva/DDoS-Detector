@@ -32,13 +32,16 @@ def evaluation() -> Operation:
         ),
         yaml=(
             "Linux service preparation reads repository config.yaml independently of --config. "
-            "The evaluation uses dataset, provenance, recovery and telegram settings in its selected file."
+            "Linux provider selection also checks telegram.enabled there. In the selected evaluation file, "
+            "telegram.enabled controls notifications and telegram.verify_env controls environment verification "
+            "(both boolean, default true). Service setup failure can suppress delivery."
         ),
         precedence="Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.",
         inputs=(
             "DATASETS in main.py selects Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv and "
             "Feature_Analysis/Genetic_Algorithm_Results.txt under that dataset directory. "
-            "A missing requested feature file fails strict provenance checks."
+            "Strict provenance rejects this legacy feature list even when present because the training population "
+            "is unknown. Compatibility mode warns and continues without feature selection if the list is missing."
         ),
         outputs="Dataset Results directories hold classification reports, extended metrics and summaries.",
         effects=(

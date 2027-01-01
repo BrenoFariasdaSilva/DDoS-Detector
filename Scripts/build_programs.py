@@ -23,7 +23,7 @@ def workflow_sites(step: WorkflowProgram, revision: str) -> list[ExampleSite]:
 
 # Bind the log path, file comprehension, tool arguments and all CHECK_PYTHON callers.
 # Recheck these lines for executable syntax or declarations before accepting any change.
-_BUILD_INPUTS = "74f96501ed44a1af84816427986d5570f2bea61d2c6c9167f1bce34538d88043"
+_BUILD_INPUTS = "60f1b05df00f07fab6cd777ff65703c88ff919054671812f21b8ce10412322ff"
 _TEMPLATES = {
     "ENSURE_LOG_DIR.<python>": ("LOG_DIR",),
     "CHECK_PYTHON.<python>": ("1", "2", "TRACKED_PYTHON"),
