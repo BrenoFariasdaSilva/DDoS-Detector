@@ -1,6 +1,7 @@
 """Explain genetic feature selection without importing the training pipeline."""
 
 from Scripts.help_arguments import Note
+from Scripts.help_recovery import recovery_notes
 
 _GA = "genetic_algorithm."
 _ORDER = "CLI then YAML then built-in default."
@@ -217,3 +218,56 @@ def _workers() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _outputs() -> tuple[Note, ...]:
+    """Explain optional monitoring, progress messages and the CSV-relative export rules."""
+    return (
+        Note(
+            ("--no-monitor",),
+            _SWITCH,
+            "Monitoring enabled",
+            "Repeatable. Prevent the background resource monitor from starting.",
+            _GA + "resource_monitor.enabled",
+            _ORDER,
+        ),
+        Note(
+            ("--monitor-interval",),
+            "Integer seconds",
+            "30 seconds",
+            _LAST + "Monitor waits at least one second. Ignored when monitoring is disabled.",
+            _GA + "resource_monitor.interval_seconds",
+            _ORDER,
+        ),
+        Note(
+            ("--telegram-progress-pct",),
+            "Integer percent",
+            "10",
+            _LAST
+            + "Use 1 to 100 for generation milestones. Nonpositive values suppress milestones only."
+            " Delivery also requires telegram.enabled.",
+            "telegram.progress_pct",
+            _ORDER,
+        ),
+        Note(
+            ("--results_dir",),
+            "Directory path",
+            "Feature_Analysis/Genetic_Algorithm",
+            _LAST + "Expand ~ and resolve relative paths against the input CSV directory. Empty uses the default.",
+            _GA + "export.results_dir",
+            _ORDER,
+        ),
+        Note(
+            ("--results_filename",),
+            "Nonempty .csv basename without directories",
+            "Genetic_Algorithm_Results.csv",
+            _LAST + "Write inside the results directory. The extension check ignores case.",
+            _GA + "export.results_filename",
+            _ORDER,
+        ),
+    )
+
+
+def feature_notes() -> tuple[Note, ...]:
+    """Return one reviewed note per genetic search action, including the shared recovery options."""
+    return (*_inputs(), *_execution(), *recovery_notes("genetic_algorithm"), *_search(), *_workers(), *_outputs())
