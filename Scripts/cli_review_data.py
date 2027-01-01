@@ -3,6 +3,12 @@
 REVIEWS = r"""
 [
   {
+    "path": "utils/stacking/run_selection.py",
+    "sha256": "5e032b1f1761dc77231443424f86ee8e5a3e5db148c73b93724a536cc38a0fdd",
+    "entries": [],
+    "pending": "Stacking help pending in #641"
+  },
+  {
     "path": "stacking.py",
     "sha256": "4815ffa4cb8cae8a52f83cfc78177b6c77a53e9d1ce271026068913ab1508046",
     "entries": [],
