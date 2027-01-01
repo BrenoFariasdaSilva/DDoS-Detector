@@ -388,6 +388,7 @@ def test_root_expectations() -> None:
         "stacking",
         "stacking-full",
         "telegram_bot",
+        "wgangp",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
         "zenodo-publish",
@@ -977,3 +978,101 @@ def test_bot_page(checkout: Path, system: str) -> None:
     assert invoke(checkout, target, "ARGS=--help --send-test").returncode == 2
     assert invoke(checkout, target, "help", "dependencies").returncode == 2
     _compare_plans(checkout, system, target, ([target], [target, "DETACH="]), arguments="--send-test")
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_wgangp_page(checkout: Path, system: str) -> None:
+    """Guard the generator's prefixes and distinguish actual batch selection from its Make announcement."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_wgangp import options, section
+
+    target = "wgangp"
+    menu = invoke(checkout, "help", f"OS={system}")
+    assert "make wgangp  Train a conditional generator" in menu.stdout
+    result = invoke(checkout, target, "help", f"OS={system}", "DETACH=1", "HELP_PAGE_wgangp=bad")
+    assert result.returncode == 0 and not result.stderr
+    for phrase in (
+        "utils.wgangp_cli.build_cli_parser",
+        "run-experiment ./wgangp.py",
+        "cannot run under plain cmd.exe",
+        "including 0 or false",
+        "Only a null effective wgangp.csv_path",
+        "gradient_penalty.epsilon",
+        "LOG_DIR/LOG_FILE",
+        "CSV_PATH is forwarded unquoted",
+        "Example: make wgangp MODE=gen N_SAMPLES=1000",
+    ):
+        assert phrase in result.stdout
+    published, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    assert published == section(options()) and published in result.stdout
+    assert verify_actions(target, options(), published.partition("--feature_dim ")[0], pin).problem
+    for flag in ("--he", "--hel", "'--he'", '"--hel"'):
+        page = invoke(checkout, target, f"ARGS={flag}")
+        assert page.returncode == 0 and page.stdout == result.stdout
+        assert invoke(checkout, target, f"ARGS=--mode gen {flag}").returncode == 2
+    for invalid in ("--h", "--help=", "--he=yes", "-hh", "'--help=x'", '--h""elp', "--help --epochs 4"):
+        assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
+    assert invoke(checkout, target, "help", "clean").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize("path", [None, "", "train.csv", "samples"])
+def test_wgangp_forwarding(checkout: Path, system: str, path: str | None) -> None:
+    """Record the actual Make prefix for defaults, batch, file and directory without executing the worker."""
+    make = shutil.which("make")
+    assert make
+    (checkout / "samples").mkdir()
+    overrides = []
+    expected = ["./wgangp.py"]
+    if path is not None:
+        overrides = [
+            f"CSV_PATH={path}",
+            "MODE=train",
+            "EPOCHS=4",
+            "N_SAMPLES=0.5",
+            "USE_AMP=0",
+            "COMPILE=false",
+            "FROM_SCRATCH=1",
+        ]
+        if path:
+            expected += ["--csv_path", path]
+        expected += [
+            "--mode",
+            "train",
+            "--epochs",
+            "4",
+            "--n_samples",
+            "0.5",
+            "--use_amp",
+            "--compile",
+            "--from_scratch",
+        ]
+    before = _state(checkout)
+    result = subprocess.run(
+        [
+            make,
+            "-s",
+            "-o",
+            "experiment-dependencies",
+            "wgangp",
+            f"OS={system}",
+            "CLEAR_CMD=:",
+            "ENSURE_LOG_DIR=:",
+            "PYTHON=./sentinel",
+            "RUN_AND_LOG=printf '%s\\n' $(1)",
+            *overrides,
+            'ARGS=--epochs 7 --historical-training-time-s 12 --out_file "saved --help results.csv"',
+        ],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0 and not result.stderr
+    expected += ["--epochs", "7", "--historical-training-time-s", "12", "--out_file", "saved --help results.csv"]
+    lines = result.stdout.splitlines()
+    assert ("Running in batch mode" in lines[0]) == (path == "")
+    assert lines[3 if path == "" else 1 :] == expected
+    assert _state(checkout) == before
