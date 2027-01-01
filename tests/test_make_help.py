@@ -378,7 +378,11 @@ def test_root_expectations() -> None:
         "dataset-descriptor",
         "dataset_converter",
         "dataset_descriptor",
+        "dependencies",
+        "dev-dependencies",
         "download_datasets",
+        "experiment-dependencies",
+        "services-setup",
         "extratrees",
         "genetic_algorithm",
         "hyperparameters_optimization",
@@ -1088,3 +1092,62 @@ def test_wgangp_forwarding(checkout: Path, system: str, path: str | None, output
     assert ("Running in batch mode" in lines[0]) == (path == "")
     assert lines[3 if path == "" else 1 :] == expected
     assert _state(checkout) == before
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize("target", ["dependencies", "experiment-dependencies", "dev-dependencies", "services-setup"])
+def test_setup_help(checkout: Path, system: str, target: str) -> None:
+    """Require fixed setup contracts before environment creation, pip or recursive Make can run."""
+    menu = invoke(checkout, "help", f"OS={system}")
+    assert menu.returncode == 0 and f"make {target}  " in menu.stdout
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "VENV=my env", "PYTHON=./sentinel")
+    assert result.returncode == 0 and not result.stderr
+    page = result.stdout
+    for term in ("No script arguments are accepted.", "ARGS is not forwarded", 'VENV="local tools"', "PYTHON"):
+        assert term in page
+    if target != "services-setup":
+        assert "--upgrade pip" in page and "PYTHON_CMD" in page
+    if target in {"experiment-dependencies", "dependencies"}:
+        for term in ("utils.table_images", "--timeout-ms", "1500 seconds", "sudo -n", "Chromium"):
+            assert term in page
+    if target in {"services-setup", "dependencies"}:
+        for term in ("utils.service_setup", "--env-file", "telegram.enabled", "boot_recovery", "XDG_CONFIG_HOME"):
+            assert term in page
+    if target == "dependencies":
+        assert "experiment-dependencies" in page and "recursive make services-setup" in page
+    if target == "dev-dependencies":
+        assert "-c requirements.txt -r requirements-dev.txt" in page
+    assert invoke(checkout, target, "ARGS=--help --install").returncode == 2
+    assert invoke(checkout, "help", target, "clean").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize("target", ["dependencies", "experiment-dependencies", "dev-dependencies", "services-setup"])
+def test_setup_recipes(checkout: Path, system: str, target: str) -> None:
+    """Trace setup plans with a recording shell and ensure no worker receives ARGS."""
+    make = shutil.which("make")
+    assert make
+    _install_probe(checkout)
+    before = _state(checkout)
+    plan = subprocess.run(
+        [make, "-s", target, f"OS={system}", "SHELL=./probe", "MAKE=./sentinel", "VENV=my env", "ARGS=--unused"],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert plan.returncode == 0 and not plan.stderr
+    assert _state(checkout) == before
+    commands = plan.stdout
+    assert "--unused" not in commands
+    python = "Scripts/python.exe" if system == "Windows" else "bin/python3"
+    assert f'"my env/{python}" -m ' in commands
+    assert ('-m venv "my env"' in commands) == (target != "services-setup")
+    assert ("--upgrade pip" in commands) == (target != "services-setup")
+    assert ("-c requirements.txt -r requirements-dev.txt" in commands) == (target == "dev-dependencies")
+    runtime = target in {"experiment-dependencies", "dependencies"}
+    assert ("-r requirements.txt" in commands) == runtime
+    assert ("-m utils.table_images" in commands) == runtime
+    assert ("-m utils.service_setup" in commands) == (target == "services-setup")
+    assert ("./sentinel services-setup" in commands) == (target == "dependencies")
