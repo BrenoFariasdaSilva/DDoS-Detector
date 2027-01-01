@@ -3327,6 +3327,1598 @@ Example: make rfe ARGS='--config elimination.yaml --step 2 --n_folds 5 --n_jobs 
 Example: make rfe DETACH=1 LOG_FILE=elimination-launch.log ARGS=--config=elimination.yaml
 endef
 
+# Contract: Store literal help for stacking. Read only through the Make value function.
+override define HELP_PAGE_stacking
+Target: stacking
+Purpose: Evaluate classifiers with configured methods and optional ensemble and AutoML searches.
+Invocation: make stacking
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./stacking.py. Detached runs use -m utils.detached launch with a log path and ./stacking.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./stacking.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected flags. Pass only ARGS to stacking.py. Omission of --test-augmentation replaces execution.test_data_augmentation with false even when YAML enables it. Use stacking-full for a verbose combined comparison with the regular ensemble and AutoML disabled by preset.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. The worker reads --config or config.yaml beside stacking.py over built-in defaults. With defaults, all stacking.methods are enabled, stacking.combined_files_evaluation is true and both formats are csv. The combined grid can lead to AutoML even though automl.enabled defaults to false. automl sets search budgets. evaluation controls parallelism and run selection. Neither recipe sets explainability.enabled (true) or evaluation.experiment_run_workers (no selected IDs). memory_watcher.enabled defaults to false.
+Precedence: Use the full options from utils.stacking.cli_config.build_cli_parser in ARGS. No positional inputs or subcommands. CLI generally overrides YAML. The last method toggle wins, but --stacking-only or --automl-only overrides ordinary method choices even when isolation comes from YAML. See each option for exceptions and preflight checks.
+Inputs: Provide labeled data via --dataset-path or configured datasets. Combined files need common numeric predictors. Supply compatible feature selections, tuned parameters and synthetic samples for the corresponding comparisons. --allow-generator-holdout is a CLI switch, default off, with no value. Requires compatibility provenance. Accept legacy generators trained on the original CSV for exploratory use. Scores may be optimistic. Repeat the switch on resume. See docs/augmentation.md.
+Outputs: Look under stacking.results_dir (Stacking within the dataset directory) for run-specific CSV results and caches. Model retention, AutoML and explanation settings affect additional artifacts. With generator holdout consent, results and caches use a GeneratorHoldout subdirectory.
+Side effects: Creates the log directory, clears the terminal and can prepare Linux services, send Telegram messages, record provenance, spawn processes and restart after OOM. Training can use substantial CPU, RAM and disk. Cache maintenance can delete models when explicitly requested. Detached launch does not confirm completion.
+Logs: Training logs to paths.logs_dir (./Logs) using stacking.log, stacking_only.log or automl_only.log according to mode. With logging.clean true (default), the worker clears its log before appending unless supervised or replaying at boot. Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and stacking.log for both targets). Choose a distinct LOG_FILE to separate streams. Make log variables do not relocate worker logs.
+Common errors: Check the dataset path, formats, target headers, artifact provenance and available memory. For missing methods inspect isolation switches, combination filters and cache hits. Do not modify active caches or remove locks. Inspect detached logs for later failures.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --rf-profile, --no-rf-profile
+top level / At most one of --stacking-only, --automl-only
+top level / At most one of --enable-explainability, --disable-explainability
+top level / At most one of --enable-model-recovery, --disable-model-recovery
+top level / At most one of --keep-trained-models, --discard-completed-models
+top level / At most one of --cache-statistics-only, --prune-completed-models
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / At most one of --sort-pending-by-elapsed-time, --no-sort-pending-by-elapsed-time, --sort-pending-by-f1, --sort-pending-by-accuracy, --sort-pending-by-metrics, --no-sort-pending-by-metrics
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Display usage and exit during parsing.
+--config CONFIG  Path to config.yaml file
+  Optional / store value / values per occurrence 1
+  Values: Path to a UTF-8 YAML mapping
+  Default: config.yaml beside stacking.py, then built-in defaults. No config.yaml.example fallback
+  Usage: Last value wins. Quote spaces. Resolve relative paths from the working directory. Normal startup checks run selection and recovery before full parsing. Invalid YAML or worker settings can stop the launch there.
+  YAML: None
+  Precedence: An explicit path replaces discovery. Missing files leave defaults. The worker merges file settings over defaults, then applies CLI overrides. Cache recovery also consults execution.cache_recovery_only.
+  Parser default: null
+  Converter: builtins.str
+--gb-profile-dir GB_PROFILE_DIR  Opt-in Gradient Boosting profile directory outside experiment caches
+  Optional / store value / values per occurrence 1
+  Values: Writable directory path outside dataset and cache directories
+  Default: Unset (YAML null). No fit profiles
+  Usage: Last value wins. Quote spaces. Prefer an absolute path. The writer expands ~, resolves relative paths from the working directory and creates missing directories. Each profiled fit attempts a gb-fit-*.json file containing timing, resources, class counts and run context, including on failure. Keep these files private.
+  YAML: stacking.gradient_boosting_performance.profile_directory
+  Precedence: Nonempty DDOS_GB_PROFILE_DIR then CLI then YAML. An empty effective path disables fit profiling.
+  Parser default: null
+--gb-detailed-profile  Enable diagnostic cProfile for GB fits
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Requires an effective profile directory. Include cProfile statistics in the fit JSON. Profiling adds overhead. Disable it for throughput measurements.
+  YAML: stacking.gradient_boosting_performance.detailed_profile
+  Precedence: DDOS_GB_DETAILED_PROFILE=1 or the CLI switch enables detail. Otherwise use YAML then default.
+  Parser default: null
+  Constant: true
+--gb-training-workers GB_TRAINING_WORKERS  Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or integer 0 through 4 (ASCII digits on CLI)
+  Default: auto, up to 4 workers
+  Usage: Last value wins. 0 or 1 keeps native fitting. Values 2 through 4 cap concurrent class trees within a boosting stage. Admission requires a supported model and library, at least 3 classes and 4096 training rows, single-job evaluation and feature extraction, no feature workers and enough CPU and memory. Unsupported stages fall back to native fitting.
+  YAML: stacking.gradient_boosting_performance.training_workers
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--gb-prediction-block-rows GB_PREDICTION_BLOCK_ROWS  Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or nonnegative integer rows (ASCII digits on CLI)
+  Default: auto, cache-sized serial blocks for eligible large queries
+  Usage: Last value wins. Zero uses native prediction. A positive value limits rows per call for supported dense arrays. Automatic blocking requires 68 columns, at least 65536 rows, at least 13 classes and 100 or more stages. In auto mode, small or unsupported inputs retain whole-array prediction.
+  YAML: stacking.gradient_boosting_performance.prediction_block_rows
+  Precedence: CLI overrides YAML then default. At prediction time DDOS_GB_PREDICTION_BLOCK_ROWS overrides the validated setting. It accepts auto or integer text. Negative or invalid values select zero.
+  Parser default: null
+--rf-prediction-workers RF_PREDICTION_WORKERS  Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or one decimal digit from 0 through 8
+  Default: auto, up to 4 workers
+  Usage: Last value wins. 0 or 1 uses native inference. Values 2 through 8 cap prediction threads only. Parallel inference requires a supported in-memory forest, a sequential single-job owner without feature workers, at least 65536 query rows and sufficient CPU and memory. Otherwise use native prediction.
+  YAML: stacking.random_forest_performance.prediction_workers
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--rf-profile  Log Random Forest inference admission and timing
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --no-rf-profile. Log prefixed JSON to stderr for Random Forest predictions, including elapsed time, worker count and the reason for native fallback.
+  YAML: stacking.random_forest_performance.profile
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-rf-profile  Disable Random Forest inference diagnostics
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --rf-profile. Suppress per-call prediction diagnostics without changing worker caps.
+  YAML: stacking.random_forest_performance.profile
+  Precedence: Explicit false overrides YAML true. Omit both switches to inherit YAML or the default.
+  Parser default: null
+  Constant: false
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Quote spaces. Leading and trailing whitespace is stripped. Supervisors and workers may add role labels. The coordinator warns after configuration if setproctitle is unavailable.
+  YAML: process_name, runtime.process_name, execution.process_name or stacking.process_name
+  Precedence: CLI then the first non-null YAML name in the listed order, then the generated title.
+  Parser default: null
+  Converter: builtins.str
+--verbose  Enable verbose output
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Print extra diagnostics. Ordinary progress can still appear when off. stacking passes only ARGS. stacking-full enables verbosity with no inverse switch.
+  YAML: execution.verbose
+  Precedence: The switch enables verbose output over YAML. Cache recovery forces verbosity off.
+  Parser default: false
+  Constant: true
+--cache-recovery-only  Report recovery for every configured run without training or modifying artifacts
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Spell the switch in full to bypass supervision. Inspect selected runs, cache coverage and resource estimates without training or repairing results. Supply an existing --dataset-path or --csv, or set execution.dataset_path or execution.csv_file. Quote spaces.
+  YAML: execution.cache_recovery_only
+  Precedence: The exact switch or YAML true selects reporting before statistics or pruning. Normal argument and configuration checks still apply. No CLI switch cancels YAML true.
+  Parser default: null
+  Constant: true
+--cache-recovery-format {summary,json,csv}  Read-only recovery report format, written to standard output
+  Optional / store value / values per occurrence 1
+  Values: String, summary, json or csv
+  Default: summary
+  Usage: Last value wins. Choose human-readable totals, a JSON report or CSV details on stdout. This option alone does not enable read-only mode.
+  YAML: execution.cache_recovery_format
+  Precedence: The CLI default summary overrides YAML even when the option is omitted.
+  Choices: "summary", "json", "csv"
+  Parser default: "summary"
+--skip-train-if-model-exists  Load existing models instead of retraining
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Despite the flag name, this setting alone does not load a model or bypass fitting. It requires model retention, blocks pruning and disables sequential combined preprocessing reuse. Cache misses can still train.
+  YAML: execution.skip_train_if_model_exists
+  Precedence: The switch enables this policy. Omit it to inherit YAML or the default.
+  Parser default: false
+  Constant: true
+--csv CSV  Path to specific CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: File path string
+  Default: Unset, discover matching files
+  Usage: Last value wins. Quote spaces. Resolve relative paths from the working directory. Normal processing bypasses directory filters for this file and skips inputs whose absolute paths do not prefix the absolute file path. This prefix check can also match sibling names. Cache recovery with a directory checks that the resolved file exists inside it.
+  YAML: execution.csv_file
+  Precedence: A nonempty CLI value overrides YAML. A single file supplied through the effective dataset path replaces this selection. Keep the dataset format consistent with the file.
+  Parser default: null
+  Converter: builtins.str
+--dataset-path DATASET_PATH  Path to a dataset directory or single CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: Existing directory or single .csv file for normal execution
+  Default: Unset, use dataset.datasets
+  Usage: Last value wins. Quote spaces. Normal execution resolves from the working directory. A file selects its parent directory and replaces --csv. A directory retains the CSV override or scans nonrecursively with stacking.ignore_files and stacking.match_filenames_to_process. Cache statistics and model pruning require this explicit CLI option.
+  YAML: execution.dataset_path or dataset.datasets
+  Precedence: CLI then execution.dataset_path. Any non-null path replaces the dataset map for normal processing. An empty CLI path resolves to the working directory.
+  Parser default: null
+  Converter: builtins.str
+--enable-automl  Enable AutoML pipeline method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On for the method, off in stacking-full
+  Usage: Repeatable. Allow AutoML on original data after the combined grid. The regular separate-file grid has no such follow-up. Use --automl-only to request isolated per-file searches with --separate-files. The automl.enabled field does not gate this method.
+  YAML: stacking.methods.automl
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-automl  Disable AutoML pipeline method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: AutoML method on, off in stacking-full
+  Usage: Repeatable. Skip both AutoML searches while retaining regular grid settings.
+  YAML: stacking.methods.automl
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--target-column TARGET_COLUMN  Exact normalized classification target name (overrides dataset.target_column)
+  Optional / custom action TargetColumn / values per occurrence 1
+  Values: Nonblank case-sensitive source column name, YAML null for detection
+  Default: Unset, use the final column if candidate detection is consistent or finds no match
+  Usage: Identical repeats allowed. Conflicting names fail parsing. Quote spaces. Use the exact name after header whitespace is stripped. The supplied value is not trimmed. A missing target, duplicate names or ambiguous automatic detection cause errors. The selected target moves last for positional readers. Combined data uses attack_type.
+  YAML: dataset.target_column, dataset.label_candidates for detection
+  Precedence: CLI then YAML then automatic detection. Detection checks candidate names and attack_type except y, then label or target substrings if needed, ignoring case. Explicit targets scope results and caches under Target-v1- followed by the first 24 hexadecimal digits of the target name's SHA-256 digest.
+  Parser default: null
+--automl-trials AUTOML_TRIALS  Number of AutoML trials
+  Optional / store value / values per occurrence 1
+  Values: Integer trial count per model study
+  Default: 50
+  Usage: The CLI accepts any integer. Nonpositive counts allow no trials. Fresh sequential trials optimize weighted F1 on training folds. Pruned attempts count toward the limit. Without a completed model trial the pipeline returns before ensemble search and holdout evaluation.
+  YAML: automl.n_trials
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--automl-stacking-trials AUTOML_STACKING_TRIALS  Number of stacking trials
+  Optional / store value / values per occurrence 1
+  Values: Integer trial count per AutoML ensemble study
+  Default: 20
+  Usage: The CLI accepts any integer. Nonpositive counts skip this search. It needs at least two distinct model types among the completed candidates retained by automl.stacking_top_n (default 5). --disable-stacking affects only the regular grid. AutoML freezes search choices before evaluating on the holdout.
+  YAML: automl.stacking_trials
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--automl-timeout AUTOML_TIMEOUT  AutoML timeout in seconds
+  Optional / store value / values per occurrence 1
+  Values: Integer seconds per study
+  Default: 3600 seconds
+  Usage: The CLI accepts any integer. Optuna checks before starting each trial, so an active trial can overrun. Zero or negative prevents trials. Each study gets its own timeout. Completed counts can vary even with fixed seeds. Final evaluation and export are outside this limit.
+  YAML: automl.timeout
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--test-augmentation  Enable data augmentation testing
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off on CLI, on in stacking-full
+  Usage: Repeatable. With stacking.methods.augmentation enabled and usable samples, compare original training with training that includes synthetic rows. Evaluation keeps the original test data fixed.
+  YAML: execution.test_data_augmentation
+  Precedence: The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true. stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off.
+  Parser default: false
+  Constant: true
+--no-test-augmentation  Disable data augmentation testing
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Testing off on CLI, on in stacking-full
+  Usage: Repeatable. Skip synthetic training comparisons while preserving the augmentation method setting.
+  YAML: execution.test_data_augmentation
+  Precedence: The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true. stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off.
+  Parser default: true
+  Constant: false
+--allow-generator-holdout  Exploratory augmentation only (CLI switch, default off, no value). Permit a legacy generator whose recorded source is an original classification CSV. Test scores may be optimistic. Requires compatibility provenance. Writes separate GeneratorHoldout results and caches.
+  Optional / enable / values per occurrence 0
+  Values: Switch, no value
+  Default: Off
+  Usage: Repeatable. Spell --allow-generator-holdout in full. Under compatibility provenance only, allow a generator source path matching an original classification CSV for legacy manifests lacking both training_input_population and population. Other validation still applies. The generator may have seen test rows, making scores optimistic. Treat results as exploratory. This consent alone does not enable augmentation.
+  YAML: CLI only. Strict provenance conflicts even with optional recording disabled.
+  Precedence: Consent is required on each invocation. Saved consent is discarded. Results, caches and models use a separate GeneratorHoldout directory. Comparison filenames gain a GeneratorHoldout- prefix. Cached augmented rows with mismatched consent are rejected.
+  Parser default: false
+  Constant: true
+--augmentation-selection {legacy,nested_v1}  Override the reproducible synthetic row selection policy
+  Optional / store value / values per occurrence 1
+  Values: String, legacy or nested_v1
+  Default: legacy
+  Usage: Last value wins. Sample without replacement by class. Legacy uses ratio-specific seeds for 0.25, 0.50, 0.75 and 1.00 synthetic rows per original training row. nested_v1 also accepts 0.05, 0.10 and 0.15 and takes prefixes of a fixed per-class priority order for the same seed and population. Available samples can limit quotas. The policy enters augmented model identity.
+  YAML: stacking.augmentation_selection, stacking.augmentation_ratios, stacking.augmentation_allocation and evaluation.random_state
+  Precedence: CLI overrides the selection policy only. Ratios default to the four legacy values and allocation defaults to proportional. The evaluation seed defaults to 42 before run adjustments.
+  Choices: "legacy", "nested_v1"
+  Parser default: null
+--combined-files  Enable combined files evaluation mode (directory-based batch processing)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Pool the selected files within each directory using common numeric predictors. stacking-full supplies this switch before ARGS. This is the only mode supporting feature-set workers with a selected run.
+  YAML: stacking.combined_files_evaluation
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: null
+  Constant: true
+--separate-files  Enable separate files evaluation mode (single-file processing)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Evaluate each selected file independently. Can override stacking-full's combined preset. The mode switches leave stacking.combined_files_evaluation unchanged. Some HPO lookups still read it.
+  YAML: stacking.combined_files_evaluation
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: true
+  Constant: false
+--both  Run both separate_files and combined_files pipelines sequentially
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeatable. The regular pipeline evaluates separate files first, then combines them within the same input path. Cache recovery lists combined references first.
+  YAML: CLI only
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: false
+  Constant: true
+--stacking-results-dir STACKING_RESULTS_DIR  Directory to save stacking results (relative to dataset root)
+  Optional / store value / values per occurrence 1
+  Values: Nonblank relative directory within the dataset root
+  Default: Stacking
+  Usage: Last value wins. Quote spaces. Use a dedicated subdirectory per output scope. The Stacking output helper creates directories relative to the dataset directory or a file's parent. Avoid traversal and symlink escapes because the resolved containment check follows directory creation.
+  YAML: stacking.results_dir
+  Precedence: Nonempty CLI then YAML then default. Target-specific scoping applies after this override.
+  Parser default: null
+  Converter: builtins.str
+--top-n-features TOP_N_FEATURES  Number of top features to show in heatmap (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer feature count
+  Default: 15
+  Usage: Last value wins. Nonpositive CLI values fail during configuration. Limit the separate-file feature usage CSV and heatmap to the most frequent features across models, capped at available features. Training predictors are unchanged.
+  YAML: stacking.top_n_features_heatmap
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--enable-augmentation  Enable data augmentation method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Also request --test-augmentation and supply matching synthetic samples for ratio runs. This switch does not train a generator.
+  YAML: stacking.methods.augmentation
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-augmentation  Disable data augmentation method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Method on
+  Usage: Repeatable. Suppress augmentation ratios even with --test-augmentation.
+  YAML: stacking.methods.augmentation
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--enable-feature-selection  Enable feature selection method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Permit configured predictors and selector artifacts in the regular evaluation grid. Each strategy still needs its own inputs. This switch alone does not launch selector scripts.
+  YAML: stacking.methods.feature_selection
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-feature-selection  Disable feature selection method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Method on
+  Usage: Repeatable. Restrict regular evaluation to Full Features even when --feature-sets omits full or --features supplies an explicit list.
+  YAML: stacking.methods.feature_selection
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--enable-hyperparameters  Enable hyperparameter optimization method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On, also enabled by stacking-full
+  Usage: Repeatable. Add eligible optimized variants alongside defaults using existing HPO artifacts. No optimization job starts. stacking.hpo_artifact_policy defaults to exact_or_single. Missing compatible parameters can leave only defaults. Feature-aware HPO can conflict with cache-driven reruns.
+  YAML: stacking.methods.hyperparameter_optimization
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-hyperparameters  Disable hyperparameter optimization method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Imported hyperparameters on, also enabled by stacking-full
+  Usage: Repeatable. Keep the regular grid on default model settings. AutoML search budgets are independent.
+  YAML: stacking.methods.hyperparameter_optimization
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--enable-stacking  Enable stacking classifier evaluation
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On, off in stacking-full
+  Usage: Repeatable. Include StackingClassifier in the regular evaluation plan. With imported tuned parameters its inner predictions depend on prior tuning. This is not nested cross-validation. Strict provenance rejects tuned ensemble rows.
+  YAML: stacking.methods.stacking
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-stacking  Disable stacking classifier evaluation
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: StackingClassifier on, off in stacking-full
+  Usage: Repeatable. Exclude the regular ensemble. Individual models remain eligible. To skip the AutoML ensemble search too, set --automl-stacking-trials 0.
+  YAML: stacking.methods.stacking
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--stacking-only  Run only StackingClassifier with full features and default hyperparameters
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Force StackingClassifier with full features and default model settings. Clear explicit features and exclude individual classifier rows and AutoML. Allowlist and skip rules still apply. Both isolated modes disable feature selection, imported hyperparameters, augmentation, augmented testing, explainability and the memory watcher.
+  YAML: stacking.stacking_only
+  Precedence: One CLI mode clears the opposite YAML mode. Two CLI modes conflict. With neither switch, both YAML modes true cause an error. Isolation overrides method switches in any order.
+  Parser default: null
+  Constant: true
+--automl-only  Run only the AutoML pipeline without the regular classifier grid
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Force AutoML on original inputs and bypass the regular classifier grid. AutoML can still search ensembles. Successful runs export to a fresh attempt directory under AutoML in the Stacking output directory. Both isolated modes disable feature selection, imported hyperparameters, augmentation, augmented testing, explainability and the memory watcher.
+  YAML: stacking.automl_only
+  Precedence: One CLI mode clears the opposite YAML mode. Two CLI modes conflict. With neither switch, both YAML modes true cause an error. Isolation overrides method switches in any order.
+  Parser default: null
+  Constant: true
+--enable-explainability  Enable model explainability (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Explain eligible original-only models on original test rows. Cached metrics need the matching model artifact. SHAP, LIME, permutation and model importance have separate settings. Reports use explainability.output_subdir (default explainability). RAM checks govern child process dispatch with synchronous fallback.
+  YAML: explainability.enabled
+  Precedence: CLI then YAML then default. Opposite switches conflict. Both isolated modes disable explanations.
+  Parser default: null
+  Constant: true
+--disable-explainability  Disable model explainability (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Explanations on
+  Usage: Repeatable. Skip explanation jobs while retaining method settings and evaluation.
+  YAML: explainability.enabled
+  Precedence: CLI then YAML then default. Opposite switches conflict. Both isolated modes disable explanations.
+  Parser default: null
+  Constant: false
+--enable-model-recovery  Enable historical persisted-model recovery for missing recoverable metrics and artifacts
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --disable-model-recovery. Eligible runs can read saved models and evaluation evidence to backfill missing metrics in cache and final results. Requires model retention and disables sequential combined preprocessing reuse.
+  YAML: stacking.model_recovery
+  Precedence: The CLI requires explicit opt-in. Omitting both switches overrides YAML true with false.
+  Parser default: false
+  Constant: true
+--disable-model-recovery  Disable historical persisted-model recovery (default)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Historical recovery off
+  Usage: Repeatable. Excludes --enable-model-recovery. Ordinary cache hits and cached reruns remain available.
+  YAML: stacking.model_recovery
+  Precedence: Explicit false and the CLI default both override YAML.
+  Parser default: false
+  Constant: false
+--keep-trained-models  Retain completed classifier models for later inference or analysis
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --discard-completed-models. Retain completed classifier artifacts for later use. Allow disk space for exports. This blocks offline pruning.
+  YAML: stacking.keep_trained_models
+  Precedence: Explicit true overrides YAML. Omit both switches to inherit the validated boolean or default.
+  Parser default: null
+  Constant: true
+--discard-completed-models  Avoid unnecessary completed classifier exports when no configured consumer needs them (default)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Retain only when required
+  Usage: Repeatable. Excludes --keep-trained-models. Avoid optional exports without deleting existing files. Historical recovery, skip-train, original-only explainability and required model consumers still retain artifacts. AutoML best-model export is separate.
+  YAML: stacking.keep_trained_models
+  Precedence: Explicit false overrides YAML true. Omit both switches to inherit the validated boolean or default.
+  Parser default: null
+  Constant: false
+--cache-statistics-only  Refresh reports for all cached runs in the explicit dataset output directory; do not train
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeatable. Excludes --prune-completed-models. Use an existing dataset path. Read all cache families and runs. A shared interprocess lock requires an existing sibling lock file. Without it only the local thread lock applies. Avoid concurrent writers. Write CSV and PNG reports under Statistics with an exclusive Manifest.csv lock. Exit before training.
+  YAML: None. stacking.cache_statistics.enabled controls automatic refresh only (boolean, default true).
+  Precedence: CLI only. Requires an explicit --dataset-path and no positive run workers. Clear run selection with --experiment-run-workers 1=0. Recovery reporting takes precedence.
+  Parser default: false
+  Constant: true
+--prune-completed-models {preview,apply}  Offline maintenance only: preview or delete verified completed classifier binaries for one explicit --dataset-path; stop all other jobs first
+  Optional / store value / values per occurrence 1
+  Values: String, preview or apply
+  Default: Off
+  Usage: Last value wins. Excludes --cache-statistics-only. Use one existing source file or combined dataset directory. Stop all readers and writers, including other checkouts. Disable retention, historical recovery, skip-train and explainability. Both modes take a nonblocking exclusive session lock and lock artifact directories. Never remove lock files. Preview first. Apply permanently deletes eligible binaries and original metadata after saving .retired.json receipts. Requires unique links, matching primary and backup rows, verified model metadata and confusion matrices. Inspect partial failures. CSV files, backups, PCA and AutoML artifacts remain.
+  YAML: None
+  Precedence: CLI only. Requires an explicit --dataset-path and no positive run workers. Clear run selection with --experiment-run-workers 1=0. Recovery reporting takes precedence.
+  Choices: "preview", "apply"
+  Parser default: null
+--n-jobs N_JOBS  Override evaluation.n_jobs for estimators that support parallel fitting (-1 uses all processors; 1 is memory-safe)
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer job count
+  Default: 1
+  Usage: Last value wins. Request parallelism for supported estimators. Use -1 for all processors or 1 for serial work. CLI accepts other negatives but estimator support varies. evaluation.threads_limit equal to 1 also forces one job. A reduction can send a Telegram notice. Low-memory mode or total RAM at or below evaluation.ram_threshold_gb forces one (128 GiB built in, 32 GiB in config.yaml.example).
+  YAML: evaluation.n_jobs
+  Precedence: CLI then YAML then default, subject to the resource guard after startup summaries.
+  Parser default: null
+  Converter: builtins.int
+--feature-extraction-n-jobs FEATURE_EXTRACTION_N_JOBS  Override evaluation.feature_extraction_n_jobs for feature extraction/transformation stages such as PCA, not classifier training (-1 uses available CPUs; 1 is memory-safe)
+  Optional / store value / values per occurrence 1
+  Values: Integer thread count, -1 or positive
+  Default: 1
+  Usage: Last value wins. Set PCA numerical threads independently of estimator jobs. Use -1 for the CPU count. Positive requests are capped at the CPU count with a fallback of one CPU. Low-memory mode or total RAM at or below evaluation.ram_threshold_gb forces one (128 GiB built in, 32 GiB in config.yaml.example).
+  YAML: evaluation.feature_extraction_n_jobs
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--feature-set-workers FEATURE_SET_WORKERS  Persistent process counts by feature set, for example full=1,ga=1,pca=1,rfe=1,extra_trees=1; only 0 or 1 is supported
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated full, ga, pca, rfe or extra_trees assignments to integer 0 or 1, or YAML mapping
+  Default: All zero, sequential feature processing
+  Usage: Last value wins. Example full=1,ga=1. Text keys ignore case and surrounding spaces. Empty entries are skipped. An empty text map, duplicate text keys or unknown names fail. With any positive count, assign one worker to every active combined-grid strategy and none to inactive ones. Explicit Features are unsupported. Workers spawn and memory pressure can limit simultaneous work. Linux adds termination on coordinator death. With selected run IDs only one ID in combined mode is compatible.
+  YAML: evaluation.feature_set_workers
+  Precedence: CLI replaces the whole YAML map. Omitted keys are zero. YAML null disables feature workers.
+  Parser default: null
+  Converter: builtins.str
+--skip-combinations SKIP_COMBINATION, --skip-combination SKIP_COMBINATION  Skip combinations by shell-quoted rule because '&' and '||' are shell operators; '&' means all terms match, '||' means either clause matches, missing dimensions are wildcards, augmentation uses 0-100 with 0 off, repeat option for multiple rules
+  Optional / append / values per occurrence 1
+  Values: Nonempty rule string per occurrence, YAML list of strings
+  Default: Empty list, skip nothing
+  Usage: Quote each expression. Use & for all terms in a clause and || between alternative clauses. Omitted fields match anything. No parentheses, negation, &&, single |, empty terms or contradictory values in a clause. Use field=value or a bare alias. Names ignore case and separators. feature or feature_set accepts full, explicit, extra_trees, ga, pca, rfe. Longer aliases include full_features, explicit_features, extra_trees_features, genetic_algorithm, ga_features, pca_components and rfe_features. classifier or model accepts random_forest, svm, xgboost, xgb, logistic_regression, knn, nearest_centroid, gradient_boosting, lightgbm, lgbm, mlp, ft_transformer, tabular_resnet, resnet18, autoencoder, lstm, extra_trees, decision_tree, stacking. Bare extra_trees means the feature set. Other classifier aliases include support_vector_machine, k_nearest_neighbors, mlp_neural_net, neural_net, extra_trees_classifier and stacking_classifier. hyperparameters or hyperparameter_mode accepts default or optimized, optionally followed by _hyperparameters. augmentation or augmentation_ratio takes integer percentages 0 through 100 without a percent sign. Zero means original only. Example --skip-combinations 'model=extra_trees & optimized & 25 || pca & svm'. The legacy --skip-combination appends to the same list. Confirmed feature-worker OOM recovery can append an exact skip rule while retaining existing rules.
+  YAML: stacking.skip_combinations
+  Precedence: Repeat to match any rule. CLI replaces the corresponding YAML list independently. Apply the allowlist first, then skip rules, before cache checks. Overlaps never duplicate work.
+  Parser default: null
+--only-combination ONLY_COMBINATION  Run only combinations matched by a shell-quoted rule using the same syntax as --skip-combinations; repeat for additional allowed combinations
+  Optional / append / values per occurrence 1
+  Values: Nonempty rule string per occurrence, YAML list of strings
+  Default: Empty list, allow every generated combination
+  Usage: Quote each expression. Use & for all terms in a clause and || between alternative clauses. Omitted fields match anything. No parentheses, negation, &&, single |, empty terms or contradictory values in a clause. Use field=value or a bare alias. Names ignore case and separators. feature or feature_set accepts full, explicit, extra_trees, ga, pca, rfe. Longer aliases include full_features, explicit_features, extra_trees_features, genetic_algorithm, ga_features, pca_components and rfe_features. classifier or model accepts random_forest, svm, xgboost, xgb, logistic_regression, knn, nearest_centroid, gradient_boosting, lightgbm, lgbm, mlp, ft_transformer, tabular_resnet, resnet18, autoencoder, lstm, extra_trees, decision_tree, stacking. Bare extra_trees means the feature set. Other classifier aliases include support_vector_machine, k_nearest_neighbors, mlp_neural_net, neural_net, extra_trees_classifier and stacking_classifier. hyperparameters or hyperparameter_mode accepts default or optimized, optionally followed by _hyperparameters. augmentation or augmentation_ratio takes integer percentages 0 through 100 without a percent sign. Zero means original only. Example --only-combination 'full & stacking & default & 0'. Unmatched rules can leave no eligible work. Rules cannot enable missing methods. Strict provenance rejects retained StackingClassifier combinations with tuned parameters, augmentation or fixed GA, RFE, PCA or Extra Trees selection before inner folds.
+  YAML: stacking.only_combinations
+  Precedence: Repeat to match any rule. CLI replaces the corresponding YAML list independently. Apply the allowlist first, then skip rules, before cache checks. Overlaps never duplicate work.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch. Enabled can request boot recovery even with OOM retries off. Boot has a separate attempt budget. Normal startup checks recovery before full parsing using --config or config.yaml beside stacking.py. Exact -h or --help, --cache-statistics-only, --prune-completed-models and cache recovery (--cache-recovery-only or execution.cache_recovery_only true) bypass supervision and optional recording. Maintenance and cache recovery still merge settings and validate OOM limits.
+  YAML: stacking.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries. Persistent feature-worker recovery requires attributable OOM evidence and an exact skip rule. Multiple selected runs prevent this worker restart.
+  YAML: stacking.oom_recovery.enabled or stacking.auto_restart_on_oom
+  Precedence: CLI including explicit false, then stacking.oom_recovery.enabled, then stacking.auto_restart_on_oom, then true. Stacking ignores execution.oom_recovery.enabled. The worker writes an explicit CLI switch to both Stacking keys. Status displays can reflect the legacy value alone.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: stacking.oom_recovery.enabled or stacking.auto_restart_on_oom
+  Precedence: CLI including explicit false, then stacking.oom_recovery.enabled, then stacking.auto_restart_on_oom, then true. Stacking ignores execution.oom_recovery.enabled. The worker writes an explicit CLI switch to both Stacking keys. Status displays can reflect the legacy value alone.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches. Zero leaves supervision enabled when requested but permits no extra OOM launches.
+  YAML: stacking.oom_recovery.max_restart_attempts, stacking.oom_max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI, then the listed YAML keys in order, then the default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: stacking.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins. Multiply the initial delay by this factor for each retry after the first, up to the cap.
+  YAML: stacking.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: stacking.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--sort-pending-by-elapsed-time  Sort pending classifier combinations by historical elapsed_time_s within comparable groups
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Conflicts with every other sorting switch. Order comparable combined-grid tasks by shorter cached elapsed_time_s first. Use positive finite seconds, preferring the exact-shape median, then group median, then classifier mean. Missing estimates go last and ties retain order. The sequential combined path requires complete feature metadata and keeps StackingClassifier last. Ordinary separate-file grids do not apply this elapsed-time sort.
+  YAML: stacking.sort_pending_by_elapsed_time
+  Precedence: CLI enables elapsed ordering and disables metric sorting after validating stacking.pending_sort. Enabled YAML metric sorting otherwise takes priority.
+  Parser default: null
+  Constant: true
+--no-sort-pending-by-elapsed-time  Disable runtime-based pending classifier ordering
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Elapsed sorting off
+  Usage: Repeatable. Conflicts with every other sorting switch. Disable elapsed-time queue ordering. A metric policy can still use time to break ties.
+  YAML: stacking.sort_pending_by_elapsed_time
+  Precedence: CLI false overrides YAML. Leave stacking.pending_sort unchanged.
+  Parser default: null
+  Constant: false
+--sort-pending-by-f1  Sort pending classifiers by current-run cached weighted F1
+  Optional / store constant / values per occurrence 0
+  Values: Switch, weighted F1 from 0 to 1
+  Default: Off
+  Usage: Higher weighted F1 first, then shorter positive elapsed time. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "f1"
+--sort-pending-by-accuracy  Sort pending classifiers by current-run cached accuracy
+  Optional / store constant / values per occurrence 0
+  Values: Switch, accuracy from 0 to 1
+  Default: Off
+  Usage: Higher accuracy first, then shorter positive elapsed time. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "accuracy"
+--sort-pending-by-metrics  Sort pending classifiers by current-run cached weighted F1, then accuracy
+  Optional / store constant / values per occurrence 0
+  Values: Switch, weighted F1 and accuracy from 0 to 1
+  Default: Off
+  Usage: Higher weighted F1 first, then higher accuracy, then shorter positive elapsed time. This is also the default YAML criteria order. Supply a nonempty list of distinct single-key mappings starting with weighted_f1_score or accuracy (desc). Only elapsed_time_s (asc) may follow as a time tie-breaker and must come last. Use cache_scope current_run and missing_metrics last. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "metrics"
+--no-sort-pending-by-metrics  Disable pending metric ordering
+  Optional / store constant / values per occurrence 0
+  Values: Switch
+  Default: Metric sorting off
+  Usage: Repeatable. Conflicts with every other sorting switch. Keep the configured criteria but turn off metric ranking. Cached reruns can still use their own F1 ordering.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Override enabled after YAML validation. Leave stacking.sort_pending_by_elapsed_time unchanged.
+  Parser default: null
+  Constant: "disabled"
+--rerun-cached-experiments [RERUN_CACHED_EXPERIMENTS]  Ensure cached experiments have every run from 1 through requested total, ordered by descending cached F1 score
+  Optional / store value / values per occurrence zero or one
+  Values: Optional positive integer. YAML true means 1 and false, null or 0 disables reruns
+  Default: Off (0). A bare switch requests 1
+  Usage: Last value wins. Target total coverage for runs 1 through the requested count, subject to --max-cached-experiments. Skip completed destinations and train missing compatible cached combinations in descending cached F1 order. Excludes positive run workers and enabled pending metric sorting.
+  YAML: stacking.rerun_cached_experiments
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: 1
+--max-cached-experiments MAX_CACHED_EXPERIMENTS  Maximum total logical cached result runs allowed in cached rerun mode
+  Optional / store value / values per occurrence 1
+  Values: Positive integer. YAML null or false removes the cap
+  Default: Unlimited
+  Usage: Last value wins. Cap the requested total number of logical runs. Never delete higher runs or limit rows per run. The CLI cap requires --rerun-cached-experiments on the same command even when YAML enables reruns.
+  YAML: stacking.max_cached_experiments
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--experiment-run-workers RUN=0|1,...  Replace evaluation.experiment_run_workers. An absent or all-zero map runs 1 through --experiment-runs sequentially. Positive entries select only those IDs in numeric order, e.g. 2=1,6=1, regardless of the count. Multiple IDs use resource-admitted processes on Linux or macOS and require feature-set workers off. Feature workers support only a single selected ID in combined mode.
+  Optional / custom action _RunWorkers / values per occurrence 1
+  Values: One comma-separated RUN=0 or RUN=1 map. Decimal IDs 1 through 4294967295 without leading zeros
+  Default: Empty map
+  Usage: Example 2=1,6=1. No spaces, duplicate IDs, empty entries or repeated flags. Positive entries select only those IDs in numeric admission order regardless of --experiment-runs. Multiple IDs require Linux or macOS for execution and all feature workers off. Cache recovery can inspect multiple IDs on other platforms. CPU, memory and disk budgets can defer work. Positive selection conflicts with cached reruns, cache statistics and model pruning. Use 1=0 to clear selection.
+  YAML: evaluation.experiment_run_workers, YAML mapping with integer or decimal string IDs and integer 0 or 1
+  Precedence: CLI replaces YAML. Malformed YAML run maps can fail before overrides. Positive selection requires valid integer seeds in the range 0 through 4294967295.
+  Parser default: null
+--experiment-runs EXPERIMENT_RUNS  Total repeated runs required for every logical stacking experiment
+  Optional / store value / values per occurrence 1
+  Values: Integer run count >= 1
+  Default: 1
+  Usage: Last value wins. An absent or all-zero worker map normally schedules runs 1 through this count sequentially. Run 1 keeps configured seeds. Later runs add the run ID minus one modulo 4294967295 to each base seed. Keep IDs distinct for recovery.
+  YAML: stacking.experiment_runs
+  Precedence: CLI then YAML then default. Positive run selection and cache-driven reruns have their own allocation. The count must remain valid even when selecting specific IDs.
+  Parser default: null
+  Converter: builtins.int
+--training-progress-interval-minutes TRAINING_PROGRESS_INTERVAL_MINUTES  Training, prediction and waiting progress interval in positive finite minutes (default: 15)
+  Optional / store value / values per occurrence 1
+  Values: Positive finite number of minutes
+  Default: 15 minutes
+  Usage: Last value wins. Set the recurring training, prediction and admission wait reporting interval. Fractional minutes are allowed. Phase changes can report sooner. Watcher sampling uses a separate seconds setting.
+  YAML: evaluation.training_progress_interval_minutes
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--low-memory  Enable low memory mode for pandas operations
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Enable pandas low_memory for CSV and tab-separated TXT reads. The guard limits estimator jobs and PCA threads to one. This does not impose a process memory cap.
+  YAML: execution.low_memory
+  Precedence: The switch enables this over YAML. Omission preserves YAML. No inverse switch.
+  Parser default: false
+  Constant: true
+--dataset-file-format DATASET_FILE_FORMAT  File format for dataset files: arff, csv, parquet, txt
+  Optional / store value / values per occurrence 1
+  Values: Lowercase string, arff, csv (comma), parquet or txt (tab)
+  Default: csv
+  Usage: Last value wins. stacking-full supplies csv before ARGS. The parser accepts arbitrary strings. Extension lookup lowercases the value and falls back to .csv for unknown names. The loader rejects unsupported values including uppercase spellings. Select the directory scan extension and the reader even for an explicit file.
+  YAML: stacking.dataset_file_format
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--augmentation-file-format AUGMENTATION_FILE_FORMAT  File format for augmentation files: arff, csv, parquet, txt
+  Optional / store value / values per occurrence 1
+  Values: Lowercase string, arff, csv (comma), parquet or txt (tab)
+  Default: csv
+  Usage: Last value wins. stacking-full supplies csv before ARGS. The parser accepts arbitrary strings. Extension lookup lowercases the value and falls back to .csv for unknown names. The loader rejects unsupported values including uppercase spellings. Select the synthetic sample extension and reader independently of the original format. By default look under Data_Augmentation/Samples beside each original for its filename stem plus _data_augmented and the extension. This option alone does not enable augmentation.
+  YAML: stacking.augmentation_file_format
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--feature-sets FEATURE_SETS  Comma-separated feature set strategies to enable: full,pca,rfe,ga,extra_trees (overrides config toggles)
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated string of full, pca, rfe, ga, extra_trees
+  Default: All five enabled
+  Usage: Last value wins. Trim entries, ignore blanks, case and repeats. Unknown names fail. Only listed strategies remain enabled. An empty list clears all five toggles. Explicit predictors are independent. The planner considers Full, Explicit, Extra Trees, GA, PCA and RFE in that order, subject to available artifacts and duplicate suppression.
+  YAML: stacking.feature_sets_config.use_full, use_pca, use_rfe, use_ga and use_extra_trees in the same section
+  Precedence: CLI replaces the corresponding YAML settings. Disabling feature selection or choosing --stacking-only forces full features. --automl-only bypasses the regular grid.
+  Parser default: null
+  Converter: builtins.str
+--features EXPLICIT_FEATURES  Comma-separated explicit feature names
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated predictor names, YAML list
+  Default: Empty list
+  Usage: Last value wins. Quote spaces. Trim entries and discard blanks. At least one nonempty name is required on CLI. Add an Explicit Features set. Match without case distinctions and collapse repeated spaces. Preserve first-match order and skip duplicate or missing predictors. With no matches the planner omits this set and direct assembly can fail. Persistent feature-set workers do not support this set.
+  YAML: stacking.feature_sets_config.explicit_features
+  Precedence: CLI replaces the corresponding YAML settings. Disabling feature selection or choosing --stacking-only forces full features. --automl-only bypasses the regular grid.
+  Parser default: null
+  Converter: builtins.str
+--enable-memory-watcher  Enable low-overhead memory watcher diagnostics
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off, on in stacking-full
+  Usage: Repeatable. Normal execution attempts to start a diagnostic process. A unique directory under memory_watcher.output_directory (default Logs/Memory_Watch relative to the project) holds memory samples, phase events and a summary. Process tree capture defaults on and GPU capture defaults off.
+  YAML: memory_watcher.enabled
+  Precedence: The last watcher switch wins over YAML. stacking passes only ARGS. stacking-full enables the watcher before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-memory-watcher  Disable memory watcher diagnostics
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Watcher off, on in stacking-full
+  Usage: Repeatable. Skip watcher startup and its allocation reports. Resource admission still applies.
+  YAML: memory_watcher.enabled
+  Precedence: The last watcher switch wins over YAML. stacking passes only ARGS. stacking-full enables the watcher before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--memory-watch-interval-seconds MEMORY_WATCH_INTERVAL_SECONDS  Memory watcher sampling interval in seconds
+  Optional / store value / values per occurrence 1
+  Values: Float seconds, use a finite positive value
+  Default: 2 seconds
+  Usage: Last value wins. The parser imposes no range check. The watcher sleeps at least 0.1 seconds between samples even for zero or negative requests. Sampling itself adds time. This option does not start the watcher.
+  YAML: memory_watcher.sample_interval_seconds
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--memory-watch-threshold-percent MEMORY_WATCH_THRESHOLD_PERCENT  System memory pressure threshold percent
+  Optional / store value / values per occurrence 1
+  Values: Float percent, use 0 through 100
+  Default: 90 percent
+  Usage: Last value wins. The parser imposes no range check. The watcher uses the supplied threshold for entry at or above it and exit below it. Run and feature worker admission clamp to 0 through 100 even with the watcher disabled. Low values reduce available memory for scheduling.
+  YAML: memory_watcher.system_memory_threshold_percent
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--enable-memory-tracemalloc  Enable optional tracemalloc reports at selected phase boundaries
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Requires an enabled watcher for reports. Python allocation snapshots at selected phase boundaries add overhead and can miss native allocations. Text reports use the watcher run directory. memory_watcher.tracemalloc_frame_depth defaults to 25 frames.
+  YAML: memory_watcher.capture_tracemalloc
+  Precedence: The switch enables tracing over YAML. Omission preserves YAML. It does not enable the watcher.
+  Parser default: false
+  Constant: true
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence. Normal worker startup records on POSIX before full parsing.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks. Artifact policy still applies.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled. An explicit path is validated even when recording is disabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence. Strict rejects unverified HPO destination holdouts and StackingClassifier runs with tuned parameters even when recording is disabled.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make stacking
+Example: make stacking ARGS='--dataset-path "data set/training" --target-column Label --n-jobs -1'
+Example: make stacking ARGS='--separate-files --feature-sets full,pca --disable-automl'
+Example: make stacking ARGS='--dataset-path "Datasets/Example" --enable-augmentation --test-augmentation --allow-generator-holdout'
+Example: make stacking DETACH=1 LOG_FILE=training-launch.log ARGS=--config=training.yaml
+endef
+
+# Contract: Store literal help for stacking-full. Read only through the Make value function.
+override define HELP_PAGE_stacking-full
+Target: stacking-full
+Purpose: Compare individual classifiers on combined data with augmentation testing and memory monitoring.
+Invocation: make stacking-full
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./stacking.py. Detached runs use -m utils.detached launch with a log path and ./stacking.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./stacking.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: Before ARGS, stacking.py receives --verbose --combined-files --disable-stacking --enable-augmentation --test-augmentation --enable-feature-selection --enable-hyperparameters --disable-automl --dataset-file-format=csv --augmentation-file-format=csv --enable-memory-watcher. This disables both the regular StackingClassifier and AutoML. Append --enable-stacking --enable-automl to restore both. Later format and watcher flags replace the preset. --both takes priority over --separate-files and --combined-files. There is no inverse for --verbose. Use stacking for no preset.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. The worker reads --config or config.yaml beside stacking.py over built-in defaults. With defaults, all stacking.methods are enabled, stacking.combined_files_evaluation is true and both formats are csv. The combined grid can lead to AutoML even though automl.enabled defaults to false. automl sets search budgets. evaluation controls parallelism and run selection. Neither recipe sets explainability.enabled (true) or evaluation.experiment_run_workers (no selected IDs). memory_watcher.enabled defaults to false.
+Precedence: Use the full options from utils.stacking.cli_config.build_cli_parser in ARGS. No positional inputs or subcommands. CLI generally overrides YAML. The last method toggle wins, but --stacking-only or --automl-only overrides ordinary method choices even when isolation comes from YAML. See each option for exceptions and preflight checks.
+Inputs: Provide labeled data via --dataset-path or configured datasets. Combined files need common numeric predictors. Supply compatible feature selections, tuned parameters and synthetic samples for the corresponding comparisons. --allow-generator-holdout is a CLI switch, default off, with no value. Requires compatibility provenance. Accept legacy generators trained on the original CSV for exploratory use. Scores may be optimistic. Repeat the switch on resume. See docs/augmentation.md.
+Outputs: Look under stacking.results_dir (Stacking within the dataset directory) for run-specific CSV results and caches. Model retention, AutoML and explanation settings affect additional artifacts. With generator holdout consent, results and caches use a GeneratorHoldout subdirectory.
+Side effects: Creates the log directory, clears the terminal and can prepare Linux services, send Telegram messages, record provenance, spawn processes and restart after OOM. Training can use substantial CPU, RAM and disk. Cache maintenance can delete models when explicitly requested. Detached launch does not confirm completion.
+Logs: Training logs to paths.logs_dir (./Logs) using stacking.log, stacking_only.log or automl_only.log according to mode. With logging.clean true (default), the worker clears its log before appending unless supervised or replaying at boot. Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and stacking.log for both targets). Choose a distinct LOG_FILE to separate streams. Make log variables do not relocate worker logs.
+Common errors: Check the dataset path, formats, target headers, artifact provenance and available memory. For missing methods inspect isolation switches, combination filters and cache hits. Do not modify active caches or remove locks. Inspect detached logs for later failures.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --rf-profile, --no-rf-profile
+top level / At most one of --stacking-only, --automl-only
+top level / At most one of --enable-explainability, --disable-explainability
+top level / At most one of --enable-model-recovery, --disable-model-recovery
+top level / At most one of --keep-trained-models, --discard-completed-models
+top level / At most one of --cache-statistics-only, --prune-completed-models
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / At most one of --sort-pending-by-elapsed-time, --no-sort-pending-by-elapsed-time, --sort-pending-by-f1, --sort-pending-by-accuracy, --sort-pending-by-metrics, --no-sort-pending-by-metrics
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Display usage and exit during parsing.
+--config CONFIG  Path to config.yaml file
+  Optional / store value / values per occurrence 1
+  Values: Path to a UTF-8 YAML mapping
+  Default: config.yaml beside stacking.py, then built-in defaults. No config.yaml.example fallback
+  Usage: Last value wins. Quote spaces. Resolve relative paths from the working directory. Normal startup checks run selection and recovery before full parsing. Invalid YAML or worker settings can stop the launch there.
+  YAML: None
+  Precedence: An explicit path replaces discovery. Missing files leave defaults. The worker merges file settings over defaults, then applies CLI overrides. Cache recovery also consults execution.cache_recovery_only.
+  Parser default: null
+  Converter: builtins.str
+--gb-profile-dir GB_PROFILE_DIR  Opt-in Gradient Boosting profile directory outside experiment caches
+  Optional / store value / values per occurrence 1
+  Values: Writable directory path outside dataset and cache directories
+  Default: Unset (YAML null). No fit profiles
+  Usage: Last value wins. Quote spaces. Prefer an absolute path. The writer expands ~, resolves relative paths from the working directory and creates missing directories. Each profiled fit attempts a gb-fit-*.json file containing timing, resources, class counts and run context, including on failure. Keep these files private.
+  YAML: stacking.gradient_boosting_performance.profile_directory
+  Precedence: Nonempty DDOS_GB_PROFILE_DIR then CLI then YAML. An empty effective path disables fit profiling.
+  Parser default: null
+--gb-detailed-profile  Enable diagnostic cProfile for GB fits
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Requires an effective profile directory. Include cProfile statistics in the fit JSON. Profiling adds overhead. Disable it for throughput measurements.
+  YAML: stacking.gradient_boosting_performance.detailed_profile
+  Precedence: DDOS_GB_DETAILED_PROFILE=1 or the CLI switch enables detail. Otherwise use YAML then default.
+  Parser default: null
+  Constant: true
+--gb-training-workers GB_TRAINING_WORKERS  Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or integer 0 through 4 (ASCII digits on CLI)
+  Default: auto, up to 4 workers
+  Usage: Last value wins. 0 or 1 keeps native fitting. Values 2 through 4 cap concurrent class trees within a boosting stage. Admission requires a supported model and library, at least 3 classes and 4096 training rows, single-job evaluation and feature extraction, no feature workers and enough CPU and memory. Unsupported stages fall back to native fitting.
+  YAML: stacking.gradient_boosting_performance.training_workers
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--gb-prediction-block-rows GB_PREDICTION_BLOCK_ROWS  Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or nonnegative integer rows (ASCII digits on CLI)
+  Default: auto, cache-sized serial blocks for eligible large queries
+  Usage: Last value wins. Zero uses native prediction. A positive value limits rows per call for supported dense arrays. Automatic blocking requires 68 columns, at least 65536 rows, at least 13 classes and 100 or more stages. In auto mode, small or unsupported inputs retain whole-array prediction.
+  YAML: stacking.gradient_boosting_performance.prediction_block_rows
+  Precedence: CLI overrides YAML then default. At prediction time DDOS_GB_PREDICTION_BLOCK_ROWS overrides the validated setting. It accepts auto or integer text. Negative or invalid values select zero.
+  Parser default: null
+--rf-prediction-workers RF_PREDICTION_WORKERS  Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting
+  Optional / store value / values per occurrence 1
+  Values: Lowercase auto or one decimal digit from 0 through 8
+  Default: auto, up to 4 workers
+  Usage: Last value wins. 0 or 1 uses native inference. Values 2 through 8 cap prediction threads only. Parallel inference requires a supported in-memory forest, a sequential single-job owner without feature workers, at least 65536 query rows and sufficient CPU and memory. Otherwise use native prediction.
+  YAML: stacking.random_forest_performance.prediction_workers
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--rf-profile  Log Random Forest inference admission and timing
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --no-rf-profile. Log prefixed JSON to stderr for Random Forest predictions, including elapsed time, worker count and the reason for native fallback.
+  YAML: stacking.random_forest_performance.profile
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-rf-profile  Disable Random Forest inference diagnostics
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --rf-profile. Suppress per-call prediction diagnostics without changing worker caps.
+  YAML: stacking.random_forest_performance.profile
+  Precedence: Explicit false overrides YAML true. Omit both switches to inherit YAML or the default.
+  Parser default: null
+  Constant: false
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Quote spaces. Leading and trailing whitespace is stripped. Supervisors and workers may add role labels. The coordinator warns after configuration if setproctitle is unavailable.
+  YAML: process_name, runtime.process_name, execution.process_name or stacking.process_name
+  Precedence: CLI then the first non-null YAML name in the listed order, then the generated title.
+  Parser default: null
+  Converter: builtins.str
+--verbose  Enable verbose output
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Print extra diagnostics. Ordinary progress can still appear when off. stacking passes only ARGS. stacking-full enables verbosity with no inverse switch.
+  YAML: execution.verbose
+  Precedence: The switch enables verbose output over YAML. Cache recovery forces verbosity off.
+  Parser default: false
+  Constant: true
+--cache-recovery-only  Report recovery for every configured run without training or modifying artifacts
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Spell the switch in full to bypass supervision. Inspect selected runs, cache coverage and resource estimates without training or repairing results. Supply an existing --dataset-path or --csv, or set execution.dataset_path or execution.csv_file. Quote spaces.
+  YAML: execution.cache_recovery_only
+  Precedence: The exact switch or YAML true selects reporting before statistics or pruning. Normal argument and configuration checks still apply. No CLI switch cancels YAML true.
+  Parser default: null
+  Constant: true
+--cache-recovery-format {summary,json,csv}  Read-only recovery report format, written to standard output
+  Optional / store value / values per occurrence 1
+  Values: String, summary, json or csv
+  Default: summary
+  Usage: Last value wins. Choose human-readable totals, a JSON report or CSV details on stdout. This option alone does not enable read-only mode.
+  YAML: execution.cache_recovery_format
+  Precedence: The CLI default summary overrides YAML even when the option is omitted.
+  Choices: "summary", "json", "csv"
+  Parser default: "summary"
+--skip-train-if-model-exists  Load existing models instead of retraining
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Despite the flag name, this setting alone does not load a model or bypass fitting. It requires model retention, blocks pruning and disables sequential combined preprocessing reuse. Cache misses can still train.
+  YAML: execution.skip_train_if_model_exists
+  Precedence: The switch enables this policy. Omit it to inherit YAML or the default.
+  Parser default: false
+  Constant: true
+--csv CSV  Path to specific CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: File path string
+  Default: Unset, discover matching files
+  Usage: Last value wins. Quote spaces. Resolve relative paths from the working directory. Normal processing bypasses directory filters for this file and skips inputs whose absolute paths do not prefix the absolute file path. This prefix check can also match sibling names. Cache recovery with a directory checks that the resolved file exists inside it.
+  YAML: execution.csv_file
+  Precedence: A nonempty CLI value overrides YAML. A single file supplied through the effective dataset path replaces this selection. Keep the dataset format consistent with the file.
+  Parser default: null
+  Converter: builtins.str
+--dataset-path DATASET_PATH  Path to a dataset directory or single CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: Existing directory or single .csv file for normal execution
+  Default: Unset, use dataset.datasets
+  Usage: Last value wins. Quote spaces. Normal execution resolves from the working directory. A file selects its parent directory and replaces --csv. A directory retains the CSV override or scans nonrecursively with stacking.ignore_files and stacking.match_filenames_to_process. Cache statistics and model pruning require this explicit CLI option.
+  YAML: execution.dataset_path or dataset.datasets
+  Precedence: CLI then execution.dataset_path. Any non-null path replaces the dataset map for normal processing. An empty CLI path resolves to the working directory.
+  Parser default: null
+  Converter: builtins.str
+--enable-automl  Enable AutoML pipeline method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On for the method, off in stacking-full
+  Usage: Repeatable. Allow AutoML on original data after the combined grid. The regular separate-file grid has no such follow-up. Use --automl-only to request isolated per-file searches with --separate-files. The automl.enabled field does not gate this method.
+  YAML: stacking.methods.automl
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-automl  Disable AutoML pipeline method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: AutoML method on, off in stacking-full
+  Usage: Repeatable. Skip both AutoML searches while retaining regular grid settings.
+  YAML: stacking.methods.automl
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--target-column TARGET_COLUMN  Exact normalized classification target name (overrides dataset.target_column)
+  Optional / custom action TargetColumn / values per occurrence 1
+  Values: Nonblank case-sensitive source column name, YAML null for detection
+  Default: Unset, use the final column if candidate detection is consistent or finds no match
+  Usage: Identical repeats allowed. Conflicting names fail parsing. Quote spaces. Use the exact name after header whitespace is stripped. The supplied value is not trimmed. A missing target, duplicate names or ambiguous automatic detection cause errors. The selected target moves last for positional readers. Combined data uses attack_type.
+  YAML: dataset.target_column, dataset.label_candidates for detection
+  Precedence: CLI then YAML then automatic detection. Detection checks candidate names and attack_type except y, then label or target substrings if needed, ignoring case. Explicit targets scope results and caches under Target-v1- followed by the first 24 hexadecimal digits of the target name's SHA-256 digest.
+  Parser default: null
+--automl-trials AUTOML_TRIALS  Number of AutoML trials
+  Optional / store value / values per occurrence 1
+  Values: Integer trial count per model study
+  Default: 50
+  Usage: The CLI accepts any integer. Nonpositive counts allow no trials. Fresh sequential trials optimize weighted F1 on training folds. Pruned attempts count toward the limit. Without a completed model trial the pipeline returns before ensemble search and holdout evaluation.
+  YAML: automl.n_trials
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--automl-stacking-trials AUTOML_STACKING_TRIALS  Number of stacking trials
+  Optional / store value / values per occurrence 1
+  Values: Integer trial count per AutoML ensemble study
+  Default: 20
+  Usage: The CLI accepts any integer. Nonpositive counts skip this search. It needs at least two distinct model types among the completed candidates retained by automl.stacking_top_n (default 5). --disable-stacking affects only the regular grid. AutoML freezes search choices before evaluating on the holdout.
+  YAML: automl.stacking_trials
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--automl-timeout AUTOML_TIMEOUT  AutoML timeout in seconds
+  Optional / store value / values per occurrence 1
+  Values: Integer seconds per study
+  Default: 3600 seconds
+  Usage: The CLI accepts any integer. Optuna checks before starting each trial, so an active trial can overrun. Zero or negative prevents trials. Each study gets its own timeout. Completed counts can vary even with fixed seeds. Final evaluation and export are outside this limit.
+  YAML: automl.timeout
+  Precedence: Last value wins. Explicit CLI then YAML then built-in default. Budget options alone do not enable AutoML.
+  Parser default: null
+  Converter: builtins.int
+--test-augmentation  Enable data augmentation testing
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off on CLI, on in stacking-full
+  Usage: Repeatable. With stacking.methods.augmentation enabled and usable samples, compare original training with training that includes synthetic rows. Evaluation keeps the original test data fixed.
+  YAML: execution.test_data_augmentation
+  Precedence: The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true. stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off.
+  Parser default: false
+  Constant: true
+--no-test-augmentation  Disable data augmentation testing
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Testing off on CLI, on in stacking-full
+  Usage: Repeatable. Skip synthetic training comparisons while preserving the augmentation method setting.
+  YAML: execution.test_data_augmentation
+  Precedence: The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true. stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off.
+  Parser default: true
+  Constant: false
+--allow-generator-holdout  Exploratory augmentation only (CLI switch, default off, no value). Permit a legacy generator whose recorded source is an original classification CSV. Test scores may be optimistic. Requires compatibility provenance. Writes separate GeneratorHoldout results and caches.
+  Optional / enable / values per occurrence 0
+  Values: Switch, no value
+  Default: Off
+  Usage: Repeatable. Spell --allow-generator-holdout in full. Under compatibility provenance only, allow a generator source path matching an original classification CSV for legacy manifests lacking both training_input_population and population. Other validation still applies. The generator may have seen test rows, making scores optimistic. Treat results as exploratory. This consent alone does not enable augmentation.
+  YAML: CLI only. Strict provenance conflicts even with optional recording disabled.
+  Precedence: Consent is required on each invocation. Saved consent is discarded. Results, caches and models use a separate GeneratorHoldout directory. Comparison filenames gain a GeneratorHoldout- prefix. Cached augmented rows with mismatched consent are rejected.
+  Parser default: false
+  Constant: true
+--augmentation-selection {legacy,nested_v1}  Override the reproducible synthetic row selection policy
+  Optional / store value / values per occurrence 1
+  Values: String, legacy or nested_v1
+  Default: legacy
+  Usage: Last value wins. Sample without replacement by class. Legacy uses ratio-specific seeds for 0.25, 0.50, 0.75 and 1.00 synthetic rows per original training row. nested_v1 also accepts 0.05, 0.10 and 0.15 and takes prefixes of a fixed per-class priority order for the same seed and population. Available samples can limit quotas. The policy enters augmented model identity.
+  YAML: stacking.augmentation_selection, stacking.augmentation_ratios, stacking.augmentation_allocation and evaluation.random_state
+  Precedence: CLI overrides the selection policy only. Ratios default to the four legacy values and allocation defaults to proportional. The evaluation seed defaults to 42 before run adjustments.
+  Choices: "legacy", "nested_v1"
+  Parser default: null
+--combined-files  Enable combined files evaluation mode (directory-based batch processing)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Pool the selected files within each directory using common numeric predictors. stacking-full supplies this switch before ARGS. This is the only mode supporting feature-set workers with a selected run.
+  YAML: stacking.combined_files_evaluation
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: null
+  Constant: true
+--separate-files  Enable separate files evaluation mode (single-file processing)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Evaluate each selected file independently. Can override stacking-full's combined preset. The mode switches leave stacking.combined_files_evaluation unchanged. Some HPO lookups still read it.
+  YAML: stacking.combined_files_evaluation
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: true
+  Constant: false
+--both  Run both separate_files and combined_files pipelines sequentially
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeatable. The regular pipeline evaluates separate files first, then combines them within the same input path. Cache recovery lists combined references first.
+  YAML: CLI only
+  Precedence: --both wins in any position. Otherwise the last --combined-files or --separate-files wins, then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode even after execution.classification_mode translation.
+  Parser default: false
+  Constant: true
+--stacking-results-dir STACKING_RESULTS_DIR  Directory to save stacking results (relative to dataset root)
+  Optional / store value / values per occurrence 1
+  Values: Nonblank relative directory within the dataset root
+  Default: Stacking
+  Usage: Last value wins. Quote spaces. Use a dedicated subdirectory per output scope. The Stacking output helper creates directories relative to the dataset directory or a file's parent. Avoid traversal and symlink escapes because the resolved containment check follows directory creation.
+  YAML: stacking.results_dir
+  Precedence: Nonempty CLI then YAML then default. Target-specific scoping applies after this override.
+  Parser default: null
+  Converter: builtins.str
+--top-n-features TOP_N_FEATURES  Number of top features to show in heatmap (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer feature count
+  Default: 15
+  Usage: Last value wins. Nonpositive CLI values fail during configuration. Limit the separate-file feature usage CSV and heatmap to the most frequent features across models, capped at available features. Training predictors are unchanged.
+  YAML: stacking.top_n_features_heatmap
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--enable-augmentation  Enable data augmentation method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Also request --test-augmentation and supply matching synthetic samples for ratio runs. This switch does not train a generator.
+  YAML: stacking.methods.augmentation
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-augmentation  Disable data augmentation method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Method on
+  Usage: Repeatable. Suppress augmentation ratios even with --test-augmentation.
+  YAML: stacking.methods.augmentation
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--enable-feature-selection  Enable feature selection method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Permit configured predictors and selector artifacts in the regular evaluation grid. Each strategy still needs its own inputs. This switch alone does not launch selector scripts.
+  YAML: stacking.methods.feature_selection
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-feature-selection  Disable feature selection method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Method on
+  Usage: Repeatable. Restrict regular evaluation to Full Features even when --feature-sets omits full or --features supplies an explicit list.
+  YAML: stacking.methods.feature_selection
+  Precedence: The last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full enables the method before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--enable-hyperparameters  Enable hyperparameter optimization method toggle
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On, also enabled by stacking-full
+  Usage: Repeatable. Add eligible optimized variants alongside defaults using existing HPO artifacts. No optimization job starts. stacking.hpo_artifact_policy defaults to exact_or_single. Missing compatible parameters can leave only defaults. Feature-aware HPO can conflict with cache-driven reruns.
+  YAML: stacking.methods.hyperparameter_optimization
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-hyperparameters  Disable hyperparameter optimization method toggle
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Imported hyperparameters on, also enabled by stacking-full
+  Usage: Repeatable. Keep the regular grid on default model settings. AutoML search budgets are independent.
+  YAML: stacking.methods.hyperparameter_optimization
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--enable-stacking  Enable stacking classifier evaluation
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On, off in stacking-full
+  Usage: Repeatable. Include StackingClassifier in the regular evaluation plan. With imported tuned parameters its inner predictions depend on prior tuning. This is not nested cross-validation. Strict provenance rejects tuned ensemble rows.
+  YAML: stacking.methods.stacking
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: null
+  Constant: true
+--disable-stacking  Disable stacking classifier evaluation
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: StackingClassifier on, off in stacking-full
+  Usage: Repeatable. Exclude the regular ensemble. Individual models remain eligible. To skip the AutoML ensemble search too, set --automl-stacking-trials 0.
+  YAML: stacking.methods.stacking
+  Precedence: Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML. stacking passes only ARGS. stacking-full supplies its preset before ARGS.
+  Parser default: true
+  Constant: false
+--stacking-only  Run only StackingClassifier with full features and default hyperparameters
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Force StackingClassifier with full features and default model settings. Clear explicit features and exclude individual classifier rows and AutoML. Allowlist and skip rules still apply. Both isolated modes disable feature selection, imported hyperparameters, augmentation, augmented testing, explainability and the memory watcher.
+  YAML: stacking.stacking_only
+  Precedence: One CLI mode clears the opposite YAML mode. Two CLI modes conflict. With neither switch, both YAML modes true cause an error. Isolation overrides method switches in any order.
+  Parser default: null
+  Constant: true
+--automl-only  Run only the AutoML pipeline without the regular classifier grid
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Force AutoML on original inputs and bypass the regular classifier grid. AutoML can still search ensembles. Successful runs export to a fresh attempt directory under AutoML in the Stacking output directory. Both isolated modes disable feature selection, imported hyperparameters, augmentation, augmented testing, explainability and the memory watcher.
+  YAML: stacking.automl_only
+  Precedence: One CLI mode clears the opposite YAML mode. Two CLI modes conflict. With neither switch, both YAML modes true cause an error. Isolation overrides method switches in any order.
+  Parser default: null
+  Constant: true
+--enable-explainability  Enable model explainability (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Repeatable. Explain eligible original-only models on original test rows. Cached metrics need the matching model artifact. SHAP, LIME, permutation and model importance have separate settings. Reports use explainability.output_subdir (default explainability). RAM checks govern child process dispatch with synchronous fallback.
+  YAML: explainability.enabled
+  Precedence: CLI then YAML then default. Opposite switches conflict. Both isolated modes disable explanations.
+  Parser default: null
+  Constant: true
+--disable-explainability  Disable model explainability (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Explanations on
+  Usage: Repeatable. Skip explanation jobs while retaining method settings and evaluation.
+  YAML: explainability.enabled
+  Precedence: CLI then YAML then default. Opposite switches conflict. Both isolated modes disable explanations.
+  Parser default: null
+  Constant: false
+--enable-model-recovery  Enable historical persisted-model recovery for missing recoverable metrics and artifacts
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --disable-model-recovery. Eligible runs can read saved models and evaluation evidence to backfill missing metrics in cache and final results. Requires model retention and disables sequential combined preprocessing reuse.
+  YAML: stacking.model_recovery
+  Precedence: The CLI requires explicit opt-in. Omitting both switches overrides YAML true with false.
+  Parser default: false
+  Constant: true
+--disable-model-recovery  Disable historical persisted-model recovery (default)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Historical recovery off
+  Usage: Repeatable. Excludes --enable-model-recovery. Ordinary cache hits and cached reruns remain available.
+  YAML: stacking.model_recovery
+  Precedence: Explicit false and the CLI default both override YAML.
+  Parser default: false
+  Constant: false
+--keep-trained-models  Retain completed classifier models for later inference or analysis
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Excludes --discard-completed-models. Retain completed classifier artifacts for later use. Allow disk space for exports. This blocks offline pruning.
+  YAML: stacking.keep_trained_models
+  Precedence: Explicit true overrides YAML. Omit both switches to inherit the validated boolean or default.
+  Parser default: null
+  Constant: true
+--discard-completed-models  Avoid unnecessary completed classifier exports when no configured consumer needs them (default)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Retain only when required
+  Usage: Repeatable. Excludes --keep-trained-models. Avoid optional exports without deleting existing files. Historical recovery, skip-train, original-only explainability and required model consumers still retain artifacts. AutoML best-model export is separate.
+  YAML: stacking.keep_trained_models
+  Precedence: Explicit false overrides YAML true. Omit both switches to inherit the validated boolean or default.
+  Parser default: null
+  Constant: false
+--cache-statistics-only  Refresh reports for all cached runs in the explicit dataset output directory; do not train
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeatable. Excludes --prune-completed-models. Use an existing dataset path. Read all cache families and runs. A shared interprocess lock requires an existing sibling lock file. Without it only the local thread lock applies. Avoid concurrent writers. Write CSV and PNG reports under Statistics with an exclusive Manifest.csv lock. Exit before training.
+  YAML: None. stacking.cache_statistics.enabled controls automatic refresh only (boolean, default true).
+  Precedence: CLI only. Requires an explicit --dataset-path and no positive run workers. Clear run selection with --experiment-run-workers 1=0. Recovery reporting takes precedence.
+  Parser default: false
+  Constant: true
+--prune-completed-models {preview,apply}  Offline maintenance only: preview or delete verified completed classifier binaries for one explicit --dataset-path; stop all other jobs first
+  Optional / store value / values per occurrence 1
+  Values: String, preview or apply
+  Default: Off
+  Usage: Last value wins. Excludes --cache-statistics-only. Use one existing source file or combined dataset directory. Stop all readers and writers, including other checkouts. Disable retention, historical recovery, skip-train and explainability. Both modes take a nonblocking exclusive session lock and lock artifact directories. Never remove lock files. Preview first. Apply permanently deletes eligible binaries and original metadata after saving .retired.json receipts. Requires unique links, matching primary and backup rows, verified model metadata and confusion matrices. Inspect partial failures. CSV files, backups, PCA and AutoML artifacts remain.
+  YAML: None
+  Precedence: CLI only. Requires an explicit --dataset-path and no positive run workers. Clear run selection with --experiment-run-workers 1=0. Recovery reporting takes precedence.
+  Choices: "preview", "apply"
+  Parser default: null
+--n-jobs N_JOBS  Override evaluation.n_jobs for estimators that support parallel fitting (-1 uses all processors; 1 is memory-safe)
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer job count
+  Default: 1
+  Usage: Last value wins. Request parallelism for supported estimators. Use -1 for all processors or 1 for serial work. CLI accepts other negatives but estimator support varies. evaluation.threads_limit equal to 1 also forces one job. A reduction can send a Telegram notice. Low-memory mode or total RAM at or below evaluation.ram_threshold_gb forces one (128 GiB built in, 32 GiB in config.yaml.example).
+  YAML: evaluation.n_jobs
+  Precedence: CLI then YAML then default, subject to the resource guard after startup summaries.
+  Parser default: null
+  Converter: builtins.int
+--feature-extraction-n-jobs FEATURE_EXTRACTION_N_JOBS  Override evaluation.feature_extraction_n_jobs for feature extraction/transformation stages such as PCA, not classifier training (-1 uses available CPUs; 1 is memory-safe)
+  Optional / store value / values per occurrence 1
+  Values: Integer thread count, -1 or positive
+  Default: 1
+  Usage: Last value wins. Set PCA numerical threads independently of estimator jobs. Use -1 for the CPU count. Positive requests are capped at the CPU count with a fallback of one CPU. Low-memory mode or total RAM at or below evaluation.ram_threshold_gb forces one (128 GiB built in, 32 GiB in config.yaml.example).
+  YAML: evaluation.feature_extraction_n_jobs
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--feature-set-workers FEATURE_SET_WORKERS  Persistent process counts by feature set, for example full=1,ga=1,pca=1,rfe=1,extra_trees=1; only 0 or 1 is supported
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated full, ga, pca, rfe or extra_trees assignments to integer 0 or 1, or YAML mapping
+  Default: All zero, sequential feature processing
+  Usage: Last value wins. Example full=1,ga=1. Text keys ignore case and surrounding spaces. Empty entries are skipped. An empty text map, duplicate text keys or unknown names fail. With any positive count, assign one worker to every active combined-grid strategy and none to inactive ones. Explicit Features are unsupported. Workers spawn and memory pressure can limit simultaneous work. Linux adds termination on coordinator death. With selected run IDs only one ID in combined mode is compatible.
+  YAML: evaluation.feature_set_workers
+  Precedence: CLI replaces the whole YAML map. Omitted keys are zero. YAML null disables feature workers.
+  Parser default: null
+  Converter: builtins.str
+--skip-combinations SKIP_COMBINATION, --skip-combination SKIP_COMBINATION  Skip combinations by shell-quoted rule because '&' and '||' are shell operators; '&' means all terms match, '||' means either clause matches, missing dimensions are wildcards, augmentation uses 0-100 with 0 off, repeat option for multiple rules
+  Optional / append / values per occurrence 1
+  Values: Nonempty rule string per occurrence, YAML list of strings
+  Default: Empty list, skip nothing
+  Usage: Quote each expression. Use & for all terms in a clause and || between alternative clauses. Omitted fields match anything. No parentheses, negation, &&, single |, empty terms or contradictory values in a clause. Use field=value or a bare alias. Names ignore case and separators. feature or feature_set accepts full, explicit, extra_trees, ga, pca, rfe. Longer aliases include full_features, explicit_features, extra_trees_features, genetic_algorithm, ga_features, pca_components and rfe_features. classifier or model accepts random_forest, svm, xgboost, xgb, logistic_regression, knn, nearest_centroid, gradient_boosting, lightgbm, lgbm, mlp, ft_transformer, tabular_resnet, resnet18, autoencoder, lstm, extra_trees, decision_tree, stacking. Bare extra_trees means the feature set. Other classifier aliases include support_vector_machine, k_nearest_neighbors, mlp_neural_net, neural_net, extra_trees_classifier and stacking_classifier. hyperparameters or hyperparameter_mode accepts default or optimized, optionally followed by _hyperparameters. augmentation or augmentation_ratio takes integer percentages 0 through 100 without a percent sign. Zero means original only. Example --skip-combinations 'model=extra_trees & optimized & 25 || pca & svm'. The legacy --skip-combination appends to the same list. Confirmed feature-worker OOM recovery can append an exact skip rule while retaining existing rules.
+  YAML: stacking.skip_combinations
+  Precedence: Repeat to match any rule. CLI replaces the corresponding YAML list independently. Apply the allowlist first, then skip rules, before cache checks. Overlaps never duplicate work.
+  Parser default: null
+--only-combination ONLY_COMBINATION  Run only combinations matched by a shell-quoted rule using the same syntax as --skip-combinations; repeat for additional allowed combinations
+  Optional / append / values per occurrence 1
+  Values: Nonempty rule string per occurrence, YAML list of strings
+  Default: Empty list, allow every generated combination
+  Usage: Quote each expression. Use & for all terms in a clause and || between alternative clauses. Omitted fields match anything. No parentheses, negation, &&, single |, empty terms or contradictory values in a clause. Use field=value or a bare alias. Names ignore case and separators. feature or feature_set accepts full, explicit, extra_trees, ga, pca, rfe. Longer aliases include full_features, explicit_features, extra_trees_features, genetic_algorithm, ga_features, pca_components and rfe_features. classifier or model accepts random_forest, svm, xgboost, xgb, logistic_regression, knn, nearest_centroid, gradient_boosting, lightgbm, lgbm, mlp, ft_transformer, tabular_resnet, resnet18, autoencoder, lstm, extra_trees, decision_tree, stacking. Bare extra_trees means the feature set. Other classifier aliases include support_vector_machine, k_nearest_neighbors, mlp_neural_net, neural_net, extra_trees_classifier and stacking_classifier. hyperparameters or hyperparameter_mode accepts default or optimized, optionally followed by _hyperparameters. augmentation or augmentation_ratio takes integer percentages 0 through 100 without a percent sign. Zero means original only. Example --only-combination 'full & stacking & default & 0'. Unmatched rules can leave no eligible work. Rules cannot enable missing methods. Strict provenance rejects retained StackingClassifier combinations with tuned parameters, augmentation or fixed GA, RFE, PCA or Extra Trees selection before inner folds.
+  YAML: stacking.only_combinations
+  Precedence: Repeat to match any rule. CLI replaces the corresponding YAML list independently. Apply the allowlist first, then skip rules, before cache checks. Overlaps never duplicate work.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch. Enabled can request boot recovery even with OOM retries off. Boot has a separate attempt budget. Normal startup checks recovery before full parsing using --config or config.yaml beside stacking.py. Exact -h or --help, --cache-statistics-only, --prune-completed-models and cache recovery (--cache-recovery-only or execution.cache_recovery_only true) bypass supervision and optional recording. Maintenance and cache recovery still merge settings and validate OOM limits.
+  YAML: stacking.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries. Persistent feature-worker recovery requires attributable OOM evidence and an exact skip rule. Multiple selected runs prevent this worker restart.
+  YAML: stacking.oom_recovery.enabled or stacking.auto_restart_on_oom
+  Precedence: CLI including explicit false, then stacking.oom_recovery.enabled, then stacking.auto_restart_on_oom, then true. Stacking ignores execution.oom_recovery.enabled. The worker writes an explicit CLI switch to both Stacking keys. Status displays can reflect the legacy value alone.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: stacking.oom_recovery.enabled or stacking.auto_restart_on_oom
+  Precedence: CLI including explicit false, then stacking.oom_recovery.enabled, then stacking.auto_restart_on_oom, then true. Stacking ignores execution.oom_recovery.enabled. The worker writes an explicit CLI switch to both Stacking keys. Status displays can reflect the legacy value alone.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches. Zero leaves supervision enabled when requested but permits no extra OOM launches.
+  YAML: stacking.oom_recovery.max_restart_attempts, stacking.oom_max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI, then the listed YAML keys in order, then the default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: stacking.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins. Multiply the initial delay by this factor for each retry after the first, up to the cap.
+  YAML: stacking.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: stacking.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides stacking, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--sort-pending-by-elapsed-time  Sort pending classifier combinations by historical elapsed_time_s within comparable groups
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Conflicts with every other sorting switch. Order comparable combined-grid tasks by shorter cached elapsed_time_s first. Use positive finite seconds, preferring the exact-shape median, then group median, then classifier mean. Missing estimates go last and ties retain order. The sequential combined path requires complete feature metadata and keeps StackingClassifier last. Ordinary separate-file grids do not apply this elapsed-time sort.
+  YAML: stacking.sort_pending_by_elapsed_time
+  Precedence: CLI enables elapsed ordering and disables metric sorting after validating stacking.pending_sort. Enabled YAML metric sorting otherwise takes priority.
+  Parser default: null
+  Constant: true
+--no-sort-pending-by-elapsed-time  Disable runtime-based pending classifier ordering
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Elapsed sorting off
+  Usage: Repeatable. Conflicts with every other sorting switch. Disable elapsed-time queue ordering. A metric policy can still use time to break ties.
+  YAML: stacking.sort_pending_by_elapsed_time
+  Precedence: CLI false overrides YAML. Leave stacking.pending_sort unchanged.
+  Parser default: null
+  Constant: false
+--sort-pending-by-f1  Sort pending classifiers by current-run cached weighted F1
+  Optional / store constant / values per occurrence 0
+  Values: Switch, weighted F1 from 0 to 1
+  Default: Off
+  Usage: Higher weighted F1 first, then shorter positive elapsed time. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "f1"
+--sort-pending-by-accuracy  Sort pending classifiers by current-run cached accuracy
+  Optional / store constant / values per occurrence 0
+  Values: Switch, accuracy from 0 to 1
+  Default: Off
+  Usage: Higher accuracy first, then shorter positive elapsed time. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "accuracy"
+--sort-pending-by-metrics  Sort pending classifiers by current-run cached weighted F1, then accuracy
+  Optional / store constant / values per occurrence 0
+  Values: Switch, weighted F1 and accuracy from 0 to 1
+  Default: Off
+  Usage: Higher weighted F1 first, then higher accuracy, then shorter positive elapsed time. This is also the default YAML criteria order. Supply a nonempty list of distinct single-key mappings starting with weighted_f1_score or accuracy (desc). Only elapsed_time_s (asc) may follow as a time tie-breaker and must come last. Use cache_scope current_run and missing_metrics last. Rank pending classifiers within comparable groups using current-run cache evidence. Prefer exact ratio and mode, then the same training mode, then the other supported training mode within the same classifier, dataset, execution, attack, feature and hyperparameter scope. Missing primary scores cannot rank a classifier. Missing values sort last per criterion. Ties stay stable and StackingClassifier stays last in its group. Ranking cannot authorize cache reuse or dictate global worker completion order.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Repeat the same switch only. All six sorting switches are mutually exclusive. Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting. With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns.
+  Parser default: null
+  Constant: "metrics"
+--no-sort-pending-by-metrics  Disable pending metric ordering
+  Optional / store constant / values per occurrence 0
+  Values: Switch
+  Default: Metric sorting off
+  Usage: Repeatable. Conflicts with every other sorting switch. Keep the configured criteria but turn off metric ranking. Cached reruns can still use their own F1 ordering.
+  YAML: stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics
+  Precedence: Override enabled after YAML validation. Leave stacking.sort_pending_by_elapsed_time unchanged.
+  Parser default: null
+  Constant: "disabled"
+--rerun-cached-experiments [RERUN_CACHED_EXPERIMENTS]  Ensure cached experiments have every run from 1 through requested total, ordered by descending cached F1 score
+  Optional / store value / values per occurrence zero or one
+  Values: Optional positive integer. YAML true means 1 and false, null or 0 disables reruns
+  Default: Off (0). A bare switch requests 1
+  Usage: Last value wins. Target total coverage for runs 1 through the requested count, subject to --max-cached-experiments. Skip completed destinations and train missing compatible cached combinations in descending cached F1 order. Excludes positive run workers and enabled pending metric sorting.
+  YAML: stacking.rerun_cached_experiments
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: 1
+--max-cached-experiments MAX_CACHED_EXPERIMENTS  Maximum total logical cached result runs allowed in cached rerun mode
+  Optional / store value / values per occurrence 1
+  Values: Positive integer. YAML null or false removes the cap
+  Default: Unlimited
+  Usage: Last value wins. Cap the requested total number of logical runs. Never delete higher runs or limit rows per run. The CLI cap requires --rerun-cached-experiments on the same command even when YAML enables reruns.
+  YAML: stacking.max_cached_experiments
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--experiment-run-workers RUN=0|1,...  Replace evaluation.experiment_run_workers. An absent or all-zero map runs 1 through --experiment-runs sequentially. Positive entries select only those IDs in numeric order, e.g. 2=1,6=1, regardless of the count. Multiple IDs use resource-admitted processes on Linux or macOS and require feature-set workers off. Feature workers support only a single selected ID in combined mode.
+  Optional / custom action _RunWorkers / values per occurrence 1
+  Values: One comma-separated RUN=0 or RUN=1 map. Decimal IDs 1 through 4294967295 without leading zeros
+  Default: Empty map
+  Usage: Example 2=1,6=1. No spaces, duplicate IDs, empty entries or repeated flags. Positive entries select only those IDs in numeric admission order regardless of --experiment-runs. Multiple IDs require Linux or macOS for execution and all feature workers off. Cache recovery can inspect multiple IDs on other platforms. CPU, memory and disk budgets can defer work. Positive selection conflicts with cached reruns, cache statistics and model pruning. Use 1=0 to clear selection.
+  YAML: evaluation.experiment_run_workers, YAML mapping with integer or decimal string IDs and integer 0 or 1
+  Precedence: CLI replaces YAML. Malformed YAML run maps can fail before overrides. Positive selection requires valid integer seeds in the range 0 through 4294967295.
+  Parser default: null
+--experiment-runs EXPERIMENT_RUNS  Total repeated runs required for every logical stacking experiment
+  Optional / store value / values per occurrence 1
+  Values: Integer run count >= 1
+  Default: 1
+  Usage: Last value wins. An absent or all-zero worker map normally schedules runs 1 through this count sequentially. Run 1 keeps configured seeds. Later runs add the run ID minus one modulo 4294967295 to each base seed. Keep IDs distinct for recovery.
+  YAML: stacking.experiment_runs
+  Precedence: CLI then YAML then default. Positive run selection and cache-driven reruns have their own allocation. The count must remain valid even when selecting specific IDs.
+  Parser default: null
+  Converter: builtins.int
+--training-progress-interval-minutes TRAINING_PROGRESS_INTERVAL_MINUTES  Training, prediction and waiting progress interval in positive finite minutes (default: 15)
+  Optional / store value / values per occurrence 1
+  Values: Positive finite number of minutes
+  Default: 15 minutes
+  Usage: Last value wins. Set the recurring training, prediction and admission wait reporting interval. Fractional minutes are allowed. Phase changes can report sooner. Watcher sampling uses a separate seconds setting.
+  YAML: evaluation.training_progress_interval_minutes
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--low-memory  Enable low memory mode for pandas operations
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Enable pandas low_memory for CSV and tab-separated TXT reads. The guard limits estimator jobs and PCA threads to one. This does not impose a process memory cap.
+  YAML: execution.low_memory
+  Precedence: The switch enables this over YAML. Omission preserves YAML. No inverse switch.
+  Parser default: false
+  Constant: true
+--dataset-file-format DATASET_FILE_FORMAT  File format for dataset files: arff, csv, parquet, txt
+  Optional / store value / values per occurrence 1
+  Values: Lowercase string, arff, csv (comma), parquet or txt (tab)
+  Default: csv
+  Usage: Last value wins. stacking-full supplies csv before ARGS. The parser accepts arbitrary strings. Extension lookup lowercases the value and falls back to .csv for unknown names. The loader rejects unsupported values including uppercase spellings. Select the directory scan extension and the reader even for an explicit file.
+  YAML: stacking.dataset_file_format
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--augmentation-file-format AUGMENTATION_FILE_FORMAT  File format for augmentation files: arff, csv, parquet, txt
+  Optional / store value / values per occurrence 1
+  Values: Lowercase string, arff, csv (comma), parquet or txt (tab)
+  Default: csv
+  Usage: Last value wins. stacking-full supplies csv before ARGS. The parser accepts arbitrary strings. Extension lookup lowercases the value and falls back to .csv for unknown names. The loader rejects unsupported values including uppercase spellings. Select the synthetic sample extension and reader independently of the original format. By default look under Data_Augmentation/Samples beside each original for its filename stem plus _data_augmented and the extension. This option alone does not enable augmentation.
+  YAML: stacking.augmentation_file_format
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--feature-sets FEATURE_SETS  Comma-separated feature set strategies to enable: full,pca,rfe,ga,extra_trees (overrides config toggles)
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated string of full, pca, rfe, ga, extra_trees
+  Default: All five enabled
+  Usage: Last value wins. Trim entries, ignore blanks, case and repeats. Unknown names fail. Only listed strategies remain enabled. An empty list clears all five toggles. Explicit predictors are independent. The planner considers Full, Explicit, Extra Trees, GA, PCA and RFE in that order, subject to available artifacts and duplicate suppression.
+  YAML: stacking.feature_sets_config.use_full, use_pca, use_rfe, use_ga and use_extra_trees in the same section
+  Precedence: CLI replaces the corresponding YAML settings. Disabling feature selection or choosing --stacking-only forces full features. --automl-only bypasses the regular grid.
+  Parser default: null
+  Converter: builtins.str
+--features EXPLICIT_FEATURES  Comma-separated explicit feature names
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated predictor names, YAML list
+  Default: Empty list
+  Usage: Last value wins. Quote spaces. Trim entries and discard blanks. At least one nonempty name is required on CLI. Add an Explicit Features set. Match without case distinctions and collapse repeated spaces. Preserve first-match order and skip duplicate or missing predictors. With no matches the planner omits this set and direct assembly can fail. Persistent feature-set workers do not support this set.
+  YAML: stacking.feature_sets_config.explicit_features
+  Precedence: CLI replaces the corresponding YAML settings. Disabling feature selection or choosing --stacking-only forces full features. --automl-only bypasses the regular grid.
+  Parser default: null
+  Converter: builtins.str
+--enable-memory-watcher  Enable low-overhead memory watcher diagnostics
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off, on in stacking-full
+  Usage: Repeatable. Normal execution attempts to start a diagnostic process. A unique directory under memory_watcher.output_directory (default Logs/Memory_Watch relative to the project) holds memory samples, phase events and a summary. Process tree capture defaults on and GPU capture defaults off.
+  YAML: memory_watcher.enabled
+  Precedence: The last watcher switch wins over YAML. stacking passes only ARGS. stacking-full enables the watcher before ARGS. Both isolated modes force it off.
+  Parser default: null
+  Constant: true
+--disable-memory-watcher  Disable memory watcher diagnostics
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Watcher off, on in stacking-full
+  Usage: Repeatable. Skip watcher startup and its allocation reports. Resource admission still applies.
+  YAML: memory_watcher.enabled
+  Precedence: The last watcher switch wins over YAML. stacking passes only ARGS. stacking-full enables the watcher before ARGS. Both isolated modes force it off.
+  Parser default: true
+  Constant: false
+--memory-watch-interval-seconds MEMORY_WATCH_INTERVAL_SECONDS  Memory watcher sampling interval in seconds
+  Optional / store value / values per occurrence 1
+  Values: Float seconds, use a finite positive value
+  Default: 2 seconds
+  Usage: Last value wins. The parser imposes no range check. The watcher sleeps at least 0.1 seconds between samples even for zero or negative requests. Sampling itself adds time. This option does not start the watcher.
+  YAML: memory_watcher.sample_interval_seconds
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--memory-watch-threshold-percent MEMORY_WATCH_THRESHOLD_PERCENT  System memory pressure threshold percent
+  Optional / store value / values per occurrence 1
+  Values: Float percent, use 0 through 100
+  Default: 90 percent
+  Usage: Last value wins. The parser imposes no range check. The watcher uses the supplied threshold for entry at or above it and exit below it. Run and feature worker admission clamp to 0 through 100 even with the watcher disabled. Low values reduce available memory for scheduling.
+  YAML: memory_watcher.system_memory_threshold_percent
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--enable-memory-tracemalloc  Enable optional tracemalloc reports at selected phase boundaries
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Requires an enabled watcher for reports. Python allocation snapshots at selected phase boundaries add overhead and can miss native allocations. Text reports use the watcher run directory. memory_watcher.tracemalloc_frame_depth defaults to 25 frames.
+  YAML: memory_watcher.capture_tracemalloc
+  Precedence: The switch enables tracing over YAML. Omission preserves YAML. It does not enable the watcher.
+  Parser default: false
+  Constant: true
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence. Normal worker startup records on POSIX before full parsing.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks. Artifact policy still applies.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled. An explicit path is validated even when recording is disabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence. Strict rejects unverified HPO destination holdouts and StackingClassifier runs with tuned parameters even when recording is disabled.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make stacking-full
+Example: make stacking-full ARGS='--dataset-path "data set/training" --target-column Label --n-jobs -1'
+Example: make stacking-full ARGS='--enable-stacking --enable-automl --no-test-augmentation --disable-memory-watcher'
+Example: make stacking-full ARGS='--dataset-path "Datasets/Example" --enable-augmentation --test-augmentation --allow-generator-holdout'
+Example: make stacking-full DETACH=1 LOG_FILE=training-launch.log ARGS=--config=training.yaml
+endef
+
 # Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
 override define HELP_PAGE_zenodo-bundle-all
 Target: zenodo-bundle-all
@@ -3644,6 +5236,12 @@ $(info $(value HELP_PAGE_pca))
 endif
 ifeq ($(HELP_PAGE),rfe)
 $(info $(value HELP_PAGE_rfe))
+endif
+ifeq ($(HELP_PAGE),stacking)
+$(info $(value HELP_PAGE_stacking))
+endif
+ifeq ($(HELP_PAGE),stacking-full)
+$(info $(value HELP_PAGE_stacking-full))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-all)
 $(info $(value HELP_PAGE_zenodo-bundle-all))
