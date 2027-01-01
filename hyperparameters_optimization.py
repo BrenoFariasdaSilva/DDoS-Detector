@@ -64,163 +64,16 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_policy import add_oom_recovery_arguments as add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 import argparse
 
 
 def build_cli_parser():
-    from utils.stacking.target_resolution import TargetColumn
+    """Preserve the worker factory API and invocation name through the shared search parser."""
+    from utils.hpo_cli import build_cli_parser as parser
 
-    parser = argparse.ArgumentParser(description="Hyperparameters optimization runner")  # Create CLI argument parser
-    parser.add_argument(
-        "--target-column", action=TargetColumn, default=argparse.SUPPRESS, help="Override dataset.target_column for HPO"
-    )
-    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")  # Config path override
-    parser.add_argument(
-        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-    )  # Allow concurrent runs to have distinct operating-system identities.
-    parser.add_argument(
-        "--verbose", dest="verbose", action="store_true", default=None, help="Enable verbose output (overrides config)"
-    )  # Verbose enable flag
-    parser.add_argument(
-        "--no-verbose", dest="verbose", action="store_false", help="Disable verbose output (overrides config)"
-    )  # Verbose disable flag
-    parser.add_argument(
-        "--n-jobs", "--n_jobs", dest="n_jobs", type=int, default=None, help="Number of parallel jobs (overrides config)"
-    )  # N_JOBS override
-    parser.add_argument(
-        "--skip-train-if-model-exists",
-        "--skip_train_if_model_exists",
-        dest="skip_train_if_model_exists",
-        action="store_true",
-        default=None,
-        help="Skip training if model exists (overrides config)",
-    )  # Skip-training enable flag
-    parser.add_argument(
-        "--no-skip-train-if-model-exists",
-        "--no-skip_train_if_model_exists",
-        dest="skip_train_if_model_exists",
-        action="store_false",
-        help="Disable skip training if model exists (overrides config)",
-    )  # Skip-training disable flag
-    parser.add_argument(
-        "--low-memory",
-        "--low_memory",
-        dest="low_memory",
-        action="store_true",
-        default=None,
-        help="Enable low memory mode (overrides config)",
-    )  # Low-memory enable flag
-    parser.add_argument(
-        "--no-low-memory",
-        "--no-low_memory",
-        dest="low_memory",
-        action="store_false",
-        help="Disable low memory mode (overrides config)",
-    )  # Low-memory disable flag
-    parser.add_argument(
-        "--results-dir",
-        "--results_dir",
-        dest="results_dir",
-        type=str,
-        default=None,
-        help="Results directory (overrides config)",
-    )  # Results directory override
-    parser.add_argument(
-        "--results-filename",
-        "--results_filename",
-        dest="results_filename",
-        type=str,
-        default=None,
-        help="Results CSV filename (overrides config)",
-    )  # Results filename override
-    parser.add_argument(
-        "--model-export-base-dir",
-        "--model_export_base_dir",
-        dest="model_export_base_dir",
-        type=str,
-        default=None,
-        help="Model export base directory (overrides config)",
-    )  # Model export directory override
-    parser.add_argument(
-        "--cache-prefix",
-        "--cache_prefix",
-        dest="cache_prefix",
-        type=str,
-        default=None,
-        help="Cache file prefix (overrides config)",
-    )  # Cache prefix override
-    parser.add_argument(
-        "--svm-max-iter",
-        "--svm_max_iter",
-        dest="svm_max_iter",
-        type=int,
-        default=None,
-        help="Maximum SVC solver iterations (overrides config)",
-    )  # SVM max iterations override
-    parser.add_argument(
-        "--sample-fraction",
-        "--sample_fraction",
-        dest="sample_fraction",
-        type=float,
-        default=None,
-        help="Subsample fraction for grid-search training data (overrides config)",
-    )  # Sample fraction override
-    parser.add_argument(
-        "--use-linear-svc-for-linear-kernel",
-        dest="use_linear_svc_for_linear_kernel",
-        action="store_true",
-        default=None,
-        help="Enable LinearSVC substitution for linear kernel (overrides config)",
-    )  # LinearSVC substitution enable flag
-    parser.add_argument(
-        "--no-use-linear-svc-for-linear-kernel",
-        dest="use_linear_svc_for_linear_kernel",
-        action="store_false",
-        help="Disable LinearSVC substitution for linear kernel (overrides config)",
-    )  # LinearSVC substitution disable flag
-    parser.add_argument(
-        "--enable-parallel-for-non-n-jobs-classifiers",
-        "--enable_parallel_for_non_n_jobs_classifiers",
-        dest="enable_parallel_for_non_n_jobs_classifiers",
-        action="store_true",
-        default=None,
-        help="Enable parallel execution for non-n_jobs classifiers (overrides config)",
-    )  # Non-n_jobs parallel enable flag
-    parser.add_argument(
-        "--disable-parallel-for-non-n-jobs-classifiers",
-        "--no-enable_parallel_for_non_n_jobs_classifiers",
-        dest="enable_parallel_for_non_n_jobs_classifiers",
-        action="store_false",
-        help="Disable parallel execution for non-n_jobs classifiers (overrides config)",
-    )  # Non-n_jobs parallel disable flag
-    parser.add_argument(
-        "--dataset-path",
-        "--dataset_path",
-        dest="dataset_path",
-        type=str,
-        default=None,
-        help="Path to a dataset directory or single CSV file to process",
-    )  # Dataset path override
-    parser.add_argument(
-        "--csv", dest="csv", type=str, default=None, help="Path to a single CSV file to process"
-    )  # Single CSV override
-
-    parser.add_argument(
-        "--feature-sets",
-        default=None,
-        help="Comma-separated independent strategies: full,ga,rfe,pca,extra_trees,explicit; default full",
-    )
-    parser.add_argument(
-        "--explicit-features",
-        default=None,
-        help='Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]',
-    )
-    parser.add_argument("--models", default=None, help="Comma-separated enabled classifier names (overrides YAML)")
-    hpo_controls.add_arguments(parser)
-    add_oom_recovery_arguments(parser)
-    return parser
+    return parser()
 
 
 if __name__ == "__main__" and any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
