@@ -298,10 +298,10 @@ class CoordinatorAllocationEdits(ast.NodeTransformer):
 
 
 def restore_stacking_parser(tree: ast.Module) -> None:
-    """Inline only the reviewed factory and restore the old docstring for the allocation AST check.
+    """Restore the historical allocation AST in place after checking both parser moves."""
 
-    Mutate the test tree in place. Reject changes to either function before discarding any nodes.
-    """
+    restore_stacking_help(tree)
+
     factory, parse = tree.body[269:271]
     assert isinstance(factory, ast.FunctionDef) and isinstance(parse, ast.FunctionDef)
     assert _digest(factory) == "ad9fe1fd84add052a3cbe24a173681e681cde1efe24c486a59fd0d7cdb8a5689"
@@ -790,3 +790,31 @@ def restore_descriptor_parser(tree: ast.Module) -> None:
     compatible = missing.body[2]
     assert isinstance(compatible, ast.If)
     del compatible.body[-2:]
+
+
+def restore_stacking_help(tree: ast.Module) -> None:
+    """Undo the exact help guard and shared parser move in place before checking the original factory."""
+    assert _digest(tree.body[1]) == "beae982e8c384d4ff57449c4d09e77cb2a119b43d657e0167e689b882bed2905"
+    wrapper = tree.body[270]
+    assert isinstance(wrapper, ast.FunctionDef)
+    assert _digest(wrapper) == "df79a94109e1c03bb1514a1590e197baffb116e7acc7b1310e8e661d39347303"
+    raw = (ROOT / "utils/stacking/cli_config.py").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "6e258d39ea3d1f521401de8e382ffe8c80e7f0861124379d60b61893d51a2e6e"
+    shared = ast.parse(raw, type_comments=True).body[18]
+    assert isinstance(shared, ast.FunctionDef) and shared.name == "build_cli_parser"
+    call = wrapper.body[-1]
+    assert isinstance(call, ast.Return) and isinstance(call.value, ast.Call)
+    assert [arg.arg for arg in shared.args.args[1:]] == [ast.unparse(arg) for arg in call.value.args[1:]]
+
+    constructor, registration = shared.body[1], shared.body[-2]
+    assert isinstance(constructor, ast.Assign) and isinstance(constructor.value, ast.Call)
+    assert isinstance(registration, ast.Expr) and isinstance(registration.value, ast.Call)
+    constructor.value.func = call.value.args[0]
+    registration.value.func = ast.Attribute(
+        value=ast.Name(id="cli_config", ctx=ast.Load()), attr="register_pipeline_options", ctx=ast.Load()
+    )
+    original_doc = (
+        "Build a fresh Stacking argument parser with the active validators without consuming the command line."
+    )
+    wrapper.body = [ast.Expr(value=ast.Constant(original_doc)), *shared.body[1:]]
+    del tree.body[1]

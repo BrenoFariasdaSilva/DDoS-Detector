@@ -92,6 +92,11 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 self.assertIn("cli_args.process_name", source)
                 path = repository_root / "utils/hpo_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
+            elif script_name == "stacking.py":
+                self.assertIn("return cli_config.build_cli_parser(", source)
+                self.assertIn("parser = _build_cli_parser()", source)
+                path = repository_root / "utils/stacking/cli_config.py"
+                declarations = ast.parse(path.read_bytes(), filename=str(path))
             process_option_found = any(
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
