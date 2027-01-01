@@ -749,6 +749,36 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(cli.main(self.approve(folder) + ["--publish"]), 0)
         self.assertTrue(draft["submitted"])
 
+    def test_reset_version_recovery(self):
+        """Recover a missing version and stale parent link only for an unedited, verified draft."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        self.file.write_text("changed")
+        folder = self.pack()
+        args = ["--bundle", str(folder), "--draft-only"]
+
+        def reset_version(token, method, path, body=None):
+            """Model a lost creation response with Zenodo clearing the new version field."""
+            response = self.server(token, method, path, body)
+            if path.endswith("/newversion"):
+                del self.records["22"]["metadata"]["version"]
+                response["links"]["latest_draft"] = "https://zenodo.org" + api.BASE + "/21"
+                raise TimeoutError
+            return response
+
+        with patch.object(api, "request", reset_version), self.assertRaises(TimeoutError):
+            cli.main(args)
+        draft = self.records["22"]
+        draft["metadata"]["title"] = "Manual"
+        with self.assertRaisesRegex(api.Blocked, "Existing draft"):
+            cli.main(args)
+        draft["metadata"]["title"] = self.records["21"]["metadata"]["title"]
+        self.assertEqual(cli.main(args), 0)
+        index, files = cli.verify(folder)
+        self.assertEqual(draft["metadata"]["version"], index["sha256"])
+        api.compare(api.inventory(draft), files)
+        self.assertFalse(draft["submitted"])
+        self.assertEqual(sum(path.endswith("/newversion") for _, path in self.requests), 1)
+
     def test_partial_review_preserves_explicit_fields(self):
         """Respect a fallback title and cleared contributors while appending new attribution."""
         cli.main(self.approve(self.pack()) + ["--publish"])

@@ -282,6 +282,12 @@ the manifest. For a new version, the publisher checks the journaled parent
 record and reuses descriptive metadata from that version when preparing
 the draft. The offline preview does not fetch the parent. The publisher
 replaces files only in the new draft and keeps the published version intact.
+Zenodo may clear the version field. The publisher checks the inherited
+description and other metadata against the parent in that case. If creation
+was interrupted, retry with the same bundle. Recovery requires one matching
+unsubmitted draft in that series and checks its files against the parent.
+If the draft is missing or ambiguous, inspect the account and journal before
+retrying.
 When resuming an unapproved version draft, the publisher keeps edits
 already made on Zenodo. Before publishing, include the final metadata in
 the local review file. Publication writes that reviewed proposal to Zenodo.

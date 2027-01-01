@@ -307,6 +307,46 @@ def check_inherited(remote, inherited, previous):
     compare(remote, {name: previous[name] for name in remote})
 
 
+def version_draft_id(call, state, save, owner, parent, identity):
+    """Create once or recover a unique unsubmitted version when the parent link is stale.
+
+    Persist the intent before POST. On retry only inspect this owner's series.
+    Return the candidate ID for separate metadata and file checks. Raise
+    Blocked for a preexisting draft, conflicting identity or uncertain retry.
+    """
+    previous = state["latest"]
+    linked = parent["links"].get("latest_draft", "").rstrip("/").split("/")[-1]
+    candidates = [
+        owned(record, owner, state["concept"])
+        for record in listed_deposits(call)
+        if not record["submitted"] and str(record["conceptrecid"]) == state["concept"]
+    ]
+    if state.get("phase") == "versioning":
+        require(state["identity"] == identity, "Another version is in progress")
+        require(len(candidates) == 1 and linked in ("", previous, candidates[0]), "Ambiguous version draft")
+        return candidates[0]
+    require(not candidates and linked in ("", previous), "A separate version draft already exists")
+    state.update(phase="versioning", identity=identity)
+    save()
+    response = call("POST", f"{BASE}/{previous}/actions/newversion")
+    link = response["links"]["latest_draft"]
+    require(link.startswith(f"https://{HOST}{BASE}/"), "Unexpected version endpoint")
+    return identifier(link.split("/")[-1])
+
+
+def check_version_source(draft, parent):
+    """Accept an inherited version or a Zenodo reset with matching descriptive metadata."""
+    source = parent["metadata"]
+    current = draft["metadata"]
+    require(current.get("version") in (None, source["version"]), "Unexpected draft version")
+    if current.get("version") is None:
+        reset = {"doi", "publication_date", "version", "prereserve_doi"}
+        require(
+            all(current.get(key) == source.get(key) for key in (current.keys() | source.keys()) - reset),
+            "Existing draft needs review",
+        )
+
+
 def create(call, state, save, owner, metadata):
     """Create a first draft or recover a version draft belonging to this exact series.
 
@@ -317,22 +357,11 @@ def create(call, state, save, owner, metadata):
     previous = state.get("latest")
     if previous:
         parent, entry = previous_version(call, state, owner)
-        prior_draft = parent["links"].get("latest_draft", "").rstrip("/").split("/")[-1]
-        if state.get("phase") != "versioning":
-            require(prior_draft in ("", previous), "A separate version draft already exists")
-            state.update(phase="versioning", identity=metadata["version"])
-            save()
-        require(state["identity"] == metadata["version"], "Another version is in progress")
-        response = parent
-        if prior_draft in ("", previous):
-            response = call("POST", f"{BASE}/{previous}/actions/newversion")
-        link = response["links"]["latest_draft"]
-        require(link.startswith(f"https://{HOST}{BASE}/"), "Unexpected version endpoint")
-        draft_id = identifier(link.split("/")[-1])
+        draft_id = version_draft_id(call, state, save, owner, parent, metadata["version"])
         require(draft_id != previous, "Missing new version")
         draft = call("GET", f"{BASE}/{draft_id}")
         require(owned(draft, owner, state["concept"]) == draft_id and not draft["submitted"], "Invalid version draft")
-        require(draft["metadata"]["version"] == parent["metadata"]["version"], "Existing draft needs review")
+        check_version_source(draft, parent)
         compare(inventory(draft), entry["files"])
         state["inherited"] = list(inventory(draft))
     else:
@@ -457,7 +486,7 @@ def deposit(
             # A lost PUT response or interrupted deletion may leave the new
             # identity already installed. Preserve subsequent manual edits.
             if draft["metadata"].get("version") != identity:
-                require(draft["metadata"].get("version") == parent["metadata"]["version"], "Unexpected draft version")
+                check_version_source(draft, parent)
                 proposal = version_metadata(parent["metadata"], metadata, review_fields) if blockers else metadata
                 call("PUT", path, {"metadata": proposal})
                 updated = fetch()
