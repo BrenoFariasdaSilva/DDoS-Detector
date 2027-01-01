@@ -13,7 +13,7 @@ from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
 from Scripts.documentation_history import merge_base
 from Scripts.help_documentation import documentation_check, reviewed_section
-from Scripts.help_pages import Arguments
+from Scripts.help_pages import Arguments, NoArguments
 from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
@@ -234,6 +234,16 @@ def _tracked(path: str) -> bool:
     )
 
 
+def _download(makefile: str, files: Mapping[str, bytes]) -> Verified:
+    """Credit zero actions only for the reviewed script and explicit public statement."""
+    target = "download_datasets"
+    path = "download_datasets.sh"
+    published, digest = reviewed_section(makefile, target)
+    if published != NoArguments.VERIFIED.value or sha256(files.get(path, b"")).hexdigest() != digest:
+        raise ValueError("review downloader arguments")
+    return Verified(Coverage(target, 0, 0), frozenset({path}))
+
+
 def check_checkout(root: Path, base: str) -> Rollout:
     """Compare tracked edits with the verified merge base and exercise the real pilot.
 
@@ -298,4 +308,5 @@ def check_checkout(root: Path, base: str) -> Rollout:
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)
+    entries["download_datasets"] = _download(makefile, current)
     return compare_sources(previous, current, entries)

@@ -3,6 +3,12 @@
 REVIEWS = r"""
 [
   {
+    "path": "download_datasets.sh",
+    "sha256": "d9ef5fde68e0abb2394a0b2671ed39c707d8dc1bcc75a002e422082fba8d5f3d",
+    "entries": ["download_datasets"],
+    "pending": ""
+  },
+  {
     "path": "main.py",
     "sha256": "0ce315819cdc0e3a1863883f0127b8666e18c535b867139e6336ad4418c6fd78",
     "entries": ["all", "main", "python main.py"],

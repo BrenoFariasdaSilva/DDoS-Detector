@@ -95,12 +95,14 @@ def documentation_check() -> Operation:
 
 
 def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[str, str]:
-    """Extract the exact published arguments and return the independent review pin.
+    """Extract the exact published arguments and return the independent action or script review pin.
 
     Require one dedicated page with an argument section followed by examples.
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        # No parser. Require the exact reviewed Bash source and the no-arguments statement.
+        "download_datasets": "d9ef5fde68e0abb2394a0b2671ed39c707d8dc1bcc75a002e422082fba8d5f3d",
         "all": "17ef8b33c9d35a5e4b3d5985764fcc78d5a6c11099514eaa1d900df0c5df0ba8",
         "main": "545a5ec691e8390262f484f6473aca7b6dc91c1b09cd51b87db837a948279192",
         "check-docstrings": "34b16022365d7f7fc2a14b2195422269316923de8c9b6b554a9e0c7fb05bd3c7",

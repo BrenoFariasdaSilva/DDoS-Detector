@@ -82,6 +82,7 @@ $(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for t
 $(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
+$(info make download_datasets  Download and extract three dataset archives)
 $(info make main  Train and evaluate baseline classifiers)
 $(info make check-help  Check public help and command arguments against local history)
 $(info make check-docstrings  Check for new documentation gaps against local origin/main)
@@ -419,6 +420,31 @@ Example: make check-help ARGS='--base 5571a611b6963e2c67962d59d154f91333a0fccd'
 Example: make check-help ARGS=--final
 endef
 
+# Contract: Store literal help for download_datasets. Read only through the Make value function.
+override define HELP_PAGE_download_datasets
+Target: download_datasets
+Purpose: Download and extract the three configured CSV archives for CICDDoS2019 and CICIDS2017.
+Invocation: make download_datasets
+Unix: Run chmod +x ./download_datasets.sh then ./download_datasets.sh from the repository root. Requires /bin/bash, chmod, basename, wget and unzip.
+Windows: The same chmod and Bash commands follow cls. Native Command Prompt alone is unsupported. The Windows branch uses python and venv/Scripts/python.exe for setup.
+Prerequisites: GNU Make runs dependencies first. experiment-dependencies creates a missing virtual environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. A recursive make then runs services-setup before any archive transfer.
+Presets: All three archives in script order. No selectors, positional inputs, subcommands or dry run.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD selects the bootstrap executable (python3 on Unix). PYTHON selects the environment interpreter (venv/bin/python3 on Unix). LOG_DIR selects the directory Make creates (./Logs). ARGS is not forwarded. DETACH and LOG_FILE do not control this foreground recipe.
+Environment: OS selects the platform. PATH must provide the tools. Wget can use proxy settings. Linux service setup uses XDG_CONFIG_HOME (default ~/.config).
+YAML: No dataset YAML settings. Linux services-setup independently reads repository config.yaml if present and may provision Telegram services (telegram.enabled defaults to true) and boot recovery. Per-script boot_recovery and oom_recovery settings override execution defaults for service setup. The downloader itself has no restart supervisor.
+Precedence: Command-line Make assignments override setup defaults. Only DATASET_KEYS and case mappings in download_datasets.sh select sources and destinations.
+Inputs: The script fetches CSV-01-12.zip and CSV-03-11.zip for CICDDoS2019 and GeneratedLabelledFlows.zip for CICIDS2017 from cicresearch.ca over HTTP. No checksum verification. Verify source trust before use.
+Outputs: Retains archives and extracted files under Datasets/CICDDoS2019 and Datasets/CICIDS2017 respectively. Allow space for both copies.
+Side effects: Creates directories, clears the terminal, changes script permissions and uses the network. The wget continue option (-c) attempts to resume existing downloads. unzip -o overwrites matching files without prompting. Back up local changes before running.
+Logs: Progress and errors go to the terminal. Make does not capture a download log.
+Common errors: Check setup, terminal, permissions, tools, connectivity, archive integrity and free space. A failed transfer or extraction stops the script and fails Make. Partial files remain.
+Quoting: Quote Make path assignments in the calling shell. Request help separately from execution.
+Arguments
+No script arguments are accepted.
+Example: make download_datasets
+Example: make download_datasets VENV=venv-data
+endef
+
 # Contract: Store literal help for main. Read only through the Make value function.
 override define HELP_PAGE_main
 Target: main
@@ -580,6 +606,9 @@ $(info $(value HELP_PAGE_check-docstrings))
 endif
 ifeq ($(HELP_PAGE),check-help)
 $(info $(value HELP_PAGE_check-help))
+endif
+ifeq ($(HELP_PAGE),download_datasets)
+$(info $(value HELP_PAGE_download_datasets))
 endif
 ifeq ($(HELP_PAGE),main)
 $(info $(value HELP_PAGE_main))

@@ -24,8 +24,9 @@ def workflow_sites(step: WorkflowProgram, revision: str) -> list[ExampleSite]:
 # Bind the log path, file comprehension, tool arguments and all CHECK_PYTHON callers.
 # Recheck these lines for executable syntax or declarations before accepting any change.
 # Retain the merge-base selection for historical comparisons. The later
-# selections add only literal LOG_DIR guidance for main and its default alias.
+# selections add only literal LOG_DIR guidance for experiments and downloads.
 _BUILD_INPUTS = {
+    "4564cfdac404fc9c64d34272e57a99e34bbed86fbf9cab4e77cb35cd7e3db002",
     "debd29f472fd09ce67f9948a4f2155e97918e4b47647d97742c58be9e3c7df29",
     "74f96501ed44a1af84816427986d5570f2bea61d2c6c9167f1bce34538d88043",
     "60f1b05df00f07fab6cd777ff65703c88ff919054671812f21b8ce10412322ff",

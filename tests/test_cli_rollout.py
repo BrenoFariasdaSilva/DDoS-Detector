@@ -114,7 +114,7 @@ def test_checkout_pilot() -> None:
         "utils/provenance_options.py",
     ]
     paths += assets
-    paths += [REGISTRY, "Scripts/zenodo_publish.py"]
+    paths += [REGISTRY, "Scripts/zenodo_publish.py", "download_datasets.sh"]
     sources = {path: (root / path).read_bytes() for path in paths}
     with (
         patch("Scripts.cli_rollout.merge_base", return_value="base"),
@@ -127,6 +127,7 @@ def test_checkout_pilot() -> None:
         Coverage("all", 15, 16),
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
+        Coverage("download_datasets", 0, 0),
         Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python main.py", 15, 16),
@@ -162,3 +163,17 @@ def test_module_review_requires_independent_bytes() -> None:
         current = {**_BASE, path: script, REGISTRY: _registry(json.dumps([row]))}
         with pytest.raises(ValueError, match="unapproved module exclusion"):
             compare_sources(_BASE, current, {})
+
+
+def test_download_review() -> None:
+    """Reject new shell parameters or changed claims even before checking registry ownership."""
+    from Scripts.cli_rollout import _download
+
+    root = Path(__file__).resolve().parents[1]
+    makefile = (root / "Makefile").read_text(encoding="utf-8")
+    path = "download_datasets.sh"
+    script = (root / path).read_bytes()
+    with pytest.raises(ValueError, match="review downloader arguments"):
+        _download(makefile, {path: script + b'echo "$1"\n'})
+    with pytest.raises(ValueError, match="review downloader arguments"):
+        _download(makefile.replace("No script arguments are accepted.", "Specify a URL."), {path: script})

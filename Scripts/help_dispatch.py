@@ -4,6 +4,7 @@ from collections.abc import Iterable
 
 from Scripts.help_coverage import coverage_check
 from Scripts.help_documentation import documentation_check
+from Scripts.help_download import dataset_download
 from Scripts.help_evaluation import default_evaluation, evaluation
 from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_pages import Operation, render_page
@@ -13,6 +14,7 @@ OPERATIONS = {
     "all": default_evaluation,
     "check-docstrings": documentation_check,
     "check-help": coverage_check,
+    "download_datasets": dataset_download,
     "main": evaluation,
 }
 
