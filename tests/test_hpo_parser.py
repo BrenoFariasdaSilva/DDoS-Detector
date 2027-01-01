@@ -69,3 +69,64 @@ def test_search_overrides(search_parser: argparse.ArgumentParser) -> None:
     )
     assert (args.target_column, args.n_jobs, args.results_dir) == ("Class", 3, "search results")
     assert args.low_memory is False and args.verbose is False
+
+
+def test_search_budgets(search_parser: argparse.ArgumentParser) -> None:
+    """Merge explicit classifier limits over normalized profile keys and preserve other models."""
+    args = search_parser.parse_args(
+        [
+            "--classifier-cpu-budget=-2",
+            "--classifier-workers=-1",
+            "--classifier-memory-budget-mb=512",
+            "--classifier-threads-by-model=rf=2",
+            "--trial-workers-by-model=rf=3",
+            "--trial-workers-by-model=SVM=1",
+            "--no-adaptive-trials",
+            "--adaptive-trials",
+        ]
+    )
+    execution = {"classifier_threads_by_model": {"Random Forest": 1, "SVM": 2}}
+    hpo_controls.apply_overrides(execution, args)
+    assert hpo_controls.controls(
+        {"hyperparameters_optimization": {"execution": execution}}, ["Random Forest", "SVM"]
+    ) == {
+        "classifier_cpu_budget": -2,
+        "classifier_workers": -1,
+        "classifier_threads": -1,
+        "classifier_memory_budget_mb": 512,
+        "classifier_threads_by_model": {"Random Forest": 2, "SVM": 2},
+        "trial_workers_by_model": {"Random Forest": 3, "SVM": 1},
+        "adaptive_trials": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--target-column=A", "--target-column=B"],
+        ["--classifier-workers=0"],
+        ["--classifier-threads=-2"],
+        ["--classifier-memory-budget-mb=-1"],
+        ["--classifier-cpu-budget=-3"],
+        ["--trial-workers-by-model=rf=0"],
+        ["--classifier-threads-by-model=rf"],
+        ["--unknown"],
+    ],
+)
+def test_invalid_search(
+    argv: list[str], search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject invalid tokens before resolving runtime configuration."""
+    with pytest.raises(SystemExit) as error:
+        search_parser.parse_args(argv)
+    assert error.value.code == 2
+    out, err = capsys.readouterr()
+    assert not out and "error:" in err
+
+
+def test_duplicate_search_model(search_parser: argparse.ArgumentParser) -> None:
+    """Reject duplicate model aliases at configuration merge after preserving both occurrences."""
+    args = search_parser.parse_args(["--trial-workers-by-model=rf=2", "--trial-workers-by-model=Random Forest=3"])
+    assert len(args.trial_workers_by_model) == 2
+    with pytest.raises(ValueError, match="Duplicate trial_workers_by_model"):
+        hpo_controls.apply_overrides({}, args)
