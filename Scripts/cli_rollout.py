@@ -48,6 +48,8 @@ _BROWSER = {
 # Independently reviewed modules with imports, computed DOM access or test fixtures.
 # Only these exact bytes qualify. Keep standalone DOM scripts under the stricter filter below.
 _MODULES = {
+    "website/functions/api/star.js": "08a50ef7009ec9b6b27cacc34a89f9e677dccde2e3fcfaa9c3895b3c3f2cd788",
+    "website/star.test.js": "8a6f2a8b13e0089871902c5a0f3271fd15e4918b4318767adb06e0865d20d7f8",
     "website/build.test.js": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
     "website/page.js": "3598f17a8804258cec1f0f6f8a39bdebb3398f4df684306c8e3c8f898e834917",
     "website/public/navigation.js": "89a514b194ee30db1b45d66c8d65affb88c1f88628ddc953c19029cadbeb487e",

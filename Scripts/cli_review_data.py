@@ -27,6 +27,16 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "website/functions/api/star.js",
+    "sha256": "08a50ef7009ec9b6b27cacc34a89f9e677dccde2e3fcfaa9c3895b3c3f2cd788",
+    "module": "Pages supplies HTTP requests and bindings to the star handler. No command arguments are read."
+  },
+  {
+    "path": "website/star.test.js",
+    "sha256": "8a6f2a8b13e0089871902c5a0f3271fd15e4918b4318767adb06e0865d20d7f8",
+    "module": "Node runs synthetic star transactions through its test runner without a script argument parser."
+  },
+  {
     "path": "website/build.test.js",
     "sha256": "f8d386e404e7f8e5252e74ca9a18a7ef592d9d34a5314f56c6473347dbd28496",
     "module": "Node tests pass fixture arguments to child processes and read a CI flag. They define no CLI options."
