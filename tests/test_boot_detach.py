@@ -9,19 +9,19 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='Linux controlling PTY and /proc start identity')
 REPO = Path(__file__).resolve().parents[1]
 HOST = 'detached-fixture'
 
 
 def identity(pid):
-    """Read kernel identity even when supervisors have changed their process title."""
+    """Read identity despite title changes, returning None for vanished processes and zombies."""
     try:
         fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
     if fields[0] == 'Z':
         return None
@@ -118,6 +118,9 @@ def deliver(row, sig):
 
 @pytest.fixture
 def sandbox(tmp_path):
+    """Supply isolated Linux launch settings and a registry, then release and await fixture workers."""
+    if sys.platform != 'linux':
+        pytest.skip('Linux controlling PTY and /proc start identity')
     from utils.boot_registry import Registry, scope_identity
 
     for name in ['pca', 'rfe']:
@@ -316,3 +319,32 @@ def test_pipe_disconnect(tmp_path, sandbox, mode):
         assert record['state'] == 'interrupted' and not registry.claim_held(record['run_id'])
     elif mode == 'off':
         assert not registry.records()
+
+
+@pytest.mark.parametrize('error', [FileNotFoundError, ProcessLookupError])
+def test_identity_disappearance(error):
+    """Treat a missing stat file or an exit during its read as a vanished process."""
+    with patch.object(Path, 'read_text', side_effect=error):
+        assert identity(42) is None
+        assert not alive({'pid': 42, 'start': '123'})
+
+
+@pytest.mark.parametrize('error', [PermissionError, OSError])
+def test_identity_read_failure(error):
+    """Keep access and unrelated I/O failures visible during liveness polling."""
+    with patch.object(Path, 'read_text', side_effect=error), pytest.raises(error):
+        alive({'pid': 42, 'start': '123'})
+
+
+def test_identity_malformed():
+    """Reject a truncated stat record instead of treating its owner as gone."""
+    with patch.object(Path, 'read_text', return_value='42 (worker) R 1'), pytest.raises(IndexError):
+        identity(42)
+
+
+@pytest.mark.parametrize('state,start,expected', [('Z', '123', False), ('R', '123', True), ('R', '456', False)])
+def test_identity_owner(state, start, expected):
+    """Only a non-zombie with the original start time represents the same worker."""
+    stat = f'42 (worker) title) {state} 1 42 42 0 -1 ' + '0 ' * 13 + start
+    with patch.object(Path, 'read_text', return_value=stat):
+        assert alive({'pid': 42, 'start': '123'}) is expected
