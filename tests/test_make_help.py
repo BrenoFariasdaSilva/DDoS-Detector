@@ -968,6 +968,12 @@ def test_bot_page(checkout: Path, system: str) -> None:
         'Example: make telegram_bot ARGS="--send-test"',
     ):
         assert phrase in result.stdout
+    for flag in ("--h", "--he", "--hel", "'--he'", '"--hel"'):
+        page = invoke(checkout, target, f"ARGS={flag}")
+        assert page.returncode == 0 and page.stdout == result.stdout
+        assert invoke(checkout, target, f"ARGS=--send-test {flag}").returncode == 2
+    for invalid in ("--help=", "--he=yes", "-hh", "'--help=x'", '--h""elp'):
+        assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
     assert invoke(checkout, target, "ARGS=--help --send-test").returncode == 2
     assert invoke(checkout, target, "help", "dependencies").returncode == 2
     _compare_plans(checkout, system, target, ([target], [target, "DETACH="]), arguments="--send-test")
