@@ -6,7 +6,8 @@ from hashlib import sha256
 import pytest
 
 from Scripts.help_arguments import render_arguments
-from Scripts.help_converter import options
+from Scripts.help_converter import conversion_notes
+from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
 from utils.oom_policy import add_oom_recovery_arguments
 
@@ -78,6 +79,11 @@ def test_repeated_and_abbreviated_options() -> None:
     assert error.value.code == 2
 
 
+def options(cli: argparse.ArgumentParser) -> Arguments:
+    """Connect the staged parser to the reviewed notes for offline verification."""
+    return Arguments(cli, snapshot(cli), conversion_notes())
+
+
 def test_converter_notes(capsys: pytest.CaptureFixture[str]) -> None:
     """Verify deterministic rendering with all conversion and inherited options."""
     arguments = options(parser("dataset_converter.py"))
@@ -90,6 +96,8 @@ def test_converter_notes(capsys: pytest.CaptureFixture[str]) -> None:
         "dataset_converter.datasets",
         "dataset_converter.output_directory",
         "in-place",
+        "Relative destinations start under the input directory",
+        "Subdirectories are preserved",
         "pcap, stats",
         "dataset_converter.output_file_formats",
         "override --formats",

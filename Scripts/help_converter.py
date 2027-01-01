@@ -1,11 +1,7 @@
 """Describe effective dataset conversion settings without loading the worker."""
 
-import argparse
-
 from Scripts.help_arguments import Note
-from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
-from Scripts.parser_metadata import snapshot
 
 
 def _formats() -> tuple[Note, ...]:
@@ -61,10 +57,10 @@ def _memory() -> tuple[Note, ...]:
     )
 
 
-def options(cli: argparse.ArgumentParser) -> Arguments:
-    """Bind reviewed settings to a fresh converter parser supplied by the caller."""
+def conversion_notes() -> tuple[Note, ...]:
+    """Describe converter settings independently of the parser and runtime."""
     last = "Last value wins. Quote spaces."
-    notes = (
+    return (
         Note(
             ("-h",),
             "Switch",
@@ -105,7 +101,9 @@ def options(cli: argparse.ArgumentParser) -> Arguments:
             ("-o",),
             "Directory path or in-place",
             "./Converted",
-            last + " Use in-place to write beside each source.",
+            last
+            + " Use in-place to write beside each source. Relative destinations start under the input directory "
+            "or the input file's parent. Absolute paths select the base directly. Subdirectories are preserved.",
             "dataset_converter.output_directory",
             "Nonempty CLI path then YAML then default. An empty configured directory falls back to ./Output.",
         ),
@@ -120,4 +118,3 @@ def options(cli: argparse.ArgumentParser) -> Arguments:
         ),
         *_memory(),
     )
-    return Arguments(cli, snapshot(cli), notes)
