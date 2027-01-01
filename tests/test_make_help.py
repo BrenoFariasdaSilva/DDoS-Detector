@@ -374,6 +374,11 @@ def test_root_expectations() -> None:
     reviewed = {
         "all",
         "check-docstrings",
+        "comments_standardizer",
+        "configuration_sections_standardizer",
+        "function_order_validator",
+        "function_size_reporter",
+        "functions_committer",
         "check-build",
         "check-dependencies",
         "check-format",
@@ -1251,3 +1256,68 @@ def test_quality_help(checkout: Path, system: str, target: str, terms: tuple[str
     assert invoke(checkout, target, "ARGS=--help --fix").returncode == 2
     assert invoke(checkout, target, "help", "clean").returncode == 2
     assert requirements.read_bytes() == b"keep this file"
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize(
+    ("target", "risk"),
+    [
+        ("comments_standardizer", "../Logs/comments_standardizer.log"),
+        ("configuration_sections_standardizer", "without redaction"),
+        ("function_order_validator", "functions_order_report.json"),
+        ("function_size_reporter", "function_size_report-general.json"),
+        ("functions_committer", "git push"),
+    ],
+)
+def test_maintenance_pages(checkout: Path, system: str, target: str, risk: str) -> None:
+    """Keep inspection ahead of package setup, source edits and Git commands for every maintenance goal."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_maintenance import options
+
+    assert f"make {target}  " in invoke(checkout, "help").stdout
+    result = invoke(checkout, target, "ARGS=-h", f"OS={system}", "DETACH=1", "CLEAR_CMD=./sentinel")
+    assert result.returncode == 0 and not result.stderr
+    for term in (
+        risk,
+        f"./Scripts/{target}.py",
+        "dependencies",
+        "services-setup",
+        "DETACH",
+        "LOG_DIR",
+        "LOG_FILE",
+        "CLEAR_CMD",
+        "telegram.enabled",
+        "VERBOSE",
+        "-h, --help",
+        f"Example: make {target} help",
+    ):
+        assert term in result.stdout
+    published, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    assert published in result.stdout
+    assert not verify_actions(target, options(target), published, pin).problem
+    assert verify_actions(target, options(target), published.replace("--help", ""), pin).problem
+    for invalid in ("--he", "--hel", "-h=bad", "--help=yes", "--help extra", "'--help=x'", "--h"):
+        assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
+    assert invoke(checkout, target, "help", "clean").returncode == 2
+    _maintenance_plan(checkout, system, target)
+
+
+def _maintenance_plan(checkout: Path, system: str, target: str) -> None:
+    """Record the original foreground recipe with literal help-like data in a shell that cannot run it."""
+    make = shutil.which("make")
+    assert make
+    _install_probe(checkout)
+    before = _state(checkout)
+    value = '"saved --help results" --helper'
+    plan = subprocess.run(
+        [make, "-s", target, f"OS={system}", "SHELL=./probe", "MAKE=./sentinel", "DETACH=", f"ARGS={value}"],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert plan.returncode == 0 and not plan.stderr and _state(checkout) == before
+    assert "./sentinel services-setup" in plan.stdout and "prepare-experiment" not in plan.stdout
+    assert f"run-experiment ./Scripts/{target}.py {value}" in " ".join(plan.stdout.split())
