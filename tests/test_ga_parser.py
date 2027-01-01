@@ -17,9 +17,8 @@ import yaml
 from Scripts.parser_metadata import snapshot
 from utils import configuration
 from utils.ga_cli import build_cli_parser
-from utils.oom_policy import add_oom_recovery_arguments
 
-_SOURCE = "7e90a713aef95ee27f8929ea7d6b6757a8d1217e90e096aa0e9cccf7b1de36bb"
+_SOURCE = "8cf2c82dd3db09a601c53675111c05e5c4429aa4629cba626579356dc24da600"
 _METADATA = "4796dbdc6c9e3b20c88d82ea65d1923ec4b05209385e07a08ce9c8da0ad85674"
 
 
@@ -30,24 +29,21 @@ def feature_search(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNam
     data = source.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review genetic search source before extracting parser declarations")
-    lines = (65, 270, 367, 451, 498, 548, 586, 603, 635, 676, 756, 788)
+    lines = (82, 288, 308, 392, 439, 489, 527, 544, 576, 617, 697, 729)
     functions = {node.lineno: node for node in ast.walk(ast.parse(data)) if isinstance(node, ast.FunctionDef)}
     selected: list[ast.stmt] = [functions[line] for line in lines]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [source.name])
     captured: list[argparse.ArgumentParser] = []
 
-    def record(**kwargs: Any) -> argparse.ArgumentParser:
+    def record() -> argparse.ArgumentParser:
         """Retain the actual full parser while leaving parse_args and its error handling intact."""
-        captured.append(argparse.ArgumentParser(**kwargs))
+        captured.append(build_cli_parser())
         return captured[-1]
 
     scope: dict[str, Any] = {
         "__file__": source.name,
-        "argparse": SimpleNamespace(
-            ArgumentParser=record, RawDescriptionHelpFormatter=argparse.RawDescriptionHelpFormatter
-        ),
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "build_cli_parser": record,
         "configuration": configuration,
         "selection_training": SimpleNamespace(configure=Mock()),
         "verify_filepath_exists": os.path.exists,
@@ -305,11 +301,9 @@ def test_feature_factory(feature_search: SimpleNamespace) -> None:
 
 def feature_guidance(prog: str) -> str:
     """Render complete search guidance from a fresh parser without reading configuration."""
-    from Scripts.help_arguments import render_arguments
-    from Scripts.help_ga import feature_notes
+    from Scripts.help_ga import options, section
 
-    parser = build_cli_parser(prog)
-    return render_arguments(parser, snapshot(parser), feature_notes())
+    return section(options(prog))
 
 
 def test_offline_feature_guidance(
