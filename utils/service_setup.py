@@ -19,6 +19,15 @@ import sys
 import time
 from typing import Any, Callable, Iterator
 
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from utils.service_cli import ROLES, parse_cli
+
+if __name__ == '__main__':
+    # Exit for inspection before importing service managers or external packages.
+    _launch_arguments = parse_cli()
+
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 import yaml
@@ -40,7 +49,6 @@ ROUTING_VARIABLES = (
         'DDOS_TELEGRAM_RELAY_BOT',
     }
 )
-ROLES = {'local', 'producer', 'relay'}
 ENV_FILE_MARKER = 'DDOS_TELEGRAM_ENV_FILE'
 STARTUP_TIMEOUT = 5.0
 STARTUP_STABILITY = 1.0
@@ -724,15 +732,16 @@ def run_experiment(arguments: list[str], *, before_exec: Callable[[], None] | No
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest='command')
-    commands.add_parser('prepare-experiment', help='prepare required services and report optional Telegram failures')
-    experiment = commands.add_parser('run-experiment', help='preserve an experiment while applying its Telegram role')
-    experiment.add_argument('arguments', nargs=argparse.REMAINDER)
-    run = commands.add_parser('run-telegram', help='run one configured role after guarded bootstrap admission')
-    run.add_argument('--role', choices=sorted(ROLES), required=True)
-    run.add_argument('--env-file', type=Path, required=True)
-    args = parser.parse_args(argv)
+    """Parse explicit arguments or sys.argv and return the requested service operation's status."""
+    return _dispatch(parse_cli(argv))
+
+
+def _dispatch(args: argparse.Namespace) -> int:
+    """Run one parsed operation, returning its status or 2 for a blocked launch.
+
+    Experiment launch replaces the process on success. Producer dispatch owns
+    peer shutdown and service_environment restores credentials on return.
+    """
     if args.command in (None, 'prepare-experiment'):
         return setup(Path(__file__).resolve().parents[1], experiment=args.command == 'prepare-experiment')
     try:
@@ -760,4 +769,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    raise SystemExit(_dispatch(_launch_arguments))
