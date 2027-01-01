@@ -342,3 +342,68 @@ def test_prediction_override(monkeypatch: pytest.MonkeyPatch) -> None:
     for value, expected in (("0", 0), ("auto", "auto"), ("15", 15), ("-1", 0), ("invalid", 0)):
         monkeypatch.setenv(name, value)
         assert gradient_prediction.gradient_prediction_rows(config) == expected
+
+
+def test_complete_stacking_guidance(pipeline: SimpleNamespace, tmp_path: Path) -> None:
+    """Match all 88 spellings to their native action headings without starting a worker or writing files."""
+    from Scripts import help_stacking
+
+    pipeline.parse_cli_args()
+    parser = pipeline.captured[0]
+    arguments = help_stacking.options(parser)
+    assert help_stacking.METADATA_SHA256 == _METADATA
+    assert arguments.parser is parser and arguments.snapshot == snapshot(parser)
+    assert len(arguments.notes) == len(parser._actions) == 86
+    page = help_stacking.section(arguments)
+    headings = [line.split("  ", 1)[0] for line in page.splitlines() if line.startswith("-")]
+    assert len(headings) == 86
+    grouped = [action for group in parser._action_groups for action in group._group_actions]
+    assert sum(len(action.option_strings) for action in grouped) == 88
+    for action, heading in zip(grouped, headings, strict=True):
+        assert heading == parser._get_formatter()._format_action_invocation(action)
+        for name in action.option_strings:
+            assert name in heading.replace(",", " ").split()
+    assert page == help_stacking.section(help_stacking.options(parser))
+    assert snapshot(parser) == arguments.snapshot
+    pipeline.send_exception_via_telegram.assert_not_called()
+    pipeline.maybe_stacking_boot_launch.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+def test_stacking_note_drift(pipeline: SimpleNamespace) -> None:
+    """Reject each missing action, duplicated guidance and notes left behind by a removed option."""
+    from dataclasses import replace
+
+    from Scripts import help_stacking
+
+    pipeline.parse_cli_args()
+    arguments = help_stacking.options(pipeline.captured[0])
+    notes = arguments.notes
+    for index, note in enumerate(notes):
+        incomplete = notes[:index] + notes[index + 1 :]
+        with pytest.raises(ValueError, match="missing argument note") as error:
+            help_stacking.section(replace(arguments, notes=incomplete))
+        assert str(note.key) in str(error.value)
+    with pytest.raises(ValueError, match="duplicate argument note"):
+        help_stacking.section(replace(arguments, notes=notes + notes[:1]))
+    stale = replace(notes[0], key=("--retired",))
+    with pytest.raises(ValueError, match="unused argument note"):
+        help_stacking.section(replace(arguments, notes=notes + (stale,)))
+
+
+def test_stacking_declaration_drift(pipeline: SimpleNamespace) -> None:
+    """Reject a changed default both before capturing arguments and after the original snapshot was taken."""
+    from dataclasses import replace
+
+    from Scripts import help_stacking
+
+    pipeline.parse_cli_args()
+    parser = pipeline.captured[0]
+    original = help_stacking.options(parser)
+    parser.set_defaults(rf_profile=True)
+    with pytest.raises(ValueError, match="metadata differs"):
+        help_stacking.section(original)
+    with pytest.raises(ValueError, match="metadata differs"):
+        help_stacking.section(replace(original, snapshot=snapshot(parser)))
+    with pytest.raises(ValueError, match="metadata differs"):
+        help_stacking.options(parser)
