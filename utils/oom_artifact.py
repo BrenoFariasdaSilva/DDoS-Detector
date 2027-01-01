@@ -77,6 +77,11 @@ def file_sha256(path: Path) -> str:
 
 # Only exact reviewed operational source revisions retain their previous identity.
 _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
+    # Offline descriptor help preserves worker defaults, sampling and report ownership.
+    (
+        'dataset_descriptor.py',
+        '6a5a1f994e2e1026ee4fd20e3582ef3591af514b3540c5a63a0dbfa533bc27e4',
+    ): '60bf64a70e81c3b700a40db7200f3b0296259cd9ba86ab328d92c222e83b10dc',
     # Null-target lookup compatibility preserves the constrained sampling and report policy.
     (
         'dataset_descriptor.py',

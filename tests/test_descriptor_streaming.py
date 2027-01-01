@@ -205,7 +205,9 @@ def test_second_file_failure_keeps_first_projection_and_ignores_stale_metadata(t
     }
 
 
-def test_migrate_verified_pair_without_stale_cohort_rows(tmp_path, settings, monkeypatch, capsys):
+@pytest.mark.parametrize("prior_worker", ["pre-filter", "pre-extraction"])
+def test_migrate_verified_pair_without_stale_cohort_rows(tmp_path, settings, monkeypatch, capsys, prior_worker):
+    """Reuse verified projections across reviewed revisions while rejecting damaged plots and changed settings."""
     from utils.descriptor_retry import _PRE_FILTER
 
     source = tmp_path / "input.csv"
@@ -228,8 +230,12 @@ def test_migrate_verified_pair_without_stale_cohort_rows(tmp_path, settings, mon
     root = str(tmp_path)
     original = d.file_sha256
     with monkeypatch.context() as old:
-        old.setattr(d, "_descriptor_code_digest", lambda: _PRE_FILTER[1])
-        old.setattr(d, "file_sha256", lambda p: _PRE_FILTER[0] if p.name == "dataset_descriptor.py" else original(p))
+        if prior_worker == "pre-filter":
+            old.setattr(d, "_descriptor_code_digest", lambda: _PRE_FILTER[1])
+            raw = _PRE_FILTER[0]
+        else:
+            raw = "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
+        old.setattr(d, "file_sha256", lambda p: raw if p.name == "dataset_descriptor.py" else original(p))
         old.setattr(d, "collect_report_input_files", lambda *a, **k: ([str(source), str(generated)], root))
         stats = d._DescriptorCSV.statistics
 

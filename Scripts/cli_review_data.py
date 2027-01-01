@@ -46,7 +46,7 @@ REVIEWS = r"""
   },
   {
     "path": "dataset_descriptor.py",
-    "sha256": "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203",
+    "sha256": "6a5a1f994e2e1026ee4fd20e3582ef3591af514b3540c5a63a0dbfa533bc27e4",
     "entries": ["python dataset_descriptor.py"],
     "pending": ""
   },

@@ -260,6 +260,8 @@ def undo_reviewed_delivery_edits(name, tree):
         restore_baseline_parser(tree)
     elif name == 'dataset_converter.py':
         restore_converter_parser(tree)
+    elif name == 'dataset_descriptor.py':
+        restore_descriptor_parser(tree)
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
@@ -442,7 +444,7 @@ def test_only_exact_reviewed_source_bytes_keep_the_previous_raw_identity(name, t
             != "7d61c012538373f39f2d5a8bfeaf663c2e4cf2951d8c61147ff5078d94814134"
         )
         assert oom_artifact.scientific_source_sha256(source) != SOURCE_BASELINES[name]["raw"]
-        assert oom_artifact.file_sha256(source) == "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203"
+        assert oom_artifact.file_sha256(source) == "6a5a1f994e2e1026ee4fd20e3582ef3591af514b3540c5a63a0dbfa533bc27e4"
     elif name in PRIOR_SELECTOR_ALIASES:
         for previous in PRIOR_SELECTOR_ALIASES[name]:
             assert oom_artifact.compatible_source_digest(source, previous) == SOURCE_BASELINES[name]["raw"]
@@ -702,3 +704,32 @@ def restore_converter_parser(tree: ast.Module) -> None:
     del body[43]
     body[32] = recovery_import
     del body[1]
+
+
+def restore_descriptor_parser(tree: ast.Module) -> None:
+    """Reverse the reviewed discovery guard, shared declarations and exact prior projection retry."""
+    body = tree.body
+    assert _digest(body[1]) == "69139fbc097f5f70bd66bb73131a526edb06ca40815829ce15fc9438781643be"
+    _, recovery_import, declarations = original_declarations(
+        "descriptor_cli", "2c3d99073d1a384f07a3cfa19b7c0516b8a124baf7c2ad0a4ac42b9e42cddb7a"
+    )
+    constructor = declarations[0].value
+    assert ast.unparse(constructor) == "argparse.ArgumentParser(add_help=help_enabled)"
+    constructor.keywords[0].value = ast.Constant(False)
+    functions = {n.name: n for n in body if isinstance(n, ast.FunctionDef)}
+    parse = functions["parse_cli_args"]
+    assert ast.unparse(parse.body[1]) == "parser = _descriptor_cli.parser()"
+    parse.body[1:2] = declarations
+    assert ast.unparse(body[11]) == "from utils import descriptor_cli as _descriptor_cli"
+    assert ast.unparse(body[65]) == "add_oom_recovery_arguments = _descriptor_cli.add_oom_recovery_arguments"
+    del body[65]
+    body[11] = recovery_import
+    del body[1]
+
+    restore = functions["_restore_verified_projection"]
+    assert _digest(restore) == "50924d4b80f02aa52bb968f6994db7693cea3d514873e7d285daebfefec05e5c"
+    missing = restore.body[2]
+    assert isinstance(missing, ast.If)
+    compatible = missing.body[2]
+    assert isinstance(compatible, ast.If)
+    del compatible.body[-2:]
