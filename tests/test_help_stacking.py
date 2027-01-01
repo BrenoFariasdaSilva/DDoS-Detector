@@ -313,3 +313,122 @@ def test_pipeline_search_gate(
         runtime.run_automl_stacking_search.assert_not_called()
     runtime.evaluate_automl_model_on_test.assert_not_called()
     runtime.export_automl_pipeline_artifacts.assert_not_called()
+
+
+def test_selection_guidance(parser: argparse.ArgumentParser) -> None:
+    """Verify selection controls and the independent warnings for exploratory generator exposure."""
+    from Scripts.help_stacking import selection_notes
+
+    flags = (
+        "--test-augmentation",
+        "--no-test-augmentation",
+        "--allow-generator-holdout",
+        "--augmentation-selection",
+        "--top-n-features",
+        "--enable-augmentation",
+        "--disable-augmentation",
+        "--enable-feature-selection",
+        "--disable-feature-selection",
+        "--enable-explainability",
+        "--disable-explainability",
+        "--feature-sets",
+        "--features",
+    )
+    pages = _pages(parser, flags, selection_notes())
+    for flag, detail in zip(
+        flags,
+        (
+            "execution.test_data_augmentation",
+            "execution.test_data_augmentation",
+            "GeneratorHoldout",
+            "stacking.augmentation_selection",
+            "stacking.top_n_features_heatmap",
+            "stacking.methods.augmentation",
+            "stacking.methods.augmentation",
+            "stacking.methods.feature_selection",
+            "stacking.methods.feature_selection",
+            "explainability.enabled",
+            "explainability.enabled",
+            "stacking.feature_sets_config",
+            "explicit_features",
+        ),
+        strict=True,
+    ):
+        assert detail in pages[flag]
+    assert "optimistic" in pages["--allow-generator-holdout"].lower()
+    assert "nested_v1" in pages["--augmentation-selection"]
+
+
+def test_generator_exposure_scope(
+    parser: argparse.ArgumentParser, settings: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject strict exposure and isolate exploratory caches, model paths and comparisons by target."""
+    from utils.stacking.synthetic_cache import configure_exploration
+
+    args = parser.parse_args(["--target-column=Class", "--allow-generator-holdout"])
+    assert args.allow_generator_holdout
+    target_resolution.configure_target(settings, args)
+    stacking = settings["stacking"]
+    before = dict(stacking)
+    settings["provenance"] = {"policy": "strict"}
+    with pytest.raises(ValueError, match="conflicts with strict provenance"):
+        configure_exploration(settings)
+    assert stacking == before
+    settings["provenance"]["policy"] = "compatibility"
+    configure_exploration(settings)
+    root = Path(before["results_dir"]) / "GeneratorHoldout"
+    assert Path(stacking["results_dir"]) == root and Path(stacking["model_export_base"]) == root / "Models"
+    assert Path(stacking["augmentation_comparison_filename"]).name.startswith("GeneratorHoldout-")
+    assert stacking["_allow_generator_holdout"] is True
+    assert "Scores may be optimistic" in capsys.readouterr().err
+
+
+def test_selection_inputs(parser: argparse.ArgumentParser, settings: dict[str, Any]) -> None:
+    """Check the implicit CLI false value and the distinct replacement rules for strategies and column names."""
+    settings["execution"]["test_data_augmentation"] = True
+    cli_config.apply_execution_overrides(settings, parser.parse_args([]))
+    assert settings["execution"]["test_data_augmentation"] is False
+    args = parser.parse_args(
+        [
+            "--no-test-augmentation",
+            "--test-augmentation",
+            "--disable-augmentation",
+            "--enable-augmentation",
+            "--augmentation-selection=legacy",
+            "--augmentation-selection=nested_v1",
+            "--disable-feature-selection",
+            "--enable-feature-selection",
+            "--disable-explainability",
+            "--top-n-features=1",
+            "--feature-sets=full",
+            "--feature-sets= PCA,ga,pca,,",
+            "--features=old",
+            "--features= B,, A, B,XY rate ",
+        ]
+    )
+    cli_config.apply_execution_overrides(settings, args)
+    cli_config.apply_feature_and_memory_overrides(settings, args)
+    stacking = settings["stacking"]
+    assert settings["execution"]["test_data_augmentation"] is True
+    assert stacking["methods"]["augmentation"] and stacking["methods"]["feature_selection"]
+    assert stacking["top_n_features_heatmap"] == 1 and stacking["augmentation_selection"] == "nested_v1"
+    assert settings["explainability"]["enabled"] is False
+    features = stacking["feature_sets_config"]
+    assert {key for key, value in features.items() if key.startswith("use_") and value} == {"use_pca", "use_ga"}
+    assert features["explicit_features"] == ["B", "A", "B", "XY rate"]
+    cli_config.apply_feature_and_memory_overrides(settings, parser.parse_args(["--feature-sets=,"]))
+    assert not any(value for key, value in features.items() if key.startswith("use_"))
+    assert features["explicit_features"] == ["B", "A", "B", "XY rate"]
+
+
+def test_selection_errors(parser: argparse.ArgumentParser, settings: dict[str, Any]) -> None:
+    """Separate parser conflicts from invalid selection settings rejected during the subsequent merge."""
+    for argv in (["--enable-explainability", "--disable-explainability"], ["--augmentation-selection=nested"]):
+        with pytest.raises(SystemExit) as stopped:
+            parser.parse_args(argv)
+        assert stopped.value.code == 2
+    with pytest.raises(ValueError, match="greater than 0"):
+        cli_config.apply_execution_overrides(settings, parser.parse_args(["--top-n-features=0"]))
+    for flag in ("--features=, ", "--feature-sets=unknown"):
+        with pytest.raises(ValueError, match=flag.partition("=")[0]):
+            cli_config.apply_feature_and_memory_overrides(settings, parser.parse_args([flag]))
