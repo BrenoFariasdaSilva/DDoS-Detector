@@ -9,12 +9,30 @@ from typing import Any
 
 import pytest
 
-from Scripts.help_search import options, section
+from Scripts import help_search
+from Scripts.help_pages import Arguments
+from Scripts.help_search import section
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
-from utils.hpo_cli import build_cli_parser
+from utils import hpo_cli
 
 _METADATA = "98c55be05e70669092f9a5e186edab41e037057667f55f179e0e863f590bdd0d"
+
+
+def build_cli_parser() -> argparse.ArgumentParser:
+    """Check that the worker's implicit invocation name preserves the pinned parser contract."""
+    parser = hpo_cli.build_cli_parser()
+    assert parser.prog == "hyperparameters_optimization.py"
+    assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    return parser
+
+
+def options(prog: str) -> Arguments:
+    """Require discovery to match the production declarations and use the requested program name."""
+    arguments = help_search.options(prog)
+    assert arguments.parser.prog == prog
+    assert arguments.snapshot == snapshot(hpo_cli.build_cli_parser(prog))
+    return arguments
 
 
 @pytest.fixture
