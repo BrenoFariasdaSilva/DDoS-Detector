@@ -133,3 +133,121 @@ def test_cache_maintenance_modes(mode: str) -> None:
     assert prune.cache_statistics_only is False
     stats = parser.parse_args(["--cache-statistics-only"])
     assert stats.cache_statistics_only is True and stats.prune_completed_models is None
+
+
+@pytest.mark.parametrize(
+    "argv, keep, recover, skip, retained",
+    [
+        ([], True, False, False, True),
+        (["--discard-completed-models"], False, False, False, False),
+        (["--keep-trained-models", "--disable-model-recovery"], True, False, False, True),
+        (["--discard-completed-models", "--enable-model-recovery"], False, True, False, True),
+        (["--skip-train-if-model-exists", "--discard-completed-models"], False, False, True, True),
+    ],
+)
+def test_retention_precedence(argv: list[str], keep: bool, recover: bool, skip: bool, retained: bool) -> None:
+    """Verify default-off historical recovery and the consumers that override an explicit discard request."""
+    from utils.stacking.model_retention import completed_classifier_requires_retention
+
+    config: dict[str, Any] = {
+        "execution": {"skip_train_if_model_exists": False},
+        "stacking": {"keep_trained_models": True, "model_recovery": True},
+    }
+    cli_config.apply_execution_overrides(config, _parser().parse_args(argv))
+    assert config["stacking"]["keep_trained_models"] is keep
+    assert config["stacking"]["model_recovery"] is recover
+    assert config["execution"]["skip_train_if_model_exists"] is skip
+    assert completed_classifier_requires_retention(config, "original_only") is retained
+    assert completed_classifier_requires_retention(config, "original_only", requires_model_artifact=True)
+    assert completed_classifier_requires_retention(config, "unknown")
+    config["explainability"] = {"enabled": True}
+    assert completed_classifier_requires_retention(config, "original_only")
+    assert completed_classifier_requires_retention(config, "original_training_augmented_training") is retained
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("--enable-model-recovery", "--disable-model-recovery"),
+        ("--keep-trained-models", "--discard-completed-models"),
+    ],
+)
+def test_retention_conflicts(first: str, second: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """Allow a repeated retention switch but reject the opposing switch in either order."""
+    parser = _parser()
+    for left, right in ((first, second), (second, first)):
+        assert parser.parse_args([left, left]) == parser.parse_args([left])
+        with pytest.raises(SystemExit) as stopped:
+            parser.parse_args([left, right])
+        assert stopped.value.code == 2
+        out, err = capsys.readouterr()
+        assert not out and f"argument {right}: not allowed with argument {left}" in err
+
+
+@pytest.mark.parametrize("mode", [_RERUN, "--cache-statistics-only", "--prune-completed-models=preview"])
+def test_cache_worker_conflict(mode: str) -> None:
+    """Clear positive YAML run selection explicitly before planning cached reruns or offline maintenance."""
+    from utils.stacking.run_selection import RunSelectionError, validate_launch
+
+    config = {"evaluation": {"experiment_run_workers": {2: 1}}}
+    with pytest.raises(RunSelectionError, match="Positive run workers|Clear run selection"):
+        validate_launch(config, [mode])
+    validate_launch(config, [mode, "--experiment-run-workers=1=0"])
+    assert config["evaluation"]["experiment_run_workers"] == {2: 1}
+
+
+def test_cache_guidance() -> None:
+    """Match the eleven staged notes to native options and check the operational limits of each rendered group."""
+    from dataclasses import replace
+
+    from Scripts.help_arguments import _argument
+    from Scripts.help_stacking import cache_notes
+
+    parser = _parser()
+    flags = (
+        "--cache-recovery-only",
+        "--cache-recovery-format",
+        "--skip-train-if-model-exists",
+        "--enable-model-recovery",
+        "--disable-model-recovery",
+        "--keep-trained-models",
+        "--discard-completed-models",
+        "--cache-statistics-only",
+        "--prune-completed-models",
+        _RERUN,
+        _CAP,
+    )
+    actions = [action for action in parser._actions if action.option_strings[0] in flags]
+    notes = cache_notes()
+    assert tuple(action.option_strings[0] for action in actions) == flags
+    assert tuple(note.key for note in notes) == tuple((flag,) for flag in flags)
+    formatter = argparse.HelpFormatter(parser.prog, width=100)
+    for action, note in zip(actions, notes, strict=True):
+        with pytest.raises(ValueError, match="missing argument detail"):
+            _argument(formatter, action, replace(note, precedence=""))
+    pages = {
+        flag: "\n".join(_argument(formatter, action, note))
+        for flag, action, note in zip(flags, actions, notes, strict=True)
+    }
+    for flag, detail in zip(
+        flags,
+        (
+            "execution.cache_recovery_only",
+            "summary overrides YAML",
+            "Cache misses can still train",
+            "overrides YAML true with false",
+            "stacking.model_recovery",
+            "stacking.keep_trained_models",
+            "without deleting existing files",
+            "exclusive Manifest.csv lock",
+            ".retired.json",
+            "A bare switch requests 1",
+            "on the same command",
+        ),
+        strict=True,
+    ):
+        assert detail in pages[flag]
+    for option in ("--cache-statistics-only", "--prune-completed-models"):
+        assert "explicit --dataset-path" in pages[option]
+        assert "--experiment-run-workers 1=0" in pages[option]
+    assert "permanently deletes" in pages["--prune-completed-models"]
