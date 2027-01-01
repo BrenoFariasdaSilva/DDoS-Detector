@@ -14,7 +14,7 @@ from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
-from Scripts.help_selection import selection
+from Scripts.help_selection import projection, selection
 
 # Admit a factory only after reviewing the public text and argument evidence.
 OPERATIONS = {
@@ -29,6 +29,7 @@ OPERATIONS = {
     "genetic_algorithm": feature_search,
     "hyperparameters_optimization": optimization,
     "main": evaluation,
+    "pca": projection,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
     "zenodo-publish": publication,

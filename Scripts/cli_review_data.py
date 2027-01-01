@@ -160,19 +160,19 @@ REVIEWS = r"""
   {
     "path": "pca.py",
     "sha256": "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3",
-    "entries": ["python pca.py"],
+    "entries": ["pca", "python pca.py"],
     "pending": ""
   },
   {
     "path": "utils/pca_cli.py",
     "sha256": "941450d4b40b602ce4528347b785c1c087b6b3d057ae60058ff6f623d8b88a5e",
-    "entries": ["python pca.py"],
+    "entries": ["pca", "python pca.py"],
     "pending": ""
   },
   {
     "path": "Scripts/help_pca.py",
     "sha256": "6b0318c75d811f6a8457f74a383b41986f6b1330a95e43b10ad2d3f8e15d9cc4",
-    "entries": ["python pca.py"],
+    "entries": ["pca", "python pca.py"],
     "pending": ""
   },
   {
@@ -205,7 +205,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "extratrees", "genetic_algorithm", "python extratrees.py",
+                "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py"],
     "pending": "Other boot policy consumers await review."
   },
@@ -215,7 +215,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "extratrees", "genetic_algorithm", "python extratrees.py",
+                "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py"],
     "pending": "Other restart policy consumers await review."
   },
@@ -225,7 +225,7 @@ REVIEWS = r"""
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
-                "extratrees", "genetic_algorithm", "python extratrees.py",
+                "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py"],
     "pending": "Other producers and artifact consumers await review."
   },
