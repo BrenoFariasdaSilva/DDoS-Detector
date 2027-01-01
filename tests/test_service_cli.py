@@ -27,7 +27,7 @@ from utils import service_setup
     ],
 )
 def test_service_help(tmp_path: Path, entry: str, flag: str, command: list[str], expected: tuple[str, ...]) -> None:
-    """Require native help or usage errors in a standard-library-only copy with no setup or writes."""
+    """Inspect service subcommands without provider dependencies and detect any worker launch."""
     root = tmp_path / "empty installation"
     package = root / "utils"
     package.mkdir(parents=True)
@@ -35,7 +35,7 @@ def test_service_help(tmp_path: Path, entry: str, flag: str, command: list[str],
         shutil.copyfile(Path(service_setup.__file__).with_name(name), package / name)
 
     def state() -> dict[Path, tuple[int, bytes | None]]:
-        """Include directory changes and bytecode alongside the exact copied sources."""
+        """Capture sandbox bytes and timestamps to expose transient service or worker writes."""
         return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in root.rglob("*")}
 
     (root / "worker.py").write_text(
@@ -63,7 +63,7 @@ def test_service_help(tmp_path: Path, entry: str, flag: str, command: list[str],
 
 @pytest.mark.parametrize("entry", [MODULE, SCRIPT])
 def test_service_inventory(entry: str) -> None:
-    """Reject any missing action or incomplete text for either invocation."""
+    """Require every service option and fail verification when provider guidance is truncated."""
     args = options(entry)
     text = render_arguments(args.parser, args.snapshot, args.notes)
     pin = review_digest(entry, args.snapshot, text)
