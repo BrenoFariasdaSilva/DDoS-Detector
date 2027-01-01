@@ -2,12 +2,14 @@
 
 import argparse
 from hashlib import sha256
+from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
 import pytest
 
-from Scripts.help_search import options
+from Scripts.help_search import options, section
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
 from utils.hpo_cli import build_cli_parser
@@ -233,3 +235,39 @@ def test_offline_search_streams(
         return out, err
 
     assert capture(build_cli_parser()) == capture(search_parser)
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_search_help_output(flag: str, tmp_path: Path) -> None:
+    """Expose the verified section once on stdout without loading the requested configuration."""
+    script = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
+    config = tmp_path / "broken.yaml"
+    config.write_text("[invalid", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-BS", str(script), "--config", config.name, flag],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    assert result.stderr == ""
+    usage, details = result.stdout.split("\nArgument details\n")
+    assert "usage:" in usage and "--target-column" in usage
+    assert details == section(options(script.name)) + "\n"
+    assert list(tmp_path.iterdir()) == [config] and config.read_bytes() == b"[invalid"
+
+
+def test_search_help_error(tmp_path: Path) -> None:
+    """Preserve a missing value error before help and leave the working directory untouched."""
+    script = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
+    result = subprocess.run(
+        [sys.executable, "-BS", str(script), "--config", "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 2 and not result.stdout
+    assert "--config" in result.stderr and "Argument details" not in result.stderr
+    assert not list(tmp_path.iterdir())
