@@ -132,6 +132,7 @@ def test_checkout_pilot() -> None:
         "utils/hpo_controls.py",
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
+        _STACK,
         "utils/stacking/target_resolution.py",
         "utils/descriptor_cli.py",
         "Scripts/help_descriptor.py",
@@ -183,7 +184,7 @@ def test_checkout_pilot() -> None:
     )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
-    assert result.pending
+    assert f"{_STACK} {_PENDING}" in result.pending
     assert all(path not in message for path in assets for message in result.pending)
 
 
