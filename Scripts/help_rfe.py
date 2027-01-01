@@ -108,3 +108,100 @@ def _selection() -> tuple[Note, ...]:
             "Limit the number of stratified training folds.",
         ),
     )
+
+
+def _execution() -> tuple[Note, ...]:
+    """Describe RFE parallelism, diagnostic logging and the separate controls for reuse and serialization."""
+    return (
+        Note(
+            ("--n_jobs",),
+            "Nonzero integer for fitting, -1 uses all available CPUs",
+            "-1",
+            _LAST + "Configuration accepts zero but forest fitting rejects it. RFE processes folds sequentially.",
+            "rfe.multiprocessing.n_jobs",
+            _ORDER,
+            "Set parallel jobs inside each random forest.",
+        ),
+        Note(
+            ("--cpu_processes",),
+            "Positive integer",
+            "1",
+            _LAST + "Validated and included in recovery identity. It does not create a process pool.",
+            "rfe.multiprocessing.cpu_processes",
+            _ORDER,
+            "Record the CPU process setting without changing RFE parallelism.",
+        ),
+        Note(
+            ("--caching_enabled",),
+            "CLI string or YAML boolean",
+            "True",
+            _LAST
+            + "Only 1, true, yes and y enable it, ignoring case without trimming. All other strings are false."
+            " Disabling it does not stop model exports, reuse checks or supervised fold checkpoints.",
+            "rfe.caching.enabled",
+            _ORDER,
+            "Set the caching value included in recovery identity.",
+        ),
+        Note(
+            ("--pickle_protocol",),
+            "Integer from 0 to 5",
+            "4",
+            _LAST + "Zero is explicit. Joblib exports use their own default and fold checkpoints use JSON.",
+            "rfe.caching.pickle_protocol",
+            _ORDER,
+            "Record a protocol in recovery settings without changing serialization.",
+        ),
+        Note(
+            ("--verbose",),
+            _SWITCH,
+            "Off",
+            "Repeatable. The worker logs to ./Logs/rfe.log even when quiet. An initial unsupervised launch"
+            " truncates it. Supervised launches and retries append.",
+            "rfe.execution.verbose",
+            "The switch enables diagnostics. Omit it to retain YAML or the default.",
+            "Print extra diagnostics, including CV metrics and feature ranks.",
+        ),
+        Note(
+            ("--skip_train_if_model_exists",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Selection still runs. Check the newest matching model by modification time."
+            " Missing models trigger training. Conflicting selection evidence or selected features fail."
+            " Supervised retries only reuse verified bundles from the same recovery identity.",
+            "rfe.execution.skip_train_if_model_exists",
+            "The switch requests reuse. Omit it to retain YAML or the default.",
+            "Try to reuse the final classifier, scaler, feature list and parameters.",
+        ),
+    )
+
+
+def elimination_notes() -> tuple[Note, ...]:
+    """Cover every RFE action, including training-specific output locations and shared supervisor policies."""
+    return (
+        *_inputs(),
+        *_selection(),
+        *_execution(),
+        Note(
+            ("--results_dir",),
+            "Nonempty writable directory path",
+            "Feature_Analysis/RFE",
+            _LAST
+            + "Resolve relative paths under the CSV directory. Use an absolute path instead of a literal ~."
+            " Append Training-v1/<24-character digest of the CSV filename>/. Models holds the fitted bundle."
+            " Supervised runs store fold checkpoints under .oom_recovery. Retries verify the input, script,"
+            " settings, selection and supervising run. Use a separate directory for incompatible reports.",
+            "rfe.export.results_dir",
+            _ORDER,
+        ),
+        Note(
+            ("--results_filename",),
+            "Nonempty .csv basename without directories, extension case insensitive",
+            "RFE_Results.csv",
+            _LAST
+            + "Merge compatible report rows and attempt a PNG table. Keep .selection.json receipts."
+            " Supervised runs require timestamp in the nonempty rfe.export.results_csv_columns list.",
+            "rfe.export.results_filename",
+            _ORDER,
+        ),
+        *recovery_notes("rfe"),
+    )
