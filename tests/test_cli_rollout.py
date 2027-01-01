@@ -95,7 +95,6 @@ def test_checkout_pilot() -> None:
     root = Path(__file__).resolve().parents[1]
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     assets = [
-        "Scripts/help_stacking.py",
         "Scripts/parser_metadata.py",
         "website/build.test.js",
         "website/functions/api/star.js",
@@ -134,6 +133,7 @@ def test_checkout_pilot() -> None:
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
         _STACK,
+        "Scripts/help_stacking.py",
         "utils/stacking/run_selection.py",
         "stacking.py",
         "utils/stacking/target_resolution.py",
@@ -180,6 +180,7 @@ def test_checkout_pilot() -> None:
         Coverage("python main.py", 15, 16),
         Coverage("python pca.py", 33, 34),
         Coverage("python rfe.py", 29, 30),
+        Coverage("python stacking.py", 86, 88),
         Coverage("rfe", 29, 30),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
@@ -187,9 +188,7 @@ def test_checkout_pilot() -> None:
     )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
-    assert f"{_STACK} {_PENDING}" in result.pending
-    assert f"utils/stacking/run_selection.py {_PENDING}" in result.pending
-    assert f"stacking.py {_PENDING}" in result.pending
+    assert all(_PENDING not in message for message in result.pending)
     assert all(path not in message for path in assets for message in result.pending)
 
 
@@ -409,11 +408,16 @@ def _assert_pending_only(path: str, base: dict[str, bytes], current: dict[str, b
     return verified
 
 
-def test_stacking_assembly_scope() -> None:
-    """Rebuild the exact pre-extraction worker and reject other edits even with an updated registry."""
+def test_stacking_assembly_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the historical parser transfer on an isolated declaration fixture after standalone delivery."""
     path = "stacking.py"
-    after = (Path(__file__).resolve().parents[1] / path).read_bytes().replace(b"\r\n", b"\n")
-    lines = after.splitlines(keepends=True)
+    lines = [b"\n"] * 12022
+    lines[1396] = b"def _build_cli_parser():\n"
+    lines[1398] = b"    parser = argparse.ArgumentParser()\n"
+    lines[1451] = b"    return parser\n"
+    lines[1454] = b"def parse_cli_args():\n"
+    lines[1456:1459] = [b"    try:\n", b"        parser = _build_cli_parser()\n", b"    finally: pass\n"]
+    after = b"".join(lines)
     header = b'''def parse_cli_args():
     """
     Parse command-line arguments for stacking pipeline.
@@ -425,6 +429,8 @@ def test_stacking_assembly_scope() -> None:
 '''
     declarations = b"".join(b"    " + line for line in lines[1398:1451])
     before = b"".join(lines[:1396]) + header + declarations + b"\n" + b"".join(lines[1458:])
+    pair = (sha256(before).hexdigest(), sha256(after).hexdigest())
+    monkeypatch.setattr("Scripts.cli_rollout._STACKING_ASSEMBLY", pair)
     base = {**_BASE, path: before}
     current = _stack_snapshot(after, path)
     verified = _assert_pending_only(path, base, current)

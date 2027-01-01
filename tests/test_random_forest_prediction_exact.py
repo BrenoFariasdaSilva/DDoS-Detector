@@ -245,8 +245,8 @@ class RandomForestPredictionTests(unittest.TestCase):
                     resolve_rf_prediction_settings(yaml.safe_load(stream)),
                     {'prediction_workers': 'auto', 'profile': False},
                 )
-        tree = ast.parse((root / 'stacking.py').read_text())
-        func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_build_cli_parser')
+        tree = ast.parse((root / 'utils/stacking/cli_config.py').read_text())
+        func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'build_cli_parser')
         # Compile the actual option declarations without importing heavyweight app dependencies.
         declarations = [
             n

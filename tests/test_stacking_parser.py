@@ -22,7 +22,7 @@ from utils.stacking import (
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SOURCE = "4815ffa4cb8cae8a52f83cfc78177b6c77a53e9d1ce271026068913ab1508046"
+_SOURCE = "b9f639daf3dc461e04f3d8b78e1e4855579532c7cb45b4c6cda8aaddfcc79ad6"
 _METADATA = "7bfed9ebaa0f1cc0a13acab63605280dd9b1a6055eb9ab106be82763914d0952"
 
 
@@ -34,7 +34,7 @@ def pipeline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review Stacking parser and count validators before extracting definitions")
     functions = {node.lineno: node for node in ast.parse(data).body if isinstance(node, ast.FunctionDef)}
-    selected: list[ast.stmt] = [functions[line] for line in (1397, 1455, 1628, 1640, 1654, 1694)]
+    selected: list[ast.stmt] = [functions[line] for line in (1414, 1426, 1599, 1611, 1625, 1665)]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [path.name])
     captured: list[argparse.ArgumentParser] = []
@@ -429,3 +429,74 @@ def test_assembly_is_independent(pipeline: SimpleNamespace, tmp_path: Path) -> N
         pipeline.parse_cli_args()
     assert error.value.code == 2
     pipeline.send_exception_via_telegram.assert_not_called()
+
+
+def test_offline_equivalence(pipeline: SimpleNamespace) -> None:
+    """Match all worker declarations except the five runtime-only converters and preserve native usage."""
+    from Scripts import help_stacking
+
+    worker = pipeline._build_cli_parser()
+    display = help_stacking.display_options()
+    assert worker.format_help() == display.parser.format_help()
+    assert sha256(snapshot(worker).encode()).hexdigest() == _METADATA
+    for flag in (
+        "--gb-training-workers",
+        "--gb-prediction-block-rows",
+        "--rf-prediction-workers",
+        "--rerun-cached-experiments",
+        "--max-cached-experiments",
+    ):
+        assert worker._option_string_actions[flag].type is not None
+        worker._option_string_actions[flag].type = None
+    assert snapshot(worker) == display.snapshot
+
+
+def test_early_stacking_help(tmp_path: Path) -> None:
+    """Check mixed and malformed help with a startup tripwire and no site packages, data or bytecode writes."""
+    import shutil
+    import subprocess
+
+    from Scripts import help_stacking
+
+    root = tmp_path / "offline help"
+    root.mkdir()
+    for module in (
+        "stacking",
+        "Scripts/help_stacking",
+        "Scripts/help_pages",
+        "Scripts/help_arguments",
+        "Scripts/help_recovery",
+        "Scripts/parser_metadata",
+        "utils/__init__",
+        "utils/stacking/__init__",
+        "utils/boot_policy",
+        "utils/oom_policy",
+        "utils/provenance_options",
+        "utils/label_detection",
+        "utils/stacking/cli_config",
+        "utils/stacking/target_resolution",
+        "utils/stacking/run_selection",
+        "utils/stacking/augmentation_selection",
+    ):
+        path = Path(module + ".py")
+        (root / path).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(_ROOT / path, root / path)
+    for name in ("setproctitle", "utils/boot_recovery"):
+        (root / f"{name}.py").write_text('"Fail on startup imports."\nraise AssertionError("startup")\n')
+    files = set(root.rglob("*"))
+    expected = help_stacking.section(help_stacking.display_options())
+    for argv in (["--help"], ["-h"], ["--cache-statistics-only", "--help"], ["--help=bad"], ["-h=bad"]):
+        result = subprocess.run(
+            [sys.executable, "-S", "-W", "error", "stacking.py", *argv],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env={"PYTHONUTF8": "1"},
+        )
+        if "bad" in argv[-1]:
+            assert result.returncode == 2 and "error:" in result.stderr
+        else:
+            assert result.returncode == 0 and not result.stderr
+            assert result.stdout.endswith("\nArgument details\n" + expected + "\n")
+        assert set(root.rglob("*")) == files

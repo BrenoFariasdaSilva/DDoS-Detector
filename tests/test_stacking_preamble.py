@@ -64,7 +64,15 @@ def _preamble(source: bytes) -> CodeType:
 @pytest.fixture(scope="module")
 def preamble() -> CodeType:
     """Read the tracked script once and reuse its validated preamble in fresh namespaces."""
-    return _preamble(_SOURCE.read_bytes())
+    from hashlib import sha256
+
+    source = _SOURCE.read_bytes()
+    guard = ast.parse(source).body[1]
+    digest = sha256(ast.dump(guard).encode()).hexdigest()
+    assert digest == "beae982e8c384d4ff57449c4d09e77cb2a119b43d657e0167e689b882bed2905"
+    # The subprocess tests exercise the help guard. Compile only the original startup pair here.
+    lines = source.splitlines(keepends=True)
+    return _preamble(b"".join(lines[: guard.lineno - 1] + lines[guard.end_lineno :]))
 
 
 def _run(code: CodeType, name: str, events: list[str], failure: str = "") -> None:
