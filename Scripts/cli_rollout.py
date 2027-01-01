@@ -379,6 +379,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
+    goal = "dataset_descriptor"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, descriptor, published, pin), entries[command].paths)
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)
