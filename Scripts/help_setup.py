@@ -91,6 +91,9 @@ def services_setup() -> Operation:
             "Under absolute XDG_CONFIG_HOME (default ~/.config), ddos-telegram/authority.env selects relay,"
             " producer.env selects producer and local.env selects local delivery. Local excludes distributed roles."
             " Without explicit providers, checkout .env can select local, routed, peer or first-start delivery."
+            " For boot or service state, use XDG_STATE_HOME from the selected producer or local provider,"
+            " then the inherited value, then ~/.local/state. Require an absolute path. A conflict with an"
+            " existing host binding blocks setup. Provider settings do not redirect XDG_CONFIG_HOME."
         ),
         yaml=(
             "Linux reads repository config.yaml only. Missing file means SKIP. telegram.enabled (boolean, default"

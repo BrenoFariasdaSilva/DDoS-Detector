@@ -1113,6 +1113,9 @@ def test_setup_help(checkout: Path, system: str, target: str) -> None:
     if target in {"services-setup", "dependencies"}:
         for term in ("utils.service_setup", "--env-file", "telegram.enabled", "boot_recovery", "XDG_CONFIG_HOME"):
             assert term in page
+        assert "XDG_STATE_HOME from the selected producer or local provider" in page
+        assert "then the inherited value, then ~/.local/state" in page
+        assert "existing host binding blocks setup" in page
     if target == "dependencies":
         assert "experiment-dependencies" in page and "recursive make services-setup" in page
     if target == "dev-dependencies":
