@@ -385,6 +385,8 @@ def test_root_expectations() -> None:
         "main",
         "pca",
         "rfe",
+        "stacking",
+        "stacking-full",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
         "zenodo-publish",
@@ -550,7 +552,7 @@ def test_descriptor_recipe_parity(checkout: Path, system: str) -> None:
     _compare_plans(checkout, system, "dataset_descriptor", (["dataset-descriptor"], ["dataset_descriptor"]))
 
 
-def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[list[str], ...]) -> None:
+def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[list[str], ...], preset: str = "") -> None:
     """Compare ordinary launch plans with an inert shell and no installed commands."""
     make = shutil.which("make")
     assert make
@@ -576,7 +578,7 @@ def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[lis
             timeout=10,
         )
         assert result.returncode == 0 and not result.stderr
-        assert f'run-experiment ./{script}.py --config "local run.yaml"' in " ".join(result.stdout.split())
+        assert f'run-experiment ./{script}.py {preset}--config "local run.yaml"' in " ".join(result.stdout.split())
         assert ("prepare-experiment" in result.stdout) == (system == "Linux")
         assert _state(checkout) == before
         plans.append(result.stdout)
@@ -893,3 +895,47 @@ def test_elimination_help(checkout: Path, system: str) -> None:
     assert invoke(checkout, target, "ARGS=--step 2 --help").returncode == 2
     assert invoke(checkout, target, "help", "pca").returncode == 2
     assert invoke(checkout, target, "help", "unknown-target").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize("target", ["stacking", "stacking-full"])
+def test_stacking_presets(checkout: Path, system: str, target: str) -> None:
+    """Match the displayed preset to a guarded launch plan and reject drift in shared and dynamic arguments."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_stacking import display_options
+
+    menu = invoke(checkout, "help")
+    assert f"make {target}  " in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    options = display_options()
+    coverage = verify_actions(target, options, section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (86, 88, "")
+    for missing in ("--skip-combination ", "--sort-pending-by-f1", "--experiment-run-workers"):
+        assert verify_actions(target, options, section.replace(missing, ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", f"HELP_PAGE_{target}=bad")
+    assert result.returncode == 0 and not result.stderr
+    for detail in (
+        "run-experiment ./stacking.py",
+        "utils.stacking.cli_config.build_cli_parser",
+        "evaluation.experiment_run_workers",
+        "execution.test_data_augmentation",
+        "stacking.oom_recovery.enabled",
+        "GeneratorHoldout subdirectory",
+        "LOG_DIR/LOG_FILE",
+        f"Example: make {target} DETACH=1",
+        section,
+    ):
+        assert detail in result.stdout
+    preset = ""
+    if target == "stacking-full":
+        preset = (
+            "--verbose --combined-files --disable-stacking --enable-augmentation --test-augmentation "
+            "--enable-feature-selection --enable-hyperparameters --disable-automl --dataset-file-format=csv "
+            "--augmentation-file-format=csv --enable-memory-watcher"
+        )
+        assert preset in result.stdout and "--enable-stacking --enable-automl" in result.stdout
+        preset += " "
+    else:
+        assert "No injected flags" in result.stdout and "replaces execution.test_data_augmentation" in result.stdout
+    _compare_plans(checkout, system, "stacking", ([target], [target, "DETACH="]), preset)

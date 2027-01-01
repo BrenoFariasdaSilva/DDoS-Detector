@@ -15,6 +15,7 @@ from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
 from Scripts.help_selection import elimination, projection, selection
+from Scripts.help_stacking_pages import stacking, stacking_full
 
 # Admit a factory only after reviewing the public text and argument evidence.
 OPERATIONS = {
@@ -31,6 +32,8 @@ OPERATIONS = {
     "main": evaluation,
     "pca": projection,
     "rfe": elimination,
+    "stacking": stacking,
+    "stacking-full": stacking_full,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
     "zenodo-publish": publication,
