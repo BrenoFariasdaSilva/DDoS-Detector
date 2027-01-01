@@ -18,6 +18,9 @@ def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "offline checkout"
     for name in (
         "main.py",
+        "dataset_converter.py",
+        "Scripts/help_converter.py",
+        "utils/converter_cli.py",
         "Scripts/help_main.py",
         "Scripts/help_arguments.py",
         "Scripts/help_pages.py",
@@ -41,11 +44,11 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def invoke(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def invoke(root: Path, *args: str, script: str = "main.py") -> subprocess.CompletedProcess[str]:
     """Ignore interpreter environment overrides and site packages while allowing bytecode writes."""
     before = state(root)
     result = subprocess.run(
-        [sys.executable, "-ES", "main.py", *args],
+        [sys.executable, "-ES", script, *args],
         cwd=root,
         env={
             key: value
@@ -78,3 +81,22 @@ def test_invalid_help(checkout: Path, argv: tuple[str, ...]) -> None:
     result = invoke(checkout, *argv)
     assert result.returncode == 2 and not result.stdout
     assert argv[0].split("=")[0] in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help", "--hel", "-vh", "-hfoo"])
+def test_converter_help(checkout: Path, flag: str) -> None:
+    """Check normal, abbreviated and grouped help without worker dependencies."""
+    from Scripts import help_converter
+
+    result = invoke(checkout, "--config", "missing.yaml", flag, script="dataset_converter.py")
+    assert result.returncode == 0 and not result.stderr
+    args = help_converter.options()
+    assert result.stdout == args.parser.format_help() + "\nArgument details\n" + help_converter.section(args) + "\n"
+
+
+@pytest.mark.parametrize("argv", [("--config", "--help"), ("--help=value",)])
+def test_invalid_converter_help(checkout: Path, argv: tuple[str, ...]) -> None:
+    """Keep argument errors offline and on stderr."""
+    result = invoke(checkout, *argv, script="dataset_converter.py")
+    assert result.returncode == 2 and not result.stdout
+    assert "error:" in result.stderr and "Traceback" not in result.stderr
