@@ -136,3 +136,67 @@ def test_feature_search_resume(feature_search: SimpleNamespace, argv: list[str],
         assert merged["execution"]["resume_progress"] is expected
     assert not feature_search._ga_oom_recovery_allowed({"execution": {"resume_progress": 1}}, argv)
     assert not feature_search._ga_oom_recovery_allowed({"execution": None}, argv)
+
+
+def test_feature_search_overrides(feature_search: SimpleNamespace) -> None:
+    """Preserve zeros, an empty ignore list, repeated arguments and CLI process-title priority."""
+    from utils.process_name import resolve_runtime_process_name
+
+    Path("study.yml").write_text(
+        "execution: {runs: 2, process_name: configured}\ndataset: {files_to_ignore: [old.csv]}\n"
+        "genetic_algorithm: {mutpb: 0.4, min_pop: 31}\n",
+        encoding="utf-8",
+    )
+    sys.argv[1:] = [
+        "--config=study.yml",
+        "--process-name=study one",
+        "--target-column=first",
+        "--target-column=Class",
+        "--csv-path=trial set.csv",
+        "--files-to-ignore",
+        "--test-size=0.3",
+        "--runs=9",
+        "--runs=3",
+        "--verbose",
+        "--no-sound",
+        "--skip-train",
+        "--no-monitor",
+        "--monitor-interval=8",
+        "--max-pop=32",
+        "--n-generations=100",
+        "--cxpb=0",
+        "--mutpb=0",
+        "--cv-folds=5",
+        "--early-stop-acc=0.8",
+        "--early-stop-folds=2",
+        "--early-stop-gens=4",
+        "--cpu-processes=2",
+        "--n-jobs=1",
+        "--hybrid-cpu-budget=6",
+        "--ga-performance-candidate",
+        "--telegram-progress-pct=20",
+        "--results_dir=study results",
+        "--results_filename=study.csv",
+    ]
+    args = feature_search.parse_cli_args()
+    feature_search.set_runtime_process_name.assert_called_once_with("study one", script_path="genetic_algorithm.py")
+    config = feature_search.initialize_config(args.config, args)
+    feature_search.selection_training.configure.assert_called_once_with(config, "Class")
+    assert resolve_runtime_process_name(args.process_name, config=config) == "study one"
+    assert resolve_runtime_process_name(None, config=config) == "configured"
+    assert args.csv_path == "trial set.csv"
+    assert config["dataset"]["files_to_ignore"] == [] and config["dataset"]["test_size"] == 0.3
+    assert config["telegram"]["progress_pct"] == 20
+    execution = config["execution"]
+    assert execution["runs"] == 3 and execution["verbose"]
+    assert execution["skip_train_if_model_exists"] and not execution["play_sound"]
+    study = config["genetic_algorithm"]
+    assert (study["min_pop"], study["max_pop"], study["n_generations"]) == (31, 32, 100)
+    assert (study["cxpb"], study["mutpb"]) == (0, 0)
+    assert study["early_stop"] == {"acc_threshold": 0.8, "folds": 2, "generations": 4}
+    assert study["cross_validation"]["n_folds"] == 5
+    scheduling = study["multiprocessing"]
+    assert scheduling["cpu_processes"] == 2 and scheduling["n_jobs"] == 1
+    assert scheduling["hybrid_cpu_budget"] == 6 and scheduling["performance_candidate"]
+    assert not study["resource_monitor"]["enabled"] and study["resource_monitor"]["interval_seconds"] == 8
+    assert study["export"]["results_dir"] == "study results" and study["export"]["results_filename"] == "study.csv"
