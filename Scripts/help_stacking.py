@@ -107,3 +107,138 @@ def entry_notes() -> tuple[Note, ...]:
             "CLI then the first non-null YAML name in the listed order, then the generated title.",
         ),
     )
+
+
+def _model_notes() -> tuple[Note, ...]:
+    """Distinguish Stacking artifact retention from historical evaluation repair and ordinary cache reuse."""
+    recovery = "stacking.model_recovery"
+    retention = "stacking.keep_trained_models"
+    return (
+        Note(
+            ("--skip-train-if-model-exists",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Despite the flag name, this setting alone does not load a model or bypass fitting."
+            " It requires model retention, blocks pruning and disables sequential combined preprocessing reuse."
+            " Cache misses can still train.",
+            "execution.skip_train_if_model_exists",
+            "The switch enables this policy. Omit it to inherit YAML or the default.",
+        ),
+        Note(
+            ("--enable-model-recovery",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Excludes --disable-model-recovery. Eligible runs can read saved models and evaluation"
+            " evidence to backfill missing metrics in cache and final results. Requires model retention and"
+            " disables sequential combined preprocessing reuse.",
+            recovery,
+            "The CLI requires explicit opt-in. Omitting both switches overrides YAML true with false.",
+        ),
+        Note(
+            ("--disable-model-recovery",),
+            _SWITCH,
+            "Historical recovery off",
+            "Repeatable. Excludes --enable-model-recovery. Ordinary cache hits and cached reruns remain available.",
+            recovery,
+            "Explicit false and the CLI default both override YAML.",
+        ),
+        Note(
+            ("--keep-trained-models",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Excludes --discard-completed-models. Retain completed classifier artifacts for later use."
+            " Allow disk space for exports. This blocks offline pruning.",
+            retention,
+            "Explicit true overrides YAML. Omit both switches to inherit the validated boolean or default.",
+        ),
+        Note(
+            ("--discard-completed-models",),
+            _SWITCH,
+            "Retain only when required",
+            "Repeatable. Excludes --keep-trained-models. Avoid optional exports without deleting existing files."
+            " Historical recovery, skip-train, original-only explainability and required model consumers still"
+            " retain artifacts. AutoML best-model export is separate.",
+            retention,
+            "Explicit false overrides YAML true. Omit both switches to inherit the validated boolean or default.",
+        ),
+    )
+
+
+def cache_notes() -> tuple[Note, ...]:
+    """Return Stacking cache controls in parser order, including inspection, maintenance and bounded reruns."""
+    maintenance = (
+        "CLI only. Requires an explicit --dataset-path and no positive run workers."
+        " Clear run selection with --experiment-run-workers 1=0. Recovery reporting takes precedence."
+    )
+    return (
+        Note(
+            ("--cache-recovery-only",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Spell the switch in full to bypass supervision. Inspect selected runs, cache coverage"
+            " and resource estimates without training or repairing results. Supply an existing --dataset-path"
+            " or --csv, or set execution.dataset_path or execution.csv_file. Quote spaces.",
+            "execution.cache_recovery_only",
+            "The exact switch or YAML true selects reporting before statistics or pruning. Normal argument and"
+            " configuration checks still apply. No CLI switch cancels YAML true.",
+        ),
+        Note(
+            ("--cache-recovery-format",),
+            "String, summary, json or csv",
+            "summary",
+            _LAST
+            + "Choose human-readable totals, a JSON report or CSV details on stdout."
+            " This option alone does not enable read-only mode.",
+            "execution.cache_recovery_format",
+            "The CLI default summary overrides YAML even when the option is omitted.",
+        ),
+        *_model_notes(),
+        Note(
+            ("--cache-statistics-only",),
+            "Switch",
+            "Off",
+            "Repeatable. Excludes --prune-completed-models. Use an existing dataset path."
+            " Read all cache families and runs. A shared interprocess lock requires an existing sibling lock file."
+            " Without it only the local thread lock applies. Avoid concurrent writers. Write CSV and PNG reports"
+            " under Statistics"
+            " with an exclusive Manifest.csv lock. Exit before training.",
+            "None. stacking.cache_statistics.enabled controls automatic refresh only (boolean, default true).",
+            maintenance,
+        ),
+        Note(
+            ("--prune-completed-models",),
+            "String, preview or apply",
+            "Off",
+            _LAST
+            + "Excludes --cache-statistics-only. Use one existing source file or combined dataset directory."
+            " Stop all readers and writers, including other checkouts. Disable retention, historical recovery,"
+            " skip-train and explainability. Both modes take a nonblocking exclusive session lock and lock artifact"
+            " directories. Never remove lock files. Preview first. Apply permanently deletes eligible binaries"
+            " and original metadata after saving .retired.json receipts. Requires unique links, matching primary"
+            " and backup rows, verified model metadata and confusion matrices. Inspect partial failures."
+            " CSV files, backups, PCA and AutoML artifacts remain.",
+            "None",
+            maintenance,
+        ),
+        Note(
+            ("--rerun-cached-experiments",),
+            "Optional positive integer. YAML true means 1 and false, null or 0 disables reruns",
+            "Off (0). A bare switch requests 1",
+            _LAST
+            + "Target total coverage for runs 1 through the requested count, subject to --max-cached-experiments."
+            " Skip completed destinations and train missing compatible cached combinations in descending cached F1"
+            " order. Excludes positive run workers and enabled pending metric sorting.",
+            "stacking.rerun_cached_experiments",
+            _ORDER,
+        ),
+        Note(
+            ("--max-cached-experiments",),
+            "Positive integer. YAML null or false removes the cap",
+            "Unlimited",
+            _LAST
+            + "Cap the requested total number of logical runs. Never delete higher runs or limit rows per run."
+            " The CLI cap requires --rerun-cached-experiments on the same command even when YAML enables reruns.",
+            "stacking.max_cached_experiments",
+            _ORDER,
+        ),
+    )
