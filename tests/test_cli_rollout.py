@@ -94,6 +94,7 @@ def test_checkout_pilot() -> None:
     root = Path(__file__).resolve().parents[1]
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     assets = [
+        "Scripts/parser_metadata.py",
         "website/build.test.js",
         "website/functions/api/star.js",
         "website/page.js",
@@ -175,6 +176,17 @@ def test_module_review_requires_independent_bytes() -> None:
         current = {**_BASE, path: script, REGISTRY: _registry(json.dumps([row]))}
         with pytest.raises(ValueError, match="unapproved module exclusion"):
             compare_sources(_BASE, current, {})
+
+
+def test_metadata_review_rejects_new_commands() -> None:
+    """A new CLI invalidates the annotation-only decision even after updating the registry digest."""
+    path = "Scripts/parser_metadata.py"
+    script = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    changed = script + b"\nargparse.ArgumentParser().parse_args()\n"
+    row = {"path": path, "sha256": sha256(changed).hexdigest(), "module": "No command"}
+    current = {**_BASE, path: changed, REGISTRY: _registry(json.dumps([row]))}
+    with pytest.raises(ValueError, match="unapproved module exclusion"):
+        compare_sources(_BASE, current, {})
 
 
 def test_download_review() -> None:

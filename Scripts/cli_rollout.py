@@ -45,9 +45,10 @@ _BROWSER = {
 }
 
 
-# Independently reviewed modules with imports, computed DOM access or test fixtures.
+# Independently reviewed support modules, browser code and test fixtures.
 # Only these exact bytes qualify. Keep standalone DOM scripts under the stricter filter below.
 _MODULES = {
+    "Scripts/parser_metadata.py": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
     "website/functions/api/star.js": "4cb190804acf1728f0c2f60eaba6b1b7028df64672cf36ed0f5073901fe25e3e",
     "website/star.test.js": "ed8924e7f3f42eefb0c3f35b14563d09b44da792d8922df37538f1f0dd83765f",
     "website/build.test.js": "0066e4779fe49dd6f671f6be4c5d5ccf24ab4c03474d39362197f248b82638fa",
