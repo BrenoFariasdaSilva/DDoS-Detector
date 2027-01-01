@@ -83,6 +83,7 @@ $(info Keep Make assignments outside ARGS. Do not combine operational options wi
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
 $(info make dataset_converter  Convert local datasets to other formats)
+$(info make dataset-descriptor  Alias for dataset_descriptor)
 $(info make dataset_descriptor  Summarize CSV datasets and assess class separability)
 $(info make download_datasets  Download and extract three dataset archives)
 $(info make main  Train and evaluate baseline classifiers)
