@@ -1,7 +1,7 @@
 """Describe dataset reporting through the shared Make experiment launcher."""
 
 from Scripts.help_descriptor import options
-from Scripts.help_evaluation import experiment
+from Scripts.help_evaluation import delegate, experiment
 from Scripts.help_pages import Operation
 
 
@@ -55,3 +55,8 @@ def description() -> Operation:
         arguments=options(),
         log_directory="paths.logs_dir",
     )
+
+
+def description_alias() -> Operation:
+    """Expose the hyphenated spelling with the canonical script, log name and arguments."""
+    return delegate("dataset-descriptor", description(), "Alias for dataset_descriptor.")
