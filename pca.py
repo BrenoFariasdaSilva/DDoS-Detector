@@ -46,6 +46,23 @@ Dependencies:
     - pandas, numpy, scikit-learn, colorama
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Route help prefixes and malformed forms through argparse before naming or supervision.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_pca import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -79,7 +96,8 @@ from utils.oom_artifact import (
     record_validated_recovery,
     scientific_source_sha256,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_policy import add_oom_recovery_arguments  # noqa: F401 - historical module export
+from utils.pca_cli import build_cli_parser
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, capture_oom_baseline, oom_kill_delta
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
 import argparse  # For command-line argument parsing
@@ -400,109 +418,14 @@ def load_config_file(path: str) -> dict:
 
 def parse_cli_args() -> dict:
     """
-    Parse CLI arguments and return a plain dict of values. This is executed
-    only when requested (e.g., inside `get_config()` or `main()`), never at
-    import time.
+    Parse sys.argv and set the initial worker title after successful parsing.
 
-    :return: Dictionary of parsed argument names mapped to their values.
+    :return: Parsed options as a dictionary without the runtime-only process name.
+    :raises SystemExit: On native help or invalid arguments, before setting the title.
     """
 
     try:
-        parser = argparse.ArgumentParser(
-            description="PCA Feature Extraction & Evaluation Tool"
-        )  # Initialize argument parser with description
-        parser.add_argument(
-            "--config", type=str, default=None, help="Path to config.yaml (overrides auto-detection)"
-        )  # Config file path override
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument(
-            "--dataset_path", type=str, default=None, help="Path to the CSV dataset file"
-        )  # Dataset file path argument
-        parser.add_argument(
-            "--n_components",
-            type=int,
-            default=None,
-            help="Single number of PCA components to test (overrides n_components_list)",
-        )  # Single n_components override
-        parser.add_argument(
-            "--n_components_list", type=str, default=None, help="Comma-separated list of PCA component counts to test"
-        )  # Comma-separated n_components list
-        parser.add_argument(
-            "--random_state", type=int, default=None, help="Random seed for reproducibility (overrides config)"
-        )  # Random state override
-        parser.add_argument(
-            "--scale_data",
-            dest="scale_data",
-            action="store_true",
-            default=None,
-            help="Enable scaling (overrides config)",
-        )  # Enable scaling flag
-        parser.add_argument(
-            "--no-scale_data", dest="scale_data", action="store_false", help="Disable scaling (overrides config)"
-        )  # Disable scaling flag
-        parser.add_argument(
-            "--remove_zero_variance",
-            dest="remove_zero_variance",
-            action="store_true",
-            default=None,
-            help="Remove zero-variance features (overrides config)",
-        )  # Enable zero-variance removal
-        parser.add_argument(
-            "--no-remove_zero_variance",
-            dest="remove_zero_variance",
-            action="store_false",
-            help="Do not remove zero-variance features (overrides config)",
-        )  # Disable zero-variance removal
-        parser.add_argument(
-            "--max_workers", type=int, default=None, help="Number of parallel workers (overrides config)"
-        )  # Max workers override
-        parser.add_argument(
-            "--n_folds", type=int, default=None, help="Number of CV folds (overrides config.cross_validation.n_folds)"
-        )  # CV folds override
-        parser.add_argument(
-            "--n_jobs", type=int, default=None, help="Number of parallel jobs for estimators/CV (-1 uses all cores)"
-        )  # N_jobs override
-        parser.add_argument(
-            "--cpu_processes",
-            type=int,
-            default=None,
-            help="Number of CPU processes for multiprocessing (overrides config.multiprocessing.cpu_processes)",
-        )  # CPU processes override
-        parser.add_argument(
-            "--caching_enabled",
-            type=lambda s: str(s).lower() in ("1", "true", "yes", "y"),
-            default=None,
-            help="Enable/disable caching (true/false). Overrides config.caching.enabled",
-        )  # Caching enabled flag
-        parser.add_argument(
-            "--pickle_protocol", type=int, default=None, help="Pickle protocol (0-5) to use when caching"
-        )  # Pickle protocol override
-        parser.add_argument(
-            "--verbose", action="store_true", default=None, help="Enable verbose output (overrides config)"
-        )  # Verbose output flag
-        parser.add_argument(
-            "--skip_train_if_model_exists",
-            action="store_true",
-            default=None,
-            help="Skip training if exported model exists (overrides config)",
-        )  # Skip training flag
-        parser.add_argument(
-            "--results_dir",
-            type=str,
-            default=None,
-            help="Override results directory for PCA exports (overrides config.pca.export.results_dir)",
-        )  # Results directory override
-        parser.add_argument(
-            "--results_filename",
-            type=str,
-            default=None,
-            help="Override results filename for PCA exports (overrides config.pca.export.results_filename)",
-        )  # Results filename override
-        parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
-        add_oom_recovery_arguments(parser)
-
+        parser: argparse.ArgumentParser = build_cli_parser()
         args = parser.parse_args()  # Parse all CLI arguments
         set_runtime_process_name(
             args.process_name, script_path=__file__
