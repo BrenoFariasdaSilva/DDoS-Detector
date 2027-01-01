@@ -59,7 +59,9 @@ def elimination(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
     return SimpleNamespace(**scope)
 
 
-def test_rfe_contract(elimination: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rfe_contract(
+    elimination: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Pin RFE declarations using a scoped delegate only after checking rejection of anonymous cache conversion."""
     cli = elimination.parse_cli_args()
     parser = elimination.captured[0]
@@ -82,7 +84,14 @@ def test_rfe_contract(elimination: SimpleNamespace, monkeypatch: pytest.MonkeyPa
     with monkeypatch.context() as isolated:
         isolated.setattr(action, "type", cache_switch)
         # Pytest may qualify this test module with its package under importlib mode.
-        structure = snapshot(parser).replace(f"{__name__}.test_rfe_contract.", "test_rfe_parser.test_rfe_contract.")
+        expected = snapshot(parser)
+        structure = expected.replace(f"{__name__}.test_rfe_contract.", "test_rfe_parser.test_rfe_contract.")
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        _check_elimination_notes(parser, expected)
+        _check_elimination_drift(parser, expected)
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
     assert action.type is convert
     assert sha256(structure.encode()).hexdigest() == _STRUCTURE
 
@@ -257,3 +266,57 @@ def test_rfe_invalid_profile(elimination: SimpleNamespace) -> None:
         elimination.get_config(elimination.parse_cli_args())
     elimination.selection_training.configure.assert_not_called()
     assert elimination.send_exception_via_telegram.call_args.args[:2] == (AttributeError, raised.value)
+
+
+def _check_elimination_notes(parser: argparse.ArgumentParser, expected: str) -> None:
+    """Render all RFE spellings twice and check the distinctions between parsed and effective settings."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_rfe import elimination_notes
+
+    notes = elimination_notes()
+    assert len(notes) == 29
+    page = render_arguments(parser, expected, notes)
+    assert page == render_arguments(parser, expected, elimination_notes())
+    words = page.replace(",", " ").split()
+    for action in parser._actions:
+        for flag in action.option_strings:
+            assert flag in words
+    for detail in (
+        "A missing file leaves worker defaults",
+        "the worker replaces the CLI title",
+        "rfe.execution.dataset_path",
+        "dataset.label_candidates",
+        "a strict majority of folds",
+        "100-tree random forest",
+        "Zero is explicit. Stratify the 80/20 split",
+        "Cap folds at the smallest training class size",
+        "Configuration accepts zero but forest fitting rejects it",
+        "It does not create a process pool",
+        "ignoring case without trimming",
+        "fold checkpoints use JSON",
+        "./Logs/rfe.log",
+        "Supervised retries only reuse verified bundles",
+        "Training-v1/<24-character digest of the CSV filename>/",
+        "rfe.export.results_csv_columns",
+        "rfe.oom_recovery.enabled",
+        "rfe.boot_recovery.policy",
+    ):
+        assert detail in page
+
+
+def _check_elimination_drift(parser: argparse.ArgumentParser, expected: str) -> None:
+    """Reject missing and repeated RFE guidance, changed help aliases and altered selection defaults."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_rfe import elimination_notes
+
+    notes = elimination_notes()
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
+    with pytest.raises(ValueError, match="duplicate argument note"):
+        render_arguments(parser, expected, (*notes, notes[0]))
+    for flag, field, value in (("-h", "option_strings", ["--help"]), ("--step", "default", 1)):
+        with pytest.MonkeyPatch.context() as isolated:
+            isolated.setattr(parser._option_string_actions[flag], field, value)
+            with pytest.raises(ValueError, match="parser metadata differs"):
+                render_arguments(parser, expected, notes)
