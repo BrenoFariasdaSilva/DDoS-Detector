@@ -421,6 +421,225 @@ Example: make check-help ARGS='--base 5571a611b6963e2c67962d59d154f91333a0fccd'
 Example: make check-help ARGS=--final
 endef
 
+# Contract: Store literal help for dataset_converter. Read only through the Make value function.
+override define HELP_PAGE_dataset_converter
+Target: dataset_converter
+Purpose: Convert local datasets between supported formats without training models.
+Invocation: make dataset_converter
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./dataset_converter.py. Detached runs use -m utils.detached launch with a log path and ./dataset_converter.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./dataset_converter.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected options, positional arguments or subcommands. Use full option spellings.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. Provider selection checks telegram.enabled. In the selected file, telegram.enabled and telegram.verify_env are booleans defaulting to true. Service setup failure can suppress delivery. Recursive discovery uses case-insensitive substring lists under dataset_converter. ignore_dirs defaults to Classifiers, Classifiers_Hyperparameters, Converted, Data_Separability, Dataset_Description, Feature_Analysis and Results. ignore_files defaults to results and summary.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Use --input for a file or directory or configure dataset_converter.datasets. Discovery skips .ddos-oom-work directories. Allow enough memory and free disk for multiple formats.
+Outputs: Writes converted files and may publish .conversion_meta.json sidecars. A separate destination can also receive a cleaned copy in the source format. In-place cleaning uses scratch space beside the input. Use a separate destination for new results.
+Side effects: Creates the log directory, clears the terminal and may provision Linux services, send Telegram messages, restart after OOM and play a local completion sound. Supervised runs check completion against input bytes, settings, code identity and destination. Unsupervised runs can skip existing outputs by path alone. Detached launch success does not guarantee conversion.
+Logs: The application opens ./Logs/dataset_converter.log, clearing it on the initial attempt. Unix detached output also opens LOG_DIR/LOG_FILE for append (defaults ./Logs and dataset_converter.log). Use a distinct LOG_FILE name to separate these streams. These variables do not relocate the application log.
+Common errors: Check input paths, format filters, permissions and disk space. Missing inputs can end the run without output. Inspect application and detached logs even when Make reports success.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone. The parser permits unambiguous long option prefixes. Use full spellings across startup parsers.
+  YAML: None
+  Precedence: Help exits during parsing.
+--config CONFIG  Path to YAML configuration
+  Optional / store value / values per occurrence 1
+  Values: YAML mapping file path
+  Default: config.yaml in the working directory
+  Usage: Last value wins. Quote spaces. Use .yaml or .yml for supervision. An existing file with another extension bypasses primary-process supervision.
+  YAML: Selects the configuration file
+  Precedence: CLI selects the file before full parsing. Absent converter settings retain built-in values.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: dataset_converter.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: dataset_converter.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: dataset_converter.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: dataset_converter.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: dataset_converter.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: dataset_converter.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: dataset_converter.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides dataset_converter, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Quote spaces. Surrounding whitespace is stripped. Requires setproctitle.
+  YAML: dataset_converter.process_name can set the preliminary title
+  Precedence: After parsing, CLI then generated title replaces the preliminary title.
+  Parser default: null
+  Converter: builtins.str
+-i INPUT, --input INPUT  Input file or directory instead of configured dataset paths
+  Optional / store value / values per occurrence 1
+  Values: Existing file or directory path
+  Default: Configured dataset paths, none built in
+  Usage: Last value wins. Quote spaces. Missing paths are skipped. No valid input ends conversion early.
+  YAML: dataset_converter.datasets maps names to paths, lists or mappings with path/input and paths/inputs
+  Precedence: A nonempty CLI input replaces the configured paths. input_directory is not a fallback here.
+  Parser default: null
+  Converter: builtins.str
+-o OUTPUT, --output OUTPUT  Output directory or in-place to write beside each source
+  Optional / store value / values per occurrence 1
+  Values: Directory path or in-place
+  Default: ./Converted
+  Usage: Last value wins. Quote spaces. Use in-place to write beside each source. Relative destinations start under the input directory or the input file's parent. Absolute paths select the base directly. Subdirectories are preserved.
+  YAML: dataset_converter.output_directory
+  Precedence: Nonempty CLI path then YAML then default. An empty configured directory falls back to ./Output.
+  Parser default: null
+  Converter: builtins.str
+-f FORMATS, --formats FORMATS  Fallback output formats when no supported configured formats apply
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated string of arff, csv, parquet, txt
+  Default: arff, csv, parquet, txt
+  Usage: Last value wins. CLI strips spaces and leading dots and ignores case. Prefer --output-file-formats to override configuration.
+  YAML: dataset_converter.output_file_formats (list)
+  Precedence: A nonempty --output-file-formats takes priority. Valid configured formats, including built-ins, override --formats. The latter is a fallback when the configured list has no supported entries.
+  Parser default: null
+  Converter: builtins.str
+--input-file-formats INPUT_FILE_FORMATS  Comma-separated input formats for discovery, including pcap and stats
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated string of arff, csv, parquet, txt, pcap, stats
+  Default: arff, csv, parquet, pcap, stats, txt
+  Usage: Last value wins. CLI strips spaces and leading dots and ignores case. Unsupported entries are filtered. With no supported entries discovery falls back to arff, csv, parquet, txt.
+  YAML: dataset_converter.input_file_formats (list)
+  Precedence: Nonempty parsed CLI list then YAML then defaults.
+  Parser default: null
+  Converter: builtins.str
+--output-file-formats OUTPUT_FILE_FORMATS  Override configured output formats with a comma-separated list
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated string of arff, csv, parquet, txt
+  Default: arff, csv, parquet, txt
+  Usage: Last value wins. CLI strips spaces and leading dots and ignores case. Excludes the source format. Use supported names only. The parser does not validate this list.
+  YAML: dataset_converter.output_file_formats (list)
+  Precedence: Nonempty parsed CLI list replaces YAML and takes priority over --formats, then configured defaults.
+  Parser default: null
+  Converter: builtins.str
+-v, --verbose  Enable verbose output
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Enables verbose messages after resolving paths.
+  YAML: dataset_converter.verbose
+  Precedence: CLI enables verbosity. Otherwise YAML then default.
+  Parser default: false
+  Constant: true
+--low-memory  Enable low memory mode
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Low memory enabled
+  Usage: Repeatable. Passing both switches fails during resolution. Non-boolean YAML falls back to false.
+  YAML: dataset_converter.low_memory
+  Precedence: CLI then YAML then initialized default.
+  Parser default: false
+  Constant: true
+--no-low-memory  Disable low memory mode
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Low memory enabled
+  Usage: Repeatable. Passing both switches fails during resolution. Non-boolean YAML falls back to false.
+  YAML: dataset_converter.low_memory
+  Precedence: CLI then YAML then initialized default.
+  Parser default: false
+  Constant: true
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make dataset_converter
+Example: make dataset_converter ARGS='--input "data/sample set.csv" --output Converted --output-file-formats txt'
+Example: make dataset_converter DETACH=1 LOG_FILE=conversion-launch.log ARGS=--config=profiles/local.yaml
+endef
+
 # Contract: Store literal help for download_datasets. Read only through the Make value function.
 override define HELP_PAGE_download_datasets
 Target: download_datasets
@@ -607,6 +826,9 @@ $(info $(value HELP_PAGE_check-docstrings))
 endif
 ifeq ($(HELP_PAGE),check-help)
 $(info $(value HELP_PAGE_check-help))
+endif
+ifeq ($(HELP_PAGE),dataset_converter)
+$(info $(value HELP_PAGE_dataset_converter))
 endif
 ifeq ($(HELP_PAGE),download_datasets)
 $(info $(value HELP_PAGE_download_datasets))
