@@ -95,11 +95,13 @@ def test_checkout_pilot() -> None:
     paths = ["Scripts/check_docstrings.py", "Scripts/documentation_report.py"]
     assets = [
         "website/build.test.js",
+        "website/functions/api/star.js",
         "website/page.js",
         "website/public/copy.js",
         "website/public/motion.js",
         "website/public/navigation.js",
         "website/public/trace.js",
+        "website/star.test.js",
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")

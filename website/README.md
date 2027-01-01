@@ -124,7 +124,12 @@ The handler only adds DDoS-Detector, once per request, and never removes stars.
 Revoke access in GitHub Settings → Applications → Authorized GitHub Apps.
 A ten-minute secure, HTTP-only first-party cookie binds the PKCE transaction.
 The server discards credentials after the request. Only GitHub HTTP 204
-confirms success. No visit, count request or denied consent triggers a star.
+confirms success. An existing star stays in place and the total stays unchanged.
+The result distinguishes authorization failure, an unconfirmed write and a
+communication failure. Check GitHub before retrying an uncertain write.
+Never share the callback URL. Both outbound requests use manual redirects
+in the Pages runtime and reject redirects without forwarding credentials.
+No visit, count request or denied consent triggers a star.
 
 The browser requests the public total directly from GitHub without credentials
 on load and every two minutes while visible. Returning after submission can

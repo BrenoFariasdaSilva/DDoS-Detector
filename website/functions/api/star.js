@@ -29,13 +29,13 @@ function transaction(value) {
 }
 
 /** Render only fixed localized copy, never URL parameters, provider errors or credentials. */
-function result(status, pt, clear) {
+function result(status, pt, clear, detail = '') {
   const title = status === 200
     ? (pt ? 'Estrela confirmada' : 'Star confirmed')
     : (pt ? 'Estrela não confirmada' : 'Star unconfirmed');
   const message = status === 200
     ? (pt ? 'O GitHub confirmou sua estrela no DDoS-Detector. Você pode fechar esta aba.' : 'GitHub confirmed your star on DDoS-Detector. You can close this tab.')
-    : (pt ? 'Confira o projeto no GitHub ou volte ao site para tentar novamente.' : 'Check the repository on GitHub or return to the site to try again.');
+    : detail || (pt ? 'Confira o projeto no GitHub ou volte ao site para tentar novamente.' : 'Check the repository on GitHub or return to the site to try again.');
   const html = `<!doctype html><html lang="${pt ? 'pt-BR' : 'en'}"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>${title} · DDoS-Detector</title><link rel="stylesheet" href="/site.css"></head>
@@ -78,25 +78,26 @@ async function begin(request, env) {
 }
 
 /** Exchange one single-use code with GitHub and use the issued token only for the fixed idempotent PUT.
- * The fetch-compatible transport must honor redirect rejection. Caller handles transport and JSON errors.
+ * Return a fixed outcome. Workers requires manual redirects. Reject them at each status check
+ * so neither a client secret nor a bearer token can reach a redirect destination.
  */
 async function star(env, send, code, verifier) {
   const common = { Accept: 'application/json', 'User-Agent': 'DDoS-Detector-Website' };
   const exchange = await send('https://github.com/login/oauth/access_token', {
-    method: 'POST', redirect: 'error', headers: common,
+    method: 'POST', redirect: 'manual', headers: common,
     body: new URLSearchParams({
       client_id: env.STAR_CLIENT_ID, client_secret: env.STAR_CLIENT_SECRET,
       repository_id: '1071127573', redirect_uri: callback, code, code_verifier: verifier,
     }),
   });
-  if (!exchange.ok) return false;
+  if (!exchange.ok) return 'exchange';
   const token = await exchange.json();
-  if (token.error || typeof token.access_token !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(token.access_token)) return false;
+  if (token.error || typeof token.access_token !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(token.access_token)) return 'exchange';
   const response = await send('https://api.github.com/user/starred/' + repository, {
-    method: 'PUT', redirect: 'error', body: '',
+    method: 'PUT', redirect: 'manual', body: '',
     headers: { ...common, Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token.access_token },
   });
-  return response.status === 204;
+  return response.status === 204 ? 'confirmed' : 'write';
 }
 
 /** Validate the unique browser transaction before any provider I/O. GitHub consumes each code once. */
@@ -119,9 +120,17 @@ async function finish(request, env, send) {
   if (params.has('error') || codes.length !== 1 || !/^[a-zA-Z0-9_-]{1,256}$/.test(codes[0])
       || !env.STAR_CLIENT_ID || !env.STAR_CLIENT_SECRET) return result(400, pt, true);
   try {
-    return result(await star(env, send, codes[0], verifier) ? 200 : 502, pt, true);
+    const outcome = await star(env, send, codes[0], verifier);
+    if (outcome === 'confirmed') return result(200, pt, true);
+    if (outcome === 'exchange') {
+      return result(502, pt, true, pt ? 'A autorização falhou. Tente novamente pelo site.'
+        : 'Authorization failed. Start again from the site.');
+    }
+    return result(502, pt, true, pt ? 'O GitHub não confirmou a estrela. Confira o projeto no GitHub.'
+      : 'GitHub did not confirm the star. Check the repository on GitHub.');
   } catch {
-    return result(502, pt, true);
+    return result(502, pt, true, pt ? 'Falha na comunicação com o GitHub. Confira o projeto antes de tentar novamente.'
+      : 'Could not reach GitHub reliably. Check the repository before retrying.');
   }
 }
 
