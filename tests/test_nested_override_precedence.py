@@ -111,3 +111,48 @@ def test_invalid_worker_order(option: str, message: str) -> None:
     assert config["execution"]["verbose"] is True
     assert config["evaluation"] == {"n_jobs": 2}
     assert config["memory_watcher"]["enabled"] is True
+
+
+def test_resource_replacement_order() -> None:
+    """Keep estimator and extraction limits separate and allow explicit diagnostic values without starting a watcher."""
+    config: dict[str, Any] = {
+        "execution": {"low_memory": False},
+        "evaluation": {"feature_set_workers": {"full": 1}},
+        "memory_watcher": {"enabled": True},
+    }
+    _apply(
+        config,
+        "--n-jobs=-2",
+        "--feature-extraction-n-jobs=-1",
+        "--feature-set-workers=full=1",
+        "--feature-set-workers= PCA=1,ga=0",
+        "--experiment-runs=3",
+        "--training-progress-interval-minutes=0.25",
+        "--low-memory",
+        "--enable-memory-watcher",
+        "--disable-memory-watcher",
+        "--memory-watch-interval-seconds=0.5",
+        "--memory-watch-threshold-percent=0",
+        "--enable-memory-tracemalloc",
+    )
+    evaluation = config["evaluation"]
+    assert evaluation["n_jobs"] == -2 and evaluation["feature_extraction_n_jobs"] == -1
+    assert evaluation["feature_set_workers"] == {key: int(key == "pca") for key in FEATURE_SET_WORKER_KEYS}
+    assert evaluation["training_progress_interval_minutes"] == 0.25
+    assert config["stacking"]["experiment_runs"] == 3 and config["execution"]["low_memory"] is True
+    assert config["memory_watcher"] == {
+        "enabled": False,
+        "sample_interval_seconds": 0.5,
+        "system_memory_threshold_percent": 0,
+        "capture_tracemalloc": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["--experiment-runs=0", "--training-progress-interval-minutes=nan", "--training-progress-interval-minutes=0"],
+)
+def test_resource_boundaries(option: str) -> None:
+    """Reject zero run counts and nonpositive or nonfinite progress periods before training."""
+    with pytest.raises(ValueError, match=option.partition("=")[0]):
+        _apply({"execution": {}}, option)
