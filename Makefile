@@ -2062,7 +2062,7 @@ Make variables: Set PYTHON_CMD to override python3. DATASET is ignored.
 Environment: MODE defaults to results-only. Use full for private storage including models and traffic. ZSTD_LEVEL is an integer from 1 to 9 (default 3). DASHBOARD=1 adds verified results-only copies, any other value or omission disables them.
 YAML: None.
 Precedence: Make assignments override inherited environment values, then built-in defaults. Zero is invalid for ZSTD_LEVEL.
-Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and Datasets/ablation/ (cross-dataset results). Nested ablation directories follow normal file rules.
+Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and these generated names (exact, case-insensitive matches only at the root): ablation, Cache, Cache_Results, Classifiers, Classifiers_Hyperparameters, Converted, Data_Augmentation, Data_Separability, Dataset_Description, Explainability, Feature_Analysis, ga_progress, Hyperparameter_Optimization, Logs, Output, outputs, Preprocessing_Summary, Results, Stacking, __pycache__. Nested directories follow normal file rules.
 Outputs: A new Bundle/ snapshot with JSON manifest, compressed tar archive or parts and optional dashboard.
 Side effects: Runs offline in the foreground. Reads files and checks active writers. No upload.
 Common errors: Missing datasets, changing files, invalid mode or compression level and insufficient space stop generation.
@@ -2141,7 +2141,7 @@ Make variables: Set PYTHON_CMD to override python3. DATASET requires one exact n
 Environment: MODE defaults to results-only. Use full for private storage including models and traffic. ZSTD_LEVEL is an integer from 1 to 9 (default 3). DASHBOARD=1 adds verified results-only copies, any other value or omission disables them.
 YAML: None.
 Precedence: Make assignments override inherited environment values, then built-in defaults. Zero is invalid for ZSTD_LEVEL.
-Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and Datasets/ablation/ (cross-dataset results). Nested ablation directories follow normal file rules.
+Inputs: Use immediate, visible dataset directories under Datasets. Skip links, system metadata and these generated names (exact, case-insensitive matches only at the root): ablation, Cache, Cache_Results, Classifiers, Classifiers_Hyperparameters, Converted, Data_Augmentation, Data_Separability, Dataset_Description, Explainability, Feature_Analysis, ga_progress, Hyperparameter_Optimization, Logs, Output, outputs, Preprocessing_Summary, Results, Stacking, __pycache__. Nested directories follow normal file rules.
 Outputs: A new Bundle/ snapshot with JSON manifest, compressed tar archive or parts and optional dashboard.
 Side effects: Runs offline in the foreground. Reads files and checks active writers. No upload.
 Common errors: Missing datasets, changing files, invalid mode or compression level and insufficient space stop generation.

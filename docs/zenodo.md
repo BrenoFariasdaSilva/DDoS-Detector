@@ -18,9 +18,29 @@ make zenodo-bundle-all MODE=results-only
 make zenodo-bundle-all MODE=full
 ```
 
-Both modes skip `Datasets/ablation/` because it holds cross-dataset results.
-You cannot select it with `DATASET=ablation`. A directory named `ablation`
-inside a dataset follows the usual content rules.
+## Which directories count as datasets?
+
+Both modes and the publisher's combined and separate generation paths skip
+the following names **only directly under `Datasets/`**. Matching ignores
+case and requires the whole name. For example, `logs` and `Logs` are skipped,
+while `Logs-2026` remains eligible. Explicit `DATASET` selection requires the
+exact name of an eligible directory. If none remain, generation stops.
+
+| Producer or discovery rule | Reserved directory names |
+| --- | --- |
+| [Cross-dataset ablation](../utils/ablation/discovery.py) | `ablation` |
+| [Baseline evaluation](../main.py) and shared logging | `Results`, `Logs` |
+| [Conversion](../dataset_converter.py) and [augmentation](../wgangp.py) | `Converted`, `Output`, `outputs`, `Data_Augmentation` |
+| [Descriptor](../dataset_descriptor.py) and [group comparisons](../utils/descriptor_groups.py) | `Dataset_Description`, `Preprocessing_Summary`, `Data_Separability` |
+| [Feature selection](../genetic_algorithm.py), PCA, RFE and Extra Trees | `Feature_Analysis`, `ga_progress` |
+| [Optimization](../hyperparameters_optimization.py) and [legacy trial cache](../utils/hpo_trial_cache.py) | `Hyperparameter_Optimization`, `Classifiers_Hyperparameters` |
+| [Stacking and explainability](../utils/stacking/defaults.py) | `Stacking`, `Cache_Results`, `Explainability` |
+| [Generated directories excluded from descriptor inputs](../utils/descriptor_inputs.py) | `Cache`, `Classifiers`, `__pycache__` |
+
+Discovery never applies this list inside a dataset. For example,
+`Datasets/Example/Stacking/Cache_Results/` still follows the selected content
+policy. Custom output names outside the [reserved list](../Scripts/zenodo_roots.py)
+are not inferred from local configuration.
 
 ## Choose the content
 

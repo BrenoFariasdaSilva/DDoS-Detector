@@ -4,13 +4,19 @@ REVIEWS = r"""
 [
   {
     "path": "Scripts/zenodo_bundle.py",
-    "sha256": "498d8ec18de873d4cedd81b637c53f093e9c3a542deaf319ff6ad73ada9745b6",
+    "sha256": "b21676b82fe2775656bdc8186b98d6e469f04bc21da2271d845f0794f9cbc1ae",
+    "entries": ["python -m Scripts.zenodo_bundle", "zenodo-bundle-all", "zenodo-bundle-dataset"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/zenodo_roots.py",
+    "sha256": "65ca1b0f7ceae2d044cd6f845e9a7d99d5334bb396816d8c63d293df2e08d896",
     "entries": ["python -m Scripts.zenodo_bundle", "zenodo-bundle-all", "zenodo-bundle-dataset"],
     "pending": ""
   },
   {
     "path": "Scripts/help_bundle.py",
-    "sha256": "d47d8d3d6d0cbe46dfc366f46e3e6ef89853bf8747dbe37f2452f4047aeb67c7",
+    "sha256": "32fbc3c44ba472a4a31bb6488222886fb623f5b2e2887785aeca7be4cf955764",
     "entries": ["python -m Scripts.zenodo_bundle", "zenodo-bundle-all", "zenodo-bundle-dataset"],
     "pending": ""
   },

@@ -439,9 +439,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             command,
             bundle,
             help_bundle.section(bundle),
-            "48ad234c145c7cc061674a77350ab3bf6d3c47e38b7c238627ea9c5bb8969d74",
+            "a755e7f7b89eaa54d46e8e3a76396ed4da27e6014b341b1c0e93a60656a0331f",
         ),
-        frozenset({"Scripts/zenodo_bundle.py", "Scripts/help_bundle.py"}),
+        frozenset({"Scripts/zenodo_bundle.py", "Scripts/help_bundle.py", "Scripts/zenodo_roots.py"}),
     )
     for goal in ("zenodo-bundle-all", "zenodo-bundle-dataset"):
         published, pin = reviewed_section(makefile, goal)

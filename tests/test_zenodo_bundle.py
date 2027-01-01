@@ -64,6 +64,46 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one discovered"):
             bundle.discover(self.root, "ablation", report=False)
 
+    def test_generated_roots_are_not_datasets(self):
+        """Reject whole output names regardless of case, preserving real names and nested results."""
+        names = (
+            "ablation",
+            "Cache",
+            "Cache_Results",
+            "Classifiers",
+            "Classifiers_Hyperparameters",
+            "Converted",
+            "Data_Augmentation",
+            "Data_Separability",
+            "Dataset_Description",
+            "Explainability",
+            "Feature_Analysis",
+            "ga_progress",
+            "Hyperparameter_Optimization",
+            "logs",
+            "Output",
+            "outputs",
+            "Preprocessing_Summary",
+            "Results",
+            "Stacking",
+            "__pycache__",
+        )
+        for name in names:
+            (self.root / name).mkdir()
+        (self.root / "Logs-2026").mkdir()
+        (self.root / "My_Stacking").mkdir()
+        expected = ["Logs-2026", "My_Stacking", self.name]
+        self.assertEqual(bundle.discover(self.root, None, report=False), expected)
+        for name in names:
+            (self.root / name).rename(self.base / name)
+            (self.root / name.swapcase()).mkdir()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "exactly one discovered"):
+                bundle.discover(self.root, name.swapcase(), report=False)
+        folder = self.pack()
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
+        self.assertEqual(index["selected"], expected)
+        self.assertIn(str(self.cache.relative_to(self.root)), index["included"])
+
     def test_only_ablation_is_empty(self):
         """Reject a results-only tree before creating any bundle output."""
         self.dataset.rename(self.root / "ablation")

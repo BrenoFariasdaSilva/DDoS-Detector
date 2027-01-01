@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from Dashboards.catalog import classify
+from Scripts.zenodo_roots import RESERVED_NAMES
 
 try:
     from colorama import Style
@@ -145,8 +146,9 @@ def system_metadata(path, mode):
 def discover(root, dataset, *, report=True):
     """Return sorted dataset names or the single requested name in a list.
 
-    Inspect only immediate directories under root. Reserve ablation for
-    cross-dataset results. With report enabled, log discovery and selection.
+    Inspect only immediate directories under root. Ignore generated names
+    case-insensitively, but require exact matches for explicit selections.
+    With report enabled, log discovery and selection.
     Raise ValueError for an invalid root, empty discovery or an unknown name.
     """
     if root.is_symlink() or not root.is_dir():
@@ -154,7 +156,7 @@ def discover(root, dataset, *, report=True):
     names = sorted(
         p.name
         for p in root.iterdir()
-        if p.name != "ablation"
+        if p.name.casefold() not in RESERVED_NAMES
         and not p.name.startswith(".")
         and not metadata_directory(p.name)
         and not p.is_symlink()

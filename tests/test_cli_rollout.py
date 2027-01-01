@@ -106,7 +106,7 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
-    paths += ["Scripts/zenodo_bundle.py", "Scripts/help_bundle.py"]
+    paths += ["Scripts/zenodo_bundle.py", "Scripts/help_bundle.py", "Scripts/zenodo_roots.py"]
     paths += [
         "main.py",
         "utils/baseline_cli.py",

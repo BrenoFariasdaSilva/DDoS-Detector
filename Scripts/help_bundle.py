@@ -6,11 +6,14 @@ from pathlib import Path
 from Scripts.help_arguments import Note, render_arguments
 from Scripts.help_pages import Arguments, Operation
 from Scripts.parser_metadata import snapshot
+from Scripts.zenodo_roots import GENERATED_ROOTS
 
 ENTRY = "python -m Scripts.zenodo_bundle"
 _SELECTION = (
-    "Use immediate, visible dataset directories under Datasets. Skip links, system metadata and "
-    "Datasets/ablation/ (cross-dataset results). Nested ablation directories follow normal file rules."
+    "Use immediate, visible dataset directories under Datasets. Skip links, system metadata and these "
+    "generated names (exact, case-insensitive matches only at the root): "
+    + ", ".join(GENERATED_ROOTS)
+    + ". Nested directories follow normal file rules."
 )
 _SETTINGS = (
     "MODE defaults to results-only. Use full for private storage including models and traffic. "
