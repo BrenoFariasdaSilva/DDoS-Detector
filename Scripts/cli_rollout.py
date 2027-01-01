@@ -9,11 +9,12 @@ from typing import NamedTuple
 
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
-from Scripts import help_wgangp
+from Scripts import help_table_images, help_wgangp
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
 from Scripts.documentation_history import merge_base
+from Scripts.help_arguments import render_arguments
 from Scripts.help_documentation import documentation_check, reviewed_section
 from Scripts.help_pages import Arguments, NoArguments
 from Scripts.python_declarations import revision_sources
@@ -494,6 +495,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
         ),
         frozenset({"utils/stacking/memory_cli.py", "utils/stacking/memory_telemetry.py", "Scripts/help_memory.py"}),
     )
+    for entry, digest in (
+        (help_table_images.MODULE, "433b5a3796d5ceaa5d8b7839f4d5726876bc1dbde8c63fd2014ca868d340a6bb"),
+        (help_table_images.SCRIPT, "99fcb1ee7f8886fe0b86f24003d529007b86d81abe923d48c170edb5df49b726"),
+    ):
+        renderer = help_table_images.options(entry)
+        details = render_arguments(renderer.parser, renderer.snapshot, renderer.notes)
+        entries[entry] = Verified(
+            verify_actions(entry, renderer, details, digest),
+            frozenset({"utils/table_images.py", "Scripts/help_table_images.py"}),
+        )
     converter = help_converter.options()
     command = "python dataset_converter.py"
     entries[command] = Verified(
