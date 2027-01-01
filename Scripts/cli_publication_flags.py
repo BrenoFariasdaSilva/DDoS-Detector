@@ -5,9 +5,9 @@ import ast
 from hashlib import sha256
 
 # Review the complete module before renewing this pin. The equivalent
-# parser below relies on the global argparse binding, main's registration
+# parser below relies on the shared source parser, main's registration
 # order, argument defaults and guards before account or report handling.
-_SOURCE = "60345c6ce50d26cdfc2833c4a813a115bd2e4b9ded4bce1e888bf2b66b5efe24"
+_SOURCE = "355c3d80e17f8ad4be9d0d8c9cfb8c013053a92ba7d802c260efd7cc18054daf"
 
 
 def publication_actions(source: bytes) -> argparse.ArgumentParser:

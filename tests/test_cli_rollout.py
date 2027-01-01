@@ -138,6 +138,7 @@ def test_checkout_pilot() -> None:
         "utils/provenance_options.py",
     ]
     paths += assets
+    paths += ["Scripts/help_publication.py", "Scripts/cli_publication_flags.py"]
     paths += [REGISTRY, "Scripts/zenodo_publish.py", "download_datasets.sh"]
     sources = {path: (root / path).read_bytes() for path in paths}
     with (
@@ -161,6 +162,7 @@ def test_checkout_pilot() -> None:
         Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python -m Scripts.zenodo_bundle", 9, 13),
+        Coverage("python -m Scripts.zenodo_publish", 11, 12),
         Coverage("python dataset_converter.py", 22, 27),
         Coverage("python dataset_descriptor.py", 43, 44),
         Coverage("python extratrees.py", 27, 30),
@@ -170,6 +172,7 @@ def test_checkout_pilot() -> None:
         Coverage("python pca.py", 33, 34),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
+        Coverage("zenodo-publish", 11, 12),
     )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
@@ -251,15 +254,19 @@ def test_supervisor_review_scope() -> None:
 
 def test_bundle_help_drift() -> None:
     """Reject missing bundle pages and parser changes absent from the reviewed text."""
-    from Scripts import help_bundle
+    from Scripts import help_bundle, help_publication
     from Scripts.cli_action_coverage import verify_actions
     from Scripts.help_documentation import reviewed_section
 
     source = (Path(__file__).resolve().parents[1] / "Makefile").read_text(encoding="utf-8")
-    for goal in ("zenodo-bundle-all", "zenodo-bundle-dataset"):
+    for goal, factory in (
+        ("zenodo-bundle-all", help_bundle.options),
+        ("zenodo-bundle-dataset", help_bundle.options),
+        ("zenodo-publish", help_publication.options),
+    ):
         section, pin = reviewed_section(source, goal)
         with pytest.raises(ValueError, match="missing or duplicate"):
             reviewed_section(source.replace(f"override define HELP_PAGE_{goal}", ""), goal)
-        options = help_bundle.options()
+        options = factory()
         options.parser.add_argument("--unexpected")
         assert verify_actions(goal, options, section, pin).problem

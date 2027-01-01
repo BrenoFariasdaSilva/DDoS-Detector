@@ -2880,6 +2880,128 @@ restore / options
 Example: make zenodo-bundle-dataset DATASET="Example Dataset"
 Example: make zenodo-bundle-dataset DATASET="Example Dataset" MODE=full ZSTD_LEVEL=5 DASHBOARD=1
 endef
+
+# Contract: Store literal help for zenodo-publish. Read only through the Make value function.
+override define HELP_PAGE_zenodo-publish
+Target: zenodo-publish
+Purpose: Generate or verify local snapshots and optionally deposit results with the project Zenodo community.
+Invocation: make zenodo-publish
+Unix: python3 -m Scripts.zenodo_publish followed by ARGS
+Windows: Unsupported
+Prerequisites: macOS or Linux, Python 3.12 and the checkout root. Bundles need Zstandard CLI 1.5 or newer 1.x. Generation also needs Make, Git and lsof.
+Presets: Without a source, use the interactive menu. Noninteractive bundle processing requires one source and one action. Full bundles are local only.
+Make variables: Pass trusted options through command-line ARGS (default empty). PYTHON_CMD overrides python3.
+Environment: ZENODO_ACCESS_TOKEN is required for account checks and uploads. NO_COLOR=1 disables color. ZSTD_LEVEL defaults to 3 (integer 1 to 9) for generation.
+YAML: None.
+Precedence: Process token precedes the checkout .env, even when empty (an error). Keep credentials out of ARGS.
+Inputs: Use Datasets/ to generate or select an existing snapshot directory. Review each manifest and redistribution rights before publication.
+Outputs: Generation writes Bundle/ snapshots. Verification prints a preview. Local journals, owner and review files live in .zenodo-local/.
+Side effects: Foreground. Generation writes files even on dry runs. Upload plans check the account first. Publication may submit for community review.
+Common errors: For inconsistent Statistics reports check the manifest and regenerate the complete set. After uncertain uploads reconcile the journal and remote draft before retrying.
+Quoting: Quote paths and names with spaces inside ARGS. Put Make assignments outside ARGS.
+Arguments
+top level / At most one of --bundle, --confirm-caida, --dataset, --all, --separate, --check-config, --check-account
+top level / At most one of --draft-only, --publish, --dry-run
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before operations.
+--bundle BUNDLE  Existing snapshot directory (repeat with an explicit action)
+  Optional / append / values per occurrence 1
+  Values: Directory path
+  Default: None
+  Usage: Process in supplied order. Multiple paths require an action.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: null
+  Converter: pathlib.Path
+--confirm-caida DOI  Record a received CAIDA confirmation locally
+  Optional / store value / values per occurrence 1
+  Values: Exact version DOI string in the local journal
+  Default: None
+  Usage: Run alone without an action. Last value wins. Never sends a form.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: null
+--dataset DATASET  Generate one results-only snapshot for the named dataset.
+  Optional / store value / values per occurrence 1
+  Values: Exact discovered directory name
+  Default: None
+  Usage: Last name wins. Quote spaces.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: null
+--all  Generate one combined bundle
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeating the same switch has no additional effect. Results-only.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: false
+  Constant: true
+--separate  Generate one bundle per dataset
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Repeating the same switch has no additional effect. Results-only in sorted dataset order.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: false
+  Constant: true
+--check-config  Check local token and owner settings offline
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Run alone without an action. Repeating the same switch has no additional effect.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: false
+  Constant: true
+--check-account  Check the authenticated Zenodo account without uploading
+  Optional / enable / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Run alone without an action. Repeating the same switch has no additional effect. May record the verified owner locally.
+  YAML: None
+  Precedence: Explicit source replaces the menu.
+  Parser default: false
+  Constant: true
+--draft-only  Upload results to a community draft without submitting it.
+  Optional / store constant / values per occurrence 0
+  Values: Switch
+  Default: Prompt on a terminal, required for unattended bundle processing
+  Usage: Repeating the same switch has no additional effect. Before or after the source.
+  YAML: None
+  Precedence: Explicit action replaces the prompt.
+  Parser default: null
+  Constant: "draft-only"
+--publish  Request publication after approval of the exact manifest and community checks.
+  Optional / store constant / values per occurrence 0
+  Values: Switch
+  Default: Prompt on a terminal, required for unattended bundle processing
+  Usage: Repeating the same switch has no additional effect. Before or after the source.
+  YAML: None
+  Precedence: Explicit action replaces the prompt.
+  Parser default: null
+  Constant: "publish"
+--dry-run  Verify locally without contacting Zenodo. Generation still creates snapshots.
+  Optional / store constant / values per occurrence 0
+  Values: Switch
+  Default: Prompt on a terminal, required for unattended bundle processing
+  Usage: Repeating the same switch has no additional effect. Before or after the source.
+  YAML: None
+  Precedence: Explicit action replaces the prompt.
+  Parser default: null
+  Constant: "dry-run"
+Example: make zenodo-publish
+Example: make zenodo-publish ARGS="--separate --dry-run"
+Example: make zenodo-publish ARGS="--dataset 'Example Dataset' --dry-run"
+endef
 ifeq ($(HELP_PAGE),all)
 $(info $(value HELP_PAGE_all))
 endif
@@ -2918,6 +3040,9 @@ $(info $(value HELP_PAGE_zenodo-bundle-all))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-dataset)
 $(info $(value HELP_PAGE_zenodo-bundle-dataset))
+endif
+ifeq ($(HELP_PAGE),zenodo-publish)
+$(info $(value HELP_PAGE_zenodo-publish))
 endif
 # End generated operation help
 ifneq ($(filter stacking stacking-full,$(HELP_PAGE)),)

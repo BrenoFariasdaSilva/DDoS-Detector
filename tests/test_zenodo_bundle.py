@@ -360,6 +360,70 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pack()
 
+    def test_manifested_configuration_means_plot(self):
+        """Keep the verified Stacking graph in both modes and dashboard copies without admitting private files."""
+        from Scripts import zenodo_publish
+
+        stats = self.dataset / "Converted/Stacking/Statistics"
+        plot = stats / "Across_Runs/Configuration_Means.png"
+        plot.parent.mkdir(parents=True)
+        content = bytes.fromhex(
+            "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02"
+            "0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082"
+        )
+        plot.write_bytes(content)
+        key = str(plot.relative_to(self.root))
+        manifest = stats / "Manifest.csv"
+        manifest.write_text(
+            "file,sha256,status,rows,snapshot_started_utc\nAcross_Runs/Configuration_Means.png,"
+            + hashlib.sha256(content).hexdigest()
+            + ",complete,,2026-01-01T00:00:00Z\n"
+        )
+        private = [
+            plot.with_suffix(".yaml"),
+            plot.with_name("Configuration_Means_backup.png"),
+            stats / plot.name,
+            self.dataset / "private" / plot.relative_to(self.dataset),
+            self.dataset / "config" / plot.relative_to(self.dataset),
+        ]
+        for other in private:
+            other.parent.mkdir(parents=True, exist_ok=True)
+            other.write_bytes(content)
+        for mode in ("results-only", "full"):
+            with self.subTest(mode=mode):
+                folder = self.pack(content=mode, companion=True)
+                index, _ = zenodo_publish.verify(folder)
+                self.assertEqual(index["included"][key]["sha256"], hashlib.sha256(content).hexdigest())
+                self.assertEqual((folder / "dashboard" / key).read_bytes(), content)
+                for other in private:
+                    self.assertIn(str(other.relative_to(self.root)), index["excluded"])
+
+        plot.write_bytes(content + b"changed")
+        with self.assertRaisesRegex(ValueError, "Invalid Statistics member"):
+            self.pack()
+
+    def test_configuration_plot_requires_manifest_and_png(self):
+        """Exclude orphan plots and refuse disguised configuration files even with a matching checksum."""
+        stats = self.dataset / "Stacking/Statistics"
+        plot = stats / "Across_Runs/Configuration_Means.png"
+        plot.parent.mkdir(parents=True)
+        plot.write_bytes(b"settings = true")
+        key = str(plot.relative_to(self.root))
+        _, included, excluded, dashboard = bundle.plan(self.root, [self.name], "results-only", True)
+        self.assertNotIn(key, included)
+        self.assertIn(key, excluded)
+        self.assertNotIn(key, dashboard)
+        with self.assertRaisesRegex(ValueError, "Unverified Statistics graph"):
+            bundle.verify_configuration_plots(self.root, {key: {"sha256": bundle.digest(plot)}})
+
+        (stats / "Manifest.csv").write_text(
+            "file,sha256,status,rows,snapshot_started_utc\nAcross_Runs/Configuration_Means.png,"
+            + hashlib.sha256(plot.read_bytes()).hexdigest()
+            + ",complete,,2026-01-01T00:00:00Z\n"
+        )
+        with self.assertRaisesRegex(ValueError, "Configuration_Means.png"):
+            self.pack()
+
     def test_full_only_statistics_member_cannot_enter_companion(self):
         stats = self.dataset / "Stacking/Statistics"
         stats.mkdir(parents=True)

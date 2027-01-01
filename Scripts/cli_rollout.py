@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees, help_pca
+from Scripts import help_extratrees, help_pca, help_publication
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
-from Scripts.cli_publication_flags import publication_actions
+from Scripts.cli_registration import registration_groups
 from Scripts.documentation_history import merge_base
 from Scripts.help_documentation import documentation_check, reviewed_section
 from Scripts.help_pages import Arguments, NoArguments
@@ -280,15 +280,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
     """Compare tracked edits with the verified merge base and exercise the real pilot.
 
     Run from the same development checkout as the imported factories.
-    Inspect dynamic publication declarations as a drift control only.
-    Their full public command remains pending. Supply additional verified
-    families here as they acquire independent ownership and content pins.
+    Check the dynamic publication action group against the offline parser.
+    Supply additional verified families here as they acquire independent
+    ownership and content pins.
     """
     common = merge_base(root, base)
     _, blobs = revision_sources(root, common, all_files=True)
     previous = {path: data for path, data in blobs.items() if _tracked(path)}
     current = {path: (root / path).read_bytes() for path in tracked_paths(root) if _tracked(path)}
-    publication_actions(current["Scripts/zenodo_publish.py"])
+    publisher = help_publication.options()
+    registration_groups(publisher.parser, "Scripts/zenodo_publish.py", (), current)
     arguments = documentation_check().arguments
     if not isinstance(arguments, Arguments):
         raise ValueError("missing documentation parser")
@@ -493,5 +494,18 @@ def check_checkout(root: Path, base: str) -> Rollout:
     for goal in ("zenodo-bundle-all", "zenodo-bundle-dataset"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, bundle, published, pin), entries[command].paths)
+    command = help_publication.ENTRY
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            publisher,
+            help_publication.section(publisher),
+            "54ea1d799824b4f8498e36743a998209b288d32736ad44f8b69a8b7807a66658",
+        ),
+        frozenset({"Scripts/zenodo_publish.py", "Scripts/help_publication.py", "Scripts/cli_publication_flags.py"}),
+    )
+    goal = "zenodo-publish"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, publisher, published, pin), entries[command].paths)
     entries["download_datasets"] = _download(makefile, current)
     return compare_sources(previous, current, entries)

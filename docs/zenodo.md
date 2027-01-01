@@ -116,6 +116,11 @@ DDoS-Detector-2026-12-20T174035.123456Z-results-only-b8374a73153e668e.tar.zst
   are copied without opening a database. Journal, WAL or SHM files block the
   snapshot. Other databases require review.
 * Both modes exclude hidden files and suspected private configuration.
+  The Stacking exporter writes a chart named
+  `Stacking/Statistics/Across_Runs/Configuration_Means.png`. Both modes
+  accept this exact path under a dataset only when the chart has a PNG
+  signature and its own `Statistics/Manifest.csv` verifies the hash.
+  Private parent directories and unlisted copies remain excluded.
   A text scan flags common credential and machine
   path markers. **Everything remains private pending human review**, including
   names in the index, images, opaque binaries, metadata and classifier matches.
@@ -261,6 +266,15 @@ files. For separate bundles, choose once for the whole batch or assign each
 dataset an action up front. Cancel during planning to stop the entire run.
 Once generation starts there are no more prompts. Full mode only offers
 local generation or cancellation.
+
+If generation fails before the batch is complete, the publisher has not
+started uploading it. The publisher reports known Statistics, disk space
+and active writer problems without printing raw subprocess output. For
+the exact failing path, run the corresponding local bundle target, e.g.
+`make zenodo-bundle-dataset DATASET="LATAM DDoS IoT" MODE=results-only`.
+If a Statistics report is inconsistent, regenerate the complete report.
+Keep the original manifest and its checksums intact. You can select the
+verified snapshots with repeated `--bundle` options and one action.
 
 The publisher still verifies each snapshot and shows its preview. A new
 manifest needs its own approval before public release. Without that review,

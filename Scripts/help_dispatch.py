@@ -13,6 +13,7 @@ from Scripts.help_feature_search import feature_search
 from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
+from Scripts.help_publication import publication
 from Scripts.help_selection import selection
 
 # Admit a factory only after reviewing the public text and argument evidence.
@@ -30,6 +31,7 @@ OPERATIONS = {
     "main": evaluation,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
+    "zenodo-publish": publication,
 }
 
 _BEGIN = b"# Begin generated operation help\n"

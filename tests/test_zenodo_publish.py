@@ -290,6 +290,7 @@ class PublisherTests(unittest.TestCase):
         return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
     def test_make_check_config(self):
+        """Check local settings in a disposable checkout without exposing the fixture token."""
         repo = Path(__file__).resolve().parents[1]
         shutil.copy(repo / "Makefile", self.root)
         scripts = self.root / "Scripts"
@@ -297,6 +298,13 @@ class PublisherTests(unittest.TestCase):
         (scripts / "__init__.py").touch()
         for script in (repo / "Scripts").glob("zenodo_*.py"):
             shutil.copy(script, scripts)
+        for module in (
+            "help_publication",
+            "help_arguments",
+            "help_pages",
+            "parser_metadata",
+        ):
+            shutil.copy(repo / "Scripts" / f"{module}.py", scripts)
         shutil.copy(repo / "Scripts" / "zenodo_references.json", scripts)
         env = self.root / ".env"
         command = ["make", "zenodo-publish", "ARGS=--check-config"]
@@ -394,6 +402,65 @@ class PublisherTests(unittest.TestCase):
         result = self.run_make(command, repo, env={**os.environ, "ARGS": "--help"})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Specify --dry-run", result.stderr)
+
+    def test_safe_generation_diagnostics(self):
+        """Report actionable failure classes while suppressing arbitrary Make output and private paths."""
+        cases = (
+            (
+                "Invalid Statistics member: private-fixture.png",
+                "Statistics/Manifest.csv",
+            ),
+            (
+                "Unverified Statistics graph: private-fixture.png",
+                "Statistics/Manifest.csv",
+            ),
+            ("Active writer in private-fixture", "Wait for all result writers"),
+            ("Insufficient disk space", "Free disk space"),
+            ("private-fixture", "Check local Make prerequisites"),
+        )
+        for detail, advice in cases:
+            with (
+                self.subTest(detail=detail),
+                patch.object(cli.subprocess, "run") as run,
+            ):
+                run.return_value = subprocess.CompletedProcess(
+                    [],
+                    2,
+                    "private-fixture",
+                    f"Bundle failed: {detail}\nmake: private-fixture",
+                )
+                with self.assertRaises(api.Blocked) as blocked:
+                    cli.generate(self.dataset.name, "results-only")
+                self.assertIn(advice, str(blocked.exception))
+                self.assertNotIn("private-fixture", str(blocked.exception))
+        self.assertNotIn("private-fixture", self.output.getvalue())
+        self.assertFalse(self.requests)
+
+    def test_publisher_help_matches_offline_arguments(self):
+        """Both native help flags render the complete reviewed section before credentials or generation."""
+        expected = cli.help_publication.section(cli.help_publication.options())
+        for flag in ("-h", "--help"):
+            with (
+                redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                cli.main([flag])
+            self.assertEqual(stopped.exception.code, 0)
+            self.assertIn(expected, output.getvalue())
+        self.assertFalse(self.requests)
+        self.assertFalse((self.root / "Bundle").exists())
+
+    def test_plot_verification_precedes_upload(self):
+        """Reject extracted plots lacking report evidence before opening an upload session."""
+        folder = self.pack()
+        with patch.object(
+            cli.bundle,
+            "verify_configuration_plots",
+            side_effect=ValueError("invalid plot"),
+        ):
+            with self.assertRaisesRegex(ValueError, "invalid plot"):
+                cli.process_bundle(folder, "draft-only")
+        self.assertFalse(self.requests)
 
     def test_capture_make_output(self):
         folder = cli.bundle.pack(self.dataset.parent, self.root / "Bundle", self.dataset.name)

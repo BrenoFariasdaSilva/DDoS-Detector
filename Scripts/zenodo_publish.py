@@ -1,6 +1,5 @@
 """Select and verify local snapshots and optionally deposit them on Zenodo."""
 
-import argparse
 import hashlib
 import json
 import os
@@ -12,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from Scripts import help_publication
 from Scripts import zenodo_bundle as bundle
 from Scripts import zenodo_citations as citations
 from Scripts.zenodo_bundle import BackgroundColors, log
@@ -59,7 +59,47 @@ def credentials(*, online=False):
     return credential, owner
 
 
+def generation_failure(stderr: str) -> str:
+    """Translate known bundler diagnostics to fixed advice without disclosing captured output."""
+    for line in stderr.splitlines():
+        if not line.startswith("Bundle failed: "):
+            continue
+        reason = line.removeprefix("Bundle failed: ")
+        if reason.startswith(
+            (
+                "Invalid Statistics member:",
+                "Wrong Statistics manifest:",
+                "Invalid Statistics PNG:",
+                "Unverified Statistics graph:",
+                "Malformed Statistics CSV:",
+                "Statistics row mismatch:",
+                "Empty Statistics manifest:",
+                "Excluded Statistics manifest:",
+            )
+        ):
+            return (
+                "Bundle generation failed. Check Statistics/Manifest.csv against the complete report, "
+                "including file hashes and row counts. Regenerate inconsistent Statistics outputs."
+            )
+        if reason.startswith(
+            (
+                "Active writer in ",
+                "Possible active SQLite journal:",
+                "Results changed during packaging",
+            )
+        ):
+            return "Bundle generation failed. Wait for all result writers to finish before retrying."
+        if reason == "Insufficient disk space":
+            return "Bundle generation failed. Free disk space for the local snapshot and retry."
+    return "Bundle generation failed. Check local Make prerequisites and active writers."
+
+
 def generate(dataset, mode):
+    """Build a single named or combined local snapshot and return the verified output path.
+
+    Pass the content mode to Make without publisher credentials. Raise Blocked
+    if Make fails, reports an ambiguous destination or selects other inputs.
+    """
     expected = bundle.discover(ROOT / "Datasets", dataset, report=False)
     target = "zenodo-bundle-all" if dataset is None else "zenodo-bundle-dataset"
     args = ["make", target, f"MODE={mode}"]
@@ -74,9 +114,11 @@ def generate(dataset, mode):
     log(f"Generating {mode} bundle for {dataset or 'all datasets'}…")
     result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True)
     matches = re.findall(r"^Output: (.+)$", result.stdout, re.M)
+    if result.returncode:
+        raise Blocked(generation_failure(result.stderr))
     require(
-        result.returncode == 0 and len(matches) == 1,
-        "Bundle generation failed. Check local Make prerequisites and active writers.",
+        len(matches) == 1,
+        "Expected one bundle output. Check local Make output before retrying.",
     )
     folder = ROOT / matches[0]
     require(folder.parent == ROOT / "Bundle", "Unexpected Make output")
@@ -120,6 +162,12 @@ def screen(path):
 
 
 def verify(folder):
+    """Validate a local snapshot and return its index and per-file fingerprints.
+
+    Restore results-only bundles into a temporary tree for privacy and report
+    checks. Full bundles are verified without extraction. Reject invalid
+    inventories or changed content before any upload.
+    """
     require(folder.is_dir() and not folder.is_symlink(), "Expected ordinary snapshot directory")
     (manifest,) = [p for p in folder.iterdir() if p.name == "manifest.json" or p.match("DDoS-Detector-*.json")]
     require(not manifest.is_symlink() and manifest.is_file(), "Invalid manifest")
@@ -144,6 +192,7 @@ def verify(folder):
         with tempfile.TemporaryDirectory() as temp:
             tree = Path(temp) / "results"
             bundle.restore(folder, tree)
+            bundle.verify_configuration_plots(tree, index["included"])
             for name in index["included"]:
                 require(not bundle.exclusion(bundle.safe(name), stat.S_IFREG), "Non-result or private member")
                 screen(tree / name)
@@ -292,23 +341,22 @@ def proposal(index, files, local):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument(
-        "--bundle", type=Path, action="append", help="Existing snapshot directory (repeat with an explicit action)"
-    )
-    source.add_argument("--confirm-caida", metavar="DOI", help="Record a received CAIDA confirmation locally")
-    source.add_argument("--dataset")
-    source.add_argument("--all", action="store_true", help="Generate one combined bundle")
-    source.add_argument("--separate", action="store_true", help="Generate one bundle per dataset")
-    source.add_argument("--check-config", action="store_true", help="Check local token and owner settings offline")
-    source.add_argument(
-        "--check-account", action="store_true", help="Check the authenticated Zenodo account without uploading"
-    )
+    """Process the supplied option list or process arguments, returning zero on success.
+
+    Help and invalid arguments exit through argparse. A batch may generate
+    local snapshots or contact Zenodo according to the selected action.
+    Blocked operations stop the batch and preserve the existing journals.
+    """
+    parser = help_publication.source_parser()
     action = parser.add_mutually_exclusive_group()
     for flag in ("--draft-only", "--publish", "--dry-run"):
         action.add_argument(flag, dest="action", action="store_const", const=flag[2:])
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print(help_publication.section(help_publication.options(parser)))
+        raise
     if args.confirm_caida is not None:
         if args.action:
             parser.error("Confirm a CAIDA report separately")
