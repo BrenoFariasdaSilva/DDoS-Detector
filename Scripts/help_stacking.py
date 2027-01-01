@@ -374,3 +374,147 @@ def data_notes() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _automl_budgets() -> tuple[Note, ...]:
+    """Describe trial and time limits for the two training-only Optuna studies."""
+    order = _LAST + _ORDER + " Budget options alone do not enable AutoML."
+    return (
+        Note(
+            ("--automl-trials",),
+            "Integer trial count per model study",
+            "50",
+            "The CLI accepts any integer. Nonpositive counts allow no trials. Fresh sequential trials optimize"
+            " weighted F1 on training folds. Pruned attempts count toward the limit. Without a completed model"
+            " trial the pipeline returns before ensemble search and holdout evaluation.",
+            "automl.n_trials",
+            order,
+        ),
+        Note(
+            ("--automl-stacking-trials",),
+            "Integer trial count per AutoML ensemble study",
+            "20",
+            "The CLI accepts any integer. Nonpositive counts skip this search. It needs at least two distinct"
+            " model types among the completed candidates retained by automl.stacking_top_n (default 5)."
+            " --disable-stacking affects only the regular grid. AutoML freezes search choices before evaluating"
+            " on the holdout.",
+            "automl.stacking_trials",
+            order,
+        ),
+        Note(
+            ("--automl-timeout",),
+            "Integer seconds per study",
+            "3600 seconds",
+            "The CLI accepts any integer. Optuna checks before starting each trial, so an active"
+            " trial can overrun. Zero or negative prevents trials. Each study gets its own timeout. Completed"
+            " counts can vary even with fixed seeds. Final evaluation and export are outside this limit.",
+            "automl.timeout",
+            order,
+        ),
+    )
+
+
+def _isolated_modes() -> tuple[Note, ...]:
+    """State how mutually exclusive pipeline selections normalize the final method and sidecar settings."""
+    order = (
+        "One CLI mode clears the opposite YAML mode. Two CLI modes conflict. With neither switch, both YAML"
+        " modes true cause an error. Isolation overrides method switches in any order."
+    )
+    disabled = (
+        " Both isolated modes disable feature selection, imported hyperparameters, augmentation, augmented testing,"
+        " explainability and the memory watcher."
+    )
+    return (
+        Note(
+            ("--stacking-only",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Force StackingClassifier with full features and default model settings. Clear explicit"
+            " features and exclude individual classifier rows and AutoML. Allowlist and skip rules still apply."
+            + disabled,
+            "stacking.stacking_only",
+            order,
+        ),
+        Note(
+            ("--automl-only",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Force AutoML on original inputs and bypass the regular classifier grid. AutoML can"
+            " still search ensembles. Successful runs export to a fresh attempt directory under AutoML in"
+            " the Stacking output directory."
+            + disabled,
+            "stacking.automl_only",
+            order,
+        ),
+    )
+
+
+def method_notes() -> tuple[Note, ...]:
+    """Map the Stacking method switches, search budgets and isolated modes to their native argument order."""
+    order = (
+        "Isolation takes priority. Otherwise the last enable or disable switch for this method wins over YAML."
+        " stacking passes only ARGS. stacking-full supplies its preset before ARGS."
+    )
+    automl = "stacking.methods.automl"
+    tuning = "stacking.methods.hyperparameter_optimization"
+    ensemble = "stacking.methods.stacking"
+    return (
+        Note(
+            ("--enable-automl",),
+            _SWITCH,
+            "On for the method, off in stacking-full",
+            "Repeatable. Allow AutoML on original data after the combined grid. The regular separate-file grid"
+            " has no such follow-up. Use --automl-only to request isolated per-file searches with --separate-files."
+            " The automl.enabled field does not gate this method.",
+            automl,
+            order,
+        ),
+        Note(
+            ("--disable-automl",),
+            _SWITCH,
+            "AutoML method on, off in stacking-full",
+            "Repeatable. Skip both AutoML searches while retaining regular grid settings.",
+            automl,
+            order,
+        ),
+        *_automl_budgets(),
+        Note(
+            ("--enable-hyperparameters",),
+            _SWITCH,
+            "On, also enabled by stacking-full",
+            "Repeatable. Add eligible optimized variants alongside defaults using existing HPO artifacts."
+            " No optimization job starts. stacking.hpo_artifact_policy defaults to exact_or_single."
+            " Missing compatible parameters can leave only defaults. Feature-aware HPO can conflict with"
+            " cache-driven reruns.",
+            tuning,
+            order,
+        ),
+        Note(
+            ("--disable-hyperparameters",),
+            _SWITCH,
+            "Imported hyperparameters on, also enabled by stacking-full",
+            "Repeatable. Keep the regular grid on default model settings. AutoML search budgets are independent.",
+            tuning,
+            order,
+        ),
+        Note(
+            ("--enable-stacking",),
+            _SWITCH,
+            "On, off in stacking-full",
+            "Repeatable. Include StackingClassifier in the regular evaluation plan. With imported tuned"
+            " parameters its inner predictions depend on prior tuning. This is not nested cross-validation."
+            " Strict provenance rejects tuned ensemble rows.",
+            ensemble,
+            order,
+        ),
+        Note(
+            ("--disable-stacking",),
+            _SWITCH,
+            "StackingClassifier on, off in stacking-full",
+            "Repeatable. Exclude the regular ensemble. Individual models remain eligible. To skip the AutoML"
+            " ensemble search too, set --automl-stacking-trials 0.",
+            ensemble,
+            order,
+        ),
+        *_isolated_modes(),
+    )
