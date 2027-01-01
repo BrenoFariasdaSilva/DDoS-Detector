@@ -2724,6 +2724,324 @@ Example: make main ARGS='--config "profiles/local run.yaml" --target-column Labe
 Example: make main DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
 endef
 
+# Contract: Store literal help for pca. Read only through the Make value function.
+override define HELP_PAGE_pca
+Target: pca
+Purpose: Compare PCA component counts using training folds. Select by mean weighted F1 across folds, then evaluate only the winner on the 20 percent holdout.
+Invocation: make pca
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./pca.py. Detached runs use -m utils.detached launch with a log path and ./pca.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./pca.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected arguments, subcommands or positional inputs. Use the spellings from utils.pca_cli.build_cli_parser. The evaluator is a 100-tree random forest regardless of pca.model.estimator.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. The option defaults below are built in. config.yaml.example supplies pca.execution.dataset_path and sets pca.dimensionality.n_components_list to 8, 16, 24, 32, 48, 64, 128. Root execution.play_sound defaults to false. telegram.enabled and telegram.verify_env default to true. With verification off, complete environment credentials can replace the repository .env file.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Provide one labeled CSV with unique headers and numeric predictors. Retain at least two classes and enough rows per class for the stratified split and requested training folds.
+Outputs: Training-v1 stores a CSV report with a .selection.json receipt and attempts a PNG table. Models contains PCA pickles, fitted classifiers and optional scalers with matching receipts. Keep these together. Supervised retries can reuse verified component checkpoints from .oom_recovery when the input, settings, code identity and supervising run match.
+Side effects: Creates log and output directories, clears the terminal and checks table rendering, which may install Chromium. Can prepare Linux services, start worker processes, record provenance, send Telegram messages, restart after OOM and play a sound on exit. Detached startup does not confirm completion.
+Logs: The worker appends to paths.logs_dir/pca.log (default ./Logs/pca.log). An initial unsupervised launch clears it first if logging.clean is true (default). Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and pca.log). Choose a distinct LOG_FILE to separate streams. Make log settings do not relocate the worker log.
+Common errors: Check the CSV path, target, class counts, component limits and available memory. Use a separate --results_dir for incompatible selection evidence. Never edit live checkpoints.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Display usage and exit during parsing.
+--config CONFIG  Path to config.yaml (overrides auto-detection)
+  Optional / store value / values per occurrence 1
+  Values: Path to a YAML mapping
+  Default: Worker and provenance look beside pca.py for config.yaml then config.yaml.example, then use defaults
+  Usage: Last value wins. The supervisor checks only config.yaml in the working directory by default. An explicitly selected existing file without a .yaml or .yml suffix (case insensitive) disables OOM supervision.
+  YAML: None
+  Precedence: A nonempty path replaces discovery. Resolve relative to the working directory. Missing files fail.
+  Parser default: null
+  Converter: builtins.str
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Requires setproctitle. The parser applies this title and removes it from the returned settings.
+  YAML: process_name, runtime.process_name, execution.process_name or pca.process_name
+  Precedence: After merging, main replaces the CLI title for itself and pool workers with the first configured name in that order or the generated title.
+  Parser default: null
+  Converter: builtins.str
+--dataset_path DATASET_PATH  Path to the CSV dataset file
+  Optional / store value / values per occurrence 1
+  Values: Readable labeled CSV file path
+  Default: Unset. Supply a path by CLI or YAML
+  Usage: Last value wins. Quote spaces. Use an absolute path or a path relative to the working directory.
+  YAML: pca.execution.dataset_path
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--n_components N_COMPONENTS  Single number of PCA components to test (overrides n_components_list)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer
+  Default: 8 for the scalar setting only. The list drives the sweep
+  Usage: Last value wins. Replace the scalar and list with one count. Even a malformed --n_components_list is ignored.
+  YAML: pca.dimensionality.n_components and pca.dimensionality.n_components_list
+  Precedence: An explicit single count wins in either order. A YAML scalar alone leaves the list intact.
+  Parser default: null
+  Converter: builtins.int
+--n_components_list N_COMPONENTS_LIST  Comma-separated list of PCA component counts to test
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated positive integers or YAML list of positive integers
+  Default: 8, 16, 32, 64
+  Usage: Last value wins. Trim CLI entries and skip empty fields. Keep first occurrences in order. Drop counts exceeding the row count or retained predictor count of any training fold. At least one count must survive.
+  YAML: pca.dimensionality.n_components_list
+  Precedence: --n_components then CLI list then YAML list then default. The scalar setting must still be positive.
+  Parser default: null
+  Converter: builtins.str
+--random_state RANDOM_STATE  Random seed for reproducibility (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Integer seed from 0 to 4294967295 for fitting and splitting
+  Default: 42
+  Usage: Last value wins. Zero is explicit. Seed the 80/20 split, shuffled folds, PCA and random forest.
+  YAML: pca.model.random_state
+  Precedence: CLI then YAML then default. A YAML null also selects 42.
+  Parser default: null
+  Converter: builtins.int
+--scale_data  Enable scaling (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Fit StandardScaler separately on each training fold and on the full training partition.
+  YAML: pca.preprocessing.scale_data
+  Precedence: The last switch in this pair wins. Omit both to retain YAML or the default.
+  Parser default: null
+  Constant: true
+--no-scale_data  Disable scaling (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Scaling enabled
+  Usage: Skip StandardScaler and scaler export. PCA still centers the predictors.
+  YAML: pca.preprocessing.scale_data
+  Precedence: The last switch in this pair wins. Omit both to retain YAML or the default.
+  Parser default: true
+  Constant: false
+--remove_zero_variance  Remove zero-variance features (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Drop constant predictors using each fitting partition before scaling. Keep at least one predictor.
+  YAML: pca.preprocessing.remove_zero_variance
+  Precedence: The last switch in this pair wins. Omit both to retain YAML or the default.
+  Parser default: null
+  Constant: true
+--no-remove_zero_variance  Do not remove zero-variance features (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Removal enabled
+  Usage: Retain constant numeric predictors in each fit.
+  YAML: pca.preprocessing.remove_zero_variance
+  Precedence: The last switch in this pair wins. Omit both to retain YAML or the default.
+  Parser default: true
+  Constant: false
+--max_workers MAX_WORKERS  Number of parallel workers (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Integer, parsed but ignored
+  Default: Automatic pool sizing
+  Usage: Last value wins. main passes None regardless of this value. Use --cpu_processes to cap the pool.
+  YAML: None
+  Precedence: No configuration override.
+  Parser default: null
+  Converter: builtins.int
+--n_folds N_FOLDS  Number of CV folds (overrides config.cross_validation.n_folds)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 2
+  Default: 10
+  Usage: Last value wins. Stratified CV needs at least this many training rows per class and at least two classes. Evaluate only the highest CV F1 projection on the holdout. Ties favor fewer components.
+  YAML: pca.cross_validation.n_folds
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--n_jobs N_JOBS  Number of parallel jobs for estimators/CV (-1 uses all cores)
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer for the random forest, -1 uses all available CPUs
+  Default: -1 in the main process
+  Usage: Last value wins. Forked workers inherit the configured global. Freshly spawned workers use -1 for a pool of one and 1 for larger pools. CV folds run in sequence inside each component job.
+  YAML: pca.multiprocessing.n_jobs
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--cpu_processes CPU_PROCESSES  Number of CPU processes for multiprocessing (overrides config.multiprocessing.cpu_processes)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer for pool execution
+  Default: 1
+  Usage: Last value wins. Cap the smaller of the retained count list length and CPU count. One component runs sequentially. A nonpositive pool size can trigger sequential fallback.
+  YAML: pca.multiprocessing.cpu_processes
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--caching_enabled CACHING_ENABLED  Enable/disable caching (true/false). Overrides config.caching.enabled
+  Optional / store value / values per occurrence 1
+  Values: CLI string or YAML boolean
+  Default: True
+  Usage: Last value wins. Only 1, true, yes and y enable it, ignoring case without trimming. Every other string is false. The setting contributes to recovery identity but does not gate model export or component checkpoints.
+  YAML: pca.caching.enabled
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: utils.pca_cli.cache_enabled
+--pickle_protocol PICKLE_PROTOCOL  Pickle protocol (0-5) to use when caching
+  Optional / store value / values per occurrence 1
+  Values: Integer protocol 0 to 5 on Python 3.12
+  Default: 4
+  Usage: Last value wins. Zero is explicit. Used for PCA pickle and joblib exports even with caching disabled. Component checkpoints always use protocol 4.
+  YAML: pca.caching.pickle_protocol
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--verbose  Enable verbose output (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Print additional diagnostics and individual component results.
+  YAML: pca.execution.verbose
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--skip_train_if_model_exists  Skip training if exported model exists (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. On the initial attempt require a matching report and verified PCA, classifier and applicable scaler artifacts for every retained count. Supervised retries use component checkpoints instead.
+  YAML: pca.execution.skip_train_if_model_exists
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--results_dir RESULTS_DIR  Override results directory for PCA exports (overrides config.pca.export.results_dir)
+  Optional / store value / values per occurrence 1
+  Values: Writable directory path
+  Default: Feature_Analysis/PCA
+  Usage: Last value wins. Expand ~ and resolve relative paths against the CSV directory. Append Training-v1/<24-character digest of the CSV filename>/. Models holds fitted artifacts and .oom_recovery holds supervised checkpoints under this run directory.
+  YAML: pca.export.results_dir
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--results_filename RESULTS_FILENAME  Override results filename for PCA exports (overrides config.pca.export.results_filename)
+  Optional / store value / values per occurrence 1
+  Values: Nonempty .csv basename without directories, extension case insensitive
+  Default: PCA_Results.csv
+  Usage: Last value wins. Write the report in the training directory. Keep its .selection.json receipt. Supervised exports require timestamp in pca.export.results_csv_columns.
+  YAML: pca.export.results_filename
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--target-column TARGET_COLUMN  Exact target name overriding dataset.target_column
+  Optional / store value / values per occurrence 1
+  Values: Exact nonblank column name
+  Default: Final column subject to dataset.label_candidates and ambiguity checks
+  Usage: Last value wins. Use the raw header before preprocessing. Quote names containing spaces.
+  YAML: dataset.target_column
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: pca.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: pca.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: pca.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: pca.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: pca.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: pca.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: pca.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides pca, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make pca ARGS='--dataset_path "data set/sample.csv" --target-column Class --n_components 2'
+Example: make pca ARGS='--config projection.yaml --n_components_list 2,4,8 --n_jobs -1 --no-scale_data'
+Example: make pca DETACH=1 LOG_FILE=projection-launch.log ARGS=--config=projection.yaml
+endef
+
 # Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
 override define HELP_PAGE_zenodo-bundle-all
 Target: zenodo-bundle-all
@@ -3035,6 +3353,9 @@ $(info $(value HELP_PAGE_hyperparameters_optimization))
 endif
 ifeq ($(HELP_PAGE),main)
 $(info $(value HELP_PAGE_main))
+endif
+ifeq ($(HELP_PAGE),pca)
+$(info $(value HELP_PAGE_pca))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-all)
 $(info $(value HELP_PAGE_zenodo-bundle-all))
