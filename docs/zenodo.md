@@ -276,10 +276,22 @@ If a Statistics report is inconsistent, regenerate the complete report.
 Keep the original manifest and its checksums intact. You can select the
 verified snapshots with repeated `--bundle` options and one action.
 
-The publisher still verifies each snapshot and shows its preview. A new
-manifest needs its own approval before public release. Without that review,
-a first upload stays in draft and version replacement is blocked. Select
-the existing snapshot after review to publish it without rebuilding.
+The publisher verifies each snapshot and shows its local preview. You can
+save a private draft for a first upload or a new version before approving
+the manifest. For a new version, the publisher checks the journaled parent
+record and reuses descriptive metadata from that version when preparing
+the draft. The offline preview does not fetch the parent. The publisher
+replaces files only in the new draft and keeps the published version intact.
+Zenodo may clear the version field. The publisher checks the inherited
+description and other metadata against the parent in that case. If creation
+was interrupted, retry with the same bundle. Recovery requires one matching
+unsubmitted draft in that series and checks its files against the parent.
+If the draft is missing or ambiguous, inspect the account and journal before
+retrying.
+When resuming an unapproved version draft, the publisher keeps edits
+already made on Zenodo. Before publishing, include the final metadata in
+the local review file. Publication writes that reviewed proposal to Zenodo.
+Select the same snapshot after review to publish it without rebuilding.
 Existing snapshots retain the action menu after preview unless you specify
 an action flag. Each dataset series shares a journal across its snapshots.
 The publisher retries interrupted reads and transient HTTP errors such as 504
@@ -389,6 +401,17 @@ dataset. Attribution text becomes part of the public description.
 }
 ```
 
+For a version draft, check the inherited description for outdated counts,
+results and links. Supply current values in the new manifest's review file
+before saving the draft. You can override the title with a nonempty
+`title`, set `language` to a lowercase three-letter code such as `eng` and
+add `keywords` as a list of nonempty strings. The publisher reserves the
+`ddos-series-` and `ddos-snapshot-` prefixes. To replace the draft's related
+links, set `related_identifiers` to a list of objects with `identifier` and
+`relation`, optionally including `scheme` and `resource_type`. Each value
+must be a nonempty string. Use the packaging revision from the new manifest
+for software links. Leave `approved_manifest` empty until review is complete.
+
 Include **every source used in comparisons** in `attribution`, even if the
 bundle name mentions only one dataset. For example, add `CAIDA 2007` when
 an ISCX analysis compares against CAIDA. Check the actual files each time.
@@ -405,10 +428,11 @@ the displayed title, authors and contributors, description, open access,
 rights, attribution, privacy and ownership. The publisher relies on this
 signed-off review for legal and factual judgments. The software license
 alone cannot establish rights to distribute dataset-derived content.
-Inspect the preview again before using `--publish`. An incomplete review
-leaves an initial upload as an unpublished draft. It blocks replacement
-of an existing version. The publisher enforces the default 50 GB cap
-including the index and never requests storage or uses pooled capacity.
+Inspect the preview again before using `--publish`. Approval from a previous
+version never carries forward. Publication requires a complete review for
+the exact new manifest, including current rights and attribution evidence.
+The publisher enforces the default 50 GB cap including the index and
+never requests storage or uses pooled capacity.
 
 Back up the ignored `.zenodo-local/` journal. One series tracks each dataset
 and another tracks multi-dataset snapshots. Identical archive SHA-256 values

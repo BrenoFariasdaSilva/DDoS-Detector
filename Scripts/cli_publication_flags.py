@@ -7,7 +7,7 @@ from hashlib import sha256
 # Review the complete module before renewing this pin. The equivalent
 # parser below relies on the shared source parser, main's registration
 # order, argument defaults and guards before account or report handling.
-_SOURCE = "355c3d80e17f8ad4be9d0d8c9cfb8c013053a92ba7d802c260efd7cc18054daf"
+_SOURCE = "e44208b498b6474fce9c2d4da555e23071fe4b5250dfcff4f89d0d7e24ee88ca"
 
 
 def publication_actions(source: bytes) -> argparse.ArgumentParser:
