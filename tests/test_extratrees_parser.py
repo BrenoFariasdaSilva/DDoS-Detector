@@ -282,3 +282,119 @@ def test_selector_guidance_drift(selector: SimpleNamespace) -> None:
     parser._option_string_actions["--dataset-path"].option_strings.remove("--dataset_path")
     with pytest.raises(ValueError, match="parser metadata differs"):
         render_arguments(parser, expected, notes)
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Build the selector parser for an optional invocation name without parsing arguments or starting the worker."""
+    parser = argparse.ArgumentParser(prog=prog, description="Extra Trees feature selection for DDoS-Detector")
+    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")
+    parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
+    add_oom_recovery_arguments(parser)
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )
+    parser.add_argument(
+        "--dataset-path", "--dataset_path", dest="dataset_path", type=str, default=None, help="Path to dataset CSV"
+    )
+    parser.add_argument(
+        "--combined-files",
+        dest="combined_files",
+        action="store_true",
+        default=False,
+        help="Treat dataset path as a directory of CSV files and combine them in memory",
+    )
+    parser.add_argument(
+        "--n-features-to-select",
+        dest="n_features_to_select",
+        type=int,
+        default=None,
+        help="Number of Extra Trees features to select",
+    )
+    parser.add_argument(
+        "--n-estimators", dest="n_estimators", type=int, default=None, help="Number of Extra Trees estimators"
+    )
+    parser.add_argument("--random-state", dest="random_state", type=int, default=None, help="Random seed")
+    parser.add_argument("--n-jobs", dest="n_jobs", type=int, default=None, help="Extra Trees worker threads")
+    parser.add_argument(
+        "--cv-folds",
+        dest="cv_folds",
+        type=int,
+        default=None,
+        help="Training-partition StratifiedKFold count for selector diagnostics",
+    )
+    parser.add_argument(
+        "--disable-cv",
+        dest="disable_cv",
+        action="store_true",
+        default=False,
+        help="Disable training-partition CV diagnostics",
+    )
+    parser.add_argument(
+        "--results-dir",
+        "--results_dir",
+        dest="results_dir",
+        type=str,
+        default=None,
+        help="Results directory relative to dataset directory",
+    )
+    parser.add_argument(
+        "--results-filename", dest="results_filename", type=str, default=None, help="Results CSV filename"
+    )
+    parser.add_argument(
+        "--results-csv-columns",
+        dest="results_csv_columns",
+        type=str,
+        default=None,
+        help="Comma-separated Extra Trees result CSV columns",
+    )
+    parser.add_argument("--verbose", action="store_true", default=False, help="Enable verbose logging")
+    return parser
+
+
+def test_selector_factory(selector: SimpleNamespace) -> None:
+    """Match the pinned declarations, native formatter, help text and omitted defaults."""
+    original = selector.parse_cli_args()
+    reference = selector.captured[0]
+    candidate = build_cli_parser()
+    assert candidate.formatter_class is reference.formatter_class
+    assert snapshot(candidate) == snapshot(reference)
+    assert sha256(snapshot(candidate).encode()).hexdigest() == _METADATA
+    assert candidate.format_help() == reference.format_help()
+    assert candidate.parse_args([]) == original
+    assert build_cli_parser("alternate.py").prog == "alternate.py"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_selector_factory_overrides(selector: SimpleNamespace, reverse: bool) -> None:
+    """Preserve both alias orders, repeated switches, explicit zero and delegated recovery settings."""
+    paths = ["--dataset-path=first.csv", "--dataset_path=second file.csv"]
+    outputs = ["--results-dir=first", "--results_dir=second folder"]
+    argv = [
+        *(reversed(paths) if reverse else paths),
+        *(reversed(outputs) if reverse else outputs),
+        "--config=missing.yaml",
+        "--target-column=Attack Type",
+        "--process-name=selector one",
+        "--combined-files",
+        "--combined-files",
+        "--verbose",
+        "--n-features-to-select=9",
+        "--n-estimators=50",
+        "--random-state=9",
+        "--random-state=0",
+        "--n-jobs=-2",
+        "--cv-folds=1",
+        "--disable-cv",
+        "--results-filename=scores.csv",
+        "--results-csv-columns=selected, ,feature_name, extra_trees_importance,importance_rank,",
+        "--disable-provenance",
+        "--boot-recovery=auto",
+        "--no-auto-restart-on-oom",
+        "--oom-restart-delay=0",
+    ]
+    sys.argv[1:] = argv
+    original = selector.parse_cli_args()
+    candidate = build_cli_parser().parse_args(argv)
+    assert candidate == original
+    assert selector.build_cli_overrides(candidate) == selector.build_cli_overrides(original)
+    selector.set_runtime_process_name.assert_called_once_with("selector one", script_path="extratrees.py")
