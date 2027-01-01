@@ -106,6 +106,7 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += ["Scripts/zenodo_bundle.py", "Scripts/help_bundle.py"]
     paths += [
         "main.py",
         "utils/baseline_cli.py",
@@ -151,11 +152,14 @@ def test_checkout_pilot() -> None:
         Coverage("hyperparameters_optimization", 44, 60),
         Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),
+        Coverage("python -m Scripts.zenodo_bundle", 9, 13),
         Coverage("python dataset_converter.py", 22, 27),
         Coverage("python dataset_descriptor.py", 43, 44),
         Coverage("python genetic_algorithm.py", 43, 44),
         Coverage("python hyperparameters_optimization.py", 44, 60),
         Coverage("python main.py", 15, 16),
+        Coverage("zenodo-bundle-all", 9, 13),
+        Coverage("zenodo-bundle-dataset", 9, 13),
     )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
@@ -233,3 +237,19 @@ def test_supervisor_review_scope() -> None:
         result = compare_sources({path: source}, current, {entry: verified})
         assert result.pending
         assert result.problems == (f"changed CLI source needs complete evidence {path}",)
+
+
+def test_bundle_help_drift() -> None:
+    """Reject missing bundle pages and parser changes absent from the reviewed text."""
+    from Scripts import help_bundle
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+
+    source = (Path(__file__).resolve().parents[1] / "Makefile").read_text(encoding="utf-8")
+    for goal in ("zenodo-bundle-all", "zenodo-bundle-dataset"):
+        section, pin = reviewed_section(source, goal)
+        with pytest.raises(ValueError, match="missing or duplicate"):
+            reviewed_section(source.replace(f"override define HELP_PAGE_{goal}", ""), goal)
+        options = help_bundle.options()
+        options.parser.add_argument("--unexpected")
+        assert verify_actions(goal, options, section, pin).problem

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from Scripts.help_bundle import combined, individual
 from Scripts.help_conversion import conversion
 from Scripts.help_coverage import coverage_check
 from Scripts.help_description import description, description_alias
@@ -23,6 +24,8 @@ OPERATIONS = {
     "download_datasets": dataset_download,
     "hyperparameters_optimization": optimization,
     "main": evaluation,
+    "zenodo-bundle-all": combined,
+    "zenodo-bundle-dataset": individual,
 }
 
 _BEGIN = b"# Begin generated operation help\n"

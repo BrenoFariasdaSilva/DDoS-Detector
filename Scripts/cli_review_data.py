@@ -3,6 +3,18 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/zenodo_bundle.py",
+    "sha256": "498d8ec18de873d4cedd81b637c53f093e9c3a542deaf319ff6ad73ada9745b6",
+    "entries": ["python -m Scripts.zenodo_bundle", "zenodo-bundle-all", "zenodo-bundle-dataset"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_bundle.py",
+    "sha256": "d47d8d3d6d0cbe46dfc366f46e3e6ef89853bf8747dbe37f2452f4047aeb67c7",
+    "entries": ["python -m Scripts.zenodo_bundle", "zenodo-bundle-all", "zenodo-bundle-dataset"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/parser_metadata.py",
     "sha256": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
     "module": "ArgumentParser appears only in annotations. This helper inspects parsers and reads no CLI input."

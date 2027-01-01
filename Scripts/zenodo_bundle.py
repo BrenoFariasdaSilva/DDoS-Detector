@@ -1,6 +1,5 @@
 """Prepare or restore local results. See docs/zenodo.md."""
 
-import argparse
 import csv
 import hashlib
 import json
@@ -674,14 +673,15 @@ def restore(folder, destination):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("all")
-    commands.add_parser("dataset")
-    command = commands.add_parser("restore")
-    command.add_argument("folder", type=Path)
-    command.add_argument("destination", type=Path)
-    args = parser.parse_args()
+    """Parse one local bundle command and dispatch generation or verified restoration."""
+    from Scripts import help_bundle
+
+    try:
+        args = help_bundle.parser().parse_args()
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print(help_bundle.section(help_bundle.options()))
+        raise
     if args.command == "restore":
         if args.destination.resolve().is_relative_to(Path("Datasets").resolve()):
             raise ValueError("Restore outside Datasets")

@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -510,6 +511,23 @@ class BundleTests(unittest.TestCase):
         self.out.symlink_to(self.root)
         with self.assertRaisesRegex(ValueError, "outside Datasets"):
             self.pack()
+
+    def test_offline_bundle_help(self):
+        """Every standalone help level must exit before discovery and leave the working directory empty."""
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as empty:
+            for command in ([], ["all"], ["dataset"], ["restore"]):
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "Scripts.zenodo_bundle", *command, "--help"],
+                    env=dict(os.environ, PYTHONPATH=str(repo), ZSTD_LEVEL="invalid"),
+                    cwd=empty,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Command dataset", result.stdout)
+                self.assertIn("destination  New directory outside Datasets", result.stdout)
+                self.assertEqual(list(Path(empty).iterdir()), [])
 
     def test_make(self):
         repo = Path(__file__).resolve().parents[1]
