@@ -45,6 +45,24 @@ Assumptions & Notes:
     - Outputs are written next to each processed dataset directory
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Let argparse handle long help prefixes, short option groups and malformed values offline.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_search import show_help
+
+            show_help()
+            raise SystemExit(0)
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 from utils.hpo_dashboard import (  # noqa: F401 - shared runtime namespace dependency
     UNOBSERVED,  # shared runtime namespace dependency
     ObservedMetrics,  # shared runtime namespace dependency
@@ -77,12 +95,6 @@ def build_cli_parser():
 
     return parser()
 
-
-if __name__ == "__main__" and any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
-    from Scripts.help_search import show_help
-
-    show_help()
-    raise SystemExit(0)
 
 if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
     try:
