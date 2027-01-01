@@ -107,6 +107,15 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += [
+        "Scripts/comments_standardizer.py",
+        "Scripts/configuration_sections_standardizer.py",
+        "Scripts/function_order_validator.py",
+        "Scripts/function_size_reporter.py",
+        "Scripts/functions_committer.py",
+        "Scripts/maintenance_help.py",
+        "Scripts/help_maintenance.py",
+    ]
     paths += ["Scripts/zenodo_bundle.py", "Scripts/help_bundle.py", "Scripts/zenodo_roots.py"]
     paths += [
         "main.py",
@@ -184,10 +193,20 @@ def test_checkout_pilot() -> None:
         Coverage("main", 15, 16),
         Coverage("pca", 33, 34),
         Coverage("python -B -m Scripts.check_help", 3, 4),
+        Coverage("python -B -m Scripts.comments_standardizer", 1, 2),
+        Coverage("python -B -m Scripts.configuration_sections_standardizer", 1, 2),
         Coverage("python -B -m Scripts.documentation_report", 9, 11),
+        Coverage("python -B -m Scripts.function_order_validator", 1, 2),
+        Coverage("python -B -m Scripts.function_size_reporter", 1, 2),
+        Coverage("python -B -m Scripts.functions_committer", 1, 2),
         Coverage("python -B -m utils.service_setup", 10, 14),
         Coverage("python -B -m utils.stacking.memory_telemetry", 6, 7),
         Coverage("python -B -m utils.table_images", 4, 5),
+        Coverage("python -B Scripts/comments_standardizer.py", 1, 2),
+        Coverage("python -B Scripts/configuration_sections_standardizer.py", 1, 2),
+        Coverage("python -B Scripts/function_order_validator.py", 1, 2),
+        Coverage("python -B Scripts/function_size_reporter.py", 1, 2),
+        Coverage("python -B Scripts/functions_committer.py", 1, 2),
         Coverage("python -B utils/service_setup.py", 10, 14),
         Coverage("python -B utils/table_images.py", 4, 5),
         Coverage("python -m Scripts.zenodo_bundle", 9, 13),
