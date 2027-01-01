@@ -14,17 +14,25 @@ ifneq ($(filter -h% --h%,$(subst ",,$(subst ',,$(filter-out $(HELP_FLAGS),$(valu
 $(error Use make telegram_bot help without additional arguments)
 endif
 endif
+ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
+# Contract: Only unambiguous long prefixes of --help are accepted for WGAN-GP.
+override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
+# Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
+override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
+else
+# Contract: Other parsers retain their literal help spellings.
+override help_candidate = $(filter $(HELP_FLAGS),$(1))
+endif
 override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS))
-ifneq ($(filter $(HELP_FLAGS),$(value ARGS)),)
-# Inspect only potential argument help. Keep complete flags intact and isolate
-# quotes in other words so a path like "saved --help results" remains data.
+ifneq ($(call help_candidate,$(value ARGS)),)
+# Inspect only potential argument help. Mark candidate words and preserve
+# quote boundaries so a path like "saved --help results" remains data.
 # Escaping differs across launchers. Do not guess at quote boundaries when
 # a backslash touches a delimiter alongside a possible help token.
 ifneq ($(or $(findstring \",$(value ARGS)),$(findstring \',$(value ARGS))),)
 $(error Request help separately from escaped quotes)
 endif
 override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(1))))
-override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(filter $(HELP_FLAGS),$(w)),$(w),$(call help_quotes,$(w))))
 # Walk the remaining tokens with the open quote as argument two. A matching
 # quote closes it. Treat incomplete quoting around a possible flag as ambiguous.
 override define scan_help
@@ -33,6 +41,10 @@ endef
 override define scan_token
 $(if $(2),$(call scan_help,$(3),$(filter-out $(1),$(2))),$(if $(filter $(HELP_FLAGS),$(1)),yes,$(call scan_help,$(3),$(1))))
 endef
+# Contract: A word opening a quoted path contributes its quotes, not a standalone help flag.
+# Keep malformed option assignments visible even if a quoted value continues in another word.
+override help_word = $(if $(call help_candidate,$(1)),$(if $(call scan_help,$(2)),$(filter --h% -h%,$(1)),yes))
+override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(call help_word,$(w),$(call help_quotes,$(w))),--help) $(call help_quotes,$(w)))
 override HELP_REQUEST += $(call scan_help,$(HELP_TOKENS))
 endif
 # Register new public goals here and place their normal rules below the help
@@ -136,6 +148,7 @@ $(info make genetic_algorithm  Select features with a resumable genetic search)
 $(info make extratrees  Rank numeric features with Extra Trees)
 $(info make pca  Compare PCA component counts using training folds)
 $(info make rfe  Select predictors by recursive feature elimination)
+$(info make wgangp  Train a conditional generator or generate samples from a checkpoint)
 $(info make stacking  Evaluate classifiers with configured methods)
 $(info make stacking-full  Compare individual classifiers with stacking and AutoML disabled by preset)
 $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required))
@@ -4971,6 +4984,701 @@ Example: make telegram_bot ARGS="--help"
 Example: make telegram_bot ARGS="--send-test"
 endef
 
+# Contract: Store literal help for wgangp. Read only through the Make value function.
+override define HELP_PAGE_wgangp
+Target: wgangp
+Purpose: Train a conditional WGAN-GP, generate synthetic flow records from a checkpoint, or do both.
+Invocation: make wgangp
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./wgangp.py. Detached runs use -m utils.detached launch with a log path and ./wgangp.py.
+Windows: The recipe uses POSIX shell conditionals and cannot run under plain cmd.exe. With a compatible shell and cls available, the Windows branch invokes venv/Scripts/python.exe -m utils.service_setup run-experiment ./wgangp.py in the foreground only. DETACH and LOG_FILE have no effect there.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: With all seven Make inputs empty, RUN_AND_LOG passes only ARGS to ./wgangp.py, even when the message says no arguments. Otherwise the recipe adds each nonempty input in the order below, then appends ARGS. Without CSV_PATH it announces batch mode and omits --csv_path. With CSV_PATH it announces a directory or single file and passes the same path option in either case.
+Make variables: All seven inputs default to empty. CSV_PATH adds --csv_path (file or directory), MODE adds --mode (train, gen or both), EPOCHS adds --epochs (integer total), N_SAMPLES adds --n_samples (0 through 1 for a per-class ratio, above 1 for a total row count). USE_AMP adds --use_amp, COMPILE adds --compile and FROM_SCRATCH adds --from_scratch. Any nonempty toggle value, including 0 or false, enables its switch. Leave empty to preserve YAML. VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. The worker merges the selected YAML over built-in defaults. wgangp selects inputs and mode. training sets optimizer and epoch controls. generator and discriminator configure network layers. gradient_penalty.epsilon stabilizes the norm while training.lambda_gp sets its weight. generation controls sampling, quality configures audits and dataloader controls training batches. Neither Make nor the worker requires a separate batch switch.
+Precedence: Command-line Make assignments override inherited inputs. Use utils.wgangp_cli.build_cli_parser options in ARGS. No subcommands or positional inputs. Later scalar options override injected values, then YAML and defaults apply. No inverse CLI switches for the three Make toggles. In gen mode saved training settings can replace YAML or reject conflicting CLI values. See each option below.
+Inputs: Use labeled CSVs with numeric predictors and keep evaluation holdouts separate. Only a null effective wgangp.csv_path selects batch processing over dataset.datasets. Missing batch directories are skipped. Existing directories select a nonrecursive CSV scan. Other paths select a single file. For gen supply a trusted matching generator checkpoint via --checkpoint or generation.checkpoint.
+Outputs: Look beside each input under Data_Augmentation for Checkpoints, synthetic CSVs in Samples, quality and provenance receipts and data_augmentation_results.csv (variant suffixes can apply). Only single-file generation honors an explicit --out_file. Verified existing outputs can skip work.
+Side effects: Creates log directories, clears the terminal and can prepare Linux services, send Telegram messages, play a sound and retry after OOM. Allow for CPU, GPU, memory and disk use. Training may resume and write checkpoints. Generation can persist recovery blocks and replace outputs. FROM_SCRATCH=1 bypasses training resume, can overwrite same-epoch files and does not force regeneration. Use a fresh location. Detached launch does not confirm completion.
+Logs: With logging.enabled, worker output goes to paths.logs_dir/wgangp.log (default ./Logs/wgangp.log). logging.clean clears it on an initial unsupervised attempt by default. Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and wgangp.log). Choose a distinct LOG_FILE to separate streams. Make log variables do not relocate worker logs.
+Common errors: Check CSV paths, label headers, available memory, disk space and checkpoint provenance. For unexpected skips check filters, resume state and output reuse. Inspect detached logs for later failures. Never remove locks or journals from active runs.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces. CSV_PATH is forwarded unquoted. For spaces leave it empty and quote the path inside ARGS. Separate list values with spaces. Use --option=-1 for negative numeric syntax only where the option permits it. Negative sample counts are invalid.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Display usage and exit during parsing.
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: wgangp.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: wgangp.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: wgangp.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: wgangp.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: wgangp.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: wgangp.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: wgangp.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides wgangp, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--config CONFIG  Path to configuration YAML file (default: config.yaml)
+  Optional / store value / values per occurrence 1
+  Values: Path to a YAML mapping
+  Default: config.yaml then config.yaml.example then built-in defaults
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. Use a trusted file. The supervisor checks settings before full parsing. An explicit missing file prevents OOM retries. An existing file without a .yaml or .yml suffix (case insensitive) also bypasses OOM supervision, including the example file.
+  YAML: None
+  Precedence: The worker selects the explicit path instead of config.yaml. If absent on disk it tries config.yaml.example. Read or parse failure there or in an existing primary file leaves defaults without another lookup. CLI overrides the selected file merged over defaults.
+  Parser default: null
+  Converter: builtins.str
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Quote spaces. Surrounding whitespace is stripped. Titles are visible to other users. Normal startup requires setproctitle even for the generated name.
+  YAML: process_name, runtime.process_name, execution.process_name, wgangp.process_name
+  Precedence: Apply the CLI or generated title before loading settings. Then prefer CLI, the first non-null YAML name in the listed order, then the generated title.
+  Parser default: null
+  Converter: builtins.str
+--verbose  Enable verbose output messages
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Show additional discovery and preprocessing diagnostics. Ordinary progress still prints when disabled. File logging is independent.
+  YAML: execution.verbose
+  Precedence: CLI enables verbosity. Omission preserves YAML. No inverse switch.
+  Parser default: false
+  Constant: true
+--no_sound  Disable sound notification
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean for playback
+  Default: Playback enabled, skipped on Windows
+  Usage: Repeatable. Suppress the completion sound registered at successful exit. Telegram is independent. Playback needs an existing sound.file and a local player from sound.commands.
+  YAML: sound.enabled
+  Precedence: CLI forces false. Omission preserves YAML. execution.play_sound does not control this callback.
+  Parser default: false
+  Constant: true
+--mode {train,gen,both}  Mode: train, gen, or both
+  Optional / store value / values per occurrence 1
+  Values: Lowercase train, gen or both
+  Default: both
+  Usage: Last value wins. train fits only and conflicts with --only-missing-augmented. gen requires a trusted checkpoint (--checkpoint or generation.checkpoint) for generation. both trains then generates using the saved checkpoint or in-memory model. Existing outputs can skip work. Use only the listed modes in YAML.
+  YAML: wgangp.mode
+  Precedence: Trailing ARGS overrides Make MODE, then YAML then default. wgangp.execution_mode does not select this pipeline.
+  Choices: "train", "gen", "both"
+  Parser default: null
+--csv_path CSV_PATH  Path to CSV training data
+  Optional / store value / values per occurrence 1
+  Values: Labeled CSV file or directory path, YAML null for batch
+  Default: Batch over dataset.datasets, initially ./Datasets/CICDDoS2019/01-12/ and ./Datasets/CICDDoS2019/03-11/
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. Make forwards CSV_PATH unquoted. For spaces omit CSV_PATH. Use ARGS='--csv_path "data set/a.csv"'. Batch skips missing directories. Directory scans are nonrecursive and match .csv ignoring case. execution.ignore_files excludes exact basenames or joined paths (default _data_augmented). execution.match_filenames_to_process restricts exact basenames (default unrestricted). wgangp.generating_order accepts Ascending or Descending by size, otherwise sorted paths (off by default, Ascending in the example).
+  YAML: wgangp.csv_path or dataset.datasets
+  Precedence: Trailing ARGS overrides Make CSV_PATH then YAML. Only a null effective path selects batch, regardless of Make's status message. Any non-directory path selects single-file processing without the filters.
+  Parser default: null
+  Converter: builtins.str
+--label_col LABEL_COL  Column name for class label
+  Optional / store value / values per occurrence 1
+  Values: Case-sensitive column name
+  Default: Label
+  Usage: Last value wins. Quote spaces. Headers are stripped and must be unique. If absent, try the first lowercased header matching dataset.label_candidates (label, class, target, y, category), then the first containing target or label. Missing labels on retained rows fail training. Generated CSVs use the source label.
+  YAML: wgangp.label_col
+  Precedence: Training uses CLI then YAML then default. In gen mode a saved training setting replaces YAML and conflicts with a different explicit CLI value.
+  Parser default: null
+  Converter: builtins.str
+--feature_cols FEATURE_COLS [FEATURE_COLS ...]  List of feature column names
+  Optional / store value / values per occurrence one or more
+  Values: One or more space-separated names, YAML list or null
+  Default: All eligible numeric predictors in source order
+  Usage: The last list replaces earlier lists. Quote each name with spaces. Keep names unique and ordered. Exclude the label and index metadata. Invalid rows are filtered across numeric predictors before selection. Missing or filtered columns fail training, including constants removed when dataset.remove_zero_variance is true (default).
+  YAML: wgangp.feature_cols
+  Precedence: Training uses CLI then YAML then default. In gen mode a saved training setting replaces YAML and conflicts with a different explicit CLI value.
+  Parser default: null
+--out_dir OUT_DIR  Output directory for models/logs
+  Optional / store value / values per occurrence 1
+  Values: Writable directory path
+  Default: outputs
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. Training creates this directory as a fallback for checkpoints and plots. CSV training saves checkpoints under Data_Augmentation/Checkpoints beside the input. Keep paths.data_augmentation_dir and paths.checkpoint_subdir consistent for lookup. Worker logs and sample paths are independent.
+  YAML: paths.out_dir
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--logs_dir LOGS_DIR  Directory for log files
+  Optional / store value / values per occurrence 1
+  Values: Writable directory path
+  Default: ./Logs
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. With logging.enabled true (default), create the directory and redirect worker output to wgangp.log. logging.clean defaults to true and clears the log on an initial unsupervised attempt. Otherwise the logger appends. Make LOG_DIR and LOG_FILE separately control detached output on Unix.
+  YAML: paths.logs_dir
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--epochs EPOCHS  Number of training epochs
+  Optional / store value / values per occurrence 1
+  Values: Integer total training epochs
+  Default: 60
+  Usage: Last value wins. Use a positive target. Resume starts at the completed epoch count. A target at or below that count, including zero or negative values accepted by parsing, runs no further epochs. In both mode a lower recorded generator epoch can prevent reuse of existing output.
+  YAML: training.epochs
+  Precedence: Trailing ARGS overrides Make EPOCHS then YAML then default. In gen mode a checkpoint with a positive epoch restores its saved total or falls back to its epoch, even over an explicit CLI target.
+  Parser default: null
+  Converter: builtins.int
+--batch_size BATCH_SIZE  Training batch size
+  Optional / store value / values per occurrence 1
+  Values: Integer rows per adversarial minibatch, effective size from 2 through the usable source row count
+  Default: 64 before scaling
+  Usage: Last value wins. An explicit value sets training.batch_size_cli_override and skips scaling. Otherwise CPU uses the configured size and CUDA multiplies it by twice the visible GPU count, capped at a multiplier of 8, even with --gpu pinning. Training rejects zero and drops an incomplete final batch. Resume requires a compatible effective size.
+  YAML: training.batch_size
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--fidelity-batch-size FIDELITY_BATCH_SIZE  Dedicated synthetic rows per class per objective (32 recommended, 0 uses historical minibatches)
+  Optional / store value / values per occurrence 1
+  Values: Integer synthetic rows per selected class, 0 or 8 through 1024
+  Default: 0 (historical minibatches)
+  Usage: Last value wins. Positive sizes rotate one eligible class per active objective per generator update, sharing rows for the same class. With available references, enabled correlation needs 16 rows and quantiles need 16 for training.class_sampler_policy balanced_batch or 32 for weighted_random. Smaller dedicated sizes fail these checks. Dedicated size and positive optional weights change checkpoint identity and default output names. Keep incompatible samples separate.
+  YAML: training.fidelity_batch_size
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--mmd-fidelity-weight MMD_FIDELITY_WEIGHT  Optional mmd loss weight
+  Optional / store value / values per occurrence 1
+  Values: Finite nonnegative float, dimensionless. YAML integer or float, excluding booleans
+  Default: 0 (off)
+  Usage: Last value wins. Zero disables this loss. Positive values require --fidelity-batch-size or its YAML equivalent. Use up to 128 generated rows per selected class. Without eligible references the loss is inactive. Weight squared maximum mean discrepancy with Gaussian kernels. Match the encoded joint distribution against a fixed sample of up to 128 real rows per class. Each class needs at least 8 real rows.
+  YAML: training.mmd_fidelity_weight
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--diversity-fidelity-weight DIVERSITY_FIDELITY_WEIGHT  Optional diversity loss weight
+  Optional / store value / values per occurrence 1
+  Values: Finite nonnegative float, dimensionless. YAML integer or float, excluding booleans
+  Default: 0 (off)
+  Usage: Last value wins. Zero disables this loss. Positive values require --fidelity-batch-size or its YAML equivalent. Use up to 128 generated rows per selected class. Without eligible references the loss is inactive. Penalize a shortfall in average capped pairwise separation within a class. Share the distribution reference sample of 8 to 128 real rows per eligible class even when the MMD weight is zero.
+  YAML: training.diversity_fidelity_weight
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--classification-fidelity-weight CLASSIFICATION_FIDELITY_WEIGHT  Optional classification loss weight
+  Optional / store value / values per occurrence 1
+  Values: Finite nonnegative float, dimensionless. YAML integer or float, excluding booleans
+  Default: 0 (off)
+  Usage: Last value wins. Zero disables this loss. Positive values require --fidelity-batch-size or its YAML equivalent. Use up to 128 generated rows per selected class. Without eligible references the loss is inactive. Encourage generated features to predict their conditioning label using a frozen logistic regression fitted on standardized encoded training rows. Requires at least two classes with 8 or more real rows each. Fit on up to 512 real rows per eligible class.
+  YAML: training.classification_fidelity_weight
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--critic_steps CRITIC_STEPS  Discriminator updates per generator update
+  Optional / store value / values per occurrence 1
+  Values: Integer critic updates per generator update
+  Default: 5
+  Usage: Last value wins. Use a positive count. Each update reuses the real minibatch with fresh generator noise. The parser imposes no minimum. Zero or negative counts skip critic updates while generator updates still run.
+  YAML: training.critic_steps
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--lr LR  Learning rate
+  Optional / store value / values per occurrence 1
+  Values: Nonnegative floating-point learning rate
+  Default: 0.0001
+  Usage: Last value wins. Use a finite value for both Adam optimizers. Negative rates fail at optimizer construction. Zero prevents parameter updates but the training loop and optimizer state can still advance.
+  YAML: training.lr
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--beta1 BETA1  Adam optimizer beta1
+  Optional / store value / values per occurrence 1
+  Values: Float from 0 inclusive to 1 exclusive, validated by Adam after parsing
+  Default: 0.5
+  Usage: Last value wins. Control first-moment decay for both Adam optimizers. Zero discards previous gradient averages.
+  YAML: training.beta1
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--beta2 BETA2  Adam optimizer beta2
+  Optional / store value / values per occurrence 1
+  Values: Float from 0 inclusive to 1 exclusive, validated by Adam after parsing
+  Default: 0.9
+  Usage: Last value wins. Control second-moment decay for both Adam optimizers. Zero uses only the current squared gradient.
+  YAML: training.beta2
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--lambda_gp LAMBDA_GP  Gradient penalty coefficient
+  Optional / store value / values per occurrence 1
+  Values: Floating-point loss coefficient, no parser bounds
+  Default: 10.0
+  Usage: Last value wins. Use a finite nonnegative value. Weight the mean squared deviation of the interpolated gradient norm from one. Zero removes its contribution but still computes and checks the penalty. Negative values reverse its effect. gradient_penalty.epsilon (default 1e-12) stabilizes the norm independently.
+  YAML: training.lambda_gp
+  Precedence: CLI then YAML then default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--seed SEED  Random seed
+  Optional / store value / values per occurrence 1
+  Values: Integer from 0 through 4294967295 for NumPy seeding
+  Default: 42
+  Usage: Seed Python, NumPy and PyTorch for training. Reseed before generation. Allow for sampling offsets such as 731 near the upper bound. Training resume restores saved random states. CUDA continuation with saved GPU states requires matching visible device counts. A seed alone cannot guarantee identical results across hardware.
+  YAML: wgangp.seed
+  Precedence: Last value wins. CLI then YAML then built-in default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--save_every SAVE_EVERY  Save checkpoint every N epochs
+  Optional / store value / values per occurrence 1
+  Values: Integer interval in epochs, use a positive value
+  Default: 5
+  Usage: Attempt a generator and critic checkpoint pair at each multiple and the final epoch. Keep numbered pairs and refresh the latest generator weights. Zero fails the modulo check. Negative intervals match the same multiples as their magnitude. The disk guard can skip saving when free space on the working filesystem is below 1.1 times the measured dataset size. Verify both files before resuming.
+  YAML: training.save_every
+  Precedence: Last value wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--log_interval LOG_INTERVAL  Log metrics every N steps
+  Optional / store value / values per occurrence 1
+  Values: Integer interval in training minibatches, use a positive value
+  Default: 50
+  Usage: Sample losses at global step 0 and each multiple, retaining the step count on resume. Zero fails the modulo check. Negative intervals behave like their magnitude. Progress refresh uses training.progress_description_interval separately (default 25 batches).
+  YAML: training.log_interval
+  Precedence: Last value wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--sample_batch SAMPLE_BATCH  Number of samples for fixed noise
+  Optional / store value / values per occurrence 1
+  Values: Nonnegative integer rows
+  Default: 16
+  Usage: Allocate fixed noise and random labels at training setup. Zero creates empty tensors. Negative sizes fail allocation. This consumes random draws and can change training even though these tensors are unused in the loop. It does not set --batch_size or --n_samples.
+  YAML: training.sample_batch
+  Precedence: Last value wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--force_cpu  Force CPU usage
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Run training and generation on CPU even with CUDA available. This disables automatic GPU batch scaling and BF16 autocast. Incompatible with primary critic training.
+  YAML: wgangp.force_cpu
+  Precedence: CLI enables CPU execution over YAML. Omission preserves YAML. No inverse switch. A supplied GPU index must pass validation before CPU selection.
+  Parser default: false
+  Constant: true
+--gpu N  Pin this process to visible CUDA GPU N (zero-based); unavailable N falls back to GPU 0, or CPU if no CUDA
+  Optional / store value / values per occurrence 1
+  Values: Nonnegative integer visible CUDA index, zero-based. YAML null for automatic selection
+  Default: CUDA device 0 when available, otherwise CPU. Automatic multi-GPU training when unpinned
+  Usage: Pin training and generation after CUDA_VISIBLE_DEVICES remapping. Unavailable indexes use GPU 0 or CPU without CUDA. Pinning disables DataParallel even on fallback. Automatic batch scaling still counts all visible GPUs on CUDA.
+  YAML: wgangp.gpu
+  Precedence: Last value wins. CLI then YAML. After validation, --force_cpu takes priority over any index.
+  Parser default: null
+  Converter: builtins.int
+--use_amp  Use automatic mixed precision
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off (FP32)
+  Usage: Request generator training with BF16 autocast and no loss scaling. The critic and gradient penalty remain FP32. Without CUDA autocast or BF16 support on every active GPU, training falls back to FP32. Checkpoint identity uses the effective setting.
+  YAML: training.use_amp
+  Precedence: Make USE_AMP defaults to empty. Any nonempty value including 0 adds the switch before ARGS. Repeatable. Presence enables it over YAML. Omission preserves YAML. No inverse switch. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: false
+  Constant: true
+--compile  Use torch.compile()
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Request torch.compile in reduce-overhead mode for the generator then the critic during training. Skip both when the generator uses DataParallel. Setup errors warn and continue with any successful compilation retained. Later execution failures can still stop training.
+  YAML: training.compile
+  Precedence: Make COMPILE defaults to empty. Any nonempty value including 0 adds the switch before ARGS. Repeatable. Presence enables it over YAML. Omission preserves YAML. No inverse switch.
+  Parser default: false
+  Constant: true
+--critic-execution {legacy,primary}  Experimental: keep generator DataParallel but run critic on primary GPU; default legacy
+  Optional / store value / values per occurrence 1
+  Values: Lowercase legacy or primary
+  Default: legacy
+  Usage: Legacy distributes both models with DataParallel in automatic multi-GPU training. Primary keeps the critic on the primary GPU and distributes the generator with the same global batch. Requires multiple visible CUDA GPUs without --gpu or forced CPU. This changes checkpoint identity. Verify numerical behavior and sample quality before use.
+  YAML: training.critic_execution
+  Precedence: Last value wins. CLI then YAML then built-in default. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Choices: "legacy", "primary"
+  Parser default: null
+--coalesce-critic-forwards, --no-coalesce-critic-forwards  Experimental paired critic forwards; benchmark before use
+  Optional / enable or disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Experimental. Score real and generated inputs in one critic call with a shared label embedding and separate network passes. Gradient penalty remains separate. Reduction grouping can change, so enabling this changes checkpoint identity. Benchmark and validate quality.
+  YAML: training.coalesce_critic_forwards
+  Precedence: Last positive or --no-coalesce-critic-forwards switch wins over YAML. In gen mode saved training settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+--from_scratch  Train from scratch
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off, resume compatible training checkpoints when present
+  Usage: Skip training resume and disable OOM supervision in train and both modes. Existing output checks can still skip both-mode work. This does not force regeneration or remove prior checkpoints. Use a fresh location. Same-epoch saves can overwrite files and both mode can select an existing checkpoint if saving fails. gen still requires a checkpoint and retains its own retry rules.
+  YAML: wgangp.from_scratch
+  Precedence: Make FROM_SCRATCH defaults to empty. Any nonempty value including 0 adds the switch before ARGS. Repeatable. Presence enables it over YAML. Omission preserves YAML. No inverse switch.
+  Parser default: false
+  Constant: true
+--latent_dim LATENT_DIM  Noise vector dimensionality
+  Optional / store value / values per occurrence 1
+  Values: Integer noise coordinates per row
+  Default: 100
+  Usage: Last value wins. Use a positive width for standard normal noise in training and generation. The generator concatenates each noise vector with the class embedding. Zero removes the noise input. Negative dimensions fail tensor allocation after parsing.
+  YAML: generator.latent_dim
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--g_hidden G_HIDDEN [G_HIDDEN ...]  Generator hidden layer sizes
+  Optional / store value / values per occurrence one or more
+  Values: One or more space-separated integer layer widths, YAML list
+  Default: 256 512
+  Usage: The last list replaces the entire earlier list. Specify positive widths in input-to-output order. The parser checks integer syntax only. Negative dimensions fail construction and zero widths can collapse the model. YAML null uses the constructor defaults and an empty YAML list skips hidden layers. For example, --g_hidden 128 256 builds two linear layers with batch normalization and LeakyReLU. The last width feeds the residual blocks and output projection.
+  YAML: generator.hidden_dims
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--g_embed_dim G_EMBED_DIM  Generator label embedding dim
+  Optional / store value / values per occurrence 1
+  Values: Integer coordinates per class embedding
+  Default: 32
+  Usage: Last value wins. Set the width of both the generator and critic label embeddings. Their learned tables are separate. Use a positive width. Zero removes the embedding coordinates from both inputs. Negative dimensions fail construction. --d_embed_dim cannot override this width.
+  YAML: generator.embed_dim
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--n_resblocks N_RESBLOCKS  Number of residual blocks
+  Optional / store value / values per occurrence 1
+  Values: Integer count of generator residual blocks
+  Default: 3
+  Usage: Last value wins. Each block preserves its input width and adds a two-layer transformation to the shortcut. Zero skips residual blocks. A negative count also creates no blocks but retains a distinct value in checkpoint provenance.
+  YAML: generator.n_resblocks
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--g_leaky_relu_alpha G_LEAKY_RELU_ALPHA  Generator LeakyReLU alpha
+  Optional / store value / values per occurrence 1
+  Values: Dimensionless float. Use a finite nonnegative slope
+  Default: 0.2
+  Usage: Last value wins. Zero gives ReLU behavior and one gives the identity. The parser imposes no bounds. Negative slopes can fail during backpropagation with in-place LeakyReLU. Set the negative-input slope in generator hidden layers, inside residual branches and after shortcut addition. The same setting applies when rebuilding the generator for inference.
+  YAML: generator.leaky_relu_alpha
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--d_hidden D_HIDDEN [D_HIDDEN ...]  Discriminator hidden layer sizes
+  Optional / store value / values per occurrence one or more
+  Values: One or more space-separated integer layer widths, YAML list
+  Default: 512 256 128
+  Usage: The last list replaces the entire earlier list. Specify positive widths in input-to-output order. The parser checks integer syntax only. Negative dimensions fail construction and zero widths can collapse the model. YAML null uses the constructor defaults and an empty YAML list skips hidden layers. For example, --d_hidden 256 128 maps encoded features and a class embedding through two linear layers with LeakyReLU before the scalar critic output. Generation checks the saved training widths even though it rebuilds only the generator.
+  YAML: discriminator.hidden_dims
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.int
+--d_embed_dim D_EMBED_DIM  Discriminator label embedding dim
+  Optional / store value / values per occurrence 1
+  Values: Integer configuration value, no range check
+  Default: 32 in configuration. Effective width follows generator.embed_dim
+  Usage: Last value wins. The worker stores this override but passes the generator embedding width to the critic. Even zero or negative values here leave the model unchanged. Use --g_embed_dim to set both widths.
+  YAML: discriminator.embed_dim
+  Precedence: CLI replaces this YAML value only. The worker neither records it as a separate model dimension nor checks it as an explicit generation conflict. Option order relative to --g_embed_dim has no effect.
+  Parser default: null
+  Converter: builtins.int
+--d_leaky_relu_alpha D_LEAKY_RELU_ALPHA  Discriminator LeakyReLU alpha
+  Optional / store value / values per occurrence 1
+  Values: Dimensionless float. Use a finite nonnegative slope
+  Default: 0.2
+  Usage: Last value wins. Zero gives ReLU behavior and one gives the identity. The parser imposes no bounds. Negative slopes can fail during backpropagation with in-place LeakyReLU. Set the negative-input slope after each critic hidden layer. The scalar output remains linear. This training setting still participates in generation compatibility checks.
+  YAML: discriminator.leaky_relu_alpha
+  Precedence: CLI then YAML then default. Training resume checks model provenance. In gen mode checkpoint settings override YAML and reject conflicting explicit CLI values.
+  Parser default: null
+  Converter: builtins.float
+--checkpoint CHECKPOINT  Generator checkpoint path
+  Optional / store value / values per occurrence 1
+  Values: Trusted local generator checkpoint path
+  Default: Unset. Required for gen when generation proceeds
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. Use a full generator epoch checkpoint with matching source and preprocessing evidence. Loading can execute code. The latest weights alone lack required metadata. In gen mode the worker checks compatibility even for ordinary reuse. Supply the matching source CSV.
+  YAML: generation.checkpoint
+  Precedence: CLI then YAML. Training resume discovers checkpoint pairs independently. After training, both mode looks for the target epoch then the highest available epoch, falling back to the in-memory generator when no checkpoint is found.
+  Parser default: null
+  Converter: builtins.str
+--n_samples N_SAMPLES  Number/percentage of samples to generate
+  Optional / store value / values per occurrence 1
+  Values: Finite nonnegative float. Ratio from 0 through 1 inclusive, absolute row count above 1
+  Default: 1.0 (100 percent of each selected preprocessed class)
+  Usage: Last value wins. Floor each selected class count times the ratio independently, then sum. For example, 0.5 gives 1 and 2 rows for classes of 3 and 5 usable rows. Zero or an all-zero rounded allocation cannot produce a new dataset. Above 1 truncate to an integer total, so 10.9 requests 10 synthetic rows. The parser accepts floats before these checks.
+  YAML: generation.n_samples
+  Precedence: Trailing ARGS overrides Make N_SAMPLES then YAML then default. generation.small_class_threshold and generation.small_class_min_samples are converted to integers but impose no minimum here.
+  Parser default: null
+  Converter: builtins.float
+--force-regenerate-samples, --force_regenerate_samples, --force_new_samples  Force regeneration even if generated samples already exist
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Bypass verified output reuse in gen and both modes. In both mode this also bypasses the pre-training output skip. Training can still resume. A real replacement requires compatible output settings and successful validation. Keep backups of prior results.
+  YAML: generation.force_regenerate_samples or legacy generation.force_new_samples
+  Precedence: Last force or no-force spelling wins over YAML. Use the legacy key only when the current key is absent. Missing-only selection takes priority in either order.
+  Parser default: null
+  Constant: true
+--only-missing-augmented, --only_missing_augmented  Only process source CSV files without an existing augmented output CSV; takes precedence over force regeneration
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Only valid in gen and both modes. Skip a source before model work when its resolved output is a file, even if empty, incomplete or unverified. Skip even with forced regeneration. Generation checks existence again under the output lock. Directory and results setup can still run.
+  YAML: generation.only_missing_augmented
+  Precedence: Last missing-only switch or its negative wins over YAML. The force switches control a separate setting.
+  Parser default: null
+  Constant: true
+--no-only-missing-augmented, --no_only_missing_augmented  Disable missing-only selection even when enabled in the YAML configuration
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Existence filter off
+  Usage: Repeatable. Restore normal output verification or allow forced replacement. Use this to clear a configured missing-only filter for train mode. It does not set the force flag.
+  YAML: generation.only_missing_augmented
+  Precedence: Last missing-only switch or its negative wins over YAML. The force switches control a separate setting.
+  Parser default: true
+  Constant: false
+--no-force-regenerate-samples, --no_force_regenerate_samples  Disable forced regeneration and use existing generated samples
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Forced regeneration off
+  Usage: Repeatable. Permit reuse subject to provenance, quality, uniqueness and allocation checks. The both-mode pre-training skip requires the exact row count. Generation checks for at least the expected count. An unverified output can trigger regeneration or require a separate destination.
+  YAML: generation.force_regenerate_samples or legacy generation.force_new_samples
+  Precedence: Last force or no-force spelling wins over YAML. Use the legacy key only when the current key is absent. Missing-only selection takes priority in either order.
+  Parser default: true
+  Constant: false
+--gen_label GEN_LABEL  Specific class ID to generate
+  Optional / store value / values per occurrence 1
+  Values: Integer encoded class ID from 0 through class count minus one
+  Default: YAML null. Ratios cover all classes and absolute counts draw labels uniformly at random
+  Usage: Last value wins. Select a single training label by encoder index, including 0. Use its preprocessed population as the sole denominator for ratios or assign every absolute-count row to that class. Missing class IDs fail during allocation or vocabulary checks. Inspect the training vocabulary before choosing.
+  YAML: generation.label
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--out_file OUT_FILE  Output CSV filename
+  Optional / store value / values per occurrence 1
+  Values: Writable CSV path distinct from source, checkpoint, validation inputs and output sidecars
+  Default: generated.csv selects automatic naming under Data_Augmentation/Samples beside the source
+  Usage: Last value wins. Quote spaces. Relative paths use the working directory. Publish synthetic rows only with .quality.json and .provenance.json receipts. Avoid symlinks and hard links. Automatic names combine the source stem, wgangp.results_suffix (_data_augmented), optional fidelity and precision suffixes and the source extension. Use a separate explicit file for generation.selection_validation.
+  YAML: generation.out_file, paths.data_augmentation_dir and paths.data_augmentation_sample_dir
+  Precedence: Single file in gen or both mode uses CLI then YAML then automatic naming. Directory and batch processing always replace this value with a per-source path, precluding explicit validation output.
+  Parser default: null
+  Converter: builtins.str
+--gen_batch_size GEN_BATCH_SIZE  Generation batch size
+  Optional / store value / values per occurrence 1
+  Values: Positive integer candidate rows per inference batch
+  Default: 256
+  Usage: Last value wins. A final partial batch is allowed. Zero and negative values fail during generation. Larger batches can require more device memory. This controls model draws separately from --batch_size and --n_samples. Changing it selects a different unique-generation journal.
+  YAML: generation.gen_batch_size
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--distribution-diagnostic-rows DISTRIBUTION_DIAGNOSTIC_ROWS  Rows per class for final pairwise distribution diagnostics (2–2048, 0 disables)
+  Optional / store value / values per occurrence 1
+  Values: Integer 0 or 2 through 2048 inclusive, rows per class
+  Default: 0 (disabled)
+  Usage: Last value wins, including zero. Limit pairwise comparisons in the persisted final audit when both samples are available. Descriptive only. Changing this setting leaves the quality policy identity unchanged and does not force regeneration of verified samples.
+  YAML: quality.distribution_diagnostic_rows
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--preserve-source-precision, --no-preserve-source-precision  Use Float64 raw features for fitting and decoded generation (encoded training remains Float32)
+  Optional / enable or disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off (Float32)
+  Usage: Use Float64 for raw fitting and decoded features while retaining Float32 encoded training. Precision affects provenance and journal compatibility. Supply --csv_path for variant naming or use a separate --out_file. Use --no-preserve-source-precision to request Float32.
+  YAML: quality.preserve_source_precision
+  Precedence: Last positive or negative switch wins. CLI then YAML then built-in default. In gen mode, nonempty checkpoint settings override YAML and reject explicit conflicts. Legacy settings without this field imply off.
+  Parser default: null
+--max-duplicate-refill-rounds MAX_DUPLICATE_REFILL_ROUNDS, --max_duplicate_refill_rounds MAX_DUPLICATE_REFILL_ROUNDS  Minimum adaptive refill-round allowance (draw multiplier remains the hard bound)
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 1, rounds
+  Default: 64
+  Usage: Minimum adaptive allowance, subject to remaining draws. Recompute from the missing rows and observed unique yield (at least 1% for estimation), with 25% extra draws and four tail rounds. The effective round limit can exceed this setting.
+  YAML: generation.max_duplicate_refill_rounds
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--max-duplicate-draw-multiplier MAX_DUPLICATE_DRAW_MULTIPLIER, --max_duplicate_draw_multiplier MAX_DUPLICATE_DRAW_MULTIPLIER  Hard candidate-draw budget as a multiple of requested rows
+  Optional / store value / values per occurrence 1
+  Values: Finite float >= 1, multiple of requested rows
+  Default: 5.0
+  Usage: Allow ceil(total requested rows * multiplier) candidate draws across the initial population and all duplicate refills, including resumed draws. At 1 there is no refill capacity. Exhaustion with a remaining class deficit fails generation and preserves the previous accepted CSV.
+  YAML: generation.max_duplicate_draw_multiplier
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--duplicate-refill-batch-rows DUPLICATE_REFILL_BATCH_ROWS, --duplicate_refill_batch_rows DUPLICATE_REFILL_BATCH_ROWS  Maximum rows per duplicate-refill block
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 1, rows per refill block
+  Default: 32768
+  Usage: Limit each refill to the smallest of this value, the remaining draw budget and the total deficit. This affects the adaptive round estimate. Initial blocks use --gen_batch_size for alignment.
+  YAML: generation.duplicate_refill_batch_rows
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--quality-recovery-max-draw-rows-per-class QUALITY_RECOVERY_MAX_DRAW_ROWS_PER_CLASS, --quality_recovery_max_draw_rows_per_class QUALITY_RECOVERY_MAX_DRAW_ROWS_PER_CLASS  Absolute per-class draw cap; scalable when dynamic budget is enabled
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 1, candidate rows
+  Default: 52000000
+  Usage: With dynamic scaling off, cap each class independently in each new trial. A cap below the class quota prevents a complete new population. With scaling on, the cap rises as needed to allow the multiplier budget. The same rule applies separately to a repair's replacement count.
+  YAML: generation.quality_recovery_max_draw_rows_per_class
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--quality-recovery-max-draw-multiplier QUALITY_RECOVERY_MAX_DRAW_MULTIPLIER, --quality_recovery_max_draw_multiplier QUALITY_RECOVERY_MAX_DRAW_MULTIPLIER  Hard per-class quality-recovery draw multiplier
+  Optional / store value / values per occurrence 1
+  Values: Finite float from 1 through 20 inclusive
+  Default: 3.0
+  Usage: Scale the class quota or repair count by this factor and round up to whole draws. The first trial reuses the original population. Incomplete new trials cannot pass the audit. Increasing the draw allowance changes neither the required quotas nor the quality thresholds.
+  YAML: generation.quality_recovery_max_draw_multiplier
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--historical-training-time-s HISTORICAL_TRAINING_TIME_S, --historical_training_time_s HISTORICAL_TRAINING_TIME_S  Verified historical training duration for a generation-only checkpoint
+  Optional / store value / values per occurrence 1
+  Values: Finite float > 0, seconds
+  Default: Unset (null)
+  Usage: Supply only a verified training duration for --mode gen, rounded up to whole seconds for reporting. Checkpoint generation rejects an override in both mode. This does not change weights or set the epoch duration.
+  YAML: generation.historical_training_time_s
+  Precedence: Last hyphenated or underscore spelling wins. CLI then YAML then built-in default. Without an override, prefer live training time outside gen, then a .timing.json sidecar matching epoch and checkpoint SHA-256, then embedded timing. Missing legacy time stays blank.
+  Parser default: null
+  Converter: builtins.float
+--resume-unique-generation, --no-resume-unique-generation  Persist first-unique generation blocks and RNG state
+  Optional / enable or disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: Persist first-unique blocks, counters and RNG state under .<output>.generation-resume beside the output. Resume matching identities only. Keep journal files trusted and private. Cleanup follows successful output and results. --no-resume-unique-generation uses memory and prevents supervised OOM recovery in gen and both modes.
+  YAML: generation.resume_unique_generation
+  Precedence: Last positive or negative switch wins. CLI then YAML then built-in default.
+  Parser default: null
+--quality-recovery-dynamic-draw-budget, --no-quality-recovery-dynamic-draw-budget  Scale the absolute quality-recovery cap to the requested class quota
+  Optional / enable or disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: On
+  Usage: For each recovery quota, let scaled = ceil(quota * multiplier). On allows scaled draws even above the configured row cap. --no-quality-recovery-dynamic-draw-budget allows min(cap, scaled). Neither switch enables disabled quality recovery or changes the initial duplicate refill budget.
+  YAML: generation.quality_recovery_dynamic_draw_budget
+  Precedence: Last positive or negative switch wins. CLI then YAML then built-in default.
+  Parser default: null
+--feature_dim FEATURE_DIM  Feature dimensionality
+  Optional / store value / values per occurrence 1
+  Values: Integer, encoded feature count compatible with the checkpoint. No parser range check.
+  Default: Unset (null), infer for checkpoint generation
+  Usage: Training takes its width from the transformed dataset. When rebuilding the generator, a V5 scaler's model_feature_dim fixes the mixed feature width, which can differ from the raw column count. A configured mismatch fails. Legacy width lookup uses the supplied integer or the first dimension of scaler.mean_ and fails on missing or scalar means without an override. Supplying a width cannot make a legacy scaler compatible with strict class-conditional generation.
+  YAML: generation.feature_dim
+  Precedence: Last CLI value wins over YAML. Neither can override a known V5 width.
+  Parser default: null
+  Converter: builtins.int
+--num_workers NUM_WORKERS  Number of DataLoader workers
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0, training DataLoader subprocesses. Negative values parse but fail at the loader.
+  Default: 8 configured, effectively 0 with fast in-memory batches enabled by default
+  Usage: Zero loads in the training process and disables persistent workers and prefetching. Positive counts prevent GPU-resident source caching. With fast batches off and no explicit override, use floor(3 * available RAM / CSV size) capped at logical CPUs for a nonempty file with psutil. Without psutil use the nonnegative configured count. Only on CUDA, a legacy automatic zero becomes the logical CPU count if total RAM is unknown or at least 8 GiB.
+  YAML: dataloader.num_workers, dataloader.fast_in_memory_batches, dataloader.num_workers_cli_override
+  Precedence: Last CLI value wins over YAML and sets the override marker. Explicit counts including zero bypass automatic adjustment and the CPU cap on all platforms.
+  Parser default: null
+  Converter: builtins.int
+--remove_zero_variance  Remove zero-variance features
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Switch absent, removal enabled by default
+  Usage: Repeatable. Drop numeric predictors with exactly zero population variance after row cleaning and before feature selection. The label is excluded. Naming a dropped column in --feature_cols fails validation. This setting is recorded in training provenance.
+  YAML: dataset.remove_zero_variance
+  Precedence: --no_remove_zero_variance wins in either order. Otherwise --remove_zero_variance overrides YAML. In gen mode a saved setting replaces YAML and rejects a conflicting explicit choice.
+  Parser default: false
+  Constant: true
+--no_remove_zero_variance  Don't remove zero-variance features
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Switch absent, removal enabled by default
+  Usage: Repeatable. Keep constant numeric predictors during preprocessing. Index metadata exclusion, row cleaning and feature selection still apply. The restored preprocessing setting also applies when missing checkpoint objects must be reconstructed from the source CSV.
+  YAML: dataset.remove_zero_variance
+  Precedence: --no_remove_zero_variance wins in either order. Otherwise --remove_zero_variance overrides YAML. In gen mode a saved setting replaces YAML and rejects a conflicting explicit choice.
+  Parser default: false
+  Constant: true
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make wgangp
+Example: make wgangp MODE=train EPOCHS=60 USE_AMP=1 COMPILE=1
+Example: make wgangp CSV_PATH=data/train.csv MODE=both N_SAMPLES=0.5
+Example: make wgangp MODE=gen N_SAMPLES=1000 ARGS='--csv_path "data set/train.csv" --checkpoint "saved models/generator_epoch60.pt"'
+Example: make wgangp CSV_PATH=data/train.csv MODE=train EPOCHS=20 ARGS='--epochs 30 --g_hidden 256 512'
+Example: make wgangp DETACH=1 LOG_FILE=generator-launch.log ARGS=--config=training.yaml
+endef
+
 # Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
 override define HELP_PAGE_zenodo-bundle-all
 Target: zenodo-bundle-all
@@ -5297,6 +6005,9 @@ $(info $(value HELP_PAGE_stacking-full))
 endif
 ifeq ($(HELP_PAGE),telegram_bot)
 $(info $(value HELP_PAGE_telegram_bot))
+endif
+ifeq ($(HELP_PAGE),wgangp)
+$(info $(value HELP_PAGE_wgangp))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-all)
 $(info $(value HELP_PAGE_zenodo-bundle-all))
