@@ -13,6 +13,7 @@ from Scripts.help_feature_search import feature_search
 from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
+from Scripts.help_selection import selection
 
 # Admit a factory only after reviewing the public text and argument evidence.
 OPERATIONS = {
@@ -23,6 +24,7 @@ OPERATIONS = {
     "dataset_converter": conversion,
     "dataset_descriptor": description,
     "download_datasets": dataset_download,
+    "extratrees": selection,
     "genetic_algorithm": feature_search,
     "hyperparameters_optimization": optimization,
     "main": evaluation,
