@@ -235,3 +235,55 @@ def test_feature_search_rejections(
     assert not out and "error:" in err
     feature_search.set_runtime_process_name.assert_not_called()
     feature_search.send_exception_via_telegram.assert_not_called()
+
+
+def test_feature_guidance(feature_search: SimpleNamespace, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    """Render the pinned CLI twice without writes, stream output or another process title change."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_ga import feature_notes
+
+    feature_search.parse_cli_args()
+    parser = feature_search.captured[0]
+    expected = snapshot(parser)
+    assert sha256(expected.encode()).hexdigest() == _METADATA
+    notes = feature_notes()
+    assert len(notes) == 43
+    page = render_arguments(parser, expected, notes)
+    assert page == render_arguments(parser, expected, feature_notes())
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+    feature_search.set_runtime_process_name.assert_called_once()
+    feature_search.send_exception_via_telegram.assert_not_called()
+    for action in parser._actions:
+        for flag in action.option_strings:
+            assert flag in page.replace(",", " ").split()
+    assert page.count("Training-v1 rejects any nonempty legacy source") == 2
+    for detail in (
+        "Last list replaces earlier lists",
+        "dataset.min_test_fraction",
+        "genetic_algorithm.multiprocessing.hybrid_cpu_budget",
+        "Windows caps the available count at 61",
+        "execution.resume_progress",
+        "genetic_algorithm.oom_recovery.enabled",
+        "Genetic_Algorithm_Results.csv",
+    ):
+        assert detail in page
+
+
+def test_feature_guidance_drift(feature_search: SimpleNamespace) -> None:
+    """Reject each possible omission, duplicate notes and stale parser metadata."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_ga import feature_notes
+
+    feature_search.parse_cli_args()
+    parser = feature_search.captured[0]
+    expected = snapshot(parser)
+    notes = feature_notes()
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
+    with pytest.raises(ValueError, match="duplicate argument note"):
+        render_arguments(parser, expected, (*notes, notes[0]))
+    parser.description = "Unreviewed change"
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        render_arguments(parser, expected, notes)
