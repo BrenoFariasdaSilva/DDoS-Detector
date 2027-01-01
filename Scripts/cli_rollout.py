@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees, help_pca, help_publication, help_rfe
+from Scripts import help_extratrees, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -64,7 +64,6 @@ _BROWSER = {
 # Independently reviewed support modules, browser code and test fixtures.
 # Only these exact bytes qualify. Keep standalone DOM scripts under the stricter filter below.
 _MODULES = {
-    "Scripts/help_stacking.py": "2e7226b26dcc926442aaf4f4ddff886e8800f70a83f31a605af0f7ff0c7c734e",
     "Scripts/parser_metadata.py": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
     "website/functions/api/star.js": "4cb190804acf1728f0c2f60eaba6b1b7028df64672cf36ed0f5073901fe25e3e",
     "website/star.test.js": "ed8924e7f3f42eefb0c3f35b14563d09b44da792d8922df37538f1f0dd83765f",
@@ -516,6 +515,28 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "extratrees"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, selector, published, pin), entries[command].paths)
+    stacking = help_stacking.display_options()
+    command = "python stacking.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            stacking,
+            help_stacking.section(stacking),
+            "5b7957794c87f22ddd545fde4f9cc75e5ff3f27ebb0c127fcf5a214cd3d3f377",
+        ),
+        frozenset(
+            {
+                "stacking.py",
+                "Scripts/help_stacking.py",
+                "utils/stacking/cli_config.py",
+                "utils/stacking/run_selection.py",
+                "utils/stacking/target_resolution.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     projection = help_pca.options()
     command = "python pca.py"
     entries[command] = Verified(
