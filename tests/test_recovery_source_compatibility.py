@@ -694,6 +694,7 @@ def restore_converter_parser(tree: ast.Module) -> None:
             help_text.value = ast.Constant(original.pop(flag))
     assert not original
     (parse,) = [n for n in body if isinstance(n, ast.FunctionDef) and n.name == "parse_cli_arguments"]
+    assert isinstance(parse.body[1], ast.Try)
     assert ast.unparse(parse.body[1].body[1]) == "parser = _converter_cli.parser()"
     parse.body[1].body[1:2] = declarations
     assert ast.unparse(body[32]) == "from utils import converter_cli as _converter_cli"
