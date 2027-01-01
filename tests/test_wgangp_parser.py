@@ -4,6 +4,7 @@ import argparse
 import ast
 from dataclasses import replace
 from hashlib import sha256
+import math
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -22,16 +23,27 @@ _METADATA = "844dc85e4b23f74acdbadcf81d1e0fc3b15395b3a290665b78e017dcf76690df"
 
 @pytest.fixture
 def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    """Bind native parsing and core overrides to temporary argv and a scratch directory restored by monkeypatch."""
+    """Isolate native parsing, overrides and objective validation with temporary argv and a working directory."""
     path = Path(__file__).resolve().parents[1] / "wgangp.py"
     data = path.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review WGAN-GP objective names and parser source before extracting definitions")
-    selected = [node for node in ast.parse(data).body if node.lineno in (2052, 3826, 4060)]
-    objectives, parser, core = selected
-    assert isinstance(core, ast.FunctionDef) and core.name == "apply_core_cli_overrides"
+    module = ast.parse(data)
+    objectives = next(node for node in module.body if node.lineno == 2052)
     assert isinstance(objectives, ast.Assign) and isinstance(objectives.value, ast.Tuple)
-    assert isinstance(parser, ast.FunctionDef) and parser.name == "parse_args"
+    expected = {
+        2044: "resolve_fidelity_batch_size",
+        2057: "resolve_optional_generator_weights",
+        3826: "parse_args",
+        4060: "apply_core_cli_overrides",
+        4101: "apply_training_and_model_cli_overrides",
+    }
+    selected: list[ast.stmt] = []
+    for node in module.body:
+        if node.lineno in expected:
+            assert isinstance(node, ast.FunctionDef) and node.name == expected[node.lineno]
+            selected.append(node)
+    assert len(selected) == len(expected)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [path.name])
     captured: list[argparse.ArgumentParser] = []
@@ -45,6 +57,7 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
     scope: dict[str, Any] = {
         "__name__": "wgangp",
         "Dict": dict,
+        "math": math,
         "OPTIONAL_GENERATOR_OBJECTIVES": ast.literal_eval(objectives.value),
         "argparse": SimpleNamespace(ArgumentParser=record, BooleanOptionalAction=argparse.BooleanOptionalAction),
         "add_oom_recovery_arguments": add_oom_recovery_arguments,
@@ -57,7 +70,7 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         "main": forbidden,
         "captured": captured,
     }
-    exec(compile(ast.Module(body=[parser, core], type_ignores=[]), path.name, "exec"), scope)
+    exec(compile(ast.Module(body=selected, type_ignores=[]), path.name, "exec"), scope)
     return SimpleNamespace(**scope)
 
 
@@ -254,3 +267,93 @@ def test_input_overrides(generator: SimpleNamespace) -> None:
     assert resolve_runtime_process_name(None, "wgangp.py", config=settings) == "second"
     with pytest.raises(ValueError):
         resolve_runtime_process_name(" ", "wgangp.py", config=settings)
+
+
+def test_training_guidance(generator: SimpleNamespace) -> None:
+    """Bind all eleven training notes, including generated objective names, to the native declaration order."""
+    from Scripts.help_wgangp_training import training_notes
+
+    generator.parse_args()
+    parser = generator.captured[0]
+    flags = (
+        "--epochs",
+        "--batch_size",
+        "--fidelity-batch-size",
+        "--mmd-fidelity-weight",
+        "--diversity-fidelity-weight",
+        "--classification-fidelity-weight",
+        "--critic_steps",
+        "--lr",
+        "--beta1",
+        "--beta2",
+        "--lambda_gp",
+    )
+    notes = training_notes()
+    pages = _render_notes(parser, flags, notes)
+    for index, flag in enumerate(flags):
+        assert "training." + flag[2:].replace("-", "_") in pages[flag]
+        with pytest.raises(AssertionError):
+            _render_notes(parser, flags, notes[:index] + notes[index + 1 :])
+    digest = sha256("\n".join(pages.values()).encode()).hexdigest()
+    assert digest == "b9f21cf1af9b655aa3a15bcf667c34978c79b45c842bc2369393fe562294a571"
+
+
+def test_training_overrides(generator: SimpleNamespace) -> None:
+    """Preserve omission, CLI batch authority and explicit zero weights independently of hardware scaling."""
+    overrides: dict[str, Any] = {}
+    generator.apply_training_and_model_cli_overrides(generator.parse_args(), overrides)
+    assert not overrides
+    sys.argv[1:] = [
+        "--epochs=12",
+        "--epochs=24",
+        "--batch_size=16",
+        "--fidelity-batch-size=8",
+        "--mmd-fidelity-weight=0",
+        "--diversity-fidelity-weight=1",
+        "--classification-fidelity-weight=0.25",
+        "--critic_steps=2",
+        "--lr=0.001",
+        "--beta1=0",
+        "--beta2=0.9",
+        "--lambda_gp=0",
+    ]
+    generator.apply_training_and_model_cli_overrides(generator.parse_args(), overrides)
+    assert overrides == {
+        "training": {
+            "epochs": 24,
+            "batch_size": 16,
+            "batch_size_cli_override": True,
+            "fidelity_batch_size": 8,
+            "mmd_fidelity_weight": 0.0,
+            "diversity_fidelity_weight": 1.0,
+            "classification_fidelity_weight": 0.25,
+            "critic_steps": 2,
+            "lr": 0.001,
+            "beta1": 0.0,
+            "beta2": 0.9,
+            "lambda_gp": 0.0,
+        }
+    }
+    assert generator.resolve_optional_generator_weights(overrides) == {
+        "diversity_fidelity_weight": 1.0,
+        "classification_fidelity_weight": 0.25,
+    }
+
+
+def test_fidelity_boundaries(generator: SimpleNamespace) -> None:
+    """Reject unsupported sizes and nonfinite or negative weights before any objective can draw samples."""
+    resolve = generator.resolve_fidelity_batch_size
+    weights = generator.resolve_optional_generator_weights
+    assert resolve({}) == 0 and weights({}) == {}
+    for size in (0, 8, 1024):
+        assert resolve({"training": {"fidelity_batch_size": size}}) == size
+    for invalid in (-1, 1, 7, 1025, True, 8.0):
+        with pytest.raises(ValueError, match="fidelity_batch_size"):
+            resolve({"training": {"fidelity_batch_size": invalid}})
+    for name in generator.OPTIONAL_GENERATOR_OBJECTIVES:
+        key = name + "_fidelity_weight"
+        with pytest.raises(ValueError, match="--fidelity-batch-size"):
+            weights({"training": {key: 1.0, "fidelity_batch_size": 0}})
+        for value in (True, -0.1, math.inf, math.nan):
+            with pytest.raises(ValueError, match=key):
+                weights({"training": {key: value, "fidelity_batch_size": 8}})
