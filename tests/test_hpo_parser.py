@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
 from utils.oom_policy import add_oom_recovery_arguments
@@ -289,3 +290,75 @@ def test_offline_search_factory(search_parser: argparse.ArgumentParser) -> None:
     assert snapshot(candidate) == snapshot(search_parser)
     assert candidate.format_help() == search_parser.format_help()
     assert candidate.parse_args([]) == search_parser.parse_args([])
+
+
+def options(prog: str) -> Arguments:
+    """Pair a fresh search parser with the offline notes for discovery."""
+    from Scripts.help_search import search_notes
+
+    cli = build_cli_parser(prog)
+    return Arguments(cli, snapshot(cli), search_notes())
+
+
+def test_offline_search_guidance(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
+    """Render every option without printing or reusing mutable parser state."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_search import search_notes
+
+    reference = render_arguments(search_parser, snapshot(search_parser), search_notes())
+    first = options(search_parser.prog)
+    second = options(search_parser.prog)
+    assert first.parser is not second.parser
+    for arguments in (first, second):
+        assert render_arguments(arguments.parser, arguments.snapshot, arguments.notes) == reference
+    assert options("alternate.py").parser.prog == "alternate.py"
+    assert capsys.readouterr() == ("", "")
+
+
+def test_offline_search_overrides(search_parser: argparse.ArgumentParser) -> None:
+    """Keep paired flags, aliases, explicit zero and repeated model budgets identical."""
+    argv = [
+        "--n_jobs=-2",
+        "--target-column",
+        "Attack Type",
+        "--sample_fraction=0.25",
+        "--svm_max_iter=0",
+        "--low_memory",
+        "--no-low-memory",
+        "--skip_train_if_model_exists",
+        "--no-skip-train-if-model-exists",
+        "--trial-workers-by-model=rf=2",
+        "--trial-workers-by-model=mlp=3",
+        "--no-adaptive-trials",
+        "--no-enable_parallel_for_non_n_jobs_classifiers",
+        "--disable-provenance",
+        "--oom-restart-delay=0",
+    ]
+    assert build_cli_parser().parse_args(argv) == search_parser.parse_args(argv)
+
+
+@pytest.mark.parametrize(
+    "argv,code",
+    [
+        (["-h"], 0),
+        (["--help"], 0),
+        (["--unknown"], 2),
+        (["--target-column=A", "--target-column=B"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+        (["--classifier-workers=0"], 2),
+    ],
+)
+def test_offline_search_streams(
+    argv: list[str], code: int, search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Preserve exit status and exact redirected output for native help and rejected arguments."""
+
+    def capture(parser: argparse.ArgumentParser) -> tuple[str, str]:
+        """Exercise argparse without invoking a worker."""
+        with pytest.raises(SystemExit) as result:
+            parser.parse_args(argv)
+        assert result.value.code == code
+        out, err = capsys.readouterr()
+        return out, err
+
+    assert capture(build_cli_parser()) == capture(search_parser)
