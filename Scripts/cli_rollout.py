@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
-from Scripts import help_table_images, help_wgangp
+from Scripts import help_service, help_table_images, help_wgangp
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
@@ -504,6 +504,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
         entries[entry] = Verified(
             verify_actions(entry, renderer, details, digest),
             frozenset({"utils/table_images.py", "Scripts/help_table_images.py"}),
+        )
+    for entry, digest in (
+        (help_service.MODULE, "4cd0d058a2c06962ac3d233b0bf26ecc0c24bd0e0ce021408fea942748d91c55"),
+        (help_service.SCRIPT, "2a017143eb79c01ef54c7d65deb794715c3b73ece77537f136c8e192e753e978"),
+    ):
+        service = help_service.options(entry)
+        details = render_arguments(service.parser, service.snapshot, service.notes)
+        entries[entry] = Verified(
+            verify_actions(entry, service, details, digest),
+            frozenset({"utils/service_setup.py", "utils/service_cli.py", "Scripts/help_service.py"}),
         )
     converter = help_converter.options()
     command = "python dataset_converter.py"
