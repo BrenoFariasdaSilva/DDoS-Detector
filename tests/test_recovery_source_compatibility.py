@@ -852,7 +852,7 @@ def restore_wgangp_parser(tree: ast.Module) -> None:
 @pytest.mark.parametrize("expression", ["show_help(sys.argv[1:])", "build_cli_parser()"])
 def test_wgangp_reconstruction_rejects_altered_calls(expression: str) -> None:
     """Reject an added operation at either offline dispatch or normal parsing before historical comparison."""
-    source = (ROOT / "wgangp.py").read_text()
-    assert source.count(expression) == 1
+    worker_text = (ROOT / "wgangp.py").read_text()
+    assert worker_text.count(expression) == 1
     with pytest.raises(AssertionError):
-        restore_wgangp_parser(ast.parse(source.replace(expression, "unreviewed_operation()")))
+        restore_wgangp_parser(ast.parse(worker_text.replace(expression, "unreviewed_operation()")))
