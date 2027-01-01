@@ -101,6 +101,7 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        "hyperparameters_optimization": "2cdfda318cd63bd848403bcc495548a62ffb198d459fc8feb1ac0879d1589541",
         "dataset-descriptor": "358c8eba25b4c2e4ea2bce62e7fbb55c1862b399e672c350431a3297c5644a2a",
         "dataset_descriptor": "5f027b842651edba3a9b96b952cb8e82c1e0b0615439e6ab3c4e485b91fbec99",
         "dataset_converter": "d738903e64ff31a3ef9d019903386eec8c0597aa199ad2f1542a1e19e9222999",

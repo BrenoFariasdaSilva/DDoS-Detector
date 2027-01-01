@@ -382,6 +382,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
+    goal = "hyperparameters_optimization"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, search, published, pin), entries[command].paths)
     descriptor = help_descriptor.options()
     command = "python dataset_descriptor.py"
     entries[command] = Verified(
