@@ -79,22 +79,117 @@ def _findings(row: Detail) -> Counter[tuple[str, str]]:
     return issues
 
 
+class Promotion(NamedTuple):
+    """Bind one missing Python lambda to its surviving caller and newly documented implementation.
+
+    Independently inspect the original expression, trace the new call through
+    both candidate hosts and verify equivalent inputs, outputs and failures.
+    Compare the native docstring with the behavior. Only after that review,
+    record the three Detail fingerprints below with the review reference.
+    They include complete host digests. Never infer approval from similarity
+    or refresh changed fingerprints automatically.
+    """
+
+    removed: str
+    caller: str
+    added: str
+
+
+PROMOTIONS: tuple[Promotion, ...] = (
+    # #1071 reviewed #1070 at e4d11579 against f0879d70. The --caching_enabled
+    # expression in pca.parse_cli_args moved to utils.pca_cli.cache_enabled.
+    Promotion(
+        "57b4f208ee4f2a8a953ec253bfc0c908e4b29f9a18d50905aa95889ba049ed67",
+        "d00c99f715a4a59b63de1bffbb6e6106c1beac73195a0678508ee03ca5668d57",
+        "5e9af05fc16a343cfccd05e23a771d60a931018cd92503519a5da53b969494be",
+    ),
+)
+
+
+def _promoted(base: Summary, candidate: Summary) -> set[Identity]:
+    """Recognize only exact one-to-one transfers without modifying measured coverage.
+
+    Stale, ambiguous and reused approvals leave the original removal visible.
+    Count lexical names across kinds and ordinals to reject shadowed definitions.
+    The trusted summaries were verified by the regression index before this call.
+    """
+    if not PROMOTIONS or candidate.totals.total < base.totals.total:
+        return set()
+    prior = base.languages.get("Python")
+    current = candidate.languages.get("Python")
+    if not prior or not current or current.total < prior.total or current.direct < prior.direct:
+        return set()
+
+    def index(rows: tuple[Detail, ...]) -> dict[tuple[str, str], list[Detail]]:
+        """Group ordinary Python names within the source host, excluding projected programs."""
+        names: dict[tuple[str, str], list[Detail]] = defaultdict(list)
+        for row in rows:
+            key = row.identity
+            if key.language == "Python" and key.path == key.program and key.path.endswith(".py"):
+                names[key.path, key.name].append(row)
+        return names
+
+    uses = Counter(pin for record in PROMOTIONS for pin in record)
+    sites: dict[str, list[Detail]] = defaultdict(list)
+    for report in (base, candidate):
+        for row in report.details:
+            if row.fingerprint in uses:
+                sites[row.fingerprint].append(row)
+    if not sites:
+        return set()
+    before, after = index(base.details), index(candidate.details)
+    accepted = set()
+    for record in PROMOTIONS:
+        if any(uses[pin] != 1 or len(sites[pin]) != 1 or not re.fullmatch("[0-9a-f]{64}", pin) for pin in record):
+            continue
+        old, caller, new = (sites[pin][0] for pin in record)
+        origin, owner, target = old.identity, caller.identity, new.identity
+        source = origin.path, origin.name
+        parent = owner.path, owner.name
+        destination = target.path, target.name
+        if (
+            origin.kind == "Lambda"
+            and origin.name == owner.name + ".<lambda>"
+            and origin.path == owner.path
+            and old.mode == "missing"
+            and not old.direct
+            and not old.raw
+            and not _findings(old)
+            and before.get(source) == [old]
+            and source not in after
+            and owner.kind == target.kind == "FunctionDef"
+            and len(before.get(parent, [])) == 1
+            and before[parent][0].identity == owner
+            and after.get(parent) == [caller]
+            and destination not in before
+            and after.get(destination) == [new]
+            and target.name.isidentifier()
+            and all(row.identity.ordinal == 1 for row in (old, caller, new))
+            and all(row.direct and row.raw and row.mode == "native" and not _findings(row) for row in (caller, new))
+        ):
+            accepted.add(origin)
+    return accepted
+
+
 def regressions(base: Summary, candidate: Summary) -> tuple[Regression, ...]:
     """Report losses and new gaps in deterministic lexical order for two verified summaries.
 
-    Match host, program, lexical name, kind and ordinal. Report every removal,
-    including renames, even when another declaration replaces it. Permit old
+    Match host, program, lexical name, kind and ordinal. Report removals and
+    renames unless an exact reviewed lambda promotion applies. Permit old
     gaps and improvements unless a repeated family gains an occurrence.
     In that case ranks alone cannot prove which gap is old. Require coverage
     across that family. A missing contract and its structural explanation
     produce one diagnostic. Raise ValueError on inconsistent counts or keys.
     """
     before, after = _index(base), _index(candidate)
+    promoted = _promoted(base, candidate)
     expanded = {_family(identity) for identity, _ in after.keys() - before.keys()}
     changes = []
     for key in sorted(before.keys() | after.keys()):
         if key not in after:
             old = before[key]
+            if old.identity in promoted:
+                continue
             changes.append(
                 Regression(base.revision, old.identity, old.line, old.column, "removed", "occurrence no longer present")
             )
