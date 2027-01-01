@@ -38,6 +38,33 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
             syntax_tree = ast.parse(
                 source, filename=script_name
             )  # Require syntactically valid Python before inspecting calls.
+            declarations = syntax_tree
+            if script_name == "main.py":
+                # Follow the extracted factory and require the worker to consume its result.
+                imports = [ast.unparse(n) for n in syntax_tree.body if isinstance(n, ast.ImportFrom)]
+                self.assertIn("from utils import baseline_cli as _baseline_cli", imports)
+                bindings = [ast.unparse(n) for n in ast.walk(syntax_tree) if isinstance(n, ast.Assign)]
+                self.assertIn("runtime_args = configure_baseline(sys.argv[1:])", bindings)
+                (configure,) = [
+                    node
+                    for node in syntax_tree.body
+                    if isinstance(node, ast.FunctionDef) and node.name == "configure_baseline"
+                ]
+                self.assertIn(
+                    "args = _baseline_cli.parser().parse_args(argv)", [ast.unparse(n) for n in configure.body]
+                )
+                self.assertIn("return args", [ast.unparse(n) for n in configure.body])
+                self.assertTrue(
+                    any(
+                        isinstance(n, ast.Call)
+                        and ast.unparse(n.func) == "set_runtime_process_name"
+                        and n.args
+                        and ast.unparse(n.args[0]) == "runtime_args.process_name"
+                        for n in ast.walk(syntax_tree)
+                    )
+                )
+                path = repository_root / "utils/baseline_cli.py"
+                declarations = ast.parse(path.read_bytes(), filename=str(path))
             process_option_found = any(
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
@@ -45,7 +72,7 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 and any(
                     isinstance(argument, ast.Constant) and argument.value == "--process-name" for argument in node.args
                 )
-                for node in ast.walk(syntax_tree)
+                for node in ast.walk(declarations)
             )  # Locate the exact CLI option declaration.
             process_setter_found = any(
                 isinstance(node, ast.Call)
