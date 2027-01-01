@@ -19,6 +19,9 @@ ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
 override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
 # Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
 override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
+else ifneq ($(filter comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer,$(MAKECMDGOALS)),)
+# Contract: Reject maintenance help prefixes and malformed assignments before dependencies.
+override help_candidate = $(filter -h -h=% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
 else
 # Contract: Other parsers retain their literal help spellings.
 override help_candidate = $(filter $(HELP_FLAGS),$(1))
@@ -125,6 +128,12 @@ $(info make fix-style  Rewrite tracked Python files with Black and selected Ruff
 $(info make generate_requirements  Overwrite requirements.txt with pip freeze)
 $(info make check-help  Check public help and command arguments against local history)
 $(info make check-docstrings  Check for new documentation gaps against local origin/main)
+$(info Source maintenance)
+$(info make comments_standardizer  Rewrite comments in Python files)
+$(info make configuration_sections_standardizer  Rewrite config.yaml and its example)
+$(info make function_order_validator  Report duplicate definitions and call order)
+$(info make function_size_reporter  Report function sizes)
+$(info make functions_committer  Rewrite source, create commits and push)
 $(info Provenance and analysis)
 $(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
 $(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)
@@ -612,6 +621,70 @@ Arguments
 No script arguments are accepted.
 Example: make check-types
 Example: make check-types VENV="quality tools"
+endef
+
+# Contract: Store literal help for comments_standardizer. Read only through the Make value function.
+override define HELP_PAGE_comments_standardizer
+Target: comments_standardizer
+Purpose: Rewrite Python comments in place. Recursively walk ROOT_DIR, the repository root, including untracked .py files. IGNORE_DIRS excludes .assets, .git, .github, .idea, __pycache__, Datasets, env, Logs and venv. Normalize capitalization and inline spacing using comment tokens. Modified files are overwritten as UTF-8 without a backup. Check directives, encoding and the entire diff before keeping changes. A failure can leave a partial rewrite.
+Invocation: make comments_standardizer
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./Scripts/comments_standardizer.py. Detached launch uses the same interpreter with -m utils.detached launch, a log path and ./Scripts/comments_standardizer.py. RUN_AND_LOG skips prepare-experiment for this maintenance target.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./Scripts/comments_standardizer.py. DETACH and LOG_FILE have no effect.
+Prerequisites: From the repository root GNU Make runs dependencies. experiment-dependencies creates a missing environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Recursive make services-setup invokes utils.service_setup before the script.
+Presets: No injected flags, positional inputs, subcommands or dry run. RUN_AND_LOG appends ARGS but only standalone -h or --help requests inspection. Scripts.maintenance_help.build_parser declares help. Mixed help is invalid. Unknown arguments can still run the full operation.
+Make variables: VENV defaults to venv. PYTHON_CMD selects the bootstrap executable, python3 on Unix or python on Windows. PYTHON selects the environment interpreter. CLEAR_CMD defaults to clear or cls respectively. LOG_DIR defaults to ./Logs. LOG_FILE defaults to empty for automatic naming. On Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests background execution.
+Environment: OS selects the platform. Linux service discovery uses XDG_CONFIG_HOME, default ~/.config. For setup state use absolute XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. See make dependencies help for installation and provider settings. Unix detachment sets PYTHONUNBUFFERED=1 and disconnects standard input.
+YAML: The worker has no YAML settings. Linux service setup independently reads repository config.yaml when present. telegram.enabled defaults to true. Per-script boot_recovery and oom_recovery override execution defaults. Maintenance scripts do not run as supervised experiments.
+Precedence: Command-line assignments override Make defaults and inherited ARGS, empty by default. Explicit PYTHON overrides the path derived from VENV. Only script constants control the task. VERBOSE defaults to false and RUN_FUNCTIONS enables completion sound.
+Inputs: Back up writable Python sources, including untracked work. A custom VENV inside the scan tree may be rewritten if its name is outside IGNORE_DIRS.
+Outputs: Review changes in place, including files outside Git. Check diffs before staging anything.
+Side effects: Setup can download packages and browsers, install Linux libraries and provision user services. Make creates LOG_DIR and clears the terminal. The script can change its process title and play a local sound on completion outside Windows. Only the help example skips setup and execution.
+Logs: The worker normally truncates ../Logs/comments_standardizer.log on startup and mirrors output there. Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/comments_standardizer.log. The default script log is outside the repository. Choose a distinct LOG_FILE. Make log settings do not relocate the worker log.
+Common errors: Check setup errors, terminal support, file permissions and script output. A successful detached launch does not establish task success. Avoid competing runs and preserve backups.
+Quoting: Use trusted Make assignments outside ARGS. Quote paths with spaces. Examples use POSIX syntax.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before maintenance imports.
+Example: make comments_standardizer help
+Example: make comments_standardizer DETACH=
+endef
+
+# Contract: Store literal help for configuration_sections_standardizer. Read only through the Make value function.
+override define HELP_PAGE_configuration_sections_standardizer
+Target: configuration_sections_standardizer
+Purpose: Sort repository config.yaml recursively and group sections using Python filenames from the root and Scripts. Write the resulting YAML first to config.yaml and then to config.yaml.example. Private values can enter the tracked example without redaction. Use sanitized input only and back up both files. Missing or empty input can replace the example with an empty configuration plus headers. Comments and formatting can change. Check both outputs even on a successful exit.
+Invocation: make configuration_sections_standardizer
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./Scripts/configuration_sections_standardizer.py. Detached launch uses the same interpreter with -m utils.detached launch, a log path and ./Scripts/configuration_sections_standardizer.py. RUN_AND_LOG skips prepare-experiment for this maintenance target.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./Scripts/configuration_sections_standardizer.py. DETACH and LOG_FILE have no effect.
+Prerequisites: From the repository root GNU Make runs dependencies. experiment-dependencies creates a missing environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Recursive make services-setup invokes utils.service_setup before the script.
+Presets: No injected flags, positional inputs, subcommands or dry run. RUN_AND_LOG appends ARGS but only standalone -h or --help requests inspection. Scripts.maintenance_help.build_parser declares help. Mixed help is invalid. Unknown arguments can still run the full operation.
+Make variables: VENV defaults to venv. PYTHON_CMD selects the bootstrap executable, python3 on Unix or python on Windows. PYTHON selects the environment interpreter. CLEAR_CMD defaults to clear or cls respectively. LOG_DIR defaults to ./Logs. LOG_FILE defaults to empty for automatic naming. On Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests background execution.
+Environment: OS selects the platform. Linux service discovery uses XDG_CONFIG_HOME, default ~/.config. For setup state use absolute XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. See make dependencies help for installation and provider settings. Unix detachment sets PYTHONUNBUFFERED=1 and disconnects standard input.
+YAML: The worker rewrites repository config.yaml as data. Its contents do not select the operation. Linux service setup independently reads repository config.yaml when present. telegram.enabled defaults to true. Per-script boot_recovery and oom_recovery override execution defaults. Maintenance scripts do not run as supervised experiments.
+Precedence: Command-line assignments override Make defaults and inherited ARGS, empty by default. Explicit PYTHON overrides the path derived from VENV. Only script constants control the task. VERBOSE defaults to false and RUN_FUNCTIONS enables completion sound.
+Inputs: Provide sanitized repository config.yaml. Check both destination paths and permissions first.
+Outputs: Inspect config.yaml and config.yaml.example for lost settings or exposed secrets before staging. The writes are sequential and can leave the files inconsistent.
+Side effects: Setup can download packages and browsers, install Linux libraries and provision user services. Make creates LOG_DIR and clears the terminal. The script can change its process title and play a local sound on completion outside Windows. Only the help example skips setup and execution.
+Logs: The worker normally truncates ./Logs/configuration_sections_standardizer.log on startup and mirrors output there. Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/configuration_sections_standardizer.log. The defaults collide. Startup may erase prior output and mirrored lines can appear twice. Choose a distinct LOG_FILE. Make log settings do not relocate the worker log.
+Common errors: Check setup errors, terminal support, file permissions and script output. A successful detached launch does not establish task success. Avoid competing runs and preserve backups.
+Quoting: Use trusted Make assignments outside ARGS. Quote paths with spaces. Examples use POSIX syntax.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before maintenance imports.
+Example: make configuration_sections_standardizer help
+Example: make configuration_sections_standardizer DETACH=
 endef
 
 # Contract: Store literal help for dataset-descriptor. Read only through the Make value function.
@@ -2029,6 +2102,104 @@ Arguments
 No script arguments are accepted.
 Example: make fix-style
 Example: make fix-style VENV="quality tools"
+endef
+
+# Contract: Store literal help for function_order_validator. Read only through the Make value function.
+override define HELP_PAGE_function_order_validator
+Target: function_order_validator
+Purpose: Report repeated synchronous function names and possible calls before definition within each file. Recursively walk ROOT_DIR, the repository root, including untracked .py files. IGNORE_DIRS excludes .assets, .git, .github, .idea, __pycache__, Datasets, env, Logs and venv. This AST heuristic checks simple call names, skips attribute calls and can conflate scopes or flag recursion. Parse errors can stop the scan. Findings overwrite Scripts/functions_order_report.json. No findings leave any previous report in place. Findings alone do not cause a failing exit.
+Invocation: make function_order_validator
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./Scripts/function_order_validator.py. Detached launch uses the same interpreter with -m utils.detached launch, a log path and ./Scripts/function_order_validator.py. RUN_AND_LOG skips prepare-experiment for this maintenance target.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./Scripts/function_order_validator.py. DETACH and LOG_FILE have no effect.
+Prerequisites: From the repository root GNU Make runs dependencies. experiment-dependencies creates a missing environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Recursive make services-setup invokes utils.service_setup before the script.
+Presets: No injected flags, positional inputs, subcommands or dry run. RUN_AND_LOG appends ARGS but only standalone -h or --help requests inspection. Scripts.maintenance_help.build_parser declares help. Mixed help is invalid. Unknown arguments can still run the full operation.
+Make variables: VENV defaults to venv. PYTHON_CMD selects the bootstrap executable, python3 on Unix or python on Windows. PYTHON selects the environment interpreter. CLEAR_CMD defaults to clear or cls respectively. LOG_DIR defaults to ./Logs. LOG_FILE defaults to empty for automatic naming. On Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests background execution.
+Environment: OS selects the platform. Linux service discovery uses XDG_CONFIG_HOME, default ~/.config. For setup state use absolute XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. See make dependencies help for installation and provider settings. Unix detachment sets PYTHONUNBUFFERED=1 and disconnects standard input.
+YAML: The worker has no YAML settings. Linux service setup independently reads repository config.yaml when present. telegram.enabled defaults to true. Per-script boot_recovery and oom_recovery override execution defaults. Maintenance scripts do not run as supervised experiments.
+Precedence: Command-line assignments override Make defaults and inherited ARGS, empty by default. Explicit PYTHON overrides the path derived from VENV. Only script constants control the task. VERBOSE defaults to false and RUN_FUNCTIONS enables completion sound.
+Inputs: Provide readable UTF-8 Python sources. The scan can include custom environment directories.
+Outputs: Check the current run for findings before relying on Scripts/functions_order_report.json.
+Side effects: Setup can download packages and browsers, install Linux libraries and provision user services. Make creates LOG_DIR and clears the terminal. The script can change its process title and play a local sound on completion outside Windows. Only the help example skips setup and execution.
+Logs: The worker normally truncates ./Logs/function_order_validator.log on startup and mirrors output there. Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/function_order_validator.log. The defaults collide. Startup may erase prior output and mirrored lines can appear twice. Choose a distinct LOG_FILE. Make log settings do not relocate the worker log.
+Common errors: Check setup errors, terminal support, file permissions and script output. A successful detached launch does not establish task success. Avoid competing runs and preserve backups.
+Quoting: Use trusted Make assignments outside ARGS. Quote paths with spaces. Examples use POSIX syntax.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before maintenance imports.
+Example: make function_order_validator help
+Example: make function_order_validator DETACH=
+Example: make function_order_validator DETACH=1 LOG_DIR="launch logs" LOG_FILE=report-launch.log
+endef
+
+# Contract: Store literal help for function_size_reporter. Read only through the Make value function.
+override define HELP_PAGE_function_size_reporter
+Target: function_size_reporter
+Purpose: Measure line spans for synchronous and asynchronous functions, methods and nested functions. With TARGET_FILE_PATH empty and MIN_FUNCTION_SIZE at 0 lines, scan .py files directly in the working directory and ./Scripts, including untracked files. No recursion. Overwrite ./Scripts/function_size_report-general.json. Equal filenames can replace earlier entries. A configured single file uses ./Scripts/function_size_report-<stem>.json instead.
+Invocation: make function_size_reporter
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./Scripts/function_size_reporter.py. Detached launch uses the same interpreter with -m utils.detached launch, a log path and ./Scripts/function_size_reporter.py. RUN_AND_LOG skips prepare-experiment for this maintenance target.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./Scripts/function_size_reporter.py. DETACH and LOG_FILE have no effect.
+Prerequisites: From the repository root GNU Make runs dependencies. experiment-dependencies creates a missing environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Recursive make services-setup invokes utils.service_setup before the script.
+Presets: No injected flags, positional inputs, subcommands or dry run. RUN_AND_LOG appends ARGS but only standalone -h or --help requests inspection. Scripts.maintenance_help.build_parser declares help. Mixed help is invalid. Unknown arguments can still run the full operation.
+Make variables: VENV defaults to venv. PYTHON_CMD selects the bootstrap executable, python3 on Unix or python on Windows. PYTHON selects the environment interpreter. CLEAR_CMD defaults to clear or cls respectively. LOG_DIR defaults to ./Logs. LOG_FILE defaults to empty for automatic naming. On Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests background execution.
+Environment: OS selects the platform. Linux service discovery uses XDG_CONFIG_HOME, default ~/.config. For setup state use absolute XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. See make dependencies help for installation and provider settings. Unix detachment sets PYTHONUNBUFFERED=1 and disconnects standard input.
+YAML: The worker has no YAML settings. Linux service setup independently reads repository config.yaml when present. telegram.enabled defaults to true. Per-script boot_recovery and oom_recovery override execution defaults. Maintenance scripts do not run as supervised experiments.
+Precedence: Command-line assignments override Make defaults and inherited ARGS, empty by default. Explicit PYTHON overrides the path derived from VENV. Only script constants control the task. VERBOSE defaults to false and RUN_FUNCTIONS enables completion sound.
+Inputs: Provide parseable Python files in the repository root and Scripts. Check for duplicate basenames.
+Outputs: Inspect Scripts/function_size_report-general.json for per-file statistics ordered by largest function.
+Side effects: Setup can download packages and browsers, install Linux libraries and provision user services. Make creates LOG_DIR and clears the terminal. The script can change its process title and play a local sound on completion outside Windows. Only the help example skips setup and execution.
+Logs: The worker normally truncates ./Logs/function_size_reporter.log on startup and mirrors output there. Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/function_size_reporter.log. The defaults collide. Startup may erase prior output and mirrored lines can appear twice. Choose a distinct LOG_FILE. Make log settings do not relocate the worker log.
+Common errors: Check setup errors, terminal support, file permissions and script output. A successful detached launch does not establish task success. Avoid competing runs and preserve backups.
+Quoting: Use trusted Make assignments outside ARGS. Quote paths with spaces. Examples use POSIX syntax.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before maintenance imports.
+Example: make function_size_reporter help
+Example: make function_size_reporter DETACH=
+Example: make function_size_reporter DETACH=1 LOG_DIR="launch logs" LOG_FILE=report-launch.log
+endef
+
+# Contract: Store literal help for functions_committer. Read only through the Make value function.
+override define HELP_PAGE_functions_committer
+Target: functions_committer
+Purpose: Warning! This command rewrites a file, creates real Git commits and runs git push. FILE_PATH defaults to ./class_block_functions_committer.py relative to the working directory. The script attempts to remove the inclusive range from START_FUNCTION validate_markers through END_FUNCTION extract_methods_between, then restore functions in reverse insertion order with three newlines as FUNCTION_SEPARATOR. Each step runs git add and git commit with COMMIT_PREFIX 'FEAT: Adding the' and waits three seconds. Unrelated staged changes can enter a commit. Missing files or invalid markers can return early. Extraction can fail on ordinary definitions. No rollback protects against incomplete files or partial history. Verify authorization, backups, branch, clean index, hooks and push destination before any run.
+Invocation: make functions_committer
+Unix: Foreground uses venv/bin/python3 -m utils.service_setup run-experiment ./Scripts/functions_committer.py. Detached launch uses the same interpreter with -m utils.detached launch, a log path and ./Scripts/functions_committer.py. RUN_AND_LOG skips prepare-experiment for this maintenance target.
+Windows: Foreground only via venv/Scripts/python.exe -m utils.service_setup run-experiment ./Scripts/functions_committer.py. DETACH and LOG_FILE have no effect.
+Prerequisites: From the repository root GNU Make runs dependencies. experiment-dependencies creates a missing environment, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Recursive make services-setup invokes utils.service_setup before the script.
+Presets: No injected flags, positional inputs, subcommands or dry run. RUN_AND_LOG appends ARGS but only standalone -h or --help requests inspection. Scripts.maintenance_help.build_parser declares help. Mixed help is invalid. Unknown arguments can still run the full operation.
+Make variables: VENV defaults to venv. PYTHON_CMD selects the bootstrap executable, python3 on Unix or python on Windows. PYTHON selects the environment interpreter. CLEAR_CMD defaults to clear or cls respectively. LOG_DIR defaults to ./Logs. LOG_FILE defaults to empty for automatic naming. On Unix DETACH defaults to empty for foreground. Any nonempty value including 0 requests background execution.
+Environment: OS selects the platform. Linux service discovery uses XDG_CONFIG_HOME, default ~/.config. For setup state use absolute XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. See make dependencies help for installation and provider settings. Unix detachment sets PYTHONUNBUFFERED=1 and disconnects standard input.
+YAML: The worker has no YAML settings. Linux service setup independently reads repository config.yaml when present. telegram.enabled defaults to true. Per-script boot_recovery and oom_recovery override execution defaults. Maintenance scripts do not run as supervised experiments.
+Precedence: Command-line assignments override Make defaults and inherited ARGS, empty by default. Explicit PYTHON overrides the path derived from VENV. Only script constants control the task. VERBOSE defaults to false and RUN_FUNCTIONS enables completion sound.
+Inputs: Requires Git on PATH, an authorized checkout, valid source markers and configured Git identity. Confirm the target file, branch, staged content, upstream and authentication before execution.
+Outputs: Inspect the working file, index, local history and remote. A successful commit does not guarantee a successful push. Do not retry automatically after a failure.
+Side effects: Setup can download packages and browsers, install Linux libraries and provision user services. Make creates LOG_DIR and clears the terminal. The script can change its process title and play a local sound on completion outside Windows. Only the help example skips setup and execution.
+Logs: The worker normally truncates ./Logs/functions_committer.log on startup and mirrors output there. Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/functions_committer.log. The defaults collide. Startup may erase prior output and mirrored lines can appear twice. Choose a distinct LOG_FILE. Make log settings do not relocate the worker log.
+Common errors: Check setup errors, terminal support, file permissions and script output. A successful detached launch does not establish task success. Avoid competing runs and preserve backups.
+Quoting: Use trusted Make assignments outside ARGS. Quote paths with spaces. Examples use POSIX syntax.
+Arguments
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Exit before maintenance imports.
+Example: make functions_committer help
+Example: make functions_committer DETACH=
 endef
 
 # Contract: Store literal help for generate_requirements. Read only through the Make value function.
@@ -6289,6 +6460,12 @@ endif
 ifeq ($(HELP_PAGE),check-types)
 $(info $(value HELP_PAGE_check-types))
 endif
+ifeq ($(HELP_PAGE),comments_standardizer)
+$(info $(value HELP_PAGE_comments_standardizer))
+endif
+ifeq ($(HELP_PAGE),configuration_sections_standardizer)
+$(info $(value HELP_PAGE_configuration_sections_standardizer))
+endif
 ifeq ($(HELP_PAGE),dataset-descriptor)
 $(info $(value HELP_PAGE_dataset-descriptor))
 endif
@@ -6315,6 +6492,15 @@ $(info $(value HELP_PAGE_extratrees))
 endif
 ifeq ($(HELP_PAGE),fix-style)
 $(info $(value HELP_PAGE_fix-style))
+endif
+ifeq ($(HELP_PAGE),function_order_validator)
+$(info $(value HELP_PAGE_function_order_validator))
+endif
+ifeq ($(HELP_PAGE),function_size_reporter)
+$(info $(value HELP_PAGE_function_size_reporter))
+endif
+ifeq ($(HELP_PAGE),functions_committer)
+$(info $(value HELP_PAGE_functions_committer))
 endif
 ifeq ($(HELP_PAGE),generate_requirements)
 $(info $(value HELP_PAGE_generate_requirements))

@@ -1,8 +1,9 @@
 """Build the generated portion of the isolated Make help dispatcher."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import partial
 
-from Scripts import help_quality
+from Scripts import help_maintenance_pages, help_quality
 from Scripts.help_bot_page import bot
 from Scripts.help_bundle import combined, individual
 from Scripts.help_conversion import conversion
@@ -22,7 +23,14 @@ from Scripts.help_stacking_pages import stacking, stacking_full
 from Scripts.help_wgangp_page import wgangp
 
 # Admit a factory only after reviewing the public text and argument evidence.
-OPERATIONS = {
+OPERATIONS: dict[str, Callable[[], Operation]] = {
+    "comments_standardizer": partial(help_maintenance_pages.operation, "comments_standardizer"),
+    "configuration_sections_standardizer": partial(
+        help_maintenance_pages.operation, "configuration_sections_standardizer"
+    ),
+    "function_order_validator": partial(help_maintenance_pages.operation, "function_order_validator"),
+    "function_size_reporter": partial(help_maintenance_pages.operation, "function_size_reporter"),
+    "functions_committer": partial(help_maintenance_pages.operation, "functions_committer"),
     "all": default_evaluation,
     "check-docstrings": documentation_check,
     "check-build": help_quality.check_build,
