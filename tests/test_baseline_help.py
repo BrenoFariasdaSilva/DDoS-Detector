@@ -18,6 +18,9 @@ def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "offline checkout"
     for name in (
         "main.py",
+        "genetic_algorithm.py",
+        "Scripts/help_ga.py",
+        "utils/ga_cli.py",
         "hyperparameters_optimization.py",
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
@@ -153,5 +156,28 @@ def test_search_discovery(checkout: Path, flag: str) -> None:
 def test_invalid_search_discovery(checkout: Path, argv: tuple[str, ...]) -> None:
     """Reject malformed requests before any search, supervisor, naming or logging setup."""
     result = invoke(checkout, *argv, script="hyperparameters_optimization.py")
+    assert result.returncode == 2 and not result.stdout
+    assert "error:" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help", "--he", "--hel", "-hh"])
+def test_feature_search_discovery(checkout: Path, flag: str) -> None:
+    """Show every GA setting before process initialization, even with explicit input paths."""
+    from Scripts import help_ga
+
+    args = help_ga.options()
+    expected = args.parser.format_help() + "\nArgument details\n" + help_ga.section(args) + "\n"
+    for prefix in ((), ("--config", "config.yaml", "--csv-path", "missing.csv", "--no-resume")):
+        result = invoke(checkout, *prefix, flag, script="genetic_algorithm.py")
+        assert result.returncode == 0 and not result.stderr
+        assert result.stdout == expected
+
+
+@pytest.mark.parametrize(
+    "argv", [("--h",), ("--config", "--help"), ("--help=value",), ("-h=value",), ("--he=value",), ("--", "--help")]
+)
+def test_invalid_feature_search_discovery(checkout: Path, argv: tuple[str, ...]) -> None:
+    """Reject malformed requests and the ambiguous hybrid budget prefix without starting the worker."""
+    result = invoke(checkout, *argv, script="genetic_algorithm.py")
     assert result.returncode == 2 and not result.stdout
     assert "error:" in result.stderr and "Traceback" not in result.stderr
