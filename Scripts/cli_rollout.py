@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees
+from Scripts import help_extratrees, help_pca
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -383,6 +383,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "extratrees"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, selector, published, pin), entries[command].paths)
+    projection = help_pca.options()
+    command = "python pca.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            projection,
+            help_pca.section(projection),
+            "5a24fb256d56fd8bf73c38ae18bb04a36f37bbb47f3e59fdceb9e0600c27b790",
+        ),
+        frozenset(
+            {
+                "pca.py",
+                "utils/pca_cli.py",
+                "Scripts/help_pca.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     feature = help_ga.options()
     command = "python genetic_algorithm.py"
     entries[command] = Verified(

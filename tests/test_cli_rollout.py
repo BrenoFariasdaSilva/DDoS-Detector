@@ -115,6 +115,9 @@ def test_checkout_pilot() -> None:
         "Scripts/help_converter.py",
         "dataset_descriptor.py",
         "hyperparameters_optimization.py",
+        "pca.py",
+        "utils/pca_cli.py",
+        "Scripts/help_pca.py",
         "extratrees.py",
         "utils/extratrees_cli.py",
         "Scripts/help_extratrees.py",
@@ -164,6 +167,7 @@ def test_checkout_pilot() -> None:
         Coverage("python genetic_algorithm.py", 43, 44),
         Coverage("python hyperparameters_optimization.py", 44, 60),
         Coverage("python main.py", 15, 16),
+        Coverage("python pca.py", 33, 34),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
     )
