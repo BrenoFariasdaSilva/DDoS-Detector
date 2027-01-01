@@ -90,3 +90,87 @@ def check_syntax() -> Operation:
         "Print the compiled file count on success. The loop writes no compiled files.",
         "Check missing paths, syntax and warnings. An empty list fails the assertion unless assertions are disabled.",
     )
+
+
+def check_lint() -> Operation:
+    """Separate the two ordered lint commands and their rule sources."""
+    return _quality(
+        "check-lint",
+        "Check Python style and static lint rules.",
+        "-W error -m ruff check then PYTHON -W error -m flake8",
+        _TOOLS + " " + _LINT,
+        _TRACKED + " Install dev-dependencies first.",
+        "Reports lint findings without requesting automatic fixes.",
+        "A Ruff failure normally stops the recipe before Flake8. Resolve diagnostics and rerun both.",
+    )
+
+
+def check_format() -> Operation:
+    """Explain Black's check-only mode separately from the style rewrite."""
+    return _quality(
+        "check-format",
+        "Find Python files that Black would reformat.",
+        "-W error -m black --check",
+        _TOOLS + " " + _BLACK,
+        _TRACKED + " Install dev-dependencies first.",
+        "Reports formatting differences without applying them.",
+        "Check the Black version and parse errors. Review local edits before considering fix-style.",
+    )
+
+
+def check_types() -> Operation:
+    """Identify the package roots and external typing inputs required by mypy."""
+    return _quality(
+        "check-types",
+        "Run mypy with explicit package bases.",
+        "-W error -m mypy --explicit-package-bases",
+        _TOOLS + " " + _TYPES,
+        _TRACKED + " Install project packages and development stubs. mypy can also follow imports.",
+        "Reports type and import diagnostics.",
+        "Check package roots, MYPYPATH, installed stubs and duplicate module names.",
+    )
+
+
+def check_dependencies() -> Operation:
+    """Describe installed distribution consistency independently of project pins and source checks."""
+    return _quality(
+        "check-dependencies",
+        "Verify dependency compatibility in the selected Python environment.",
+        "-m pip check.",
+        _PIP + " Uses PYTHON independently of PIP.",
+        "Requires pip. No Git inventory or development tools required.",
+        "Reports conflicts or success. A fresh environment can pass without project packages.",
+        "Inspect the reported distribution names and version ranges. No repair is attempted.",
+    )
+
+
+def fix_style() -> Operation:
+    """Identify both writing passes and limit the Ruff fix list without limiting Black."""
+    return _quality(
+        "fix-style",
+        "Rewrite tracked Python files in place. Preserve a backup of local edits first.",
+        "-W error -m black then PYTHON -W error -m ruff check --fix --fixable W291,W292,W293",
+        _TOOLS
+        + " "
+        + _BLACK
+        + " Ruff fixes only trailing whitespace, missing final newline and blank-line whitespace.",
+        _TRACKED + " Install dev-dependencies first. Avoid simultaneous edits.",
+        "Review git diff and rerun check-build. Other enabled Ruff rules can still report findings.",
+        "Black failure normally stops Ruff. Either pass can leave partial edits even if Make fails.",
+        effects="Black can reformat whole files beyond the three Ruff rules. Both passes can change unstaged work.",
+    )
+
+
+def generate_requirements() -> Operation:
+    """Warn that the shell truncates the tracked dependency list before invoking the selected pip."""
+    return _quality(
+        "generate_requirements",
+        "Replace requirements.txt with a package snapshot. Back up the existing file before running.",
+        "freeze > requirements.txt",
+        "PIP freeze without filters and without --all. PYTHON does not select PIP.",
+        "Use the intended populated environment. No Git inventory. A new environment may yield an empty snapshot.",
+        "Review requirements.txt for development packages, local paths and private URLs before sharing.",
+        "Check PIP and the output directory. A failed command can leave an empty or partial file.",
+        effects="Shell redirection truncates requirements.txt before pip starts, even if the executable is missing.",
+        pip=True,
+    )
