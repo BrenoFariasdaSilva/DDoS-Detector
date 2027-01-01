@@ -1483,6 +1483,271 @@ Example: make download_datasets
 Example: make download_datasets VENV=venv-data
 endef
 
+# Contract: Store literal help for extratrees. Read only through the Make value function.
+override define HELP_PAGE_extratrees
+Target: extratrees
+Purpose: Rank numeric features by Extra Trees importance for downstream stacking. Fit on the training partition and evaluate the fitted forest on a separate stratified holdout.
+Invocation: make extratrees
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./extratrees.py. Detached runs use -m utils.detached launch with a log path and ./extratrees.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./extratrees.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected options, subcommands or positional inputs. Use the full names from utils.extratrees_cli.build_cli_parser. Use --combined-files only with a directory.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. In the worker, extra_trees.execution and extra_trees.dataset override matching root keys. execution.low_memory controls CSV parsing (false). dataset.test_size sets the holdout fraction (0.2, strictly between 0 and 1). dataset.remove_zero_variance defaults to true. extra_trees.model.criterion defaults to gini and extra_trees.model.max_features to sqrt. telegram.enabled and telegram.verify_env default to true. With verification off, complete environment credentials can replace the repository .env file.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Supply a labeled CSV or a directory of distinct CSVs with common columns. Rows with missing, infinite or out-of-range numeric values are dropped. Keep at least two target classes with enough examples for stratification and eligible numeric predictors after filtering.
+Outputs: Training-v1 holds the ranked CSV and its .selection.json receipt. Supervised runs also write an .oom-complete.json record. An automatic retry can reuse a verified completed result, including a matching legacy result when the training CSV is absent and no target column was configured. Interrupted fitting restarts from the beginning.
+Side effects: Creates log and output directories, clears the terminal and may prepare Linux services, send Telegram notifications, record provenance and restart after OOM. Allow memory for all combined rows. Writers to the same result wait for its lock. Detached startup does not confirm completion.
+Logs: The worker appends to paths.logs_dir/extratrees.log (default ./Logs/extratrees.log). An initial unsupervised launch clears it first if logging.clean is true (default). Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and extratrees.log). Choose a distinct LOG_FILE to separate streams. Make log settings do not relocate the worker log.
+Common errors: Check header uniqueness, target agreement, class sizes and output permissions. If existing selection evidence is incompatible, choose a separate --results-dir. Keep the CSV and receipt together and never remove an active lock.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Show usage and exit during parsing.
+--config CONFIG  Path to config.yaml
+  Optional / store value / values per occurrence 1
+  Values: Path to a YAML mapping
+  Default: Working directory config.yaml then config.yaml.example then built-in settings
+  Usage: Last value wins. The worker expands ~ but the supervisor does not. An existing file without a .yaml or .yml suffix (case insensitive), including config.yaml.example, disables OOM supervision.
+  YAML: None
+  Precedence: A nonempty path replaces discovery. The worker rejects missing files.
+  Parser default: null
+  Converter: builtins.str
+--target-column TARGET_COLUMN  Exact target name overriding dataset.target_column
+  Optional / store value / values per occurrence 1
+  Values: Exact nonblank column name shared by every input
+  Default: Last column subject to dataset.label_candidates and ambiguity checks
+  Usage: Last value wins. Quote spaces. Resolve ambiguous labels before preprocessing.
+  YAML: extra_trees.dataset.target_column or dataset.target_column
+  Precedence: Explicit CLI then extra_trees scope then root YAML then built-in default.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: extra_trees.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: extra_trees.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: extra_trees.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: extra_trees.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: extra_trees.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: extra_trees.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: extra_trees.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides extra_trees, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Apply after parsing and resolve again after merging configuration.
+  YAML: process_name, runtime.process_name, extra_trees.execution.process_name, execution.process_name, extra_trees.process_name or extratrees.process_name
+  Precedence: CLI then first configured name in that order then generated title.
+  Parser default: null
+  Converter: builtins.str
+--dataset-path DATASET_PATH, --dataset_path DATASET_PATH  Path to dataset CSV
+  Optional / store value / values per occurrence 1
+  Values: Readable CSV path or directory in combined mode
+  Default: ./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv
+  Usage: Last value wins. Both spellings accept ~ and paths relative to the working directory. Quote spaces.
+  YAML: extra_trees.execution.dataset_path or execution.dataset_path
+  Precedence: Explicit CLI then extra_trees scope then root YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--combined-files  Treat dataset path as a directory of CSV files and combine them in memory
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Combine common columns of direct *.csv files in memory, largest files first. Requires at least one CSV and agreement on the target.
+  YAML: extra_trees.execution.combined_files or execution.combined_files
+  Precedence: Explicit CLI then extra_trees scope then root YAML then built-in default.
+  Parser default: false
+  Constant: true
+--n-features-to-select N_FEATURES_TO_SELECT  Number of Extra Trees features to select
+  Optional / store value / values per occurrence 1
+  Values: Positive integer
+  Default: 20
+  Usage: Last value wins. Mark the highest importances up to the eligible predictor count. Export the full ranking.
+  YAML: extra_trees.selection.n_features_to_select
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--n-estimators N_ESTIMATORS  Number of Extra Trees estimators
+  Optional / store value / values per occurrence 1
+  Values: Positive integer
+  Default: 200
+  Usage: Last value wins. Trees per forest.
+  YAML: extra_trees.model.n_estimators
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--random-state RANDOM_STATE  Random seed
+  Optional / store value / values per occurrence 1
+  Values: Integer seed from 0 to 4294967295 for fitting and splitting
+  Default: 42 for both seeds
+  Usage: Last value wins. Zero is explicit. The dataset seed controls the stratified split and shuffled CV folds.
+  YAML: extra_trees.dataset.random_state or dataset.random_state, plus extra_trees.model.random_state
+  Precedence: CLI sets both. Otherwise resolve the model independently and prefer scoped dataset YAML over root.
+  Parser default: null
+  Converter: builtins.int
+--n-jobs N_JOBS  Extra Trees worker threads
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer
+  Default: 1
+  Usage: Last value wins. Use -1 for all available CPUs or -2 for all but one, with at least one job.
+  YAML: extra_trees.model.n_jobs
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--cv-folds CV_FOLDS  Training-partition StratifiedKFold count for selector diagnostics
+  Optional / store value / values per occurrence 1
+  Values: Positive integer even when disabled
+  Default: 10
+  Usage: Last value wins. Cap at the smallest training class size. Skip diagnostics below two effective folds.
+  YAML: extra_trees.cross_validation.n_folds
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--disable-cv  Disable training-partition CV diagnostics
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: CV enabled
+  Usage: Repeatable. Set enabled to false. Final fitting and holdout evaluation still run.
+  YAML: extra_trees.cross_validation.enabled
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: false
+  Constant: true
+--results-dir RESULTS_DIR, --results_dir RESULTS_DIR  Results directory relative to dataset directory
+  Optional / store value / values per occurrence 1
+  Values: Directory path
+  Default: Feature_Analysis/Extra_Trees
+  Usage: Last value wins. Both spellings expand ~. Resolve relative paths against the CSV parent or combined input directory. Append Training-v1/<24-character digest of the input basename>/.
+  YAML: extra_trees.export.results_dir
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--results-filename RESULTS_FILENAME  Results CSV filename
+  Optional / store value / values per occurrence 1
+  Values: CSV filename ending in .csv (case insensitive)
+  Default: Extra_Trees_Results.csv
+  Usage: Last value wins. Use a basename. The resolved parent must equal the results root before adding Training-v1.
+  YAML: extra_trees.export.results_filename
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--results-csv-columns RESULTS_CSV_COLUMNS  Comma-separated Extra Trees result CSV columns
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated names on CLI or YAML list of nonblank names
+  Default: timestamp, tool, run_index, model, dataset, dataset_path, hyperparameters, cv_method, train_test_split, scaling, cv_accuracy, cv_precision, cv_recall, cv_f1_score, cv_fpr, cv_fnr, test_accuracy, test_precision, test_recall, test_f1_score, test_fpr, test_fnr, feature_extraction_time_s, training_time_s, testing_time_s, elapsed_run_time, hardware, best_features, union_features_across_runs, rfe_ranking, feature_name, original_feature_index, extra_trees_importance, importance_rank, selected, configured_selected_feature_count, actual_selected_feature_count, n_estimators, random_state, n_jobs, n_train, n_test, source_feature_count, eligible_feature_count, target_column, excluded_columns
+  Usage: Last value wins. Trim CLI names and drop empty entries. Include feature_name, extra_trees_importance, importance_rank and selected. Insert missing hardware after elapsed_time_s or append it if absent. Duplicate hardware aliases fail.
+  YAML: extra_trees.export.results_csv_columns
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--verbose  Enable verbose logging
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Sets the flag but the selector logs progress regardless of this value.
+  YAML: extra_trees.execution.verbose or execution.verbose
+  Precedence: Explicit CLI then extra_trees scope then root YAML then built-in default.
+  Parser default: false
+  Constant: true
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make extratrees
+Example: make extratrees ARGS='--dataset-path "data set/sample.csv" --target-column Class'
+Example: make extratrees ARGS='--combined-files --dataset-path data --n-features-to-select 10 --cv-folds 5'
+Example: make extratrees DETACH=1 LOG_FILE=selection-launch.log ARGS=--config=selection.yaml
+endef
+
 # Contract: Store literal help for genetic_algorithm. Read only through the Make value function.
 override define HELP_PAGE_genetic_algorithm
 Target: genetic_algorithm
@@ -2635,6 +2900,9 @@ $(info $(value HELP_PAGE_dataset_descriptor))
 endif
 ifeq ($(HELP_PAGE),download_datasets)
 $(info $(value HELP_PAGE_download_datasets))
+endif
+ifeq ($(HELP_PAGE),extratrees)
+$(info $(value HELP_PAGE_extratrees))
 endif
 ifeq ($(HELP_PAGE),genetic_algorithm)
 $(info $(value HELP_PAGE_genetic_algorithm))
