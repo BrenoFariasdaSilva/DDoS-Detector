@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_main, help_options
+from Scripts import help_converter, help_main, help_options
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -305,6 +305,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
         ),
     )
     entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation}
+    converter = help_converter.options()
+    command = "python dataset_converter.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            converter,
+            help_converter.section(converter),
+            "371492d36b2fa27bdfc078be290e4431119b5da2324775ac090fec04bd4c5b72",
+        ),
+        frozenset(
+            {
+                "dataset_converter.py",
+                "utils/converter_cli.py",
+                "Scripts/help_converter.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)

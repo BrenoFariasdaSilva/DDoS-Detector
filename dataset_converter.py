@@ -50,6 +50,24 @@ TODOs (short):
     - Provide more granular CLI control for cleaning rules
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # The converter accepts unambiguous prefixes and grouped short flags such as -vh.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"}
+        or (token.startswith("-") and token[1:].lstrip("v").startswith("h"))
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_converter import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -98,7 +116,7 @@ from utils.oom_artifact import (
     record_validated_recovery,
     scientific_source_sha256,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import converter_cli as _converter_cli
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
@@ -114,6 +132,9 @@ from typing import Any, Optional, cast  # For optional typing hints
 from utils import runtime_timing
 from utils import dataset_paths
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
+
+# Preserve the existing module export for callers of the shared recovery builder.
+add_oom_recovery_arguments = _converter_cli.add_oom_recovery_arguments
 
 
 # Macros:
@@ -343,48 +364,7 @@ def parse_cli_arguments():
             f"{BackgroundColors.GREEN}Parsing command-line arguments...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        parser = argparse.ArgumentParser(
-            description="Multi-Format Dataset Converter: convert ARFF/CSV/Parquet/TXT datasets"
-        )  # Create the argument parser
-        parser.add_argument("--config", default=None, help="Path to YAML configuration")
-        add_oom_recovery_arguments(parser)
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-
-        parser.add_argument(
-            "-i", "--input", type=str, help="Input path (file or directory). If not provided, uses ./Input"
-        )  # Input path argument
-        parser.add_argument(
-            "-o", "--output", type=str, help="Output directory. If not provided, uses ./Converted"
-        )  # Output directory argument
-        parser.add_argument(
-            "-f",
-            "--formats",
-            type=str,
-            help=(
-                "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, all formats are"
-                " produced"
-            ),
-        )  # Output formats argument
-        parser.add_argument(
-            "--input-file-formats",
-            type=str,
-            help="Comma-separated input formats to discover (arff,csv,parquet,txt). If not provided, uses config",
-        )  # Input file formats argument
-        parser.add_argument(
-            "--output-file-formats",
-            type=str,
-            help="Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, uses config",
-        )  # Output file formats argument
-        parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")  # Verbose mode flag
-        parser.add_argument(
-            "--low-memory", dest="low_memory", action="store_true", help="Enable low memory mode"
-        )  # Low memory mode flag
-        parser.add_argument(
-            "--no-low-memory", dest="no_low_memory", action="store_true", help="Disable low memory mode"
-        )  # No low memory mode flag
-
+        parser = _converter_cli.parser()
         cli_args = parser.parse_args()  # Parse the dataset-converter arguments.
         set_runtime_process_name(
             cli_args.process_name, script_path=__file__

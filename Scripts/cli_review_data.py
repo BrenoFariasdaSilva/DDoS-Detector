@@ -27,21 +27,39 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "dataset_converter.py",
+    "sha256": "44d0e6895c9d03bc0493a1de12b611dd18f33a977a80425b34fab71ed28b27f4",
+    "entries": ["python dataset_converter.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/converter_cli.py",
+    "sha256": "24cf60bd081898b28b117664b78d988c815f4d6b4c778ea7ddbc4e7cd8e9dae5",
+    "entries": ["python dataset_converter.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_converter.py",
+    "sha256": "60ed8f31032fa93ab68f9e7447d5464cb7ab24f0e5b59d2f68063227192bbaa6",
+    "entries": ["python dataset_converter.py"],
+    "pending": ""
+  },
+  {
     "path": "utils/boot_policy.py",
     "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
-    "entries": ["all", "main", "python main.py"],
+    "entries": ["all", "main", "python dataset_converter.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
     "path": "utils/oom_policy.py",
     "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
-    "entries": ["all", "main", "python main.py"],
+    "entries": ["all", "main", "python dataset_converter.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
     "path": "utils/provenance_options.py",
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
-    "entries": ["all", "main", "python main.py"],
+    "entries": ["all", "main", "python dataset_converter.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

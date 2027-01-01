@@ -1,7 +1,12 @@
 """Describe effective dataset conversion settings without loading the worker."""
 
-from Scripts.help_arguments import Note
+from typing import NoReturn
+
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
+from Scripts.parser_metadata import snapshot
+from utils.converter_cli import parser
 
 
 def _formats() -> tuple[Note, ...]:
@@ -118,3 +123,27 @@ def conversion_notes() -> tuple[Note, ...]:
         ),
         *_memory(),
     )
+
+
+def options() -> Arguments:
+    """Bind a fresh converter parser to its reviewed effective settings."""
+    cli = parser("dataset_converter.py")
+    return Arguments(cli, snapshot(cli), conversion_notes())
+
+
+def section(arguments: Arguments) -> str:
+    """Return the same argument text for early help and coverage verification."""
+    return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+
+
+def show_help(argv: list[str]) -> NoReturn:
+    """Exit after native help or a parse error without starting conversion."""
+    arguments = options()
+    try:
+        arguments.parser.parse_args(argv)
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print("\nArgument details")
+            print(section(arguments))
+        raise
+    arguments.parser.error("request help with -h or --help")
