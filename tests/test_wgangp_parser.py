@@ -37,6 +37,8 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         3826: "parse_args",
         4060: "apply_core_cli_overrides",
         4101: "apply_training_and_model_cli_overrides",
+        4171: "apply_generation_and_data_cli_overrides",
+        4454: "safe_float",
         5632: "select_wgangp_device",
         5673: "active_wgangp_cuda_devices",
     }
@@ -70,6 +72,7 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         "send_exception_via_telegram": forbidden,
         "initialize_logger": forbidden,
         "load_configuration": forbidden,
+        "validate_diagnostic_rows": forbidden,
         "train": forbidden,
         "generate": forbidden,
         "main": forbidden,
@@ -562,3 +565,104 @@ def test_shared_embedding_width() -> None:
             arguments = {keyword.arg: ast.unparse(keyword.value) for keyword in call.keywords}
             assert arguments["embed_dim"] == "args.embed_dim"
             assert arguments["hidden_dims"] == expected[ast.unparse(call.func)]
+
+
+def test_sampling_guidance(generator: SimpleNamespace) -> None:
+    """Require sample requests and inverse flags in declaration order with the real generation keys."""
+    from Scripts.help_wgangp_sampling import sampling_notes
+
+    generator.parse_args()
+    flags = (
+        "--checkpoint",
+        "--n_samples",
+        "--force-regenerate-samples",
+        "--only-missing-augmented",
+        "--no-only-missing-augmented",
+        "--no-force-regenerate-samples",
+        "--gen_label",
+        "--out_file",
+        "--gen_batch_size",
+    )
+    pages = _verified_pages(
+        generator.captured[0],
+        flags,
+        sampling_notes(),
+        "5012931fd160db4cfd8f17b5611f7483db8dcae5a2ed3d3fa1ff8edca261cfc1",
+    )
+    for flag in flags:
+        key = "label" if flag == "--gen_label" else flag.removeprefix("--").removeprefix("no-").replace("-", "_")
+        assert "generation." + key in pages[flag]
+    assert "--force_new_samples" in pages["--force-regenerate-samples"]
+
+
+def test_sample_cli_overrides(generator: SimpleNamespace) -> None:
+    """Keep omission distinct from explicit zeros and resolve opposing aliases by their last occurrence."""
+    overrides: dict[str, Any] = {}
+    write = generator.apply_generation_and_data_cli_overrides
+    write(generator.parse_args(), overrides)
+    assert not overrides
+    sys.argv[1:] = [
+        "--n_samples=1000",
+        "--n_samples=0",
+        "--checkpoint",
+        "run A/input.pt",
+        "--gen_label=0",
+        "--out_file",
+        "run A/sample.csv",
+        "--gen_batch_size=8",
+        "--force_new_samples",
+        "--only_missing_augmented",
+    ]
+    write(generator.parse_args(), overrides)
+    assert overrides == {
+        "generation": {
+            "checkpoint": "run A/input.pt",
+            "n_samples": 0.0,
+            "label": 0,
+            "out_file": "run A/sample.csv",
+            "gen_batch_size": 8,
+            "force_regenerate_samples": True,
+            "only_missing_augmented": True,
+        }
+    }
+    sys.argv.extend(["--no-only-missing-augmented", "--no_force_regenerate_samples"])
+    write(generator.parse_args(), overrides)
+    assert overrides["generation"]["only_missing_augmented"] is False
+    assert overrides["generation"]["force_regenerate_samples"] is False
+
+
+@pytest.mark.parametrize(
+    ("request_size", "label", "expected"),
+    [(0.0, None, []), (0.5, None, [0, 1, 1]), (1.0, 0, [0, 0, 0]), (2.9, 1, [1, 1])],
+)
+def test_sample_allocation(
+    generator: SimpleNamespace, request_size: float, label: int | None, expected: list[int]
+) -> None:
+    """Distinguish per-class flooring from total rounding and truncate absolute counts without random draws."""
+    from functools import partial
+
+    import numpy as np
+
+    from utils import wgangp_sampling as sampling
+
+    runtime = SimpleNamespace(
+        math=math,
+        safe_float=generator.safe_float,
+        np=SimpleNamespace(array=np.array, int64=np.int64),
+        BackgroundColors=SimpleNamespace(CYAN="", GREEN=""),
+        Style=SimpleNamespace(RESET_ALL=""),
+    )
+    runtime.calculate_generated_count_from_ratio = partial(
+        sampling.calculate_generated_count_from_ratio, _runtime=runtime
+    )
+    encoder = Mock()
+    encoder.inverse_transform.return_value = ["fixture"]
+    args = SimpleNamespace(n_samples=request_size, label=label)
+    counts, labels, total = sampling.compute_generation_counts_and_labels(
+        args, {}, {0: 3, 1: 5}, encoder, 2, _runtime=runtime
+    )
+    assert labels.tolist() == expected and total == len(expected)
+    if request_size > 1:
+        assert counts is None
+    else:
+        assert counts == {key: expected.count(key) for key in (0, 1) if label is None or label == key}
