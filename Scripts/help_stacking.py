@@ -847,3 +847,142 @@ def resource_notes() -> tuple[Note, ...]:
             "The switch enables tracing over YAML. Omission preserves YAML. It does not enable the watcher.",
         ),
     )
+
+
+def _combination_notes() -> tuple[Note, ...]:
+    """Describe the shared four-dimensional rule language and the order of grid filtering."""
+    grammar = (
+        "Quote each expression. Use & for all terms in a clause and || between alternative clauses."
+        " Omitted fields match anything. No parentheses, negation, &&, single |, empty terms or contradictory"
+        " values in a clause. Use field=value or a bare alias. Names ignore case and separators."
+        " feature or feature_set accepts full, explicit, extra_trees, ga, pca, rfe. Longer aliases include"
+        " full_features, explicit_features, extra_trees_features, genetic_algorithm, ga_features, pca_components"
+        " and rfe_features."
+        " classifier or model accepts random_forest, svm, xgboost, xgb, logistic_regression, knn,"
+        " nearest_centroid, gradient_boosting, lightgbm, lgbm, mlp, ft_transformer, tabular_resnet, resnet18,"
+        " autoencoder, lstm, extra_trees, decision_tree, stacking. Bare extra_trees means the feature set."
+        " Other classifier aliases include support_vector_machine, k_nearest_neighbors, mlp_neural_net,"
+        " neural_net, extra_trees_classifier and stacking_classifier."
+        " hyperparameters or hyperparameter_mode accepts default or optimized, optionally followed by"
+        " _hyperparameters."
+        " augmentation or augmentation_ratio takes integer percentages 0 through 100 without a percent sign."
+        " Zero means original only."
+    )
+    order = (
+        "Repeat to match any rule. CLI replaces the corresponding YAML list independently."
+        " Apply the allowlist first, then skip rules, before cache checks. Overlaps never duplicate work."
+    )
+    return (
+        Note(
+            ("--skip-combinations",),
+            "Nonempty rule string per occurrence, YAML list of strings",
+            "Empty list, skip nothing",
+            grammar
+            + " Example --skip-combinations 'model=extra_trees & optimized & 25 || pca & svm'."
+            " The legacy --skip-combination appends to the same list. Confirmed feature-worker OOM recovery"
+            " can append an exact skip rule while retaining existing rules.",
+            "stacking.skip_combinations",
+            order,
+        ),
+        Note(
+            ("--only-combination",),
+            "Nonempty rule string per occurrence, YAML list of strings",
+            "Empty list, allow every generated combination",
+            grammar
+            + " Example --only-combination 'full & stacking & default & 0'. Unmatched rules can leave"
+            " no eligible work. Rules cannot enable missing methods. Strict provenance rejects retained"
+            " StackingClassifier combinations with tuned parameters, augmentation or fixed GA, RFE, PCA or"
+            " Extra Trees selection before inner folds.",
+            "stacking.only_combinations",
+            order,
+        ),
+    )
+
+
+def _metric_notes() -> tuple[Note, ...]:
+    """Describe quality ranking, valid current-run evidence and the separate runtime fallback setting."""
+    yaml = "stacking.pending_sort.enabled, criteria, cache_scope and missing_metrics"
+    order = (
+        "Repeat the same switch only. All six sorting switches are mutually exclusive."
+        " Validate YAML even when disabled. A metric preset replaces criteria and disables elapsed-time sorting."
+        " With no CLI override, enabled metric sorting takes priority. Incompatible with cached reruns."
+    )
+    usage = (
+        " Rank pending classifiers within comparable groups using current-run cache evidence."
+        " Prefer exact ratio and mode, then the same training mode, then the other supported training mode"
+        " within the same classifier, dataset, execution, attack, feature and hyperparameter scope."
+        " Missing primary scores cannot rank a classifier. Missing values sort last per criterion."
+        " Ties stay stable and StackingClassifier stays last in its group."
+        " Ranking cannot authorize cache reuse or dictate global worker completion order."
+    )
+    return (
+        Note(
+            ("--sort-pending-by-f1",),
+            "Switch, weighted F1 from 0 to 1",
+            "Off",
+            "Higher weighted F1 first, then shorter positive elapsed time." + usage,
+            yaml,
+            order,
+        ),
+        Note(
+            ("--sort-pending-by-accuracy",),
+            "Switch, accuracy from 0 to 1",
+            "Off",
+            "Higher accuracy first, then shorter positive elapsed time." + usage,
+            yaml,
+            order,
+        ),
+        Note(
+            ("--sort-pending-by-metrics",),
+            "Switch, weighted F1 and accuracy from 0 to 1",
+            "Off",
+            "Higher weighted F1 first, then higher accuracy, then shorter positive elapsed time."
+            " This is also the default YAML criteria order. Supply a nonempty list of distinct single-key"
+            " mappings starting with weighted_f1_score or accuracy (desc). Only elapsed_time_s (asc) may"
+            " follow as a time tie-breaker and must come last. Use cache_scope current_run and missing_metrics last."
+            + usage,
+            yaml,
+            order,
+        ),
+        Note(
+            ("--no-sort-pending-by-metrics",),
+            "Switch",
+            "Metric sorting off",
+            "Repeatable. Conflicts with every other sorting switch. Keep the configured criteria but turn off"
+            " metric ranking. Cached reruns can still use their own F1 ordering.",
+            yaml,
+            "Override enabled after YAML validation. Leave stacking.sort_pending_by_elapsed_time unchanged.",
+        ),
+    )
+
+
+def rule_notes() -> tuple[Note, ...]:
+    """Return Stacking filter and queue-order notes in registration order without reading cache files."""
+    elapsed = "stacking.sort_pending_by_elapsed_time"
+    conflict = "Repeatable. Conflicts with every other sorting switch."
+    return (
+        *_combination_notes(),
+        Note(
+            ("--sort-pending-by-elapsed-time",),
+            _SWITCH,
+            "Off",
+            conflict
+            + " Order comparable combined-grid tasks by shorter cached elapsed_time_s first."
+            " Use positive finite seconds, preferring the exact-shape median, then group median, then classifier"
+            " mean. Missing estimates go last and ties retain order. The sequential combined path requires"
+            " complete feature metadata and keeps StackingClassifier last. Ordinary separate-file grids do not"
+            " apply this elapsed-time sort.",
+            elapsed,
+            "CLI enables elapsed ordering and disables metric sorting after validating stacking.pending_sort."
+            " Enabled YAML metric sorting otherwise takes priority.",
+        ),
+        Note(
+            ("--no-sort-pending-by-elapsed-time",),
+            _SWITCH,
+            "Elapsed sorting off",
+            conflict + " Disable elapsed-time queue ordering. A metric policy can still use time to break ties.",
+            elapsed,
+            "CLI false overrides YAML. Leave stacking.pending_sort unchanged.",
+        ),
+        *_metric_notes(),
+    )
