@@ -3,6 +3,24 @@
 REVIEWS = r"""
 [
   {
+    "path": "utils/stacking/memory_cli.py",
+    "sha256": "35364e44ffa5ffe22a3eba3f39751100b0a6f0a10ef1d77e311e0be359e2b1b1",
+    "entries": ["python -B -m utils.stacking.memory_telemetry"],
+    "pending": ""
+  },
+  {
+    "path": "utils/stacking/memory_telemetry.py",
+    "sha256": "88e14c9c6d34a1c97bf403b005a1c036cb586343b59b32a95f19dae67a748812",
+    "entries": ["python -B -m utils.stacking.memory_telemetry"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_memory.py",
+    "sha256": "4002e6192924880ed1f8075ff9df8ef9327c584ce67bfbb02f98cb69f87bfc9d",
+    "entries": ["python -B -m utils.stacking.memory_telemetry"],
+    "pending": ""
+  },
+  {
     "path": "utils/stacking/run_selection.py",
     "sha256": "5e032b1f1761dc77231443424f86ee8e5a3e5db148c73b93724a536cc38a0fdd",
     "entries": ["python stacking.py", "stacking", "stacking-full"],

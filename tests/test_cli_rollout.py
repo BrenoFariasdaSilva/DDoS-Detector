@@ -133,6 +133,9 @@ def test_checkout_pilot() -> None:
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
         _STACK,
+        "Scripts/help_memory.py",
+        "utils/stacking/memory_telemetry.py",
+        "utils/stacking/memory_cli.py",
         "Scripts/help_stacking.py",
         "utils/stacking/run_selection.py",
         "stacking.py",
@@ -170,6 +173,7 @@ def test_checkout_pilot() -> None:
         Coverage("main", 15, 16),
         Coverage("pca", 33, 34),
         Coverage("python -B -m Scripts.check_help", 3, 4),
+        Coverage("python -B -m utils.stacking.memory_telemetry", 6, 7),
         Coverage("python -m Scripts.zenodo_bundle", 9, 13),
         Coverage("python -m Scripts.zenodo_publish", 11, 12),
         Coverage("python dataset_converter.py", 22, 27),
@@ -192,6 +196,25 @@ def test_checkout_pilot() -> None:
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert all(_PENDING not in message for message in result.pending)
     assert all(path not in message for path in assets for message in result.pending)
+
+
+def test_memory_argument_drift() -> None:
+    """Reject omitted notes, altered guidance and changed thresholds even with the old rendered help."""
+    from dataclasses import replace
+
+    from Scripts.cli_action_coverage import review_digest, verify_actions
+    from Scripts.help_memory import ENTRY, options, section
+
+    original = options()
+    published = section(original)
+    pin = review_digest(ENTRY, original.snapshot, published)
+    for index, note in enumerate(original.notes):
+        missing = original.notes[:index] + original.notes[index + 1 :]
+        assert verify_actions(ENTRY, replace(original, notes=missing), published, pin).problem
+        stale = replace(original, notes=(*missing, replace(note, default="Changed")))
+        assert verify_actions(ENTRY, stale, section(stale), pin).problem
+    original.parser.set_defaults(threshold_percent=80.0)
+    assert verify_actions(ENTRY, original, published, pin).problem
 
 
 def test_pending_context() -> None:

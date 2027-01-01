@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees, help_pca, help_publication, help_rfe, help_stacking
+from Scripts import help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -469,6 +469,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
         ),
     )
     entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation}
+    memory = help_memory.options()
+    entries[help_memory.ENTRY] = Verified(
+        verify_actions(
+            help_memory.ENTRY,
+            memory,
+            help_memory.section(memory),
+            "c9ded9b78e53bf3eac1bd668d9821212c10960cf41ac899028b3b178ce8090c6",
+        ),
+        frozenset({"utils/stacking/memory_cli.py", "utils/stacking/memory_telemetry.py", "Scripts/help_memory.py"}),
+    )
     converter = help_converter.options()
     command = "python dataset_converter.py"
     entries[command] = Verified(
