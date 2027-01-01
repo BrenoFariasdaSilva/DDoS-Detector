@@ -3043,6 +3043,288 @@ Example: make pca ARGS='--config projection.yaml --n_components_list 2,4,8 --n_j
 Example: make pca DETACH=1 LOG_FILE=projection-launch.log ARGS=--config=projection.yaml
 endef
 
+# Contract: Store literal help for rfe. Read only through the Make value function.
+override define HELP_PAGE_rfe
+Target: rfe
+Purpose: Select predictors by recursive feature elimination. Fit scaling and selection on training data only. Evaluate the final random forest on the 20 percent holdout.
+Invocation: make rfe
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./rfe.py. Detached runs use -m utils.detached launch with a log path and ./rfe.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./rfe.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected options, subcommands or positional inputs. Use the full spellings from utils.rfe_cli.build_cli_parser. The feature count applies per fit.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation and provider selection consult repository config.yaml independently of --config. The supervisor reads recovery settings before the worker merges rfe and dataset settings. Root telegram.enabled can affect service setup. The worker still defaults to checking the repository .env file. Neither logging.clean nor paths.logs_dir controls the RFE worker log.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Supply one labeled CSV with unique headers, numeric predictors and at least two training classes after cleaning and splitting. Each fit needs a varying predictor.
+Outputs: Training-v1 holds the CSV report, .selection.json receipts and optional PNG table. Models contains the classifier, scaler, selected features and parameters. CV can also write .rfe_folds_meta.json dashboard records. Supervised retries can reuse verified folds and the matching final model bundle.
+Side effects: Creates log and output directories, clears the terminal and checks table rendering, which may install Chromium. Can prepare Linux services, send Telegram messages, record provenance and restart after OOM. Successful runs can play a sound on exit outside Windows regardless of execution.play_sound. Detached startup does not confirm completion.
+Logs: The worker clears ./Logs/rfe.log on the initial unsupervised attempt and appends otherwise. Unix detached output appends to LOG_DIR/LOG_FILE (defaults ./Logs and rfe.log). Choose a distinct LOG_FILE to separate streams. Make log settings do not relocate the worker log.
+Common errors: Check target spelling, class counts, selection settings, output permissions and available memory. Keep receipts with their artifacts and never edit active checkpoints. Inspect detached logs for failures.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Display usage and exit during parsing.
+--config CONFIG  Choose the configuration file for recursive feature elimination.
+  Optional / store value / values per occurrence 1
+  Values: Path to a YAML mapping
+  Default: Worker and provenance look beside rfe.py for config.yaml then config.yaml.example, then use defaults
+  Usage: Last value wins. Resolve relative paths from the working directory. The supervisor checks only config.yaml there by default. An existing explicit file outside .yaml or .yml (case insensitive) disables OOM supervision.
+  YAML: None
+  Precedence: A nonempty path replaces discovery. A missing file leaves worker defaults. Without an rfe section, the worker treats the whole mapping as rfe. Keep dataset and recovery keys at their documented paths. Only rfe and selected dataset keys reach the merged configuration. Worker Telegram setup therefore defaults to enabled with .env verification even when root telegram settings say otherwise.
+  Parser default: null
+  Converter: builtins.str
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Requires setproctitle. Parsing applies the title and removes it from the CLI settings.
+  YAML: rfe.process_name
+  Precedence: After merging, the worker replaces the CLI title with the configured name or a generated title. Root process_name is discarded when an rfe section exists.
+  Parser default: null
+  Converter: builtins.str
+--dataset_path DATASET_PATH  Select the input CSV for training and holdout evaluation.
+  Optional / store value / values per occurrence 1
+  Values: Readable labeled CSV path with unique headers and numeric predictors
+  Default: Unset. config.yaml.example supplies ./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv
+  Usage: Last value wins. Supply a path by CLI or YAML. Quote spaces. Relative paths use the working directory.
+  YAML: rfe.execution.dataset_path
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--n_features_to_select N_FEATURES_TO_SELECT  Set the selection count per fit. The final count can differ.
+  Optional / store value / values per occurrence 1
+  Values: Positive integer or YAML null for all eligible predictors
+  Default: 10
+  Usage: Last value wins. Cap each fit at its number of varying numeric predictors. With CV, keep features supported by a strict majority of folds. Only if none qualify, use mean rank to choose up to the requested count.
+  YAML: rfe.selection.n_features_to_select
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--step STEP  Remove up to this many low-ranked predictors per elimination round.
+  Optional / store value / values per occurrence 1
+  Values: Positive integer
+  Default: 1
+  Usage: Last value wins. Stop at the selection count. A single remaining predictor needs no elimination.
+  YAML: rfe.selection.step
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--estimator ESTIMATOR  Use a 100-tree random forest for selection, fold evaluation and the final classifier.
+  Optional / store value / values per occurrence 1
+  Values: String containing random (case insensitive)
+  Default: random_forest
+  Usage: Last value wins. Empty string or YAML null also selects random_forest. Other names fail at selection.
+  YAML: rfe.model.estimator
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--random_state RANDOM_STATE  Seed the holdout split, shuffled training folds and random forests.
+  Optional / store value / values per occurrence 1
+  Values: Integer from 0 to 4294967295
+  Default: 42
+  Usage: Last value wins. Zero is explicit. Stratify the 80/20 split when feasible, otherwise split without stratification.
+  YAML: rfe.model.random_state
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--n_folds N_FOLDS  Limit the number of stratified training folds.
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 2
+  Default: 10
+  Usage: Last value wins. Cap folds at the smallest training class size. If it is one, select once on the training partition without CV. Evaluate the final classifier on the reserved holdout.
+  YAML: rfe.cross_validation.n_folds
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--n_jobs N_JOBS  Set parallel jobs inside each random forest.
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer for fitting, -1 uses all available CPUs
+  Default: -1
+  Usage: Last value wins. Configuration accepts zero but forest fitting rejects it. RFE processes folds sequentially.
+  YAML: rfe.multiprocessing.n_jobs
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--cpu_processes CPU_PROCESSES  Record the CPU process setting without changing RFE parallelism.
+  Optional / store value / values per occurrence 1
+  Values: Positive integer
+  Default: 1
+  Usage: Last value wins. Validated and included in recovery identity. It does not create a process pool.
+  YAML: rfe.multiprocessing.cpu_processes
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--caching_enabled CACHING_ENABLED  Set the caching value included in recovery identity.
+  Optional / store value / values per occurrence 1
+  Values: CLI string or YAML boolean
+  Default: True
+  Usage: Last value wins. Only 1, true, yes and y enable it, ignoring case without trimming. All other strings are false. Disabling it does not stop model exports, reuse checks or supervised fold checkpoints.
+  YAML: rfe.caching.enabled
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: utils.rfe_cli.cache_enabled
+--pickle_protocol PICKLE_PROTOCOL  Record a protocol in recovery settings without changing serialization.
+  Optional / store value / values per occurrence 1
+  Values: Integer from 0 to 5
+  Default: 4
+  Usage: Last value wins. Zero is explicit. Joblib exports use their own default and fold checkpoints use JSON.
+  YAML: rfe.caching.pickle_protocol
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--verbose  Print extra diagnostics, including CV metrics and feature ranks.
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. The worker logs to ./Logs/rfe.log even when quiet. An initial unsupervised launch truncates it. Supervised launches and retries append.
+  YAML: rfe.execution.verbose
+  Precedence: The switch enables diagnostics. Omit it to retain YAML or the default.
+  Parser default: false
+  Constant: true
+--skip_train_if_model_exists  Try to reuse the final classifier, scaler, feature list and parameters.
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Off
+  Usage: Repeatable. Selection still runs. Check the newest matching model by modification time. Missing models trigger training. Conflicting selection evidence or selected features fail. Supervised retries only reuse verified bundles from the same recovery identity.
+  YAML: rfe.execution.skip_train_if_model_exists
+  Precedence: The switch requests reuse. Omit it to retain YAML or the default.
+  Parser default: false
+  Constant: true
+--results_dir RESULTS_DIR  Override results directory for RFE exports (overrides config.rfe.export.results_dir)
+  Optional / store value / values per occurrence 1
+  Values: Nonempty writable directory path
+  Default: Feature_Analysis/RFE
+  Usage: Last value wins. Resolve relative paths under the CSV directory. Use an absolute path instead of a literal ~. Append Training-v1/<24-character digest of the CSV filename>/. Models holds the fitted bundle. Supervised runs store fold checkpoints under .oom_recovery. Retries verify the input, script, settings, selection and supervising run. Use a separate directory for incompatible reports.
+  YAML: rfe.export.results_dir
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--results_filename RESULTS_FILENAME  Override results filename for RFE exports (overrides config.rfe.export.results_filename)
+  Optional / store value / values per occurrence 1
+  Values: Nonempty .csv basename without directories, extension case insensitive
+  Default: RFE_Results.csv
+  Usage: Last value wins. Merge compatible report rows and attempt a PNG table. Keep .selection.json receipts. Supervised runs require timestamp in the nonempty rfe.export.results_csv_columns list.
+  YAML: rfe.export.results_filename
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--target-column TARGET_COLUMN  Classification target (overrides dataset.target_column)
+  Optional / store value / values per occurrence 1
+  Values: Exact nonblank raw column name
+  Default: Final column subject to dataset.label_candidates and ambiguity checks
+  Usage: Last value wins. Quote spaces. Keep at least two classes in the training partition after cleaning.
+  YAML: dataset.target_column
+  Precedence: Explicit CLI then YAML then built-in default.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: rfe.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: rfe.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: rfe.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: rfe.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: rfe.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: rfe.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: rfe.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides rfe, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make rfe ARGS='--dataset_path "data set/sample.csv" --target-column Class --n_features_to_select 5'
+Example: make rfe ARGS='--config elimination.yaml --step 2 --n_folds 5 --n_jobs -1'
+Example: make rfe DETACH=1 LOG_FILE=elimination-launch.log ARGS=--config=elimination.yaml
+endef
+
 # Contract: Store literal help for zenodo-bundle-all. Read only through the Make value function.
 override define HELP_PAGE_zenodo-bundle-all
 Target: zenodo-bundle-all
@@ -3357,6 +3639,9 @@ $(info $(value HELP_PAGE_main))
 endif
 ifeq ($(HELP_PAGE),pca)
 $(info $(value HELP_PAGE_pca))
+endif
+ifeq ($(HELP_PAGE),rfe)
+$(info $(value HELP_PAGE_rfe))
 endif
 ifeq ($(HELP_PAGE),zenodo-bundle-all)
 $(info $(value HELP_PAGE_zenodo-bundle-all))
