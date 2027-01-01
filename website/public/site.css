@@ -425,7 +425,7 @@ button.star { font-family: inherit; line-height: inherit }
     display: grid; place-items: center; width: 44px; height: 44px;
     list-style: none; border-radius: 50%;
   }
-  .compact summary::-webkit-details-marker,
+  .compact summary::-webkit-details-marker { display: none }
   .compact:not([open]) path:last-child, .compact[open] path:first-child { display: none }
   .compact[open] summary, .compact summary:hover { background: var(--tint); color: var(--accent) }
   .mast .compact nav { box-shadow: 0 14px 38px #07132e29 }
