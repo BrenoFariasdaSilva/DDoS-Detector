@@ -113,7 +113,7 @@ from utils.ga_cli import build_cli_parser
 from utils.oom_policy import add_oom_recovery_arguments  # noqa: F401 - historical module export
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import exit_if_memory_exhaustion
-import argparse  # noqa: F401 - historical module export
+import argparse
 import csv  # For writing metrics/features CSVs
 from utils import runtime_timing
 from utils import dataset_paths
@@ -293,7 +293,7 @@ def parse_cli_args():
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        parser = build_cli_parser()
+        parser: argparse.ArgumentParser = build_cli_parser()
         cli_args = parser.parse_args()  # Parse the genetic-algorithm arguments.
         set_runtime_process_name(
             cli_args.process_name, script_path=__file__

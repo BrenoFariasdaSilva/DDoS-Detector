@@ -18,7 +18,7 @@ from Scripts.parser_metadata import snapshot
 from utils import configuration
 from utils.ga_cli import build_cli_parser
 
-_SOURCE = "8cf2c82dd3db09a601c53675111c05e5c4429aa4629cba626579356dc24da600"
+_SOURCE = "1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c"
 _METADATA = "4796dbdc6c9e3b20c88d82ea65d1923ec4b05209385e07a08ce9c8da0ad85674"
 
 

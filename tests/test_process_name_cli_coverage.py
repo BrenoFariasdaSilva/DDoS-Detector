@@ -79,7 +79,7 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
             elif script_name == "genetic_algorithm.py":
                 self.assertIn("from utils.ga_cli import build_cli_parser", source)
-                self.assertIn("parser = build_cli_parser()", source)
+                self.assertIn("parser: argparse.ArgumentParser = build_cli_parser()", source)
                 self.assertIn("cli_args.process_name", source)
                 path = repository_root / "utils/ga_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))

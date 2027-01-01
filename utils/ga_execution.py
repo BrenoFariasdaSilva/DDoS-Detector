@@ -93,7 +93,7 @@ TYPING_SOURCE_SEMANTIC_DIGESTS = {
     # Shared parser and offline help preserve Training-v1 only. Legacy preprocessing remains incompatible.
     (
         'genetic_algorithm.py',
-        'd39624108d95564e9c8300e05ec9d7532a6cc89e0d9e3ee204ce86d31c8be0e4',
+        'cbc777da0e6a68466b33e6beb65cd89e0e2cd025d7ed8e76e83900cd1706b54c',
     ): 'd950a329bfc0338001d4e694736bba27fe18587544f7d69790175eb552cb2e26',
     # Only split lookup accepts both historical spellings of the unused null stacking target.
     (
