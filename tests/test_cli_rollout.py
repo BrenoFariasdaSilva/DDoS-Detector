@@ -1,5 +1,6 @@
 """Exercise CLI drift across manual, shared and partially verified sources."""
 
+import ast
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from Scripts.cli_action_coverage import Coverage
-from Scripts.cli_rollout import REGISTRY, Verified, check_checkout, compare_sources
+from Scripts.cli_rollout import REGISTRY, Verified, _stacking_transfer, check_checkout, compare_sources
 
 _TOOL = "tool.py"
 _BASE = {_TOOL: b"parser.add_argument('--flag', default=0)"}
@@ -276,3 +277,114 @@ def test_bundle_help_drift() -> None:
         options = factory()
         options.parser.add_argument("--unexpected")
         assert verify_actions(goal, options, section, pin).problem
+
+
+_STACK = "utils/stacking/cli_config.py"
+_PENDING = "Stacking help pending in #641"
+
+
+def _registration(name: str, parameters: list[str], body: list[ast.stmt]) -> ast.FunctionDef:
+    """Construct a documented registration node for inert synthetic modules."""
+    args = ast.arguments(
+        posonlyargs=[], args=[ast.arg(arg=key) for key in parameters], kwonlyargs=[], kw_defaults=[], defaults=[]
+    )
+    return ast.FunctionDef(
+        name=name, args=args, body=[ast.Expr(ast.Constant("Register.")), *body], decorator_list=[], type_params=[]
+    )
+
+
+def _extraction() -> tuple[bytes, bytes]:
+    """Move three distinct option registrations behind helpers without running either module."""
+    validators = ["parser", "validate_cached_rerun_count", "validate_max_cached_experiments"]
+    original: list[ast.stmt] = []
+    helpers: list[ast.stmt] = []
+    calls: list[ast.stmt] = []
+    for group in ("recovery", "maintenance", "counts"):
+        name = "_register_cache_" + group
+        parameters = validators if group == "counts" else ["parser"]
+        option = ast.parse(_BASE[_TOOL].replace(b"flag", group.encode())).body
+        original.extend(option)
+        helpers.append(_registration(name, parameters, option))
+        forwarded: list[ast.expr] = [ast.Name(key, ast.Load()) for key in parameters]
+        calls.append(ast.Expr(ast.Call(ast.Name(name, ast.Load()), forwarded, [])))
+    pipeline = "register_pipeline_options"
+    before = _registration(pipeline, validators, original)
+    after = ast.Module(body=[*helpers, _registration(pipeline, validators, calls)], type_ignores=[])
+    return (
+        ast.unparse(ast.fix_missing_locations(before)).encode(),
+        ast.unparse(ast.fix_missing_locations(after)).encode(),
+    )
+
+
+def _stack_snapshot(
+    source: bytes, path: str = _STACK, pending: str = _PENDING, *, credit: bool = False
+) -> dict[str, bytes]:
+    """Pair the candidate with an independent fully verified command."""
+    rows = [
+        {"path": _TOOL, "sha256": sha256(_BASE[_TOOL]).hexdigest(), "entries": ["one"], "pending": ""},
+        {"path": path, "sha256": sha256(source).hexdigest(), "entries": ["one"] if credit else [], "pending": pending},
+    ]
+    return {**_BASE, path: source, REGISTRY: _registry(json.dumps(rows))}
+
+
+def test_stacking_transfer_scope() -> None:
+    """Require exact source, path, discovery and ownership without granting any new coverage."""
+    before, after = _extraction()
+    pair = (sha256(before).hexdigest(), sha256(after).hexdigest())
+    base = {**_BASE, _STACK: before}
+    current = _stack_snapshot(after)
+    one = Verified(Coverage("one", 1, 1), frozenset({_TOOL}))
+    verified = {"one": one}
+    with patch("Scripts.cli_rollout._STACKING_TRANSFER", pair):
+        report = compare_sources(base, current, verified)
+        report.require_valid(final=False)
+        assert report.pending == (f"{_STACK} {_PENDING}",) and report.entries == (one.coverage,)
+        with pytest.raises(ValueError, match="unknown argument"):
+            report.require_valid(final=True)
+        for old, new in (
+            ({**base, _STACK: before + b"\n"}, current),
+            (base, _stack_snapshot(after + b"\n")),
+            ({**_BASE, "other.py": before}, _stack_snapshot(after, "other.py")),
+            (_stack_snapshot(before), current),
+            (base, _stack_snapshot(after, pending="Other")),
+            ({**base, "other.py": before}, {**current, "other.py": after}),
+            ({**base, "other.py": before}, current),
+        ):
+            assert compare_sources(old, new, verified).problems
+        shared = {"one": one._replace(paths=frozenset({_TOOL, _STACK}))}
+        assert compare_sources(base, _stack_snapshot(after, credit=True), shared).problems
+        with pytest.raises(ValueError, match="padded"):
+            compare_sources(base, _stack_snapshot(after, pending=_PENDING + " "), verified)
+        both = {_TOOL, _STACK}
+        for discovery in ((both, {_TOOL}), ({_TOOL}, both)):
+            with patch("Scripts.cli_rollout._sites", side_effect=discovery):
+                assert compare_sources(base, current, verified).problems
+
+
+def test_stacking_structure() -> None:
+    """Challenge the AST proof independently of the exact raw source checks."""
+    before, after = _extraction()
+    head, call = after.rsplit(b"_register_cache_counts", 1)
+    first = b"    _register_cache_recovery(parser)"
+    second = b"    _register_cache_maintenance(parser)"
+    for changed in (
+        after.replace(b"default=0", b"default=1", 1),
+        after.replace(b"--maintenance", b"--other"),
+        after.replace(b"parser)", b"parser=None)", 1),
+        after.replace(b"parser)", b"other)", 1),
+        after.replace(b"validate_cached_rerun_count", b"other", 1),
+        head
+        + b"_register_cache_counts"
+        + call.replace(b"validate_cached_rerun_count", b"validate_max_cached_experiments"),
+        head + b"_register_cache_counts" + call.replace(b"parser,", b"parser, parser,"),
+        head + b"_register_cache_counts" + call.replace(b")", b", extra=True)"),
+        after.replace(second, first),
+        after.replace(first, b"").replace(second, second + b"\n" + first),
+        after.replace(first, b""),
+        after.replace(b"register_pipeline_options", b"other"),
+        after + b"\n" + _BASE[_TOOL],
+    ):
+        assert changed != after
+        pair = (sha256(before).hexdigest(), sha256(changed).hexdigest())
+        with patch("Scripts.cli_rollout._STACKING_TRANSFER", pair):
+            assert not _stacking_transfer(before, changed)
