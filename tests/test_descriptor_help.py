@@ -6,9 +6,16 @@ from hashlib import sha256
 import pytest
 
 from Scripts.help_arguments import render_arguments
-from Scripts.help_descriptor import options
+from Scripts.help_descriptor import descriptor_notes
+from Scripts.help_pages import Arguments
 from Scripts.parser_metadata import snapshot
 from utils.descriptor_cli import parser
+
+
+def options() -> Arguments:
+    """Exercise the discovery parser and reviewed notes together before publication."""
+    cli = parser("dataset_descriptor.py", help_enabled=True)
+    return Arguments(cli, snapshot(cli), descriptor_notes())
 
 
 def test_descriptor_parity() -> None:

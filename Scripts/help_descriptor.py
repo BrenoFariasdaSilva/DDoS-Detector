@@ -1,10 +1,7 @@
 """Explain descriptor settings separately from their import-safe parser declarations."""
 
 from Scripts.help_arguments import Note
-from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
-from Scripts.parser_metadata import snapshot
-from utils.descriptor_cli import parser
 
 
 def _setting(flag: str, values: str, default: str, usage: str, description: str = "") -> Note:
@@ -207,8 +204,6 @@ def _sampling() -> tuple[Note, ...]:
     )
 
 
-def options() -> Arguments:
-    """Collect descriptor and inherited settings against the parser used for offline discovery."""
-    cli = parser("dataset_descriptor.py", help_enabled=True)
-    notes = (*_startup(), *_report(), *_sampling(), *recovery_notes("dataset_descriptor"))
-    return Arguments(cli, snapshot(cli), notes)
+def descriptor_notes() -> tuple[Note, ...]:
+    """Combine effective worker settings with the shared recovery and provenance controls."""
+    return (*_startup(), *_report(), *_sampling(), *recovery_notes("dataset_descriptor"))
