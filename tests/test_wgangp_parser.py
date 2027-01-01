@@ -666,3 +666,105 @@ def test_sample_allocation(
         assert counts is None
     else:
         assert counts == {key: expected.count(key) for key in (0, 1) if label is None or label == key}
+
+
+def test_quality_guidance(generator: SimpleNamespace) -> None:
+    """Check all quality controls and generated switches against worker declarations and override locations."""
+    from Scripts.help_wgangp_quality import quality_notes
+
+    generator.parse_args()
+    flags = (
+        "--distribution-diagnostic-rows",
+        "--preserve-source-precision",
+        "--max-duplicate-refill-rounds",
+        "--max-duplicate-draw-multiplier",
+        "--duplicate-refill-batch-rows",
+        "--quality-recovery-max-draw-rows-per-class",
+        "--quality-recovery-max-draw-multiplier",
+        "--historical-training-time-s",
+        "--resume-unique-generation",
+        "--quality-recovery-dynamic-draw-budget",
+    )
+    pages = _verified_pages(
+        generator.captured[0],
+        flags,
+        quality_notes(),
+        "596c8bd67e3bdee0dfc1fb3259e995f0e29611278712edcc224a6fcc4edfbd3e",
+    )
+    for index, flag in enumerate(flags):
+        namespace = "quality." if index < 2 else "generation."
+        assert namespace + flag[2:].replace("-", "_") in pages[flag]
+
+
+def test_quality_overrides(generator: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retain explicit zero and false in the last setting while leaving omitted settings to YAML."""
+    from utils.wgangp_distribution_quality import validate_diagnostic_rows
+
+    write = generator.apply_generation_and_data_cli_overrides
+    monkeypatch.setitem(write.__globals__, "validate_diagnostic_rows", validate_diagnostic_rows)
+    overrides: dict[str, Any] = {}
+    write(generator.parse_args(), overrides)
+    assert not overrides
+    sys.argv[1:] = [
+        "--distribution-diagnostic-rows=2",
+        "--distribution-diagnostic-rows=0",
+        "--preserve-source-precision",
+        "--no-preserve-source-precision",
+        "--max-duplicate-refill-rounds=1",
+        "--max_duplicate_refill_rounds=4",
+        "--max-duplicate-draw-multiplier=1.5",
+        "--duplicate_refill_batch_rows=7",
+        "--quality-recovery-max-draw-rows-per-class=10",
+        "--quality_recovery_max_draw_multiplier=2.5",
+        "--historical_training_time_s=0.25",
+        "--resume-unique-generation",
+        "--no-resume-unique-generation",
+        "--quality-recovery-dynamic-draw-budget",
+        "--no-quality-recovery-dynamic-draw-budget",
+    ]
+    write(generator.parse_args(), overrides)
+    assert overrides == {
+        "quality": {"distribution_diagnostic_rows": 0, "preserve_source_precision": False},
+        "generation": {
+            "max_duplicate_refill_rounds": 4,
+            "max_duplicate_draw_multiplier": 1.5,
+            "duplicate_refill_batch_rows": 7,
+            "quality_recovery_max_draw_rows_per_class": 10,
+            "quality_recovery_max_draw_multiplier": 2.5,
+            "historical_training_time_s": 0.25,
+            "resume_unique_generation": False,
+            "quality_recovery_dynamic_draw_budget": False,
+        },
+    }
+
+
+@pytest.mark.parametrize("rows", [-1, 0, 1, 2, 2048, 2049])
+def test_diagnostic_limits(generator: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, rows: int) -> None:
+    """Enforce the disabled sentinel and both endpoints before recording an audit override."""
+    from utils.wgangp_distribution_quality import validate_diagnostic_rows
+
+    write = generator.apply_generation_and_data_cli_overrides
+    monkeypatch.setitem(write.__globals__, "validate_diagnostic_rows", validate_diagnostic_rows)
+    sys.argv[1:] = [f"--distribution-diagnostic-rows={rows}"]
+    args = generator.parse_args()
+    overrides: dict[str, Any] = {}
+    if rows in (0, 2, 2048):
+        write(args, overrides)
+        assert overrides == {"quality": {"distribution_diagnostic_rows": rows}}
+    else:
+        with pytest.raises(ValueError, match="distribution_diagnostic_rows"):
+            write(args, overrides)
+        assert not overrides
+
+
+def test_draw_ceilings() -> None:
+    """Distinguish the adaptive refill ceiling from scaled and fixed per-class recovery allowances."""
+    from utils.wgangp_generation_resume import adaptive_refill_limit, recovery_draw_budget
+
+    settings = {"max_draw_rows": 10, "draw_multiplier": 2.5, "dynamic_draw_budget": True}
+    assert recovery_draw_budget(5, settings) == 13
+    settings["dynamic_draw_budget"] = False
+    assert recovery_draw_budget(5, settings) == 10
+    assert recovery_draw_budget(3, settings) == 8
+    assert adaptive_refill_limit(1, 10, 12, 20, 10, 2, 100) == 9
+    assert adaptive_refill_limit(64, 10, 12, 20, 10, 2, 23) == 5
