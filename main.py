@@ -63,6 +63,20 @@ Outputs (summary):
     - Aggregated performance summaries by dataset and algorithm
 """
 
+if __name__ == "__main__":
+    import sys
+
+    if any(token == "--help" or token.startswith(("-h", "--help=")) for token in sys.argv[1:]):
+        # Do not populate bytecode caches when displaying standalone help.
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_main import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -92,11 +106,10 @@ from utils.oom_artifact import (
     output_lock,
     publish_bundle_completion,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import baseline_cli as _baseline_cli
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import arff as liac_arff  # For loading ARFF files
-import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
 from contextlib import nullcontext
 from utils import runtime_timing
@@ -147,6 +160,10 @@ from telegram_bot import (
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
+
+# Preserve existing module attributes for callers of the original parser helpers.
+argparse = _baseline_cli.argparse
+add_oom_recovery_arguments = _baseline_cli.add_oom_recovery_arguments
 
 
 # Macros:
@@ -352,12 +369,7 @@ def verify_filepath_exists(filepath):
 def configure_baseline(argv):
     """Resolve CLI overrides and YAML settings before opening any datasets."""
     global MAIN_CONFIG, MAIN_POLICY
-    parser = argparse.ArgumentParser(description="Modular DDoS detection evaluation framework", allow_abbrev=False)
-    parser.add_argument("--process-name", help="Process title displayed by htop and similar tools")
-    parser.add_argument("--config", help="YAML configuration for classification, provenance, OOM and Telegram")
-    parser.add_argument("--target-column", help="Override dataset.target_column")
-    add_oom_recovery_arguments(parser)
-    args = parser.parse_args(argv)
+    args = _baseline_cli.parser().parse_args(argv)
     if args.config is not None and not Path(args.config).is_file():
         raise FileNotFoundError(f"Configuration file not found: {args.config}")
     settings, config = provenance_options.load_settings(__file__, "main", argv)

@@ -105,6 +105,14 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += [
+        "main.py",
+        "utils/baseline_cli.py",
+        "Scripts/help_main.py",
+        "utils/boot_policy.py",
+        "utils/oom_policy.py",
+        "utils/provenance_options.py",
+    ]
     paths += assets
     paths += [REGISTRY, "Scripts/zenodo_publish.py"]
     sources = {path: (root / path).read_bytes() for path in paths}
@@ -119,6 +127,7 @@ def test_checkout_pilot() -> None:
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
         Coverage("python -B -m Scripts.check_help", 3, 4),
+        Coverage("python main.py", 15, 16),
     )
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)

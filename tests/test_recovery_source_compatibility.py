@@ -226,7 +226,48 @@ class NotificationDeliveryEdits(ast.NodeTransformer):
         return previous
 
 
+def restore_baseline_parser(tree: ast.Module) -> None:
+    """Reconstruct only the reviewed CLI extraction before checking historical notification edits.
+
+    Verify both sides of the relocation. Any change to the early guard,
+    argument factory or call site requires a fresh scientific review.
+    The existing module digests still check the remaining tree in full.
+    """
+    body = tree.body
+    assert _digest(body[1]) == "9257fa78cf24d7f147e825472a2af94d84acc9896a10ba9155730d6dabee1412"
+    raw = (ROOT / "utils/baseline_cli.py").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0"
+    _, argparse_import, recovery_import, factory = ast.parse(raw).body
+    assert isinstance(factory, ast.FunctionDef)
+    _, constructor, *registrations, _ = factory.body
+    assert isinstance(constructor, ast.Assign) and isinstance(constructor.value, ast.Call)
+    program = constructor.value.keywords.pop(0)
+    assert program.arg == "prog"
+    for stmt in (constructor, *registrations):
+        for symbol in ast.walk(stmt):
+            if isinstance(symbol, ast.Name) and symbol.id == "cli":
+                symbol.id = "parser"
+
+    (configure,) = [n for n in body if isinstance(n, ast.FunctionDef) and n.name == "configure_baseline"]
+    call = configure.body[2]
+    assert ast.unparse(call) == "args = _baseline_cli.parser().parse_args(argv)"
+    assert isinstance(call, ast.Assign) and isinstance(call.value, ast.Call)
+    assert isinstance(call.value.func, ast.Attribute)
+    call.value.func.value = ast.Name(id="parser", ctx=ast.Load())
+    configure.body[2:2] = [constructor, *registrations]
+
+    assert ast.unparse(body[11]) == "from utils import baseline_cli as _baseline_cli"
+    assert ast.unparse(body[54]) == "argparse = _baseline_cli.argparse"
+    assert ast.unparse(body[55]) == "add_oom_recovery_arguments = _baseline_cli.add_oom_recovery_arguments"
+    del body[54:56]
+    body[11] = recovery_import
+    body.insert(15, argparse_import)
+    del body[1]
+
+
 def undo_reviewed_delivery_edits(name, tree):
+    if name == 'main.py':
+        restore_baseline_parser(tree)
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
