@@ -339,12 +339,11 @@ def check_version_source(draft, parent):
     source = parent["metadata"]
     current = draft["metadata"]
     require(current.get("version") in (None, source["version"]), "Unexpected draft version")
-    if current.get("version") is None:
-        reset = {"doi", "publication_date", "version", "prereserve_doi"}
-        require(
-            all(current.get(key) == source.get(key) for key in (current.keys() | source.keys()) - reset),
-            "Existing draft needs review",
-        )
+    reset = {"doi", "publication_date", "version", "prereserve_doi"}
+    require(
+        all(current.get(key) == source.get(key) for key in (current.keys() | source.keys()) - reset),
+        "Existing draft needs review",
+    )
 
 
 def create(call, state, save, owner, metadata):

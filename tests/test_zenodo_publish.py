@@ -771,6 +771,10 @@ class PublisherTests(unittest.TestCase):
         draft["metadata"]["title"] = "Manual"
         with self.assertRaisesRegex(api.Blocked, "Existing draft"):
             cli.main(args)
+        draft["metadata"]["version"] = self.records["21"]["metadata"]["version"]
+        with self.assertRaisesRegex(api.Blocked, "Existing draft"):
+            cli.main(args)
+        del draft["metadata"]["version"]
         draft["metadata"]["title"] = self.records["21"]["metadata"]["title"]
         self.assertEqual(cli.main(args), 0)
         index, files = cli.verify(folder)
