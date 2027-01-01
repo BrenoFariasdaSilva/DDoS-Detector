@@ -12,6 +12,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import time
+from typing import TYPE_CHECKING
+
+if __name__ == "__main__" and any(
+    token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h") for token in sys.argv[1:]
+):
+    _bytecode = sys.dont_write_bytecode
+    _path = sys.path[:]
+    try:
+        sys.dont_write_bytecode = True
+        if not __package__:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from Scripts.help_memory import show_help
+
+        show_help(sys.argv[1:])
+    finally:
+        sys.path[:] = _path
+        sys.dont_write_bytecode = _bytecode
 
 import psutil
 
@@ -320,18 +337,23 @@ def memory_suffix(report: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Inspect an operator-verified process, with neither process control nor logging."""
-    import argparse
+    """Print one read-only Linux report for an operator-verified process.
+
+    Parse argv or the command line when omitted. Check identity around
+    sampling, then try free -h with a three-second timeout. Print text
+    or JSON to stdout. SystemExit signals help (0) or invalid input,
+    platform or ownership (2). The caller retains process ownership.
+    """
     import json
     import os
     import subprocess
 
-    parser = argparse.ArgumentParser(description="Read one Stacking process memory sample on Linux")
-    parser.add_argument("id", type=int, help="Linux PID or thread ID")
-    parser.add_argument("--tgid", type=int, required=True, help="Verified process leader")
-    parser.add_argument("--started", type=float, required=True, help="Expected psutil creation timestamp in seconds")
-    parser.add_argument("--threshold-percent", type=float, default=90.0, help="Pressure threshold for illustration")
-    parser.add_argument("--json", action="store_true", help="Print raw bytes and source-specific fields")
+    if TYPE_CHECKING or __package__:
+        from .memory_cli import build_cli_parser
+    else:
+        from memory_cli import build_cli_parser
+
+    parser = build_cli_parser()
     args = parser.parse_args(argv)
     if sys.platform != "linux":
         parser.error("The operator probe requires Linux procfs")
@@ -339,6 +361,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("Expected positive process IDs and a threshold between 0 and 100")
 
     def verify() -> None:
+        """Exit with status 2 on a missing task or a leader, UID or creation time mismatch."""
         if _leader(_read(_PROC / str(args.id) / "status") or "") != args.tgid:
             parser.error("The task is missing, unreadable or belongs to a different leader")
         try:
@@ -366,6 +389,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     def gib(value) -> str:
+        """Render bytes in GiB, preserving missing and unlimited readings as distinct labels."""
         if value == "max":
             return "unlimited"
         return "unavailable" if value is None else f"{value / _GIB:.3f} GiB"
