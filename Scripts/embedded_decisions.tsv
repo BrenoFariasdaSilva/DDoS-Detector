@@ -13,15 +13,15 @@ Scripts/function_size_reporter.py	1007	22	data	-	Platform audio player and sound
 Scripts/functions_committer.py	613	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	b7177cec89ccbaac77b5299652575c24c9423e9e4b5a5a293e12fe0d068aa5bb
 Scripts/help_stacking_pages.py	49	12	data	-	The quoted dataset path and job count form a literal Make usage example rendered for the selected target.	1cead9cab7be851391159d948f4672da893c5c1c71c87100e9843737e79778ad
 Scripts/help_stacking_pages.py	53	12	data	-	The detached launch and log assignments are printed as an example. No launcher receives this text.	e438bfffc93cbe0482092b8b199b48c8e6cd1f35675fcfa87a2bd6ab59c91e05
-Scripts/imports_placement.py	642	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	1cea5248cb7d171b267911c6d1ff7ad03cc2917ee6e0d32d8d3825420ec42834
-Scripts/imports_scanner.py	538	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	3d1062ba797c8c218c2ae046fd6e8998ea788e377243b03a9bcb9a77e26adab1
+Scripts/imports_placement.py	659	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	6f2036b303cac790f7dd4e00724f2026914d5306b4e34c6b89503721117c738f
+Scripts/imports_scanner.py	555	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	14df726d280e6b5a138a1f5cd7a5508ada643bfcae0bf06f30699e7bcc0d6313
 Scripts/main-template-telegram.py	475	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	fc7dfae94201719fba26f92071339b4616fd74f5aa0851cea0fb1e7856b88e53
 Scripts/main-template.py	422	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	e66736ae8848ca6f0a8174454ed771f9ec96d5280622ba903e9886afa565e580
 Scripts/memory_watcher.py	398	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	26286732e1bad8da655840964128d3047e10fc272b35c8eaa0d20b9d80761a5a
-Scripts/readme_sections_committer.py	859	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	cb23f91966c67938ed287aa66f039c8e6eeea5f744e35c7bdf8813f8254e1d7f
+Scripts/readme_sections_committer.py	876	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	a39e1d40e20e8ed29170ffbd5738f70afcb04e5051112ef3f017335b196f1b96
 Scripts/shell_inventory.py	63	94	data	-	Flag spelling used to detect interpreter options in the shell reader.	2e3fc15f49994572a3db78bf20416d277aff6c5e261c1e71124a7eeb300e49f6
-Scripts/standalone_comments_cleaner.py	496	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	6926ca7953be56efd73c1eddace21f717126de3ca7862a888c92979aa0e7b4ba
-Scripts/unused_functions_finder.py	656	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	0aef1debaed56377240e0de8a0c397bcc64abec826f13d56e3e9d9fce82e60a9
+Scripts/standalone_comments_cleaner.py	513	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	3630c175166c1f34bdfff5b61b065ad482e90af77ced35611d99a87918319343
+Scripts/unused_functions_finder.py	673	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	5672a8360bc7fa15a00c4b2f80179b7e0b973a04f684a68836c92fcc4002f40c
 dataset_converter.py	2894	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	49d04c1dbcfe3de397551effa4f6f3f3e29833770f5861a57468ec23eb0f87f9
 genetic_algorithm.py	9300	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	356a51128f45acfeda9ac712c1971568c37a2d01ab8095361478537fe9c7c0fb
 hyperparameters_optimization.py	3778	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	fd38b1530c4e8c3b290e47326dce1f19a234e65857805833610ccc00275a6c59
