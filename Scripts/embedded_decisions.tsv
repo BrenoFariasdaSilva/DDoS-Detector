@@ -11,6 +11,8 @@ Scripts/demo_dashboard_check.py	63	12	data	-	Make assignment that forwards a quo
 Scripts/function_order_validator.py	644	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	ddc0c16778df9f41565db88dcc77a34eb70a7fad8ec8ff337c75048f1b223017
 Scripts/function_size_reporter.py	990	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	c6f03d75e348713d07b4f1cc4588a0b81fa192ada3a629df71821bdac2f6436d
 Scripts/functions_committer.py	596	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	1ffee28fe6d68291437175eef37c3c04c9468c90cf21945549a830e4b2ee67f4
+Scripts/help_stacking_pages.py	49	12	data	-	The quoted dataset path and job count form a literal Make usage example rendered for the selected target.	1cead9cab7be851391159d948f4672da893c5c1c71c87100e9843737e79778ad
+Scripts/help_stacking_pages.py	53	12	data	-	The detached launch and log assignments are printed as an example. No launcher receives this text.	e438bfffc93cbe0482092b8b199b48c8e6cd1f35675fcfa87a2bd6ab59c91e05
 Scripts/imports_placement.py	642	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	1cea5248cb7d171b267911c6d1ff7ad03cc2917ee6e0d32d8d3825420ec42834
 Scripts/imports_scanner.py	538	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	3d1062ba797c8c218c2ae046fd6e8998ea788e377243b03a9bcb9a77e26adab1
 Scripts/main-template-telegram.py	475	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	fc7dfae94201719fba26f92071339b4616fd74f5aa0851cea0fb1e7856b88e53
