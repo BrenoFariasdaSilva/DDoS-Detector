@@ -387,6 +387,7 @@ def test_root_expectations() -> None:
         "rfe",
         "stacking",
         "stacking-full",
+        "telegram_bot",
         "zenodo-bundle-all",
         "zenodo-bundle-dataset",
         "zenodo-publish",
@@ -552,7 +553,14 @@ def test_descriptor_recipe_parity(checkout: Path, system: str) -> None:
     _compare_plans(checkout, system, "dataset_descriptor", (["dataset-descriptor"], ["dataset_descriptor"]))
 
 
-def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[list[str], ...], preset: str = "") -> None:
+def _compare_plans(
+    checkout: Path,
+    system: str,
+    script: str,
+    variants: tuple[list[str], ...],
+    preset: str = "",
+    arguments: str = '--config "local run.yaml"',
+) -> None:
     """Compare ordinary launch plans with an inert shell and no installed commands."""
     make = shutil.which("make")
     assert make
@@ -568,7 +576,7 @@ def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[lis
                 "SHELL=./probe",
                 "MAKE=./sentinel",
                 "PYTHON=./sentinel",
-                'ARGS=--config "local run.yaml"',
+                f"ARGS={arguments}",
                 *goals,
             ],
             cwd=checkout,
@@ -578,8 +586,8 @@ def _compare_plans(checkout: Path, system: str, script: str, variants: tuple[lis
             timeout=10,
         )
         assert result.returncode == 0 and not result.stderr
-        assert f'run-experiment ./{script}.py {preset}--config "local run.yaml"' in " ".join(result.stdout.split())
-        assert ("prepare-experiment" in result.stdout) == (system == "Linux")
+        assert f'run-experiment ./{script}.py {preset}{arguments}' in " ".join(result.stdout.split())
+        assert ("prepare-experiment" in result.stdout) == (system == "Linux" and script != "telegram_bot")
         assert _state(checkout) == before
         plans.append(result.stdout)
     assert len(set(plans)) == 1
@@ -939,3 +947,33 @@ def test_stacking_presets(checkout: Path, system: str, target: str) -> None:
     else:
         assert "No injected flags" in result.stdout and "replaces execution.test_data_augmentation" in result.stdout
     _compare_plans(checkout, system, "stacking", ([target], [target, "DETACH="]), preset)
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_bot_page(checkout: Path, system: str) -> None:
+    """Verify delivery warnings, ordinary launch arguments and rejection of mixed help with an inert shell."""
+    target = "telegram_bot"
+    result = invoke(checkout, target, "help", f"OS={system}", "DETACH=1", "HELP_PAGE_telegram_bot=bad")
+    assert result.returncode == 0 and not result.stderr
+    for phrase in (
+        "utils.telegram_bot_cli.build_cli_parser",
+        "telegram.enabled",
+        "can still queue a real test",
+        "DDOS_NOTIFICATIONS_DISABLED=1",
+        "TELEGRAM_API_KEY",
+        "CHAT_ID",
+        "POSIX file locks",
+        "Queue acceptance does not confirm delivery",
+        "LOG_DIR/LOG_FILE",
+        'Example: make telegram_bot ARGS="--send-test"',
+    ):
+        assert phrase in result.stdout
+    for flag in ("--h", "--he", "--hel", "'--he'", '"--hel"'):
+        page = invoke(checkout, target, f"ARGS={flag}")
+        assert page.returncode == 0 and page.stdout == result.stdout
+        assert invoke(checkout, target, f"ARGS=--send-test {flag}").returncode == 2
+    for invalid in ("--help=", "--he=yes", "-hh", "'--help=x'", '--h""elp'):
+        assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
+    assert invoke(checkout, target, "ARGS=--help --send-test").returncode == 2
+    assert invoke(checkout, target, "help", "dependencies").returncode == 2
+    _compare_plans(checkout, system, target, ([target], [target, "DETACH="]), arguments="--send-test")

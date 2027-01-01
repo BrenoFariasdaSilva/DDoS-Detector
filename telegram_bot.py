@@ -26,10 +26,10 @@ Usage:
         asyncio.run(bot.send_messages(["Hello", "World"]))
 
     Standalone:
-        1. Create a .env file in the project root with TELEGRAM_API_KEY and CHAT_ID.
-        2. Install dependencies: pip install python-telegram-bot python-dotenv
-        3. Explicitly queue a test: $ python telegram_bot.py --send-test
-        4. Outputs are sent to the Telegram chat specified in .env.
+        1. Inspect usage offline with python telegram_bot.py --help.
+        2. For real delivery, install project dependencies and configure TELEGRAM_API_KEY and CHAT_ID.
+        3. Only for an authorized recipient, queue a real test with python telegram_bot.py --send-test.
+        4. Verify delivery separately. Local acceptance does not confirm receipt.
 
 Outputs:
     - Private durable outbox records and independently dispatched Telegram messages
@@ -44,10 +44,26 @@ Dependencies:
     - colorama
 
 Assumptions & Notes:
-    - .env file must be present with TELEGRAM_API_KEY and CHAT_ID
+    - Existing environment values take precedence over the working directory .env file
     - Bot must be added to the chat and have send message permissions
     - Sound notification is optional and follows project conventions
 """
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) == 1 or any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _bytecode = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_bot import show_help
+
+            show_help(sys.argv[1:] or ["--help"])
+        finally:
+            sys.dont_write_bytecode = _bytecode
 
 if __name__ in {"__main__", "__mp_main__"}:
     try:
@@ -63,7 +79,6 @@ from utils import notification_context, runtime_logging, telegram_poll_lock, tel
 from utils.stacking import run_context, run_sinks
 from utils.telegram_control_client import SharedControl
 import atexit  # For playing a sound when the program finishes
-import argparse
 import asyncio  # For asynchronous operations
 import hashlib  # For non-secret local Telegram lock and bus names
 import json  # For process-local inbound message fan-out
@@ -1328,14 +1343,16 @@ def play_sound():
 
 async def main():
     """
-    Main function for standalone execution.
+    Print usage or queue one real test when requested on the command line.
 
-    :param: None
-    :return: None
+    :return: None after usage, missing credentials or acceptance. Delivery runs independently.
+    :raises SystemExit: For help or invalid arguments during parsing.
+    :raises RuntimeError: If the producer cannot accept messages with the resolved credentials.
     """
 
-    parser = argparse.ArgumentParser(description="Inspect Telegram CLI usage; send a test only by explicit request.")
-    parser.add_argument("--send-test", action="store_true", help="durably queue a real Telegram test notification")
+    from utils.telegram_bot_cli import build_cli_parser
+
+    parser = build_cli_parser()
     args = parser.parse_args()
     if not args.send_test:
         parser.print_help()

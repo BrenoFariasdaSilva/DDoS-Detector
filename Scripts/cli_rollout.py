@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
+from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
@@ -469,6 +469,20 @@ def check_checkout(root: Path, base: str) -> Rollout:
         ),
     )
     entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation}
+    bot = help_bot.options()
+    command = "python telegram_bot.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            bot,
+            help_bot.section(bot),
+            "8a0ef7dca9ad984d40460ae75dbbb79021dd2aaa74f80dff9c2e0052a1992490",
+        ),
+        frozenset({"telegram_bot.py", "utils/telegram_bot_cli.py", "Scripts/help_bot.py"}),
+    )
+    goal = "telegram_bot"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, bot, published, pin), entries[command].paths)
     memory = help_memory.options()
     entries[help_memory.ENTRY] = Verified(
         verify_actions(
