@@ -64,9 +64,11 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
-from utils.oom_policy import add_oom_recovery_arguments as add_oom_recovery_arguments
+from utils import oom_policy as _oom_policy
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 import argparse
+
+add_oom_recovery_arguments = _oom_policy.add_oom_recovery_arguments  # Preserve the launcher re-export.
 
 
 def build_cli_parser():

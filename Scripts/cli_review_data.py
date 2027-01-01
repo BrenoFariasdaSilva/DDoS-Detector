@@ -69,7 +69,7 @@ REVIEWS = r"""
   },
   {
     "path": "hyperparameters_optimization.py",
-    "sha256": "3deee9b6ff0dca1a9837a83e05f653644dc7e70b966511c9bfd274075ed9faf4",
+    "sha256": "7d07a05d4035343d7b90fdab54b8c7025c112d58593e824be7fef581e941b4aa",
     "entries": ["python hyperparameters_optimization.py"],
     "pending": ""
   },
