@@ -558,3 +558,31 @@ def test_default_recipe_parity(checkout: Path, system: str) -> None:
         assert _state(checkout) == before
         plans.append(result.stdout)
     assert len(set(plans)) == 1
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_download_help(checkout: Path, system: str) -> None:
+    """Verify offline download warnings without the script, tools, network or service setup."""
+    assert not (checkout / "download_datasets.sh").exists()
+    menu = invoke(checkout, "help", f"OS={system}")
+    assert menu.returncode == 0 and "make download_datasets  Download" in menu.stdout
+    page = invoke(checkout, "download_datasets", "ARGS=--help", f"OS={system}", "VENV=./sentinel")
+    assert page.returncode == 0 and not page.stderr
+    for token in (
+        "No script arguments are accepted.",
+        "services-setup",
+        "chmod +x",
+        "HTTP",
+        "No checksum",
+        "CSV-01-12.zip",
+        "CSV-03-11.zip",
+        "GeneratedLabelledFlows.zip",
+        "resume",
+        "unzip -o",
+        "Datasets/CICIDS2017",
+        "Datasets/CICDDoS2019",
+        "ARGS is not forwarded",
+        "No dataset YAML",
+    ):
+        assert token in page.stdout
+    assert invoke(checkout, "download_datasets", "ARGS=--help --url").returncode == 2
