@@ -16,7 +16,7 @@ import yaml
 
 from Scripts.parser_metadata import snapshot
 from utils import configuration
-from utils.ga_cli import build_cli_parser
+from utils import ga_cli
 
 _SOURCE = "1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c"
 _METADATA = "4796dbdc6c9e3b20c88d82ea65d1923ec4b05209385e07a08ce9c8da0ad85674"
@@ -286,6 +286,15 @@ def test_feature_guidance_drift(feature_search: SimpleNamespace) -> None:
     parser.description = "Unreviewed change"
     with pytest.raises(ValueError, match="parser metadata differs"):
         render_arguments(parser, expected, notes)
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Check the production parser's invocation name and the original worker contract on every construction."""
+    parser = ga_cli.build_cli_parser(prog)
+    assert parser.prog == ("genetic_algorithm.py" if prog is None else prog)
+    if prog is None:
+        assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    return parser
 
 
 def test_feature_factory(feature_search: SimpleNamespace) -> None:
