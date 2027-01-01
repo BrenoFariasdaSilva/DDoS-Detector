@@ -289,3 +289,168 @@ def test_feature_guidance_drift(feature_search: SimpleNamespace) -> None:
     parser.description = "Unreviewed change"
     with pytest.raises(ValueError, match="parser metadata differs"):
         render_arguments(parser, expected, notes)
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Construct the feature selection parser without parsing arguments or initializing a worker."""
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Genetic Algorithm for Feature Selection",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+    parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
+    parser.add_argument("--csv-path", type=str, help="Path to CSV dataset file or directory")
+    parser.add_argument("--files-to-ignore", type=str, nargs="*", help="List of files to ignore")
+    parser.add_argument("--test-size", type=float, help="Test set size (0.0-1.0)")
+
+    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+    parser.add_argument("--runs", type=int, help="Number of GA runs")
+    parser.add_argument("--skip-train", action="store_true", help="Skip training if model exists")
+    parser.add_argument("--no-resume", action="store_true", help="Disable progress resumption")
+    add_oom_recovery_arguments(parser)
+    parser.add_argument("--no-sound", action="store_true", help="Disable sound notification")
+
+    parser.add_argument("--n-generations", type=int, help="Number of GA generations")
+    parser.add_argument("--min-pop", type=int, help="Minimum population size")
+    parser.add_argument("--max-pop", type=int, help="Maximum population size")
+    parser.add_argument("--cxpb", type=float, help="Crossover probability")
+    parser.add_argument("--mutpb", type=float, help="Mutation probability")
+
+    parser.add_argument("--cv-folds", type=int, help="Number of cross-validation folds")
+
+    parser.add_argument("--early-stop-acc", type=float, help="Early stop accuracy threshold")
+    parser.add_argument("--early-stop-folds", type=int, help="Early stop folds")
+    parser.add_argument("--early-stop-gens", type=int, help="Early stop generations")
+
+    parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")
+    parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")
+    parser.add_argument(
+        "--hybrid-cpu-budget",
+        type=int,
+        help="Total RF job budget across concurrent GA masks; reallocate between folds",
+    )
+    parser.add_argument(
+        "--ga-performance-candidate",
+        action="store_true",
+        help="Opt in to experimental GA performance execution; validate before production",
+    )
+    parser.add_argument("--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)")
+    parser.add_argument(
+        "--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress"
+    )
+
+    parser.add_argument(
+        "--telegram-progress-pct",
+        type=int,
+        help="Send Telegram progress updates every N percent of generations (default from config)",
+    )
+
+    parser.add_argument("--no-monitor", action="store_true", help="Disable resource monitoring")
+    parser.add_argument("--monitor-interval", type=int, help="Monitor interval in seconds")
+
+    parser.add_argument("--config", type=str, help="Path to configuration file (YAML or .env)")
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )
+    parser.add_argument(
+        "--results_dir",
+        type=str,
+        help="Override results directory for GA exports (overrides genetic_algorithm.export.results_dir)",
+    )
+    parser.add_argument(
+        "--results_filename",
+        type=str,
+        help="Override results filename for GA exports (overrides genetic_algorithm.export.results_filename)",
+    )
+    return parser
+
+
+def test_feature_factory(feature_search: SimpleNamespace) -> None:
+    """Require the worker's formatter, option metadata, native output and omitted defaults."""
+    original = feature_search.parse_cli_args()
+    reference = feature_search.captured[0]
+    candidate = build_cli_parser()
+    assert candidate.formatter_class is reference.formatter_class
+    assert snapshot(candidate) == snapshot(reference)
+    assert candidate.format_help() == reference.format_help()
+    assert candidate.parse_args([]) == original
+
+
+def feature_guidance(prog: str) -> str:
+    """Render complete search guidance from a fresh parser without reading configuration."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_ga import feature_notes
+
+    parser = build_cli_parser(prog)
+    return render_arguments(parser, snapshot(parser), feature_notes())
+
+
+def test_offline_feature_guidance(
+    feature_search: SimpleNamespace, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Compare repeatable offline guidance with the full worker page without side effects."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_ga import feature_notes
+
+    feature_search.parse_cli_args()
+    parser = feature_search.captured[0]
+    reference = render_arguments(parser, snapshot(parser), feature_notes())
+    sys.argv[1:] = ["--config=missing.yaml", "--unknown"]
+    assert feature_guidance(parser.prog) == feature_guidance(parser.prog) == reference
+    assert build_cli_parser("alternate.py").prog == "alternate.py"
+    feature_search.set_runtime_process_name.assert_called_once()
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+
+
+def test_offline_feature_overrides(feature_search: SimpleNamespace) -> None:
+    """Preserve repeated options, empty lists, explicit zero, resume and recovery overrides."""
+    argv = [
+        "--target-column=first",
+        "--target-column=Attack Type",
+        "--files-to-ignore",
+        "one.csv",
+        "two.csv",
+        "--files-to-ignore",
+        "--test-size=0.25",
+        "--n-jobs=-1",
+        "--n-jobs=1",
+        "--hybrid-cpu-budget=2",
+        "--ga-performance-candidate",
+        "--no-resume",
+        "--disable-provenance",
+        "--boot-recovery=auto",
+        "--oom-restart-delay=0",
+        "--results_dir=output folder",
+    ]
+    sys.argv[1:] = argv
+    assert build_cli_parser().parse_args(argv) == feature_search.parse_cli_args()
+
+
+@pytest.mark.parametrize(
+    "argv,code",
+    [
+        (["-h"], 0),
+        (["--help"], 0),
+        (["--unknown"], 2),
+        (["--no-resume=yes"], 2),
+        (["--runs=invalid"], 2),
+        (["--boot-recovery=unknown"], 2),
+        (["--auto-restart-on-oom", "--no-auto-restart-on-oom"], 2),
+        (["--enable-provenance", "--disable-provenance"], 2),
+    ],
+)
+def test_offline_feature_streams(
+    argv: list[str], code: int, feature_search: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Match the worker's native help, error streams and exit status byte for byte."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as original:
+        feature_search.parse_cli_args()
+    expected = capsys.readouterr()
+    with pytest.raises(SystemExit) as candidate:
+        build_cli_parser().parse_args(argv)
+    assert candidate.value.code == original.value.code == code
+    assert capsys.readouterr() == expected
+    feature_search.set_runtime_process_name.assert_not_called()
