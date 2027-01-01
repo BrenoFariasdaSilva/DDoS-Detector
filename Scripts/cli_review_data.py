@@ -3,6 +3,18 @@
 REVIEWS = r"""
 [
   {
+    "path": "utils/table_images.py",
+    "sha256": "5159a6da497a2589ead629e8d25861bc3c522f201f1690c9b44759f7ece2be99",
+    "entries": ["python -B -m utils.table_images", "python -B utils/table_images.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_table_images.py",
+    "sha256": "2306569f3e05f117c1f2caa652d07ccbc48d6ebd746808793fa5aebd12718eba",
+    "entries": ["python -B -m utils.table_images", "python -B utils/table_images.py"],
+    "pending": ""
+  },
+  {
     "path": "wgangp.py",
     "sha256": "364f0d48875dd326f47550ff3a673a3f710dee4c1b7f682006434ecd789e1e25",
     "entries": ["python wgangp.py", "wgangp"],
