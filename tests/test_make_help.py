@@ -617,6 +617,7 @@ def test_converter_help(checkout: Path, system: str) -> None:
         "./Logs/dataset_converter.log",
         "ignore_dirs",
         "ignore_files",
+        "top-level retry ignores both lists",
         ".conversion_meta.json",
         "local completion sound",
         "Example: make dataset_converter ARGS=",

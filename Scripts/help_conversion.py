@@ -17,7 +17,8 @@ def conversion() -> Operation:
             "telegram.verify_env are booleans defaulting to true. Service setup failure can suppress delivery. "
             "Recursive discovery uses case-insensitive substring lists under dataset_converter. "
             "ignore_dirs defaults to Classifiers, Classifiers_Hyperparameters, Converted, Data_Separability, "
-            "Dataset_Description, Feature_Analysis and Results. ignore_files defaults to results and summary."
+            "Dataset_Description, Feature_Analysis and Results. ignore_files defaults to results and summary. "
+            "If recursion finds nothing, the top-level retry ignores both lists but still filters formats."
         ),
         inputs=(
             "Use --input for a file or directory or configure dataset_converter.datasets. "
@@ -40,7 +41,8 @@ def conversion() -> Operation:
         ),
         examples=(
             "make dataset_converter",
-            """make dataset_converter ARGS='--input "data/sample set.csv" --output Converted --output-file-formats txt'""",
+            """make dataset_converter ARGS='--input "data/sample set.csv" """
+            """--output Converted --output-file-formats txt'""",
             "make dataset_converter DETACH=1 LOG_FILE=conversion-launch.log ARGS=--config=profiles/local.yaml",
         ),
         arguments=options(),
