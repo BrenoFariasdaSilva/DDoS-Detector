@@ -1394,68 +1394,68 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
     dataset_discovery.validate_output_path(base_dir, target_path)
 
 
+def _build_cli_parser():
+    """Build a fresh Stacking argument parser with the active validators without consuming the command line."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
+        )
+    )  # Create argument parser
+    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
+    parser.add_argument(
+        "--gb-profile-dir",
+        default=None,
+        help="Opt-in Gradient Boosting profile directory outside experiment caches",
+    )
+    parser.add_argument(
+        "--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits"
+    )
+    parser.add_argument(
+        "--gb-training-workers",
+        type=validate_gradient_training_workers,
+        default=None,
+        help="Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap",
+    )
+    parser.add_argument(
+        "--gb-prediction-block-rows",
+        type=validate_gradient_prediction_rows,
+        default=None,
+        help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)",
+    )
+    parser.add_argument(
+        "--rf-prediction-workers",
+        type=validate_rf_prediction_workers,
+        default=None,
+        help=(
+            "Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap;"
+            " does not change fitting"
+        ),
+    )
+    rf_profile_group = parser.add_mutually_exclusive_group()
+    rf_profile_group.add_argument(
+        "--rf-profile",
+        dest="rf_profile",
+        action="store_true",
+        help="Log Random Forest inference admission and timing",
+    )
+    rf_profile_group.add_argument(
+        "--no-rf-profile",
+        dest="rf_profile",
+        action="store_false",
+        help="Disable Random Forest inference diagnostics",
+    )
+    parser.set_defaults(rf_profile=None)
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )  # Allow concurrent runs to have distinct operating-system identities.
+    cli_config.register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
+    return parser
+
+
 def parse_cli_args():
-    """
-    Parse command-line arguments for stacking pipeline.
-
-    :return: Namespace object containing parsed arguments
-    """
-
+    """Return the validated Stacking namespace. Help and invalid arguments raise SystemExit."""
     try:
-        parser = argparse.ArgumentParser(
-            description=(
-                "Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
-            )
-        )  # Create argument parser
-        parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
-        parser.add_argument(
-            "--gb-profile-dir",
-            default=None,
-            help="Opt-in Gradient Boosting profile directory outside experiment caches",
-        )
-        parser.add_argument(
-            "--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits"
-        )
-        parser.add_argument(
-            "--gb-training-workers",
-            type=validate_gradient_training_workers,
-            default=None,
-            help="Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap",
-        )
-        parser.add_argument(
-            "--gb-prediction-block-rows",
-            type=validate_gradient_prediction_rows,
-            default=None,
-            help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)",
-        )
-        parser.add_argument(
-            "--rf-prediction-workers",
-            type=validate_rf_prediction_workers,
-            default=None,
-            help=(
-                "Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap;"
-                " does not change fitting"
-            ),
-        )
-        rf_profile_group = parser.add_mutually_exclusive_group()
-        rf_profile_group.add_argument(
-            "--rf-profile",
-            dest="rf_profile",
-            action="store_true",
-            help="Log Random Forest inference admission and timing",
-        )
-        rf_profile_group.add_argument(
-            "--no-rf-profile",
-            dest="rf_profile",
-            action="store_false",
-            help="Disable Random Forest inference diagnostics",
-        )
-        parser.set_defaults(rf_profile=None)
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-        cli_config.register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
-
+        parser = _build_cli_parser()
         parsed_args = parser.parse_args()  # Parse CLI arguments before cross-option validation.
         if parsed_args.allow_generator_holdout and "--allow-generator-holdout" not in sys.argv[1:]:
             parser.error("Spell --allow-generator-holdout in full to acknowledge generator exposure")
