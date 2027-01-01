@@ -262,6 +262,8 @@ def undo_reviewed_delivery_edits(name, tree):
         restore_converter_parser(tree)
     elif name == 'dataset_descriptor.py':
         restore_descriptor_parser(tree)
+    elif name == 'wgangp.py':
+        restore_wgangp_parser(tree)
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
@@ -818,3 +820,39 @@ def restore_stacking_help(tree: ast.Module) -> None:
     )
     wrapper.body = [ast.Expr(value=ast.Constant(original_doc)), *shared.body[1:]]
     del tree.body[1]
+
+
+def restore_wgangp_parser(tree: ast.Module) -> None:
+    """Reassemble the original worker AST only for the reviewed help guard and shared parser transfer."""
+    module = ast.parse((ROOT / "utils/wgangp_cli.py").read_bytes(), type_comments=True)
+    assert _digest(module) == "ba3adfece748bdb67fec615b96e11a7e436f9fb21ea17192c7b73d10a3b41828"
+    _, _, recovery_import, objectives, factory = module.body
+    assert isinstance(factory, ast.FunctionDef)
+    declarations = factory.body[1:-1]
+    create = declarations[0]
+    assert isinstance(create, ast.Assign) and isinstance(create.value, ast.Call)
+    assert ast.unparse(create.value.keywords.pop(0)) == "prog=prog"
+
+    body = tree.body
+    assert _digest(body[1]) == "9131eadd4519834dd621904c244cd671d66e4e3798301b70b7fcc0451191b3ae"
+    del body[1]
+    (index,) = [
+        i for i, node in enumerate(body) if isinstance(node, ast.ImportFrom) and node.module == "utils.wgangp_cli"
+    ]
+    assert _digest(body[index]) == "e66c841c22470e7d5ebdc3797518ca0904ce6b1bfd36b062f7c955ea8e2a8bd7"
+    body[index] = recovery_import
+    functions = {node.name: node for node in body if isinstance(node, ast.FunctionDef)}
+    body.insert(body.index(functions["resolve_fidelity_batch_size"]) + 1, objectives)
+    parse = functions["parse_args"]
+    assert _digest(parse) == "a47c1f0a4246ef7b631d8ee8927adb2376c6a7b76a9069fa308c40a2c245b935"
+    assert isinstance(parse.body[1], ast.Try)
+    parse.body[1].body = [*declarations, *ast.parse("return p.parse_args()").body]
+
+
+@pytest.mark.parametrize("expression", ["show_help(sys.argv[1:])", "build_cli_parser()"])
+def test_wgangp_reconstruction_rejects_altered_calls(expression: str) -> None:
+    """Reject an added operation at either offline dispatch or normal parsing before historical comparison."""
+    worker_text = (ROOT / "wgangp.py").read_text()
+    assert worker_text.count(expression) == 1
+    with pytest.raises(AssertionError):
+        restore_wgangp_parser(ast.parse(worker_text.replace(expression, "unreviewed_operation()")))

@@ -15,9 +15,9 @@ import pytest
 
 from Scripts.help_arguments import Note, _argument
 from Scripts.parser_metadata import snapshot
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.wgangp_cli import OPTIONAL_GENERATOR_OBJECTIVES, build_cli_parser
 
-_SOURCE = "45d6b40274f320b034aba6c3c88a11cd2b30183aacf1c9e3014122d8c0ce8ffa"
+_SOURCE = "364f0d48875dd326f47550ff3a673a3f710dee4c1b7f682006434ecd789e1e25"
 _METADATA = "844dc85e4b23f74acdbadcf81d1e0fc3b15395b3a290665b78e017dcf76690df"
 
 
@@ -29,18 +29,16 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review WGAN-GP objective names and parser source before extracting definitions")
     module = ast.parse(data)
-    objectives = next(node for node in module.body if node.lineno == 2052)
-    assert isinstance(objectives, ast.Assign) and isinstance(objectives.value, ast.Tuple)
     expected = {
-        2044: "resolve_fidelity_batch_size",
-        2057: "resolve_optional_generator_weights",
-        3826: "parse_args",
-        4060: "apply_core_cli_overrides",
-        4101: "apply_training_and_model_cli_overrides",
-        4171: "apply_generation_and_data_cli_overrides",
-        4454: "safe_float",
-        5632: "select_wgangp_device",
-        5673: "active_wgangp_cuda_devices",
+        2061: "resolve_fidelity_batch_size",
+        2073: "resolve_optional_generator_weights",
+        3842: "parse_args",
+        3858: "apply_core_cli_overrides",
+        3899: "apply_training_and_model_cli_overrides",
+        3969: "apply_generation_and_data_cli_overrides",
+        4252: "safe_float",
+        5430: "select_wgangp_device",
+        5471: "active_wgangp_cuda_devices",
     }
     selected: list[ast.stmt] = []
     for node in module.body:
@@ -52,9 +50,9 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
     monkeypatch.setattr(sys, "argv", [path.name])
     captured: list[argparse.ArgumentParser] = []
 
-    def record(**kwargs: Any) -> argparse.ArgumentParser:
+    def record() -> argparse.ArgumentParser:
         """Collect each native WGAN-GP parser before it consumes the isolated command line."""
-        captured.append(argparse.ArgumentParser(**kwargs))
+        captured.append(build_cli_parser())
         return captured[-1]
 
     forbidden = Mock(side_effect=AssertionError("unexpected WGAN-GP startup or notification"))
@@ -65,9 +63,8 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         "List": list,
         "torch": SimpleNamespace(cuda=Mock(), device=Mock()),
         "math": math,
-        "OPTIONAL_GENERATOR_OBJECTIVES": ast.literal_eval(objectives.value),
-        "argparse": SimpleNamespace(ArgumentParser=record, BooleanOptionalAction=argparse.BooleanOptionalAction),
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "OPTIONAL_GENERATOR_OBJECTIVES": OPTIONAL_GENERATOR_OBJECTIVES,
+        "build_cli_parser": record,
         "maybe_supervise": forbidden,
         "send_exception_via_telegram": forbidden,
         "initialize_logger": forbidden,
