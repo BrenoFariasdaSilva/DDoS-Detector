@@ -15,7 +15,7 @@ from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
 from Scripts.documentation_history import merge_base
 from Scripts.help_arguments import render_arguments
-from Scripts.help_documentation import documentation_check, reviewed_section
+from Scripts.help_documentation import documentation_check, report_arguments, reviewed_section
 from Scripts.help_pages import Arguments, NoArguments
 from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
@@ -432,7 +432,17 @@ def check_checkout(root: Path, base: str) -> Rollout:
     verified = Verified(
         verify_actions(check, arguments, section, approved),
         frozenset({"Scripts/check_docstrings.py", "Scripts/documentation_report.py"}),
-        complete=False,
+    )
+    report = report_arguments()
+    report_entry = report.parser.prog
+    snapshot_report = Verified(
+        verify_actions(
+            report_entry,
+            report,
+            render_arguments(report.parser, report.snapshot, report.notes),
+            "969895a89fc9b1ed9743a63b66f8fd1c09955c6f3fd6c8a5d4a35a1ccfce8c97",
+        ),
+        frozenset({"Scripts/documentation_report.py"}),
     )
     standalone = help_options.options()
     entry = help_options.ENTRY
@@ -470,7 +480,13 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
-    entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation}
+    entries = {
+        check: verified,
+        report_entry: snapshot_report,
+        entry: development,
+        target: wrapper,
+        help_main.ENTRY: evaluation,
+    }
     bot = help_bot.options()
     command = "python telegram_bot.py"
     entries[command] = Verified(
