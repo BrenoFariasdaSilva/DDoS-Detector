@@ -103,6 +103,13 @@ PROMOTIONS: tuple[Promotion, ...] = (
         "d00c99f715a4a59b63de1bffbb6e6106c1beac73195a0678508ee03ca5668d57",
         "5e9af05fc16a343cfccd05e23a771d60a931018cd92503519a5da53b969494be",
     ),
+    # #1083 at 8873bc72 moves the --caching_enabled expression from
+    # rfe.parse_cli_args at 0527f994 to utils.rfe_cli.cache_enabled.
+    Promotion(
+        "f73b8d343bd2efe03daffa8ade1aae8376297ad98e1cf99cc7a9c04ee3abc54d",
+        "045548774dee9cff6d0283c1d6a800d21b987ff989b137d208b552e381e4eec8",
+        "a6e82efa96d0758b651faead69b57d2b36e777ce6fccbd25548a9be0987b470b",
+    ),
 )
 
 
