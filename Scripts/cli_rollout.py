@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
+from Scripts import help_wgangp
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
@@ -564,6 +565,26 @@ def check_checkout(root: Path, base: str) -> Rollout:
     for goal in ("stacking", "stacking-full"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, stacking, published, pin), entries[command].paths)
+    generator = help_wgangp.options()
+    command = "python wgangp.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            generator,
+            help_wgangp.section(generator),
+            "5cc2635aad25ab1b20f29521653e2af8db43afbb55fbc353d2cf49e28e630dc4",
+        ),
+        frozenset(
+            {
+                "wgangp.py",
+                "utils/wgangp_cli.py",
+                "Scripts/help_wgangp.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     projection = help_pca.options()
     command = "python pca.py"
     entries[command] = Verified(
