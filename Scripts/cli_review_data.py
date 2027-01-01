@@ -429,15 +429,16 @@ REVIEWS = r"""
     "entries": [
       "check-docstrings"
     ],
-    "pending": "Review the independent transport evidence before full acceptance."
+    "pending": ""
   },
   {
     "path": "Scripts/documentation_report.py",
     "sha256": "ab76a845a9eeaddf061981950adafebfbe8241d389f2ad06af6e9a30cb09e045",
     "entries": [
-      "check-docstrings"
+      "check-docstrings",
+      "python -B -m Scripts.documentation_report"
     ],
-    "pending": "The standalone report remains separate from the regression check."
+    "pending": ""
   }
 ]
 """

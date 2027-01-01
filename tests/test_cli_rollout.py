@@ -184,6 +184,7 @@ def test_checkout_pilot() -> None:
         Coverage("main", 15, 16),
         Coverage("pca", 33, 34),
         Coverage("python -B -m Scripts.check_help", 3, 4),
+        Coverage("python -B -m Scripts.documentation_report", 9, 11),
         Coverage("python -B -m utils.service_setup", 10, 14),
         Coverage("python -B -m utils.stacking.memory_telemetry", 6, 7),
         Coverage("python -B -m utils.table_images", 4, 5),
@@ -214,6 +215,8 @@ def test_checkout_pilot() -> None:
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert all(_PENDING not in message for message in result.pending)
+    for source in ("Scripts/check_docstrings.py", "Scripts/documentation_report.py"):
+        assert not any(message.startswith(source + " ") for message in result.pending)
     assert all(path not in message for path in assets for message in result.pending)
 
 
