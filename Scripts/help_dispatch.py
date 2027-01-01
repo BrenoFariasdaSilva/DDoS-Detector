@@ -16,6 +16,7 @@ from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
 from Scripts.help_selection import elimination, projection, selection
+from Scripts.help_setup import dependencies, dev_dependencies, experiment_dependencies, services_setup
 from Scripts.help_stacking_pages import stacking, stacking_full
 from Scripts.help_wgangp_page import wgangp
 
@@ -27,13 +28,17 @@ OPERATIONS = {
     "dataset-descriptor": description_alias,
     "dataset_converter": conversion,
     "dataset_descriptor": description,
+    "dependencies": dependencies,
+    "dev-dependencies": dev_dependencies,
     "download_datasets": dataset_download,
+    "experiment-dependencies": experiment_dependencies,
     "extratrees": selection,
     "genetic_algorithm": feature_search,
     "hyperparameters_optimization": optimization,
     "main": evaluation,
     "pca": projection,
     "rfe": elimination,
+    "services-setup": services_setup,
     "stacking": stacking,
     "stacking-full": stacking_full,
     "telegram_bot": bot,

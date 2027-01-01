@@ -103,6 +103,12 @@ $(info GNU Make handles bare -h and --help. Pass either flag alone in ARGS for t
 $(info Keep Make assignments outside ARGS. Do not combine operational options with help.)
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
+$(info Environment and services)
+$(info make dependencies  Install experiment requirements and then configure services)
+$(info make experiment-dependencies  Install runtime packages and prepare table images)
+$(info make services-setup  Configure eligible Linux user services)
+$(info make dev-dependencies  Install constrained development tools)
+$(info Data and evaluation)
 $(info make dataset_converter  Convert local datasets to other formats)
 $(info make dataset-descriptor  Alias for dataset_descriptor)
 $(info make dataset_descriptor  Summarize CSV datasets and assess class separability)
@@ -1485,6 +1491,54 @@ Example: make dataset_descriptor ARGS='--config "profiles/sample set.yaml" --no-
 Example: make dataset_descriptor DETACH=1 LOG_FILE=descriptor-launch.log ARGS=--tsne-jobs=1
 endef
 
+# Contract: Store literal help for dependencies. Read only through the Make value function.
+override define HELP_PAGE_dependencies
+Target: dependencies
+Purpose: Install experiment dependencies, verify image support and prepare configured services.
+Invocation: make dependencies
+Unix: venv/bin/python3 -m pip install --no-user -r requirements.txt then PYTHON -m utils.table_images then recursive Make runs venv/bin/python3 -m utils.service_setup. Only Linux provisions services. Other systems report SKIP.
+Windows: venv/Scripts/python.exe -m pip install --no-user -r requirements.txt then PYTHON -m utils.table_images then recursive Make runs venv/Scripts/python.exe -m utils.service_setup. Reports SKIP after imports.
+Prerequisites: Run experiment-dependencies before recursive make services-setup. Run GNU Make from the repository root. If the VENV path is missing, Make runs PYTHON_CMD -m venv with that directory, then PYTHON -m pip install --no-user --upgrade pip. An existing path skips both steps even if incomplete. The package install runs on each invocation.
+Presets: After pip succeeds, run preflight with no options. The internal --render, --timeout-ms and --backend controls in utils.table_images.build_cli_parser are unavailable through Make. Inspect them with python -B -m utils.table_images --help. Default setup only. No prepare-experiment, run-experiment or run-telegram command. Neither --role nor --env-file is forwarded. See utils.service_cli.build_cli_parser via python -B -m utils.service_setup --help.
+Make variables: VENV selects the environment directory and defaults to venv. PYTHON selects the executable and defaults to VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows. ARGS is not forwarded. PYTHON_CMD bootstraps with python3 on Unix or python on Windows by default.
+Environment: OS selects the platform. Check PATH for Python and pip settings for indexes and proxies. Preflight subprocesses set PIP_USER=0, override PLAYWRIGHT_BROWSERS_PATH with sys.prefix/playwright-browsers and default PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT to 30000 ms. Under absolute XDG_CONFIG_HOME (default ~/.config), ddos-telegram/authority.env selects relay, producer.env selects producer and local.env selects local delivery. Local excludes distributed roles. Without explicit providers, checkout .env can select local, routed, peer or first-start delivery. For boot or service state, use XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. Require an absolute path. A conflict with an existing host binding blocks setup. Provider settings do not redirect XDG_CONFIG_HOME.
+YAML: Package installation and table checks use no YAML. Linux reads repository config.yaml only. Missing file means SKIP. telegram.enabled (boolean, default true) gates Telegram independently of boot installation. execution.boot_recovery.policy defaults to auto and follows execution.oom_recovery.enabled (default true). enabled requests boot even without OOM recovery. disabled conflicts with active OOM restart. boot_recovery.backend accepts auto (default), systemd or cron.
+Precedence: Command-line Make assignments override ordinary Makefile defaults and inherited settings. Keep PYTHON inside the chosen environment. An explicit PYTHON overrides the path computed from VENV. Per-script boot_recovery and oom_recovery override execution keys. stacking.oom_recovery.enabled overrides stacking.auto_restart_on_oom (default true), which overrides the shared flag. Conflicting explicit boot backends block setup. Command-line overrides propagate to recursive Make.
+Inputs: requirements.txt. Use a writable environment with pip, compatible Python and access to the required packages. Linux needs a YAML mapping and private owned providers (0600, no symlinks) for notifications.
+Outputs: Installs or updates packages in the selected Python environment. Tests temporary PNGs. Native fallback can differ in CSS styling. Read JSON status. SKIP or Telegram NOT CONFIGURED can succeed. Blocked setup fails Make.
+Side effects: Can create directories, download packages, update caches and replace installed versions. Can wait 1500 seconds for a setup lock, reinstall pinned Playwright, download Chromium, install Linux libraries as root or via sudo -n and start headless browsers. Can register hosts, write credentials and state, configure user systemd or boot cron, enable lingering and start Telegram services via systemd. Uses network as needed. Retains boot pauses.
+Common errors: Check venv support, permissions, wheels, versions and network. Partial installs can remain. If managed Chromium fails, setup can try system browsers and then native rendering. Check filelock, Pillow, Beautiful Soup and Matplotlib. A failed native probe stops setup. Check provider ownership, conflicting routing, absolute state paths and user service availability. A service failure leaves installed packages in place.
+Quoting: Quote paths containing spaces as one assignment, for example VENV="local tools". Keep flags out of paths.
+Arguments
+No script arguments are accepted.
+Example: make dependencies
+Example: make dependencies VENV="local tools"
+endef
+
+# Contract: Store literal help for dev-dependencies. Read only through the Make value function.
+override define HELP_PAGE_dev-dependencies
+Target: dev-dependencies
+Purpose: Install development tools and type stubs without running checks, browser preflight or service setup.
+Invocation: make dev-dependencies
+Unix: venv/bin/python3 -m pip install --no-user -c requirements.txt -r requirements-dev.txt
+Windows: venv/Scripts/python.exe -m pip install --no-user -c requirements.txt -r requirements-dev.txt
+Prerequisites: Run GNU Make from the repository root. If the VENV path is missing, Make runs PYTHON_CMD -m venv with that directory, then PYTHON -m pip install --no-user --upgrade pip. An existing path skips both steps even if incomplete. The package install runs on each invocation.
+Presets: Fixed pip arguments. No package selectors or additional flags.
+Make variables: VENV selects the environment directory and defaults to venv. PYTHON selects the executable and defaults to VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows. ARGS is not forwarded. PYTHON_CMD bootstraps with python3 on Unix or python on Windows by default.
+Environment: OS selects the platform. Check PATH for Python and pip settings for indexes and proxies.
+YAML: No YAML settings. Neither execution nor telegram controls package installation.
+Precedence: Command-line Make assignments override ordinary Makefile defaults and inherited settings. Keep PYTHON inside the chosen environment. An explicit PYTHON overrides the path computed from VENV.
+Inputs: requirements-dev.txt selects packages. requirements.txt constrains versions without requesting the full runtime install. Run experiment-dependencies first for a complete development environment. Use a writable environment with pip, compatible Python and access to the required packages.
+Outputs: Installs or updates packages in the selected Python environment.
+Side effects: Can create directories, download packages, update caches and replace installed versions.
+Common errors: Check venv support, permissions, wheels, versions and network. Partial installs can remain.
+Quoting: Quote paths containing spaces as one assignment, for example VENV="local tools". Keep flags out of paths.
+Arguments
+No script arguments are accepted.
+Example: make dev-dependencies
+Example: make dev-dependencies VENV="local tools"
+endef
+
 # Contract: Store literal help for download_datasets. Read only through the Make value function.
 override define HELP_PAGE_download_datasets
 Target: download_datasets
@@ -1508,6 +1562,30 @@ Arguments
 No script arguments are accepted.
 Example: make download_datasets
 Example: make download_datasets VENV=venv-data
+endef
+
+# Contract: Store literal help for experiment-dependencies. Read only through the Make value function.
+override define HELP_PAGE_experiment-dependencies
+Target: experiment-dependencies
+Purpose: Install packages and test PNGs.
+Invocation: make experiment-dependencies
+Unix: venv/bin/python3 -m pip install --no-user -r requirements.txt then PYTHON -m utils.table_images
+Windows: venv/Scripts/python.exe -m pip install --no-user -r requirements.txt then PYTHON -m utils.table_images
+Prerequisites: Run GNU Make from the repository root. If the VENV path is missing, Make runs PYTHON_CMD -m venv with that directory, then PYTHON -m pip install --no-user --upgrade pip. An existing path skips both steps even if incomplete. The package install runs on each invocation.
+Presets: After pip succeeds, run preflight with no options. The internal --render, --timeout-ms and --backend controls in utils.table_images.build_cli_parser are unavailable through Make. Inspect them with python -B -m utils.table_images --help.
+Make variables: VENV selects the environment directory and defaults to venv. PYTHON selects the executable and defaults to VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows. ARGS is not forwarded. PYTHON_CMD bootstraps with python3 on Unix or python on Windows by default.
+Environment: OS selects the platform. Check PATH for Python and pip settings for indexes and proxies. Preflight subprocesses set PIP_USER=0, override PLAYWRIGHT_BROWSERS_PATH with sys.prefix/playwright-browsers and default PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT to 30000 ms.
+YAML: No YAML settings. Neither execution nor telegram controls package installation.
+Precedence: Command-line Make assignments override ordinary Makefile defaults and inherited settings. Keep PYTHON inside the chosen environment. An explicit PYTHON overrides the path computed from VENV.
+Inputs: requirements.txt. Use a writable environment with pip, compatible Python and access to the required packages.
+Outputs: Installs or updates packages in the selected Python environment. Tests temporary PNGs. Native fallback can differ in CSS styling.
+Side effects: Can create directories, download packages, update caches and replace installed versions. Can wait 1500 seconds for a setup lock, reinstall pinned Playwright, download Chromium, install Linux libraries as root or via sudo -n and start headless browsers.
+Common errors: Check venv support, permissions, wheels, versions and network. Partial installs can remain. If managed Chromium fails, setup can try system browsers and then native rendering. Check filelock, Pillow, Beautiful Soup and Matplotlib. A failed native probe stops setup.
+Quoting: Quote paths containing spaces as one assignment, for example VENV="local tools". Keep flags out of paths.
+Arguments
+No script arguments are accepted.
+Example: make experiment-dependencies
+Example: make experiment-dependencies VENV="local tools"
 endef
 
 # Contract: Store literal help for extratrees. Read only through the Make value function.
@@ -3348,6 +3426,30 @@ top level / provenance
 Example: make rfe ARGS='--dataset_path "data set/sample.csv" --target-column Class --n_features_to_select 5'
 Example: make rfe ARGS='--config elimination.yaml --step 2 --n_folds 5 --n_jobs -1'
 Example: make rfe DETACH=1 LOG_FILE=elimination-launch.log ARGS=--config=elimination.yaml
+endef
+
+# Contract: Store literal help for services-setup. Read only through the Make value function.
+override define HELP_PAGE_services-setup
+Target: services-setup
+Purpose: Provision configured user services without launching or replaying experiments.
+Invocation: make services-setup
+Unix: venv/bin/python3 -m utils.service_setup. Only Linux provisions services. Other systems report SKIP.
+Windows: venv/Scripts/python.exe -m utils.service_setup. Reports SKIP after imports.
+Prerequisites: GNU Make at the repository root. No prerequisites. Supply an environment with dependencies.
+Presets: Default setup only. No prepare-experiment, run-experiment or run-telegram command. Neither --role nor --env-file is forwarded. See utils.service_cli.build_cli_parser via python -B -m utils.service_setup --help.
+Make variables: VENV selects the environment directory and defaults to venv. PYTHON selects the executable and defaults to VENV/bin/python3 on Unix or VENV/Scripts/python.exe on Windows. ARGS is not forwarded. OS selects the platform. PYTHON_CMD is unused.
+Environment: Under absolute XDG_CONFIG_HOME (default ~/.config), ddos-telegram/authority.env selects relay, producer.env selects producer and local.env selects local delivery. Local excludes distributed roles. Without explicit providers, checkout .env can select local, routed, peer or first-start delivery. For boot or service state, use XDG_STATE_HOME from the selected producer or local provider, then the inherited value, then ~/.local/state. Require an absolute path. A conflict with an existing host binding blocks setup. Provider settings do not redirect XDG_CONFIG_HOME.
+YAML: Linux reads repository config.yaml only. Missing file means SKIP. telegram.enabled (boolean, default true) gates Telegram independently of boot installation. execution.boot_recovery.policy defaults to auto and follows execution.oom_recovery.enabled (default true). enabled requests boot even without OOM recovery. disabled conflicts with active OOM restart. boot_recovery.backend accepts auto (default), systemd or cron.
+Precedence: Command-line Make assignments override ordinary Makefile defaults and inherited settings. Keep PYTHON inside the chosen environment. An explicit PYTHON overrides the path computed from VENV. Per-script boot_recovery and oom_recovery override execution keys. stacking.oom_recovery.enabled overrides stacking.auto_restart_on_oom (default true), which overrides the shared flag. Conflicting explicit boot backends block setup.
+Inputs: Linux needs a YAML mapping and private owned providers (0600, no symlinks) for notifications.
+Outputs: Read JSON status. SKIP or Telegram NOT CONFIGURED can succeed. Blocked setup fails Make.
+Side effects: Can register hosts, write credentials and state, configure user systemd or boot cron, enable lingering and start Telegram services via systemd. Uses network as needed. Retains boot pauses.
+Common errors: Check provider ownership, conflicting routing, absolute state paths and user service availability.
+Quoting: Quote paths containing spaces as one assignment, for example VENV="local tools". Keep flags out of paths.
+Arguments
+No script arguments are accepted.
+Example: make services-setup
+Example: make services-setup VENV="local tools"
 endef
 
 # Contract: Store literal help for stacking. Read only through the Make value function.
@@ -5976,8 +6078,17 @@ endif
 ifeq ($(HELP_PAGE),dataset_descriptor)
 $(info $(value HELP_PAGE_dataset_descriptor))
 endif
+ifeq ($(HELP_PAGE),dependencies)
+$(info $(value HELP_PAGE_dependencies))
+endif
+ifeq ($(HELP_PAGE),dev-dependencies)
+$(info $(value HELP_PAGE_dev-dependencies))
+endif
 ifeq ($(HELP_PAGE),download_datasets)
 $(info $(value HELP_PAGE_download_datasets))
+endif
+ifeq ($(HELP_PAGE),experiment-dependencies)
+$(info $(value HELP_PAGE_experiment-dependencies))
 endif
 ifeq ($(HELP_PAGE),extratrees)
 $(info $(value HELP_PAGE_extratrees))
@@ -5996,6 +6107,9 @@ $(info $(value HELP_PAGE_pca))
 endif
 ifeq ($(HELP_PAGE),rfe)
 $(info $(value HELP_PAGE_rfe))
+endif
+ifeq ($(HELP_PAGE),services-setup)
+$(info $(value HELP_PAGE_services-setup))
 endif
 ifeq ($(HELP_PAGE),stacking)
 $(info $(value HELP_PAGE_stacking))
