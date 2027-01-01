@@ -515,3 +515,115 @@ def test_invalid_run_maps(parser: argparse.ArgumentParser, entry: str) -> None:
     with pytest.raises(SystemExit) as stopped:
         parser.parse_args([f"--experiment-run-workers={entry}"])
     assert stopped.value.code == 2
+
+
+def test_rule_guidance(parser: argparse.ArgumentParser) -> None:
+    """Bind ordinary and dynamic switches to registered aliases, filter scopes and current-run policy."""
+    from Scripts.help_stacking import rule_notes
+
+    flags = (
+        "--skip-combinations",
+        "--only-combination",
+        "--sort-pending-by-elapsed-time",
+        "--no-sort-pending-by-elapsed-time",
+        "--sort-pending-by-f1",
+        "--sort-pending-by-accuracy",
+        "--sort-pending-by-metrics",
+        "--no-sort-pending-by-metrics",
+    )
+    pages = _pages(parser, flags, rule_notes())
+    skip = pages["--skip-combinations"]
+    assert "--skip-combination " in skip and "stacking.skip_combinations" in skip
+    assert "stacking.only_combinations" in pages["--only-combination"]
+    for flag in flags[2:4]:
+        assert "stacking.sort_pending_by_elapsed_time" in pages[flag]
+    for flag in flags[4:]:
+        assert "stacking.pending_sort" in pages[flag]
+
+
+def _apply_rules(settings: dict[str, Any], args: argparse.Namespace) -> None:
+    """Apply filter and ordering overrides in place and fail if unrelated numeric validation runs."""
+    from unittest.mock import Mock
+
+    unused = Mock(side_effect=AssertionError("unexpected numeric validation"))
+    cli_config.apply_resource_and_cache_overrides(settings, args, unused, unused, unused, unused, unused)
+
+
+def test_rule_selection(parser: argparse.ArgumentParser, settings: dict[str, Any]) -> None:
+    """Filter an ordered plan using native alias tables, repeated allowlists and both skip spellings."""
+    import ast
+
+    from utils import skip_combinations as rules
+
+    source = Path(__file__).resolve().parents[1] / "stacking.py"
+    tables = {
+        node.targets[0].id: ast.literal_eval(node.value)
+        for node in ast.parse(source.read_bytes()).body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id.startswith("SKIP_RULE_")
+        and node.targets[0].id.endswith("_ALIASES")
+    }
+    aliases = rules.build_alias_lookup(
+        tables["SKIP_RULE_FEATURE_ALIASES"],
+        tables["SKIP_RULE_CLASSIFIER_ALIASES"],
+        tables["SKIP_RULE_HYPERPARAMETER_ALIASES"],
+    )
+    rules.compile_skip_combination_rules(["model=extra_trees & optimized & 25 || pca & svm"], "CLI", aliases)
+    rules.compile_only_combination_rules(["full & stacking & default & 0"], "CLI", aliases)
+    stacking = settings["stacking"]
+    stacking.update(skip_combinations=["full"], only_combinations=["rfe"])
+    args = parser.parse_args(
+        [
+            "--skip-combinations=pca&50",
+            "--skip-combination=knn",
+            "--only-combination=full&default&0||knn",
+            "--only-combination=pca&optimized",
+        ]
+    )
+    _apply_rules(settings, args)
+    assert stacking["skip_combinations"] == ["pca&50", "knn"]
+    assert stacking["only_combinations"] == ["full&default&0||knn", "pca&optimized"]
+    allowed = rules.compile_only_combination_rules(stacking["only_combinations"], "CLI", aliases)
+    excluded = rules.compile_skip_combination_rules(stacking["skip_combinations"], "CLI", aliases)
+    plan: list[tuple[str, bool, float | None, str]] = [
+        ("Full Features", False, None, "SVM"),
+        ("Full Features", False, None, "KNN"),
+        ("PCA Components", True, 0.50, "SVM"),
+        ("PCA Components", True, 0.25, "SVM"),
+        ("RFE Features", False, None, "SVM"),
+    ]
+    selected, _ = rules.apply_only_combination_rules(plan, allowed, "CLI")
+    assert selected == plan[:4]
+    remaining, _ = rules.apply_skip_combination_rules(selected, excluded, "CLI")
+    assert remaining == [plan[0], plan[3]]
+    for invalid in ("full&pca", "101", "svm&&full", "unknown"):
+        with pytest.raises(ValueError):
+            rules.compile_only_combination_rules([invalid], "CLI", aliases)
+
+
+@pytest.mark.parametrize(
+    "switch, elapsed, metrics",
+    [
+        ("--no-sort-pending-by-elapsed-time", False, True),
+        ("--no-sort-pending-by-metrics", True, False),
+        ("--sort-pending-by-elapsed-time", True, False),
+        ("--sort-pending-by-f1", False, True),
+        ("--sort-pending-by-accuracy", False, True),
+        ("--sort-pending-by-metrics", False, True),
+    ],
+)
+def test_sort_overrides(
+    parser: argparse.ArgumentParser, settings: dict[str, Any], switch: str, elapsed: bool, metrics: bool
+) -> None:
+    """Distinguish disabling one YAML preference from explicitly selecting a competing ordering policy."""
+
+    from utils.stacking import pending_sort
+
+    stacking = settings["stacking"]
+    stacking["pending_sort"]["enabled"] = stacking["sort_pending_by_elapsed_time"] = True
+    args = parser.parse_args([switch, switch])
+    _apply_rules(settings, args)
+    pending_sort.apply_cli_policy(settings, args)
+    assert stacking["sort_pending_by_elapsed_time"] is elapsed
+    assert pending_sort.resolve_policy(settings).enabled is metrics
