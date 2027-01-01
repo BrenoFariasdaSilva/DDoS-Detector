@@ -379,6 +379,7 @@ def test_root_expectations() -> None:
         "dataset_converter",
         "dataset_descriptor",
         "download_datasets",
+        "hyperparameters_optimization",
         "main",
     }
     assert {route.target for route, page in pages.items() if page.reviewed} == reviewed
@@ -700,3 +701,35 @@ def test_descriptor_alias_help(checkout: Path) -> None:
     assert "paths.logs_dir/dataset_descriptor.log" in result.stdout
     assert "Example: make dataset-descriptor ARGS=" in result.stdout
     assert "Example: make dataset_descriptor" not in result.stdout
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_optimization_help(checkout: Path, system: str) -> None:
+    """Verify command discovery, effective scheduling and rejection of edited search guidance."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_search import options
+
+    target = "hyperparameters_optimization"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make hyperparameters_optimization  Tune classifiers" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    coverage = verify_actions(target, options(), section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (44, 60, "")
+    assert verify_actions(target, options(), section.replace("--n_jobs", ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", f"HELP_PAGE_{target}=bad")
+    assert result.returncode == 0 and not result.stderr and result.stdout.count(section) == 1
+    for phrase in (
+        "run-experiment ./hyperparameters_optimization.py",
+        "prepare-experiment",
+        "hyperparameters_optimization.execution.trial_workers_by_model",
+        "hyperparameters_optimization.oom_recovery.enabled",
+        "Nonblank --csv then nonblank --dataset-path",
+        "Hyperparameter_Optimization_Results.csv",
+        "Cache_",
+        "./Logs/hyperparameters_optimization.log",
+        "Stop the previous writer first.",
+        "Example: make hyperparameters_optimization DETACH=1",
+    ):
+        assert phrase in result.stdout
+    assert invoke(checkout, target, "ARGS=--help --csv private.csv").returncode == 2
