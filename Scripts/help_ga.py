@@ -154,3 +154,66 @@ def _execution() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _workers() -> tuple[Note, ...]:
+    """Explain effective worker bounds and distinguish legacy inputs from supported recovery."""
+    group = _GA + "multiprocessing."
+    migration = (
+        _LAST
+        + "Training-v1 rejects any nonempty legacy source because preprocessing changed."
+        " Leave both migration paths unset. Enabling caching and resume cannot make these snapshots compatible."
+    )
+    return (
+        Note(
+            ("--n-jobs",),
+            "Integer -1 (all CPUs) or positive",
+            "-1",
+            _LAST + "Multiple mask workers use one forest job each unless hybrid scheduling assigns jobs.",
+            group + "n_jobs",
+            _ORDER,
+        ),
+        Note(
+            ("--cpu-processes",),
+            "Positive integer",
+            "Available CPUs",
+            _LAST
+            + "Mask workers are capped by CPU affinity or CPU count, maximum population and any hybrid budget."
+            " Windows caps the available count at 61.",
+            group + "cpu_processes",
+            _ORDER,
+        ),
+        Note(
+            ("--hybrid-cpu-budget",),
+            "Positive integer",
+            "Off",
+            _LAST
+            + "Cap at available CPUs and divide forest jobs across active masks. Overrides ordinary job allocation.",
+            group + "hybrid_cpu_budget",
+            _ORDER,
+        ),
+        Note(
+            ("--ga-performance-candidate",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Requires a hybrid CPU budget and n_jobs set to 1. Applies the CPU quota and reserves jobs.",
+            group + "performance_candidate",
+            _ORDER,
+        ),
+        Note(
+            ("--migrate-ga-hybrid-from",),
+            "Legacy hybrid snapshot directory",
+            "Unset",
+            migration,
+            group + "migrate_hybrid_from",
+            _ORDER,
+        ),
+        Note(
+            ("--migrate-ga-v2-from",),
+            "Legacy v2 backup directory",
+            "Unset",
+            migration,
+            group + "migrate_v2_from",
+            _ORDER,
+        ),
+    )
