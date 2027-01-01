@@ -33,7 +33,6 @@ ifneq ($(or $(findstring \",$(value ARGS)),$(findstring \',$(value ARGS))),)
 $(error Request help separately from escaped quotes)
 endif
 override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(1))))
-override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(call help_candidate,$(w)),--help) $(call help_quotes,$(w)))
 # Walk the remaining tokens with the open quote as argument two. A matching
 # quote closes it. Treat incomplete quoting around a possible flag as ambiguous.
 override define scan_help
@@ -42,6 +41,10 @@ endef
 override define scan_token
 $(if $(2),$(call scan_help,$(3),$(filter-out $(1),$(2))),$(if $(filter $(HELP_FLAGS),$(1)),yes,$(call scan_help,$(3),$(1))))
 endef
+# Contract: A word opening a quoted path contributes its quotes, not a standalone help flag.
+# Keep malformed option assignments visible even if a quoted value continues in another word.
+override help_word = $(if $(call help_candidate,$(1)),$(if $(call scan_help,$(2)),$(filter --h% -h%,$(1)),yes))
+override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(call help_word,$(w),$(call help_quotes,$(w))),--help) $(call help_quotes,$(w)))
 override HELP_REQUEST += $(call scan_help,$(HELP_TOKENS))
 endif
 # Register new public goals here and place their normal rules below the help

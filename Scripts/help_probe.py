@@ -61,7 +61,7 @@ def guarded(root: Path, *args: str, executable: str = "make") -> subprocess.Comp
 
 
 # Review all Make expansions and recipes before renewing this pin.
-_REVIEWED = "8225ef57dfc2a043562976ca7000884a69fea9263042d01122fbf7cb997c9116"
+_REVIEWED = "e9b34fa8c8e82728590aab76026be910905df481d4578f7b4e94680be70466f5"
 
 
 class Expected(NamedTuple):

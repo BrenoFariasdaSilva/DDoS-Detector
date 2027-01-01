@@ -1011,14 +1011,26 @@ def test_wgangp_page(checkout: Path, system: str) -> None:
         page = invoke(checkout, target, f"ARGS={flag}")
         assert page.returncode == 0 and page.stdout == result.stdout
         assert invoke(checkout, target, f"ARGS=--mode gen {flag}").returncode == 2
-    for invalid in ("--h", "--help=", "--he=yes", "-hh", "'--help=x'", '--h""elp', "--help --epochs 4"):
+    for invalid in (
+        "--h",
+        "--help=",
+        '--help="bad option"',
+        "--he=yes",
+        "-hh",
+        "'--help=x'",
+        '--h""elp',
+        "--help --epochs 4",
+    ):
         assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
     assert invoke(checkout, target, "help", "clean").returncode == 2
 
 
 @pytest.mark.parametrize("system", ["Linux", "Windows"])
 @pytest.mark.parametrize("path", [None, "", "train.csv", "samples"])
-def test_wgangp_forwarding(checkout: Path, system: str, path: str | None) -> None:
+@pytest.mark.parametrize(
+    "output", ["--help results.csv", "saved --help results.csv", "saved --help", "--he directory/train.csv"]
+)
+def test_wgangp_forwarding(checkout: Path, system: str, path: str | None, output: str) -> None:
     """Record the actual Make prefix for defaults, batch, file and directory without executing the worker."""
     make = shutil.which("make")
     assert make
@@ -1062,7 +1074,7 @@ def test_wgangp_forwarding(checkout: Path, system: str, path: str | None) -> Non
             "PYTHON=./sentinel",
             "RUN_AND_LOG=printf '%s\\n' $(1)",
             *overrides,
-            'ARGS=--epochs 7 --historical-training-time-s 12 --out_file "saved --help results.csv"',
+            f'ARGS=--epochs 7 --historical-training-time-s 12 --out_file "{output}"',
         ],
         cwd=checkout,
         env={"HOME": str(checkout), "PATH": str(checkout)},
@@ -1071,7 +1083,7 @@ def test_wgangp_forwarding(checkout: Path, system: str, path: str | None) -> Non
         timeout=10,
     )
     assert result.returncode == 0 and not result.stderr
-    expected += ["--epochs", "7", "--historical-training-time-s", "12", "--out_file", "saved --help results.csv"]
+    expected += ["--epochs", "7", "--historical-training-time-s", "12", "--out_file", output]
     lines = result.stdout.splitlines()
     assert ("Running in batch mode" in lines[0]) == (path == "")
     assert lines[3 if path == "" else 1 :] == expected
