@@ -3,6 +3,11 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/parser_metadata.py",
+    "sha256": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
+    "module": "ArgumentParser references annotate records and helpers. This module inspects supplied parsers and reads no command line."
+  },
+  {
     "path": "download_datasets.sh",
     "sha256": "d9ef5fde68e0abb2394a0b2671ed39c707d8dc1bcc75a002e422082fba8d5f3d",
     "entries": ["download_datasets"],
