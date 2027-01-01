@@ -43,6 +43,23 @@ Dependencies:
     - pandas, numpy, scikit-learn, matplotlib, colorama
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Route help prefixes and malformed forms through argparse before naming or supervision.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_rfe import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -80,7 +97,8 @@ from utils.oom_artifact import (
     publish_bundle_completion,
     publish_completion,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_policy import add_oom_recovery_arguments  # noqa: F401 - historical module export
+from utils.rfe_cli import build_cli_parser
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
@@ -485,45 +503,14 @@ def load_config_file(path: Optional[str]) -> Dict[str, Any]:
 
 def parse_cli_args() -> Dict[str, Any]:
     """
-    Parse command-line arguments and return them as a dictionary.
+    Parse RFE arguments and apply the initial process title after successful parsing.
 
-    :return: Dict with the parsed command-line arguments.
+    :return: CLI settings without the runtime-only process name.
+    :raises SystemExit: On native help or invalid arguments, before applying the title.
     """
 
     try:
-        parser = argparse.ArgumentParser(description="Run RFE pipeline")  # Create the argument parser
-        parser.add_argument("--config", type=str, default=None)  # Config file path
-        parser.add_argument(
-            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-        )  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument("--dataset_path", type=str, default=None)  # Dataset path override
-        parser.add_argument("--n_features_to_select", type=int, default=None)  # Number of features to select override
-        parser.add_argument("--step", type=int, default=None)  # RFE step override
-        parser.add_argument("--estimator", type=str, default=None)  # Estimator name override
-        parser.add_argument("--random_state", type=int, default=None)  # Random state override
-        parser.add_argument("--n_folds", type=int, default=None)  # Number of CV folds override
-        parser.add_argument("--n_jobs", type=int, default=None)  # Number of parallel jobs override
-        parser.add_argument("--cpu_processes", type=int, default=None)  # Number of CPU processes override
-        parser.add_argument(
-            "--caching_enabled", type=lambda s: str(s).lower() in ("1", "true", "yes", "y"), default=None
-        )  # Caching enabled override
-        parser.add_argument("--pickle_protocol", type=int, default=None)  # Pickle protocol override
-        parser.add_argument("--verbose", action="store_true")  # Verbose flag
-        parser.add_argument("--skip_train_if_model_exists", action="store_true")  # Skip training flag
-        parser.add_argument(
-            "--results_dir",
-            type=str,
-            default=None,
-            help="Override results directory for RFE exports (overrides config.rfe.export.results_dir)",
-        )  # Results directory override
-        parser.add_argument(
-            "--results_filename",
-            type=str,
-            default=None,
-            help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
-        )  # Results filename override
-        parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
-        add_oom_recovery_arguments(parser)
+        parser: argparse.ArgumentParser = build_cli_parser()
         args = parser.parse_args()  # Parse all arguments from sys.argv
         set_runtime_process_name(
             args.process_name, script_path=__file__

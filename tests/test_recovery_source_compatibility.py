@@ -386,6 +386,8 @@ def test_reviewed_entry_sources_match_expected_ast(name):
     expected = GA_LOCK_REVIEWED_SOURCE_AST if name == 'genetic_algorithm.py' else SOURCE_BASELINES[name]["ast"]
     if name == "pca.py":
         expected = "2b64e4098566137e9d5bab850e6141008033cd358aa9bbaf67b676cfa444da87"
+    if name == "rfe.py":
+        expected = "ea1c4471e440f828c9280d5c84d433a6b7e5f6f0eba3c5204d19bb1569594a32"
     assert _digest(original_tree(name)) == expected
 
 
@@ -432,6 +434,8 @@ def test_training_selector_uses_unaliased_source(name):
     raw = SELECTOR_RAW[name]
     if name == "pca.py":
         raw = "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3"
+    if name == "rfe.py":
+        raw = "54064256373be07ff2e2f4a7941f0112bc75e7fc9b903806008ab21baf9254be"
     assert oom_artifact.file_sha256(path) == raw
     assert oom_artifact.scientific_source_sha256(path) == SELECTOR_RAW[name]
     assert oom_artifact.compatible_source_digest(path, SELECTOR_RAW[name]) == SELECTOR_RAW[name]
@@ -630,7 +634,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
     if name == 'pca.py':
         expected = '7b83c771187ca1a2c6d518048b1458ff62232ff8892a28e1ba15f20c4991801c'
     if name == 'rfe.py':
-        expected = '487dcae7a9f135cbc32933b59dbd61d511a5f44f7c930a32374d28175b6435c9'
+        expected = 'f8c12d569625289a167246c1cb02451354096d94b3d6946c3a15c16cc0971ae2'
     if name == 'extratrees.py':
         # Pin training-only rankings separately from notification delivery.
         expected = 'd99e8618b777fe2a80ebbf123be4c7133bbeb01f792c4b34785c23577be1c385'
