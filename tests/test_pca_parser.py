@@ -56,7 +56,9 @@ def projection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespa
     return SimpleNamespace(**scope)
 
 
-def test_pca_contract(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pca_contract(
+    projection: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Pin structural metadata with a temporary named delegate while keeping anonymous converters unsupported."""
     cli = projection.parse_cli_args()
     parser = projection.captured[0]
@@ -78,7 +80,14 @@ def test_pca_contract(projection: SimpleNamespace, monkeypatch: pytest.MonkeyPat
     with monkeypatch.context() as isolated:
         isolated.setattr(action, "type", cache_switch)
         # Pytest may qualify this test module with its package under importlib mode.
-        structure = snapshot(parser).replace(f"{__name__}.test_pca_contract.", "test_pca_parser.test_pca_contract.")
+        expected = snapshot(parser)
+        structure = expected.replace(f"{__name__}.test_pca_contract.", "test_pca_parser.test_pca_contract.")
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        _check_projection_notes(parser, expected)
+        _check_projection_drift(parser, expected)
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
     assert action.type is convert
     assert sha256(structure.encode()).hexdigest() == _STRUCTURE
 
@@ -256,3 +265,57 @@ def test_pca_configuration_errors(projection: SimpleNamespace, option: str, mess
         projection.get_config()
     projection.set_runtime_process_name.assert_called_once_with(None, script_path=projection.__file__)
     assert projection.send_exception_via_telegram.call_args.args[:2] == (ValueError, raised.value)
+
+
+def _check_projection_notes(parser: argparse.ArgumentParser, expected: str) -> None:
+    """Check test-only rendering for every spelling and the settings that differ from native descriptions."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    notes = projection_notes()
+    assert len(notes) == 33
+    page = render_arguments(parser, expected, notes)
+    assert page == render_arguments(parser, expected, projection_notes())
+    words = page.replace(",", " ").split()
+    for action in parser._actions:
+        for flag in action.option_strings:
+            assert flag in words
+    assert page.count("The last switch in this pair wins") == 4
+    for detail in (
+        "supervisor checks only config.yaml in the working directory",
+        "main replaces the CLI title",
+        "pca.execution.dataset_path",
+        "A YAML scalar alone leaves the list intact",
+        "Even a malformed --n_components_list is ignored",
+        "At least one count must survive",
+        "Zero is explicit. Seed the 80/20 split",
+        "Ties favor fewer components",
+        "main passes None regardless of this value",
+        "pca.multiprocessing.cpu_processes",
+        "Freshly spawned workers use -1 for a pool of one",
+        "Only 1, true, yes and y enable it, ignoring case without trimming",
+        "does not gate model export or component checkpoints",
+        "Component checkpoints always use protocol 4",
+        "Training-v1/<24-character digest of the CSV filename>/",
+        "pca.export.results_csv_columns",
+        "pca.oom_recovery.enabled",
+        "pca.boot_recovery.policy",
+    ):
+        assert detail in page
+
+
+def _check_projection_drift(parser: argparse.ArgumentParser, expected: str) -> None:
+    """Reject omitted notes, duplicate coverage and changed help aliases under the bounded test conversion."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_pca import projection_notes
+
+    notes = projection_notes()
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
+    with pytest.raises(ValueError, match="duplicate argument note"):
+        render_arguments(parser, expected, (*notes, notes[0]))
+    with pytest.MonkeyPatch.context() as isolated:
+        isolated.setattr(parser._option_string_actions["-h"], "option_strings", ["--help"])
+        with pytest.raises(ValueError, match="parser metadata differs"):
+            render_arguments(parser, expected, notes)
