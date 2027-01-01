@@ -79,3 +79,60 @@ def test_feature_search_parser(feature_search: SimpleNamespace, capsys: pytest.C
         assert capsys.readouterr() == (parser.format_help(), "")
     feature_search.set_runtime_process_name.assert_called_once()
     feature_search.send_exception_via_telegram.assert_not_called()
+
+
+def test_feature_search_defaults(feature_search: SimpleNamespace) -> None:
+    """Retain the initial study, split, scheduling and export defaults without a local file."""
+    args = feature_search.parse_cli_args()
+    settings = feature_search.initialize_config(args.config, args)
+    assert settings == feature_search.get_default_config()
+    execution = settings["execution"]
+    assert execution["resume_progress"] and execution["play_sound"] and execution["runs"] == 5
+    assert not execution["skip_train_if_model_exists"] and not execution["verbose"]
+    assert settings["dataset"]["test_size"] == 0.2 and settings["dataset"]["files_to_ignore"] == []
+    study = settings["genetic_algorithm"]
+    assert (study["min_pop"], study["max_pop"], study["n_generations"]) == (20, 20, 200)
+    assert (study["cxpb"], study["mutpb"]) == (0.5, 0.01)
+    assert study["early_stop"] == {"acc_threshold": 0.75, "folds": 3, "generations": 10}
+    assert study["cross_validation"]["n_folds"] == 10
+    assert study["multiprocessing"] == {
+        "n_jobs": -1,
+        "cpu_processes": None,
+        "hybrid_cpu_budget": None,
+        "performance_candidate": False,
+        "migrate_hybrid_from": None,
+        "migrate_v2_from": None,
+    }
+    assert study["resource_monitor"]["enabled"] and study["resource_monitor"]["interval_seconds"] == 30
+    assert study["export"]["results_dir"] == "Feature_Analysis/Genetic_Algorithm"
+    assert study["export"]["results_filename"] == "Genetic_Algorithm_Results.csv"
+    assert settings["telegram"]["progress_pct"] == 10
+
+
+def test_feature_search_files(feature_search: SimpleNamespace) -> None:
+    """Prefer YAML in discovery order and route an explicit environment file to its own reader."""
+    Path(".env").write_text("FIXTURE=yes\n", encoding="utf-8")
+    assert feature_search.load_config_file() == {"FIXTURE": "yes"}
+    Path("config.yml").write_text("execution: {runs: 7}", encoding="utf-8")
+    assert feature_search.load_config_file() == {"execution": {"runs": 7}}
+    Path("config.yaml").write_text("execution: {runs: 8}", encoding="utf-8")
+    assert feature_search.load_config_file() == {"execution": {"runs": 8}}
+    assert feature_search.load_config_file("config.yml") == {"execution": {"runs": 7}}
+    assert feature_search.load_config_file("absent.yaml") == {}
+    feature_search.dotenv_values.assert_called_once_with(".env")
+    assert feature_search.load_config_file(".env") == {"FIXTURE": "yes"}
+
+
+@pytest.mark.parametrize("argv,enabled", [([], True), (["--no-resume"], False), (["--no-res"], False)])
+def test_feature_search_resume(feature_search: SimpleNamespace, argv: list[str], enabled: bool) -> None:
+    """Compare supervisor eligibility with worker resumption and require a literal true policy."""
+    sys.argv[1:] = argv
+    args = feature_search.parse_cli_args()
+    for configured in (True, False):
+        config = {"execution": {"resume_progress": configured}}
+        expected = enabled and configured
+        assert feature_search._ga_oom_recovery_allowed(config, argv) is expected
+        merged = feature_search.merge_configs(feature_search.get_default_config(), config, args)
+        assert merged["execution"]["resume_progress"] is expected
+    assert not feature_search._ga_oom_recovery_allowed({"execution": {"resume_progress": 1}}, argv)
+    assert not feature_search._ga_oom_recovery_allowed({"execution": None}, argv)
