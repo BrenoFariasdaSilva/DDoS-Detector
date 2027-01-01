@@ -243,3 +243,102 @@ def test_stacking_maintenance_path(pipeline: SimpleNamespace, mode: str, tmp_pat
     assert args.cache_statistics_only is (mode == "--cache-statistics-only")
     assert args.prune_completed_models == (None if args.cache_statistics_only else "preview")
     assert not list(tmp_path.iterdir())
+
+
+def test_entry_guidance(
+    pipeline: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check entry notes against the real declaration prefix and reject incomplete guidance before publication."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_stacking import entry_notes
+
+    pipeline.parse_cli_args()
+    complete = pipeline.captured[0]
+    assert sha256(snapshot(complete).encode()).hexdigest() == _METADATA
+    monkeypatch.setattr(cli_config, "register_pipeline_options", Mock(return_value=None))
+    sys.argv.append("--help")
+    with pytest.raises(SystemExit) as stopped:
+        pipeline.parse_cli_args()
+    assert stopped.value.code == 0
+    parser = pipeline.captured[-1]
+    assert capsys.readouterr() == (parser.format_help(), "")
+    notes = entry_notes()
+    assert len(notes) == len(parser._actions) == 10
+    assert [note.key for note in notes] == [(action.option_strings[0],) for action in complete._actions[:10]]
+    expected = snapshot(parser)
+    page = render_arguments(parser, expected, notes)
+    assert page == render_arguments(parser, expected, entry_notes())
+    for index in range(len(notes)):
+        with pytest.raises(ValueError, match="missing argument note"):
+            render_arguments(parser, expected, notes[:index] + notes[index + 1 :])
+    for detail in (
+        "At most one of --rf-profile, --no-rf-profile",
+        "stacking.gradient_boosting_performance.profile_directory",
+        "stacking.gradient_boosting_performance.detailed_profile",
+        "stacking.gradient_boosting_performance.training_workers",
+        "stacking.gradient_boosting_performance.prediction_block_rows",
+        "stacking.random_forest_performance.prediction_workers",
+        "stacking.random_forest_performance.profile",
+        "DDOS_GB_PROFILE_DIR",
+        "DDOS_GB_DETAILED_PROFILE=1",
+        "DDOS_GB_PREDICTION_BLOCK_ROWS",
+        "Explicit false overrides YAML true",
+        "runtime.process_name",
+        "execution.process_name",
+        "stacking.process_name",
+    ):
+        assert detail in page
+
+
+def test_entry_settings(pipeline: SimpleNamespace) -> None:
+    """Preserve repeated value order and explicit zero and false over configured diagnostic settings."""
+    from utils.process_name import resolve_runtime_process_name
+
+    forest = {"prediction_workers": 4, "profile": True}
+    config: dict[str, Any] = {
+        "stacking": {"random_forest_performance": forest},
+        "runtime": {"process_name": "YAML name"},
+    }
+    defaults = pipeline.parse_cli_args()
+    resolve = random_forest_prediction.resolve_rf_prediction_settings
+    assert resolve(config, defaults) == forest
+    assert resolve({}, defaults) == {"prediction_workers": "auto", "profile": False}
+    assert resolve_runtime_process_name(defaults.process_name, "stacking.py", config=config) == "YAML name"
+    sys.argv.extend(
+        [
+            "--config=one.yaml",
+            "--config=data two.yaml",
+            "--process-name=  trial two  ",
+            "--gb-profile-dir=timing logs",
+            "--gb-detailed-profile",
+            "--gb-training-workers=04",
+            "--gb-prediction-block-rows=00",
+            "--rf-prediction-workers=8",
+            "--rf-prediction-workers=0",
+            "--no-rf-profile",
+        ]
+    )
+    args = pipeline.parse_cli_args()
+    assert args.config == "data two.yaml"
+    assert resolve_runtime_process_name(args.process_name, "stacking.py", config=config) == "trial two"
+    assert resolve(config, args) == {"prediction_workers": 0, "profile": False}
+    assert (args.gb_training_workers, args.gb_prediction_block_rows) == (4, 0)
+    unused = Mock(side_effect=AssertionError("unexpected resource validator"))
+    cli_config.apply_resource_and_cache_overrides(config, args, unused, unused, unused, unused, unused)
+    assert config["stacking"]["gradient_boosting_performance"] == {
+        "profile_directory": "timing logs",
+        "detailed_profile": True,
+    }
+    with pytest.raises(ValueError):
+        random_forest_prediction.validate_rf_prediction_workers("04")
+
+
+def test_prediction_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirm that prediction reads the environment after the worker validates the configured row count."""
+    name = "DDOS_GB_PREDICTION_BLOCK_ROWS"
+    config = {"stacking": {"gradient_boosting_performance": {"prediction_block_rows": 7}}}
+    monkeypatch.delenv(name, raising=False)
+    assert gradient_prediction.gradient_prediction_rows(config) == 7
+    for value, expected in (("0", 0), ("auto", "auto"), ("15", 15), ("-1", 0), ("invalid", 0)):
+        monkeypatch.setenv(name, value)
+        assert gradient_prediction.gradient_prediction_rows(config) == expected
