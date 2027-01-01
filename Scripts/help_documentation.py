@@ -104,6 +104,7 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
         "zenodo-publish": "bc0b612304fbc96a417d006fa917256fb5d7e69ccb4a3a5ac3a909510c887f97",
         "zenodo-bundle-all": "75225150a34898771adaefaa09b8dad8f22351cce7b98df9e860e98cf4a63350",
         "zenodo-bundle-dataset": "cc8f8ed37d36a87c0a6576ad09f1f1c974cd9765c9a25d2b06b9701b0910a150",
+        "rfe": "2ddc3c32eae138e80d2242628dd527e8995e81379c8561892b63e7282a6a8275",
         "pca": "a527675ee93d4ccb07d7d05f6525c6046024a1a823534209ec9470bee2a81685",
         "extratrees": "c7ae29135194c6424277cddf1699597a67ce12791d9cc4b993aee7fe05df4902",
         "genetic_algorithm": "996439da405996564fe78d06878aa0995c401b56791276bd1f769205e6c5df6c",

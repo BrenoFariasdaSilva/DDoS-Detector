@@ -427,6 +427,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
+    goal = "rfe"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, elimination, published, pin), entries[command].paths)
     feature = help_ga.options()
     command = "python genetic_algorithm.py"
     entries[command] = Verified(
