@@ -18,7 +18,7 @@ def test_reviewed_aliases_require_exact_names_and_bytes() -> None:
     rows = sorted((name, digest, target) for (name, digest), target in mapping.items())
     assert (
         sha256(json.dumps(rows).encode()).hexdigest()
-        == "facac55d44623a0abd8e24aecefa3b36d24ff44f923edd5fad055c4de3933ff6"
+        == "08971548fdd7ef606fe4f7a42c14a73f4014f88a4e3583391e459e0ea245b16e"
     )
     for name, digest, target in rows:
         assert digest != target
@@ -46,7 +46,7 @@ def test_reviewed_aliases_require_exact_names_and_bytes() -> None:
             "0ce315819cdc0e3a1863883f0127b8666e18c535b867139e6336ad4418c6fd78",
             "e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d",
         ),
-        ("pca.py", PCA_SELECTOR, PCA_SELECTOR),
+        ("pca.py", "e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3", PCA_SELECTOR),
         (
             "rfe.py",
             "02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04",
@@ -115,6 +115,8 @@ def test_documented_revision_reuses_only_a_verified_checkpoint(tmp_path: Path, m
     result = {"n_components": 2, "cv_f1_score": 0.875}
     pca._pca_save_checkpoint(result)
     checkpoint = pca._pca_checkpoint(2)
+    assert pca._pca_load_checkpoint(2) == result
+    assert select((ROOT / "pca.py").read_bytes()) == before
     assert pca._pca_load_checkpoint(2) == result
     assert select(documented) != before
     assert pca._pca_load_checkpoint(2) is None

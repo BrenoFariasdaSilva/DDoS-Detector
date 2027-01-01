@@ -140,6 +140,10 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
     ): 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
     (
         'pca.py',
+        'e9fa1fde268cd9eba35661484c7143d96d22042094bac8e6558607cb9bfa6bd3',
+    ): 'e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c',
+    (
+        'pca.py',
         '86cf5df0b82eaa25229d90212a52250f93c36db51b0985e9ca06c67ca733eba7',
     ): '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
     (
