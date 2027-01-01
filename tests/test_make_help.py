@@ -375,6 +375,7 @@ def test_root_expectations() -> None:
         "all",
         "check-docstrings",
         "check-help",
+        "download_datasets",
         "main",
     }
     bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
@@ -382,7 +383,7 @@ def test_root_expectations() -> None:
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal in {"all", "check-docstrings", "check-help", "main"})
+        assert page.reviewed == (goal in {"all", "check-docstrings", "check-help", "download_datasets", "main"})
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 

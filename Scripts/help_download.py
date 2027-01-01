@@ -34,7 +34,9 @@ def dataset_download() -> Operation:
         ),
         yaml=(
             "No dataset YAML settings. Linux services-setup independently reads repository config.yaml if present "
-            "and may provision Telegram services (telegram.enabled defaults to true) and boot recovery."
+            "and may provision Telegram services (telegram.enabled defaults to true) and boot recovery. "
+            "Per-script boot_recovery and oom_recovery settings override execution defaults for service setup. "
+            "The downloader itself has no restart supervisor."
         ),
         precedence=(
             "Command-line Make assignments override setup defaults. Only DATASET_KEYS and case mappings "
@@ -49,9 +51,9 @@ def dataset_download() -> Operation:
             "Allow space for both copies."
         ),
         effects=(
-            "Creates directories, clears the terminal, changes script permissions and uses the network. "
-            "wget -c attempts to resume existing downloads. unzip -o overwrites matching files without prompting. "
-            "Back up local changes before running."
+            "Creates directories, clears the terminal, changes script permissions and uses the network. The wget"
+            " continue option (-c) attempts to resume existing downloads. unzip -o overwrites matching files without"
+            " prompting. Back up local changes before running."
         ),
         logs="Progress and errors go to the terminal. Make does not capture a download log.",
         errors=(
