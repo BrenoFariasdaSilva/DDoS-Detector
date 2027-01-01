@@ -14,17 +14,26 @@ ifneq ($(filter -h% --h%,$(subst ",,$(subst ',,$(filter-out $(HELP_FLAGS),$(valu
 $(error Use make telegram_bot help without additional arguments)
 endif
 endif
+ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
+# Contract: Only unambiguous long prefixes of --help are accepted for WGAN-GP.
+override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
+# Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
+override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
+else
+# Contract: Other parsers retain their literal help spellings.
+override help_candidate = $(filter $(HELP_FLAGS),$(1))
+endif
 override HELP_REQUEST := $(filter help ablation-help,$(MAKECMDGOALS))
-ifneq ($(filter $(HELP_FLAGS),$(value ARGS)),)
-# Inspect only potential argument help. Keep complete flags intact and isolate
-# quotes in other words so a path like "saved --help results" remains data.
+ifneq ($(call help_candidate,$(value ARGS)),)
+# Inspect only potential argument help. Mark candidate words and preserve
+# quote boundaries so a path like "saved --help results" remains data.
 # Escaping differs across launchers. Do not guess at quote boundaries when
 # a backslash touches a delimiter alongside a possible help token.
 ifneq ($(or $(findstring \",$(value ARGS)),$(findstring \',$(value ARGS))),)
 $(error Request help separately from escaped quotes)
 endif
 override help_quotes = $(filter " ',$(subst ", " ,$(subst ', ' ,$(1))))
-override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(filter $(HELP_FLAGS),$(w)),$(w),$(call help_quotes,$(w))))
+override HELP_TOKENS := $(foreach w,$(value ARGS),$(if $(call help_candidate,$(w)),--help) $(call help_quotes,$(w)))
 # Walk the remaining tokens with the open quote as argument two. A matching
 # quote closes it. Treat incomplete quoting around a possible flag as ambiguous.
 override define scan_help
@@ -136,6 +145,7 @@ $(info make genetic_algorithm  Select features with a resumable genetic search)
 $(info make extratrees  Rank numeric features with Extra Trees)
 $(info make pca  Compare PCA component counts using training folds)
 $(info make rfe  Select predictors by recursive feature elimination)
+$(info make wgangp  Train a conditional generator or generate samples from a checkpoint)
 $(info make stacking  Evaluate classifiers with configured methods)
 $(info make stacking-full  Compare individual classifiers with stacking and AutoML disabled by preset)
 $(info make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required))

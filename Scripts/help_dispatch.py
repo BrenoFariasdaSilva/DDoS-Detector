@@ -17,6 +17,7 @@ from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
 from Scripts.help_selection import elimination, projection, selection
 from Scripts.help_stacking_pages import stacking, stacking_full
+from Scripts.help_wgangp_page import wgangp
 
 # Admit a factory only after reviewing the public text and argument evidence.
 OPERATIONS = {
@@ -36,6 +37,7 @@ OPERATIONS = {
     "stacking": stacking,
     "stacking-full": stacking_full,
     "telegram_bot": bot,
+    "wgangp": wgangp,
     "zenodo-bundle-all": combined,
     "zenodo-bundle-dataset": individual,
     "zenodo-publish": publication,
