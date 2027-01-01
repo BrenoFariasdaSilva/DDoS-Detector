@@ -518,3 +518,174 @@ def method_notes() -> tuple[Note, ...]:
         ),
         *_isolated_modes(),
     )
+
+
+def _augmentation_notes() -> tuple[Note, ...]:
+    """Describe training-only augmentation, consent boundaries and deterministic row selection."""
+    tests = "execution.test_data_augmentation"
+    order = (
+        "The last test or no-test switch wins. Omission replaces YAML with false even when YAML is true."
+        " stacking-full supplies --test-augmentation before ARGS. Both isolated modes force testing off."
+    )
+    return (
+        Note(
+            ("--test-augmentation",),
+            _SWITCH,
+            "Off on CLI, on in stacking-full",
+            "Repeatable. With stacking.methods.augmentation enabled and usable samples, compare original training"
+            " with training that includes synthetic rows. Evaluation keeps the original test data fixed.",
+            tests,
+            order,
+        ),
+        Note(
+            ("--no-test-augmentation",),
+            _SWITCH,
+            "Testing off on CLI, on in stacking-full",
+            "Repeatable. Skip synthetic training comparisons while preserving the augmentation method setting.",
+            tests,
+            order,
+        ),
+        Note(
+            ("--allow-generator-holdout",),
+            "Switch, no value",
+            "Off",
+            "Repeatable. Spell --allow-generator-holdout in full. Under compatibility provenance only, allow"
+            " a generator source path matching an original classification CSV for legacy manifests lacking"
+            " both training_input_population and population. Other validation still applies. The generator may"
+            " have seen test rows, making scores optimistic. Treat results as exploratory. This consent alone"
+            " does not enable augmentation.",
+            "CLI only. Strict provenance conflicts even with optional recording disabled.",
+            "Consent is required on each invocation. Saved consent is discarded. Results, caches and models"
+            " use a separate GeneratorHoldout directory. Comparison filenames gain a GeneratorHoldout- prefix."
+            " Cached augmented rows with mismatched consent are rejected.",
+        ),
+        Note(
+            ("--augmentation-selection",),
+            "String, legacy or nested_v1",
+            "legacy",
+            _LAST
+            + "Sample without replacement by class. Legacy uses ratio-specific seeds for 0.25, 0.50, 0.75"
+            " and 1.00 synthetic rows per original training row. nested_v1 also accepts 0.05, 0.10 and 0.15"
+            " and takes prefixes of a fixed per-class priority order for the same seed and population."
+            " Available samples can limit quotas. The policy enters augmented model identity.",
+            "stacking.augmentation_selection, stacking.augmentation_ratios, stacking.augmentation_allocation"
+            " and evaluation.random_state",
+            "CLI overrides the selection policy only. Ratios default to the four legacy values and allocation"
+            " defaults to proportional. The evaluation seed defaults to 42 before run adjustments.",
+        ),
+    )
+
+
+def _selection_switches() -> tuple[Note, ...]:
+    """Explain display limits, comparison prerequisites and Stacking method gates."""
+    order = (
+        "The last enable or disable switch for this method wins over YAML. stacking passes only ARGS."
+        " stacking-full enables the method before ARGS. Both isolated modes force it off."
+    )
+    augmentation = "stacking.methods.augmentation"
+    features = "stacking.methods.feature_selection"
+    return (
+        Note(
+            ("--top-n-features",),
+            "Positive integer feature count",
+            "15",
+            _LAST
+            + "Nonpositive CLI values fail during configuration. Limit the separate-file feature usage CSV"
+            " and heatmap to the most frequent features across models, capped at available features."
+            " Training predictors are unchanged.",
+            "stacking.top_n_features_heatmap",
+            _ORDER,
+        ),
+        Note(
+            ("--enable-augmentation",),
+            _SWITCH,
+            "On",
+            "Repeatable. Also request --test-augmentation and supply matching synthetic samples for ratio runs."
+            " This switch does not train a generator.",
+            augmentation,
+            order,
+        ),
+        Note(
+            ("--disable-augmentation",),
+            _SWITCH,
+            "Method on",
+            "Repeatable. Suppress augmentation ratios even with --test-augmentation.",
+            augmentation,
+            order,
+        ),
+        Note(
+            ("--enable-feature-selection",),
+            _SWITCH,
+            "On",
+            "Repeatable. Permit configured predictors and selector artifacts in the regular evaluation grid."
+            " Each strategy still needs its own inputs. This switch alone does not launch selector scripts.",
+            features,
+            order,
+        ),
+        Note(
+            ("--disable-feature-selection",),
+            _SWITCH,
+            "Method on",
+            "Repeatable. Restrict regular evaluation to Full Features even when --feature-sets omits full"
+            " or --features supplies an explicit list.",
+            features,
+            order,
+        ),
+    )
+
+
+def selection_notes() -> tuple[Note, ...]:
+    """Return Stacking augmentation, feature and explanation notes in native declaration order."""
+    xai = "explainability.enabled"
+    xai_order = "CLI then YAML then default. Opposite switches conflict. Both isolated modes disable explanations."
+    feature_order = (
+        "CLI replaces the corresponding YAML settings. Disabling feature selection or choosing --stacking-only"
+        " forces full features. --automl-only bypasses the regular grid."
+    )
+    return (
+        *_augmentation_notes(),
+        *_selection_switches(),
+        Note(
+            ("--enable-explainability",),
+            _SWITCH,
+            "On",
+            "Repeatable. Explain eligible original-only models on original test rows. Cached metrics need"
+            " the matching model artifact. SHAP, LIME, permutation and model importance have separate settings."
+            " Reports use explainability.output_subdir (default explainability). RAM checks govern child process"
+            " dispatch with synchronous fallback.",
+            xai,
+            xai_order,
+        ),
+        Note(
+            ("--disable-explainability",),
+            _SWITCH,
+            "Explanations on",
+            "Repeatable. Skip explanation jobs while retaining method settings and evaluation.",
+            xai,
+            xai_order,
+        ),
+        Note(
+            ("--feature-sets",),
+            "Comma-separated string of full, pca, rfe, ga, extra_trees",
+            "All five enabled",
+            _LAST
+            + "Trim entries, ignore blanks, case and repeats. Unknown names fail. Only listed strategies"
+            " remain enabled. An empty list clears all five toggles. Explicit predictors are independent."
+            " The planner considers Full, Explicit, Extra Trees, GA, PCA and RFE in that order, subject to"
+            " available artifacts and duplicate suppression.",
+            "stacking.feature_sets_config.use_full, use_pca, use_rfe, use_ga and use_extra_trees in the same section",
+            feature_order,
+        ),
+        Note(
+            ("--features",),
+            "Comma-separated predictor names, YAML list",
+            "Empty list",
+            _LAST
+            + "Quote spaces. Trim entries and discard blanks. At least one nonempty name is required on CLI."
+            " Add an Explicit Features set. Match without case distinctions and collapse repeated spaces."
+            " Preserve first-match order and skip duplicate or missing predictors. With no matches the planner"
+            " omits this set and direct assembly can fail. Persistent feature-set workers do not support this set.",
+            "stacking.feature_sets_config.explicit_features",
+            feature_order,
+        ),
+    )
