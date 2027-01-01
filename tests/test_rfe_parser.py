@@ -427,3 +427,61 @@ def test_elimination_inputs(elimination: SimpleNamespace) -> None:
     assert inputs == original
     assert elimination.get_config(inputs) == elimination.get_config(original)
     elimination.send_exception_via_telegram.assert_not_called()
+
+
+def elimination_guidance(prog: str) -> str:
+    """Check the RFE baseline under its temporary delegate name and display the actual candidate binding."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_rfe import elimination_notes
+
+    parser = build_cli_parser("rfe.py")
+    # Normalize only the declared and effective converter references in the test snapshot.
+    structure = snapshot(parser).replace(
+        f'"{__name__}.cache_enabled"', '"test_rfe_parser.test_rfe_contract.<locals>.cache_switch"'
+    )
+    if sha256(structure.encode()).hexdigest() != _STRUCTURE:
+        raise ValueError("RFE parser metadata differs from the reviewed structure")
+    parser.prog = prog
+    details = render_arguments(parser, snapshot(parser), elimination_notes())
+    return parser.format_help() + "\nArgument details\n" + details
+
+
+@pytest.mark.parametrize("prog", ["rfe.py", "alternate elimination.py"])
+def test_offline_elimination_guidance(
+    elimination: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    prog: str,
+) -> None:
+    """Reproduce RFE native help and notes without reading files, consuming argv or calling runtime hooks."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_rfe import elimination_notes
+
+    sys.argv[0] = prog
+    elimination.parse_cli_args()
+    reference = elimination.captured[0]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(reference._option_string_actions["--caching_enabled"], "type", cache_enabled)
+        details = render_arguments(reference, snapshot(reference), elimination_notes())
+    assert f"Converter: {__name__}.cache_enabled" in details
+    expected = reference.format_help() + "\nArgument details\n" + details
+    sys.argv[:] = ["other.py", "--config=missing.yaml", "--unknown"]
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "open", Mock(side_effect=AssertionError("unexpected file access")))
+        isolated.setattr("builtins.open", Mock(side_effect=AssertionError("unexpected file access")))
+        assert elimination_guidance(prog) == elimination_guidance(prog) == expected
+    assert capsys.readouterr() == ("", "")
+    assert not list(tmp_path.iterdir())
+    elimination.set_runtime_process_name.assert_called_once_with(None, script_path=elimination.__file__)
+    elimination.selection_training.configure.assert_not_called()
+    elimination.send_exception_via_telegram.assert_not_called()
+
+
+def test_offline_elimination_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Block unreviewed RFE selection defaults even when the displayed program name differs."""
+    changed = build_cli_parser("rfe.py")
+    changed.set_defaults(n_features_to_select=10)
+    monkeypatch.setattr(sys.modules[__name__], "build_cli_parser", Mock(return_value=changed))
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        elimination_guidance("alternate.py")
