@@ -187,3 +187,23 @@ def test_download_review() -> None:
         _download(makefile, {path: script + b'echo "$1"\n'})
     with pytest.raises(ValueError, match="review downloader arguments"):
         _download(makefile.replace("No script arguments are accepted.", "Specify a URL."), {path: script})
+
+
+def test_supervisor_review_scope() -> None:
+    """Block shared changes even when a new registry pin claims descriptor coverage."""
+    path = "utils/oom_supervisor.py"
+    source = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    entry = "python dataset_descriptor.py"
+    verified = Verified(Coverage(entry, 43, 44), frozenset({path}))
+    for extra in (b"\n", b"\nparser.add_argument('--shared')\n"):
+        changed = source + extra
+        row = {
+            "path": path,
+            "sha256": sha256(changed).hexdigest(),
+            "entries": [entry],
+            "pending": "Other supervised launchers await review.",
+        }
+        current = {path: changed, REGISTRY: _registry(json.dumps([row]))}
+        result = compare_sources({path: source}, current, {entry: verified})
+        assert result.pending
+        assert result.problems == (f"changed CLI source needs complete evidence {path}",)
