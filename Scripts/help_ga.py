@@ -17,7 +17,10 @@ def _inputs() -> tuple[Note, ...]:
             ("--config",),
             "File path ending in .yaml, .yml or .env (case sensitive)",
             "First available config.yaml, config.yml or .env in the working directory",
-            _LAST + "Use YAML for nested settings. The worker reads dotenv keys as a flat mapping.",
+            _LAST
+            + "Use YAML for nested settings. The worker reads dotenv keys as a flat mapping."
+            " Selecting an existing .env or other non-YAML file disables OOM supervision even with"
+            " --auto-restart-on-oom.",
             "None",
             "An explicit path replaces discovery. Missing or unsupported files give no worker overrides.",
         ),
@@ -253,7 +256,9 @@ def _outputs() -> tuple[Note, ...]:
             ("--results_dir",),
             "Directory path",
             "Feature_Analysis/Genetic_Algorithm",
-            _LAST + "Expand ~ and resolve relative paths against the input CSV directory. Empty uses the default.",
+            _LAST
+            + "Expand ~ and resolve relative paths against the input CSV directory. Empty uses the default."
+            " Training appends Training-v1/<24-character digest of the CSV filename>/ to this root.",
             _GA + "export.results_dir",
             _ORDER,
         ),
@@ -261,7 +266,7 @@ def _outputs() -> tuple[Note, ...]:
             ("--results_filename",),
             "Nonempty .csv basename without directories",
             "Genetic_Algorithm_Results.csv",
-            _LAST + "Write inside the results directory. The extension check ignores case.",
+            _LAST + "Write inside the resolved training directory. The extension check ignores case.",
             _GA + "export.results_filename",
             _ORDER,
         ),

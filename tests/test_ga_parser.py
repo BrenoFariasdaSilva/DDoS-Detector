@@ -262,6 +262,8 @@ def test_feature_guidance(feature_search: SimpleNamespace, capsys: pytest.Captur
         "Last list replaces earlier lists",
         "dataset.min_test_fraction",
         "genetic_algorithm.multiprocessing.hybrid_cpu_budget",
+        "Selecting an existing .env or other non-YAML file disables OOM supervision even with --auto-restart-on-oom",
+        "Training-v1/<24-character digest of the CSV filename>/",
         "Windows caps the available count at 61",
         "execution.resume_progress",
         "genetic_algorithm.oom_recovery.enabled",
