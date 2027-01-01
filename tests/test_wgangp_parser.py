@@ -768,3 +768,71 @@ def test_draw_ceilings() -> None:
     assert recovery_draw_budget(3, settings) == 8
     assert adaptive_refill_limit(1, 10, 12, 20, 10, 2, 100) == 9
     assert adaptive_refill_limit(64, 10, 12, 20, 10, 2, 23) == 5
+
+
+def test_data_guidance(generator: SimpleNamespace) -> None:
+    """Bind data options to the generation, loader and dataset keys used by the worker."""
+    from Scripts.help_wgangp_data import data_notes
+
+    generator.parse_args()
+    flags = ("--feature_dim", "--num_workers", "--remove_zero_variance", "--no_remove_zero_variance")
+    pages = _verified_pages(
+        generator.captured[0], flags, data_notes(), "aae5919cd03ebad792c017aaa5ff13fdcf78dcf6ebb03b83ba5856187836db89"
+    )
+    assert "generation.feature_dim" in pages["--feature_dim"]
+    assert "dataloader.num_workers" in pages["--num_workers"]
+    for flag in flags[2:]:
+        assert "dataset.remove_zero_variance" in pages[flag]
+
+
+@pytest.mark.parametrize(
+    ("flags", "remove"),
+    [
+        (["--remove_zero_variance"], True),
+        (["--no_remove_zero_variance"], False),
+        (["--remove_zero_variance", "--no_remove_zero_variance"], False),
+        (["--no_remove_zero_variance", "--remove_zero_variance"], False),
+    ],
+)
+def test_data_precedence(generator: SimpleNamespace, flags: list[str], remove: bool) -> None:
+    """Negative filtering wins in either order and zero workers retains the explicit CLI marker."""
+    overrides: dict[str, Any] = {}
+    write = generator.apply_generation_and_data_cli_overrides
+    write(generator.parse_args(), overrides)
+    assert not overrides
+    sys.argv[1:] = ["--feature_dim=5", "--feature_dim=7", "--num_workers=1", "--num_workers=0", *flags]
+    write(generator.parse_args(), overrides)
+    assert overrides == {
+        "generation": {"feature_dim": 7},
+        "dataloader": {"num_workers": 0, "num_workers_cli_override": True},
+        "dataset": {"remove_zero_variance": remove},
+    }
+
+
+def test_staged_generator_inventory(generator: SimpleNamespace) -> None:
+    """Match every action and spelling, including shared recovery options, before enabling public routes."""
+    from Scripts.help_arguments import render_arguments
+    from Scripts.help_wgangp import wgangp_notes
+
+    generator.parse_args()
+    parser = generator.captured[0]
+    metadata = snapshot(parser)
+    assert sha256(metadata.encode()).hexdigest() == _METADATA
+    notes = wgangp_notes()
+    assert len(notes) == 75
+    assert [note.key for note in notes] == [(action.option_strings[0],) for action in parser._actions]
+    page = render_arguments(parser, metadata, notes)
+    spellings = {flag for action in parser._actions for flag in action.option_strings}
+    assert len(spellings) == 91
+    invocations = [line.split("  ", 1)[0] for line in page.splitlines() if line.startswith("-")]
+    assert len(invocations) == len(notes)
+    grouped = [action for group in parser._action_groups for action in group._group_actions]
+    for action, invocation in zip(grouped, invocations, strict=True):
+        assert action.option_strings == [word.rstrip(",") for word in invocation.split() if word.startswith("-")]
+    assert "wgangp.oom_recovery.enabled" in page
+    assert "wgangp.boot_recovery.policy" in page
+    with pytest.raises(ValueError, match="missing argument note"):
+        render_arguments(parser, metadata, notes[:1] + notes[2:])
+    parser.set_defaults(num_workers=0)
+    with pytest.raises(ValueError, match="parser metadata differs"):
+        render_arguments(parser, metadata, notes)
