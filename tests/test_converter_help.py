@@ -5,6 +5,8 @@ from hashlib import sha256
 
 import pytest
 
+from Scripts.help_arguments import render_arguments
+from Scripts.help_converter import options
 from Scripts.parser_metadata import snapshot
 from utils.oom_policy import add_oom_recovery_arguments
 
@@ -17,26 +19,23 @@ def parser(prog: str | None = None) -> argparse.ArgumentParser:
     cli.add_argument("--config", default=None, help="Path to YAML configuration")
     add_oom_recovery_arguments(cli)
     cli.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")
-    cli.add_argument("-i", "--input", type=str, help="Input path (file or directory). If not provided, uses ./Input")
-    cli.add_argument("-o", "--output", type=str, help="Output directory. If not provided, uses ./Converted")
+    cli.add_argument("-i", "--input", type=str, help="Input file or directory instead of configured dataset paths")
+    cli.add_argument("-o", "--output", type=str, help="Output directory or in-place to write beside each source")
     cli.add_argument(
         "-f",
         "--formats",
         type=str,
-        help=(
-            "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, all formats are"
-            " produced"
-        ),
+        help="Fallback output formats when no supported configured formats apply",
     )
     cli.add_argument(
         "--input-file-formats",
         type=str,
-        help="Comma-separated input formats to discover (arff,csv,parquet,txt). If not provided, uses config",
+        help="Comma-separated input formats for discovery, including pcap and stats",
     )
     cli.add_argument(
         "--output-file-formats",
         type=str,
-        help="Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, uses config",
+        help="Override configured output formats with a comma-separated list",
     )
     cli.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
     cli.add_argument("--low-memory", dest="low_memory", action="store_true", help="Enable low memory mode")
@@ -45,8 +44,27 @@ def parser(prog: str | None = None) -> argparse.ArgumentParser:
 
 
 def test_original_declarations() -> None:
-    """Require exact parity with the characterization digest before revising native descriptions."""
-    actual = snapshot(parser("dataset_converter.py"))
+    """Restore only corrected descriptions and require exact parity for every other field."""
+    cli = parser("dataset_converter.py")
+    legacy = {
+        "input": "Input path (file or directory). If not provided, uses ./Input",
+        "output": "Output directory. If not provided, uses ./Converted",
+        "formats": (
+            "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, all formats are"
+            " produced"
+        ),
+        "input_file_formats": (
+            "Comma-separated input formats to discover (arff,csv,parquet,txt). If not provided, uses config"
+        ),
+        "output_file_formats": (
+            "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, uses config"
+        ),
+    }
+    for action in cli._actions:
+        if action.dest in legacy:
+            action.help = legacy.pop(action.dest)
+    assert not legacy
+    actual = snapshot(cli)
     assert sha256(actual.encode()).hexdigest() == "afc98620ee5b350b28354502c48cdd639adcb055cfa0cca0fbf8b9293e0f046e"
 
 
@@ -58,3 +76,39 @@ def test_repeated_and_abbreviated_options() -> None:
     with pytest.raises(SystemExit) as error:
         cli.parse_args(["--in", "source"])
     assert error.value.code == 2
+
+
+def test_converter_notes(capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify deterministic rendering with all conversion and inherited options."""
+    arguments = options(parser("dataset_converter.py"))
+    page = render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+    assert len(arguments.notes) == 22
+    assert page == render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+    assert capsys.readouterr() == ("", "")
+    assert "./Input" not in page
+    for text in (
+        "dataset_converter.datasets",
+        "dataset_converter.output_directory",
+        "in-place",
+        "pcap, stats",
+        "dataset_converter.output_file_formats",
+        "override --formats",
+        "Low memory enabled",
+        "Passing both switches fails",
+        "dataset_converter.oom_recovery.enabled",
+        "dataset_converter.boot_recovery.policy",
+        "provenance.enabled",
+        "dataset_converter.process_name",
+        "unambiguous long option prefixes",
+    ):
+        assert text in page
+
+
+def test_converter_drift() -> None:
+    """Fail closed for deleted annotations and newly introduced parser switches."""
+    arguments = options(parser("dataset_converter.py"))
+    with pytest.raises(ValueError, match="missing argument note"):
+        render_arguments(arguments.parser, arguments.snapshot, arguments.notes[:-1])
+    arguments.parser.add_argument("--unexpected")
+    with pytest.raises(ValueError):
+        render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
