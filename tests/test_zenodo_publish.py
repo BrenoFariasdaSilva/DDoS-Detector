@@ -704,6 +704,181 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(self.records["22"]["submitted"])
         self.assertNotIn("fixture", "".join(p.read_text() for p in self.local.glob("*.json")))
 
+    def test_unapproved_version_draft_reuses_only_descriptive_metadata(self):
+        """Save a new draft, retain manual edits on retry and require its own review for publication."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        parent = self.records["21"]
+        source = {"identifier": "https://example.com/data", "relation": "isDerivedFrom"}
+        parent["metadata"].update(
+            title="Original research",
+            keywords=[*parent["metadata"]["keywords"], "research"],
+            language="eng",
+            doi=parent["doi"],
+            publication_date="2026-12-21",
+            prereserve_doi={"recid": 21},
+            related_identifiers=[source, {"identifier": "https://example.com/old", "relation": "isCompiledBy"}],
+        )
+        previous = deepcopy(parent)
+        self.file.write_text("changed")
+        folder = self.pack()
+        index, files = cli.verify(folder)
+        args = ["--bundle", str(folder)]
+        self.assertEqual(cli.main(args + ["--draft-only"]), 0)
+        draft = self.records["22"]
+        self.assertFalse(draft["submitted"])
+        self.assertEqual(parent["files"], previous["files"])
+        self.assertEqual(parent["metadata"], previous["metadata"])
+        api.compare(api.inventory(draft), files)
+        current = draft["metadata"]
+        for field in ("title", "description", "creators", "license", "references", "language"):
+            self.assertEqual(current[field], previous["metadata"][field])
+        self.assertEqual(current["version"], index["sha256"])
+        self.assertEqual(current["related_identifiers"], [source])
+        self.assertIn("research", current["keywords"])
+        self.assertIn("ddos-snapshot-" + index["sha256"], current["keywords"])
+        self.assertNotIn("ddos-snapshot-" + previous["metadata"]["version"], current["keywords"])
+        self.assertTrue({"doi", "publication_date", "prereserve_doi", "approved_manifest"}.isdisjoint(current))
+        current["title"] = "Manual draft edit"
+        self.requests.clear()
+        self.assertEqual(cli.main(args + ["--draft-only"]), 0)
+        with self.assertRaisesRegex(api.Blocked, "Review required"):
+            cli.main(args + ["--publish"])
+        self.assertTrue(all(method == "GET" for method, _ in self.requests))
+        self.assertEqual(draft["metadata"]["title"], "Manual draft edit")
+        self.assertFalse(draft["submitted"])
+        self.assertEqual(cli.main(self.approve(folder) + ["--publish"]), 0)
+        self.assertTrue(draft["submitted"])
+
+    def test_reset_version_recovery(self):
+        """Recover a missing version and stale parent link only for an unedited, verified draft."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        self.file.write_text("changed")
+        folder = self.pack()
+        args = ["--bundle", str(folder), "--draft-only"]
+
+        def reset_version(token, method, path, body=None):
+            """Model a lost creation response with Zenodo clearing the new version field."""
+            response = self.server(token, method, path, body)
+            if path.endswith("/newversion"):
+                del self.records["22"]["metadata"]["version"]
+                response["links"]["latest_draft"] = "https://zenodo.org" + api.BASE + "/21"
+                raise TimeoutError
+            return response
+
+        with patch.object(api, "request", reset_version), self.assertRaises(TimeoutError):
+            cli.main(args)
+        draft = self.records["22"]
+        draft["metadata"]["title"] = "Manual"
+        with self.assertRaisesRegex(api.Blocked, "Existing draft"):
+            cli.main(args)
+        draft["metadata"]["version"] = self.records["21"]["metadata"]["version"]
+        with self.assertRaisesRegex(api.Blocked, "Existing draft"):
+            cli.main(args)
+        del draft["metadata"]["version"]
+        draft["metadata"]["title"] = self.records["21"]["metadata"]["title"]
+        self.assertEqual(cli.main(args), 0)
+        index, files = cli.verify(folder)
+        self.assertEqual(draft["metadata"]["version"], index["sha256"])
+        api.compare(api.inventory(draft), files)
+        self.assertFalse(draft["submitted"])
+        self.assertEqual(sum(path.endswith("/newversion") for _, path in self.requests), 1)
+
+    def test_partial_review_preserves_explicit_fields(self):
+        """Respect a fallback title and cleared contributors while appending new attribution."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        parent = self.records["21"]["metadata"]
+        parent.update(title="Previous", contributors=[{"name": "Former", "type": "Other"}])
+        self.file.write_text("changed")
+        folder = self.pack()
+        index, files = cli.verify(folder)
+        _, metadata, _, path = cli.proposal(index, files, self.local)
+        name = index["selected"][0]
+        review = {"title": metadata["title"], "contributors": [], "attribution": {name: "Updated"}}
+        path.write_text(json.dumps(review))
+        self.assertEqual(cli.main(["--bundle", str(folder), "--draft-only"]), 0)
+        draft = self.records["22"]["metadata"]
+        self.assertEqual(draft["title"], review["title"])
+        self.assertEqual(draft["contributors"], [])
+        self.assertEqual(draft["description"], parent["description"] + f"\n{name} — Updated")
+
+    def test_version_draft_partial_deletion_and_prior_draft_guard(self):
+        """Reject foreign drafts and unexpected files, then safely resume an interrupted replacement."""
+        cli.main(self.approve(self.pack()) + ["--publish"])
+        self.file.write_text("changed")
+        folder = self.pack()
+        args = ["--bundle", str(folder), "--draft-only"]
+        parent = self.records["21"]
+        prior_version = parent["metadata"]["version"]
+        parent["metadata"]["version"] = "unrecognized"
+        with self.assertRaisesRegex(api.Blocked, "differs from the journal"):
+            cli.main(args)
+        parent["metadata"]["version"] = prior_version
+        parent["links"]["latest_draft"] = "https://zenodo.org" + api.BASE + "/23"
+        with self.assertRaisesRegex(api.Blocked, "separate version draft"):
+            cli.main(args)
+        del parent["links"]["latest_draft"]
+
+        def lose_response(token, method, path, body=None):
+            """Simulate a lost response after the server performed one non-idempotent operation."""
+            response = self.server(token, method, path, body)
+            if path.endswith("/newversion") or method == "DELETE":
+                raise TimeoutError
+            return response
+
+        with patch.object(api, "request", lose_response):
+            with self.assertRaises(TimeoutError):
+                cli.main(args)
+            with self.assertRaises(TimeoutError):
+                cli.main(args)
+        draft = self.records["22"]
+        self.assertEqual(len(draft["files"]), len(parent["files"]) - 1)
+        draft["metadata"]["title"] = "Keep on retry"
+        draft["files"].append({"filename": "unexpected"})
+        with self.assertRaisesRegex(api.Blocked, "Unexpected files"):
+            cli.main(args)
+        draft["files"].pop()
+        original = draft["files"][0]["checksum"]
+        draft["files"][0]["checksum"] = "corrupt"
+        with self.assertRaisesRegex(api.Blocked, "checksum"):
+            cli.main(args)
+        draft["files"][0]["checksum"] = original
+        self.assertEqual(cli.main(args), 0)
+        self.assertEqual(draft["metadata"]["title"], "Keep on retry")
+        self.assertEqual(sum(path.endswith("/newversion") for _, path in self.requests), 1)
+        api.compare(api.inventory(draft), cli.verify(folder)[1])
+
+    def test_version_draft_respects_current_metadata(self):
+        """Current explicit details override inherited defaults without changing the caller's proposal."""
+        prior = {
+            "title": "Prior",
+            "description": "Old",
+            "creators": [{"name": "Original"}],
+            "keywords": ["ddos-series-old", "topic"],
+            "references": ["Original paper", "Both"],
+            "related_identifiers": [{"identifier": "https://example.com/old", "relation": "references"}],
+        }
+        current = {
+            "title": "New",
+            "description": "Current",
+            "creators": [],
+            "version": "current",
+            "keywords": ["ddos-series-right", "ddos-snapshot-current"],
+            "references": ["Both", "Current paper"],
+            "related_identifiers": [{"identifier": "https://example.com/new", "relation": "isCompiledBy"}],
+        }
+        cleared = api.version_metadata(
+            prior, dict(current, related_identifiers=[]), {"title", "description", "related_identifiers"}
+        )
+        self.assertEqual(cleared["related_identifiers"], [])
+        original = deepcopy(current)
+        merged = api.version_metadata(prior, current, {"title", "description"})
+        self.assertEqual(original, current)
+        for field in ("description", "title", "version", "related_identifiers"):
+            self.assertEqual(merged[field], current[field])
+        self.assertEqual(merged["creators"], prior["creators"])
+        self.assertEqual(merged["keywords"], [*current["keywords"], "topic"])
+        self.assertEqual(merged["references"], ["Both", "Current paper", "Original paper"])
+
     def test_wrong_community_blocks_before_creation(self):
         args = self.approve(self.pack())
         self.community["id"] = "wrong"

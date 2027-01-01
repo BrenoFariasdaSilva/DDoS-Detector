@@ -4,7 +4,7 @@ REVIEWS = r"""
 [
   {
     "path": "Scripts/zenodo_publish.py",
-    "sha256": "355c3d80e17f8ad4be9d0d8c9cfb8c013053a92ba7d802c260efd7cc18054daf",
+    "sha256": "e44208b498b6474fce9c2d4da555e23071fe4b5250dfcff4f89d0d7e24ee88ca",
     "entries": ["python -m Scripts.zenodo_publish", "zenodo-publish"],
     "pending": ""
   },
@@ -16,7 +16,7 @@ REVIEWS = r"""
   },
   {
     "path": "Scripts/cli_publication_flags.py",
-    "sha256": "57ce3a85a78d172e356bd6662f5fc549a6f4b2b34fed1a9f8b136f3fe83a8ee3",
+    "sha256": "dc457e030d1cab94134d3d1c89ec5f06fc18018f0b77cd68d8233968600c850b",
     "entries": ["python -m Scripts.zenodo_publish", "zenodo-publish"],
     "pending": ""
   },
