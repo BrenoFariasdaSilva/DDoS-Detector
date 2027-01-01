@@ -2,6 +2,8 @@
 
 All browser downloads belong to the active Python environment. Installation and
 health checks are shared by Make, direct CLI entry points and lazy exporters.
+Keep module imports in the standard library so a fresh checkout can explain
+both preflight and the browser child command before dependency installation.
 """
 
 from __future__ import annotations
@@ -16,8 +18,6 @@ import sys
 import tempfile
 import threading
 from typing import Any, cast
-
-from filelock import FileLock
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = Path(__file__).resolve()
@@ -308,7 +308,13 @@ def _probe_native() -> None:
 
 
 def ensure_table_images() -> str:
-    """Set up once per process; serialize browser installs across concurrent jobs."""
+    """Return the cached backend or probe it under process and installation locks.
+
+    Require filelock for setup. Browser failures select the native renderer.
+    Propagate native probe errors without caching an unverified backend.
+    """
+    from filelock import FileLock
+
     global _backend
     with _LOCK:
         if _backend is not None and _backend[0] == os.getpid():
@@ -380,12 +386,76 @@ def render_table_image(styled_df: Any, output_path: str | Path, *, timeout_ms: i
     return backend
 
 
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Build fresh table-image options for the invoked or supplied program without running setup."""
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=(
+            "Check table-image support or render one local table. With no --render, run preflight.\n"
+            "Help needs only Python and exits before setup. No YAML settings or positional arguments.\n"
+            "Make experiment-dependencies runs preflight without forwarding ARGS.\n"
+            "Repeated options use the last value or path pair."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Preflight requires filelock. Managed setup needs write access to create\n"
+            "sys.prefix/playwright-browsers and waits up to 1500 seconds for the install lock.\n"
+            "Setup can reinstall pinned Playwright in a virtual environment, download Chromium\n"
+            "and install Linux libraries as root or with sudo -n. Allow network and disk space.\n"
+            "Child processes use that browser directory over PLAYWRIGHT_BROWSERS_PATH,\n"
+            "PIP_USER=0 and PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT (default 30000 ms).\n"
+            "Import, pip and browser or library setup limits are 30, 300 and 600 seconds\n"
+            "respectively. Browser probes use temporary files and a 15000 ms timeout.\n"
+            "After managed Chromium fails, browser setup can try PATH executables and\n"
+            "Chrome or Edge channels. Setup errors can select the native fallback using\n"
+            "Beautiful Soup, Pillow and Matplotlib. Styling may differ. A failed native\n"
+            "probe stops preflight. Check dependencies, permissions and network access.\n"
+            "\nExamples (the last two perform real work)\n"
+            "  python -B -m utils.table_images --help\n"
+            "  python -m utils.table_images\n"
+            "  python utils/table_images.py --render \"my table.html\" \"my table.png\"\n"
+            "    (append --backend channel:chrome --timeout-ms 15000 on the same line)"
+        ),
+    )
+    parser.add_argument(
+        "--render",
+        nargs=2,
+        metavar=("HTML", "PNG"),
+        help=(
+            "Internal browser worker. Supply two paths in order, relative to the working directory or absolute."
+            " Quote spaces. Read UTF-8 HTML and screenshot its first table to a distinct writable .png file,"
+            " overwriting existing output before PNG verification. Requires Playwright, a working Chromium"
+            " backend and Pillow. JavaScript is disabled and routed requests are blocked. No installation or"
+            " native fallback here. Missing tables, launch errors or invalid PNGs can fail the command."
+        ),
+    )
+    parser.add_argument(
+        "--timeout-ms",
+        type=int,
+        default=30000,
+        help=(
+            "Integer milliseconds per browser operation with --render (default 30000). Use a positive value."
+            " Zero disables Playwright timeouts. Negative integers parse without a range check and may fail."
+            " The parent exporter separately limits the child to max(30, 3 * timeout_ms / 1000 + 15) seconds."
+            " Ignored during preflight."
+        ),
+    )
+    parser.add_argument(
+        "--backend",
+        default="managed",
+        help=(
+            "Browser for --render only. Use managed (default), channel:NAME for an installed Playwright"
+            " channel such as chrome or msedge, or executable:PATH for a trusted Chromium binary."
+            " Quote the entire value for spaces. Other forms including native fail at render time."
+            " Preflight selects its own backend."
+        ),
+    )
+    return parser
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Install and verify DDoS-Detector table-image rendering")
-    parser.add_argument("--render", nargs=2, metavar=("HTML", "PNG"), help=argparse.SUPPRESS)
-    parser.add_argument("--timeout-ms", type=int, default=30000, help=argparse.SUPPRESS)
-    parser.add_argument("--backend", default="managed", help=argparse.SUPPRESS)
-    args = parser.parse_args()
+    """Parse the table-image command, then run preflight or pass both paths and controls to the browser."""
+    args = build_cli_parser().parse_args()
     if args.render:
         _browser_render(Path(args.render[0]), Path(args.render[1]), args.timeout_ms, args.backend)
     else:
