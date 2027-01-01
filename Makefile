@@ -327,6 +327,54 @@ Example: make all ARGS='--config "profiles/local run.yaml" --target-column Label
 Example: make all DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
 endef
 
+# Contract: Store literal help for check-build. Read only through the Make value function.
+override define HELP_PAGE_check-build
+Target: check-build
+Purpose: Run syntax, lint, formatting, type and installed dependency checks.
+Invocation: make check-build
+Unix: venv/bin/python3 is the default interpreter for the prerequisite recipes. No separate build recipe.
+Windows: venv/Scripts/python.exe is the default interpreter for the prerequisite recipes. No separate build recipe.
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: Serial order is check-syntax, check-lint, check-format, check-types, check-dependencies. Parallel Make may overlap these checks. Includes no tests, check-docstrings, check-help or fixes.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list. Install project requirements and dev-dependencies first. CHECK_PYTHON runs PYTHON -W error -c to launch each module with -W error and the tracked paths.
+Outputs: Compilation count followed in serial mode by Ruff, Flake8, Black, mypy and pip check results. See each prerequisite page for its exact flags and settings.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. A failed prerequisite fails the aggregate. Rerun that target alone for diagnostics.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-build
+Example: make check-build VENV="quality tools"
+endef
+
+# Contract: Store literal help for check-dependencies. Read only through the Make value function.
+override define HELP_PAGE_check-dependencies
+Target: check-dependencies
+Purpose: Verify dependency compatibility in the selected Python environment.
+Invocation: make check-dependencies
+Unix: venv/bin/python3 -m pip check.
+Windows: venv/Scripts/python.exe -m pip check.
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: Check installed package metadata for missing or incompatible dependencies. No requirements file comparison. Uses PYTHON independently of PIP.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: Requires pip. No Git inventory or development tools required.
+Outputs: Reports conflicts or success. A fresh environment can pass without project packages.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Inspect the reported distribution names and version ranges. No repair is attempted.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-dependencies
+Example: make check-dependencies VENV="quality tools"
+endef
+
 # Contract: Store literal help for check-docstrings. Read only through the Make value function.
 override define HELP_PAGE_check-docstrings
 Target: check-docstrings
@@ -419,6 +467,30 @@ Example: make check-docstrings ARGS='--config "profiles/quality checks.yaml" --n
 Example: make check-docstrings ARGS='--base be2e731b8102adf3392cad6aee7a68db819eec66'
 endef
 
+# Contract: Store literal help for check-format. Read only through the Make value function.
+override define HELP_PAGE_check-format
+Target: check-format
+Purpose: Find Python files that Black would reformat.
+Invocation: make check-format
+Unix: venv/bin/python3 -W error -m black --check
+Windows: venv/Scripts/python.exe -W error -m black --check
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: CHECK_PYTHON runs PYTHON -W error -c to launch each module with -W error and the tracked paths. Black uses pyproject.toml with Python 3.12, 120 columns, preview, string processing and skipped normalization.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list. Install dev-dependencies first.
+Outputs: Reports formatting differences without applying them.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Check the Black version and parse errors. Review local edits before considering fix-style.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-format
+Example: make check-format VENV="quality tools"
+endef
+
 # Contract: Store literal help for check-help. Read only through the Make value function.
 override define HELP_PAGE_check-help
 Target: check-help
@@ -468,6 +540,78 @@ top level / options
 Example: make check-help
 Example: make check-help ARGS='--base 5571a611b6963e2c67962d59d154f91333a0fccd'
 Example: make check-help ARGS=--final
+endef
+
+# Contract: Store literal help for check-lint. Read only through the Make value function.
+override define HELP_PAGE_check-lint
+Target: check-lint
+Purpose: Check Python style and static lint rules.
+Invocation: make check-lint
+Unix: venv/bin/python3 -W error -m ruff check then PYTHON -W error -m flake8
+Windows: venv/Scripts/python.exe -W error -m ruff check then PYTHON -W error -m flake8
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: CHECK_PYTHON runs PYTHON -W error -c to launch each module with -W error and the tracked paths. pyproject.toml selects Ruff E4, E7, E9, F and W. .flake8 sets 120 columns and extends ignores with E203.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list. Install dev-dependencies first.
+Outputs: Reports lint findings without requesting automatic fixes.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. A Ruff failure normally stops the recipe before Flake8. Resolve diagnostics and rerun both.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-lint
+Example: make check-lint VENV="quality tools"
+endef
+
+# Contract: Store literal help for check-syntax. Read only through the Make value function.
+override define HELP_PAGE_check-syntax
+Target: check-syntax
+Purpose: Compile tracked Python sources without executing them.
+Invocation: make check-syntax
+Unix: venv/bin/python3 -W error -c with an inline compile loop.
+Windows: venv/Scripts/python.exe -W error -c with an inline compile loop.
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: Read each path as bytes and compile in exec mode under the selected Python. Warnings become errors.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list.
+Outputs: Print the compiled file count on success. The loop writes no compiled files.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Check missing paths, syntax and warnings. An empty list fails the assertion unless assertions are disabled.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-syntax
+Example: make check-syntax VENV="quality tools"
+endef
+
+# Contract: Store literal help for check-types. Read only through the Make value function.
+override define HELP_PAGE_check-types
+Target: check-types
+Purpose: Run mypy with explicit package bases.
+Invocation: make check-types
+Unix: venv/bin/python3 -W error -m mypy --explicit-package-bases
+Windows: venv/Scripts/python.exe -W error -m mypy --explicit-package-bases
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: CHECK_PYTHON runs PYTHON -W error -c to launch each module with -W error and the tracked paths. pyproject.toml targets Python 3.12, checks untyped function bodies and exempts selected missing imports.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list. Install project packages and development stubs. mypy can also follow imports.
+Outputs: Reports type and import diagnostics.
+Side effects: No requested source rewrites. Python and tools may write caches.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Check package roots, MYPYPATH, installed stubs and duplicate module names.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make check-types
+Example: make check-types VENV="quality tools"
 endef
 
 # Contract: Store literal help for dataset-descriptor. Read only through the Make value function.
@@ -1861,6 +2005,54 @@ Example: make extratrees
 Example: make extratrees ARGS='--dataset-path "data set/sample.csv" --target-column Class'
 Example: make extratrees ARGS='--combined-files --dataset-path data --n-features-to-select 10 --cv-folds 5'
 Example: make extratrees DETACH=1 LOG_FILE=selection-launch.log ARGS=--config=selection.yaml
+endef
+
+# Contract: Store literal help for fix-style. Read only through the Make value function.
+override define HELP_PAGE_fix-style
+Target: fix-style
+Purpose: Rewrite tracked Python files in place. Preserve a backup of local edits first.
+Invocation: make fix-style
+Unix: venv/bin/python3 -W error -m black then PYTHON -W error -m ruff check --fix --fixable W291,W292,W293
+Windows: venv/Scripts/python.exe -W error -m black then PYTHON -W error -m ruff check --fix --fixable W291,W292,W293
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: CHECK_PYTHON runs PYTHON -W error -c to launch each module with -W error and the tracked paths. Black uses pyproject.toml with Python 3.12, 120 columns, preview, string processing and skipped normalization. Ruff fixes only trailing whitespace, missing final newline and blank-line whitespace.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: TRACKED_PYTHON uses git ls-files -z -- '*.py' and splits NUL-delimited UTF-8 names. Tools receive indexed paths as separate arguments and read working files, including unstaged edits. Add new files to the index for coverage. Untracked files are absent from the list. Install dev-dependencies first. Avoid simultaneous edits.
+Outputs: Review git diff and rerun check-build. Other enabled Ruff rules can still report findings.
+Side effects: Black can reformat whole files beyond the three Ruff rules. Both passes can change unstaged work.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Black failure normally stops Ruff. Either pass can leave partial edits even if Make fails.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make fix-style
+Example: make fix-style VENV="quality tools"
+endef
+
+# Contract: Store literal help for generate_requirements. Read only through the Make value function.
+override define HELP_PAGE_generate_requirements
+Target: generate_requirements
+Purpose: Replace requirements.txt with a package snapshot. Back up the existing file before running.
+Invocation: make generate_requirements
+Unix: venv/bin/pip freeze > requirements.txt
+Windows: venv/Scripts/pip.exe freeze > requirements.txt
+Prerequisites: Use GNU Make at the repository root. A missing VENV path triggers PYTHON_CMD -m venv followed by PYTHON -m pip install --no-user --upgrade pip, which may use the network. Existing paths skip both steps, even if incomplete. No project or developer packages are installed automatically.
+Presets: PIP freeze without filters and without --all. PYTHON does not select PIP.
+Make variables: VENV defaults to venv. PYTHON_CMD creates it using python3 on Unix or python on Windows. PYTHON defaults to VENV/bin/python3 or VENV/Scripts/python.exe respectively. No positional arguments, subcommands or ARGS forwarding. PIP defaults to VENV/bin/pip on Unix or VENV/Scripts/pip.exe on Windows.
+Environment: OS selects platform defaults. PATH must resolve the bootstrap command and any required Git.
+YAML: No YAML settings or configuration overrides through ARGS.
+Precedence: Command-line assignments override Makefile defaults. Explicit executable paths override paths derived from VENV. Use a trusted environment and one executable path per variable.
+Inputs: Use the intended populated environment. No Git inventory. A new environment may yield an empty snapshot.
+Outputs: Review requirements.txt for development packages, local paths and private URLs before sharing.
+Side effects: Shell redirection truncates requirements.txt before pip starts, even if the executable is missing.
+Common errors: Make reports failures as nonzero. Check the selected environment and permissions. Check PIP and the output directory. A failed command can leave an empty or partial file.
+Quoting: Quote assignments containing spaces. Pass Make variables outside ARGS.
+Arguments
+No script arguments are accepted.
+Example: make generate_requirements
+Example: make generate_requirements VENV="quality tools"
 endef
 
 # Contract: Store literal help for genetic_algorithm. Read only through the Make value function.
@@ -6073,11 +6265,29 @@ endef
 ifeq ($(HELP_PAGE),all)
 $(info $(value HELP_PAGE_all))
 endif
+ifeq ($(HELP_PAGE),check-build)
+$(info $(value HELP_PAGE_check-build))
+endif
+ifeq ($(HELP_PAGE),check-dependencies)
+$(info $(value HELP_PAGE_check-dependencies))
+endif
 ifeq ($(HELP_PAGE),check-docstrings)
 $(info $(value HELP_PAGE_check-docstrings))
 endif
+ifeq ($(HELP_PAGE),check-format)
+$(info $(value HELP_PAGE_check-format))
+endif
 ifeq ($(HELP_PAGE),check-help)
 $(info $(value HELP_PAGE_check-help))
+endif
+ifeq ($(HELP_PAGE),check-lint)
+$(info $(value HELP_PAGE_check-lint))
+endif
+ifeq ($(HELP_PAGE),check-syntax)
+$(info $(value HELP_PAGE_check-syntax))
+endif
+ifeq ($(HELP_PAGE),check-types)
+$(info $(value HELP_PAGE_check-types))
 endif
 ifeq ($(HELP_PAGE),dataset-descriptor)
 $(info $(value HELP_PAGE_dataset-descriptor))
@@ -6102,6 +6312,12 @@ $(info $(value HELP_PAGE_experiment-dependencies))
 endif
 ifeq ($(HELP_PAGE),extratrees)
 $(info $(value HELP_PAGE_extratrees))
+endif
+ifeq ($(HELP_PAGE),fix-style)
+$(info $(value HELP_PAGE_fix-style))
+endif
+ifeq ($(HELP_PAGE),generate_requirements)
+$(info $(value HELP_PAGE_generate_requirements))
 endif
 ifeq ($(HELP_PAGE),genetic_algorithm)
 $(info $(value HELP_PAGE_genetic_algorithm))
