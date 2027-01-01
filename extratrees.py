@@ -11,6 +11,23 @@ Description :
     persists the complete ranked list for downstream stacking.py execution.
 """
 
+if __name__ == "__main__":
+    import sys
+
+    # Route help prefixes and malformed forms through argparse before naming or supervision.
+    if any(
+        token.partition("=")[0] in {"--h", "--he", "--hel", "--help"} or token.startswith("-h")
+        for token in sys.argv[1:]
+    ):
+        _previous_bytecode_setting = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            from Scripts.help_extratrees import show_help
+
+            show_help(sys.argv[1:])
+        finally:
+            sys.dont_write_bytecode = _previous_bytecode_setting
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -43,7 +60,8 @@ from utils.oom_artifact import (
     output_lock as result_output_lock,
     publish_completion,
 )
-from utils.oom_policy import add_oom_recovery_arguments
+from utils.extratrees_cli import build_cli_parser
+from utils.oom_policy import add_oom_recovery_arguments  # noqa: F401 - historical module export
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # Parse command-line overrides
@@ -241,79 +259,12 @@ def deep_merge_dicts(base: dict, override: dict) -> dict:
 
 def parse_cli_args() -> argparse.Namespace:
     """
-    Parse Extra Trees command-line arguments.
+    Parse sys.argv, then set the process title on success. Help and invalid input raise SystemExit.
 
     :return: Parsed CLI namespace.
     """
 
-    parser = argparse.ArgumentParser(description="Extra Trees feature selection for DDoS-Detector")  # Build CLI parser
-    parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")  # Add config override
-    parser.add_argument("--target-column", help="Exact target name overriding dataset.target_column")
-    add_oom_recovery_arguments(parser)
-    parser.add_argument(
-        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
-    )  # Allow concurrent runs to have distinct operating-system identities.
-    parser.add_argument(
-        "--dataset-path", "--dataset_path", dest="dataset_path", type=str, default=None, help="Path to dataset CSV"
-    )  # Add dataset override
-    parser.add_argument(
-        "--combined-files",
-        dest="combined_files",
-        action="store_true",
-        default=False,
-        help="Treat dataset path as a directory of CSV files and combine them in memory",
-    )  # Add in-memory combined-files mode
-    parser.add_argument(
-        "--n-features-to-select",
-        dest="n_features_to_select",
-        type=int,
-        default=None,
-        help="Number of Extra Trees features to select",
-    )  # Add selected-count override
-    parser.add_argument(
-        "--n-estimators", dest="n_estimators", type=int, default=None, help="Number of Extra Trees estimators"
-    )  # Add estimator-count override
-    parser.add_argument(
-        "--random-state", dest="random_state", type=int, default=None, help="Random seed"
-    )  # Add seed override
-    parser.add_argument(
-        "--n-jobs", dest="n_jobs", type=int, default=None, help="Extra Trees worker threads"
-    )  # Add worker override
-    parser.add_argument(
-        "--cv-folds",
-        dest="cv_folds",
-        type=int,
-        default=None,
-        help="Training-partition StratifiedKFold count for selector diagnostics",
-    )  # Add CV-fold override
-    parser.add_argument(
-        "--disable-cv",
-        dest="disable_cv",
-        action="store_true",
-        default=False,
-        help="Disable training-partition CV diagnostics",
-    )  # Add CV-disable override
-    parser.add_argument(
-        "--results-dir",
-        "--results_dir",
-        dest="results_dir",
-        type=str,
-        default=None,
-        help="Results directory relative to dataset directory",
-    )  # Add export-directory override
-    parser.add_argument(
-        "--results-filename", dest="results_filename", type=str, default=None, help="Results CSV filename"
-    )  # Add export-filename override
-    parser.add_argument(
-        "--results-csv-columns",
-        dest="results_csv_columns",
-        type=str,
-        default=None,
-        help="Comma-separated Extra Trees result CSV columns",
-    )  # Add configurable header override
-    parser.add_argument(
-        "--verbose", action="store_true", default=False, help="Enable verbose logging"
-    )  # Add verbose override
+    parser: argparse.ArgumentParser = build_cli_parser()
     cli_args = parser.parse_args()  # Parse the Extra Trees arguments.
     set_runtime_process_name(
         cli_args.process_name, script_path=__file__

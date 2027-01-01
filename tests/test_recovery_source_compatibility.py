@@ -109,7 +109,7 @@ SOURCE_BASELINES = {
     },
     'extratrees.py': {
         'raw': 'ac181bb8ebcaeb2e4988660584bb515fc280b2b687d9e0a3f345ede10f2408e8',
-        'ast': '6bbfdcbd83922c5f34d3c5e062d0fd21ea6e31ebfa0fccf4a06fb8ebc164550a',
+        'ast': '564bcf3e8dac37e0d2b9ac0af7aecd76ae50d5e4c9b59a05bcda1cdf7c551c39',
     },
     'genetic_algorithm.py': {
         'raw': 'ff1dbc5cc47ba8b047ef667e6c1456ada43f5d322368a27e34c6b49eb6d234a2',
@@ -136,7 +136,7 @@ SOURCE_BASELINES = {
 # The selector changes affect actual fits. Keep earlier recovery aliases exact and
 # pin each current byte digest independently of notification and allocation guards.
 SELECTOR_RAW = {
-    'extratrees.py': '849d48005ff07ebffcef223bd8a5e74471638af8eec04f2d77c00d68e0e397ec',
+    'extratrees.py': 'fa1ec9aaccd237355fb14736cd8ac3dfbdb2c9d338bb9ff7f5cf0f43f6adc970',
     'pca.py': 'e4489fac1c1dff81a3033d99a57dd982168cd1640d0b6e379005a177e769201c',
     'rfe.py': '02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04',
     'genetic_algorithm.py': '1406225e5784062c97932ea53370cc416339eb561ba458bf2497515b11c4de3c',
@@ -607,6 +607,7 @@ def test_coordinator_allocation_escapes_preserve_every_native_fallback_ast(name)
 
 @pytest.mark.parametrize('name', DELIVERY_SOURCE_EDITS['modules'])
 def test_delivery_edits_match_reviewed_source_ast(name):
+    """Pin the reviewed entry point after undoing only known delivery edits."""
     tree = ast.parse((ROOT / name).read_text(), type_comments=True)
     restored = undo_reviewed_delivery_edits(name, tree)
     expected = (
@@ -622,7 +623,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         expected = '487dcae7a9f135cbc32933b59dbd61d511a5f44f7c930a32374d28175b6435c9'
     if name == 'extratrees.py':
         # Pin training-only rankings separately from notification delivery.
-        expected = '86b5983270cc6a6d5af23be7604e4c4d104f2070da9717ca150348fad301ffa8'
+        expected = 'd99e8618b777fe2a80ebbf123be4c7133bbeb01f792c4b34785c23577be1c385'
     if name == 'utils/stacking/classifier_execution.py':
         # Preserve the single fit grant while routing inner projections by training position.
         expected = 'b106fd62cb3ba1e696f770fad803b79b492eb76bc664863d6b20c8f5aa48c05f'

@@ -18,6 +18,9 @@ def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "offline checkout"
     for name in (
         "main.py",
+        "extratrees.py",
+        "Scripts/help_extratrees.py",
+        "utils/extratrees_cli.py",
         "genetic_algorithm.py",
         "Scripts/help_ga.py",
         "utils/ga_cli.py",
@@ -179,5 +182,28 @@ def test_feature_search_discovery(checkout: Path, flag: str) -> None:
 def test_invalid_feature_search_discovery(checkout: Path, argv: tuple[str, ...]) -> None:
     """Reject malformed requests and the ambiguous hybrid budget prefix without starting the worker."""
     result = invoke(checkout, *argv, script="genetic_algorithm.py")
+    assert result.returncode == 2 and not result.stdout
+    assert "error:" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help", "--h", "--he", "--hel", "-hh"])
+def test_selector_discovery(checkout: Path, flag: str) -> None:
+    """Show the complete selector page before supervisor, naming or dataset access."""
+    from Scripts import help_extratrees
+
+    args = help_extratrees.options()
+    expected = args.parser.format_help() + "\nArgument details\n" + help_extratrees.section(args) + "\n"
+    for prefix in ((), ("--config", "config.yaml", "--dataset_path", "missing data.csv", "--combined-files")):
+        result = invoke(checkout, *prefix, flag, script="extratrees.py")
+        assert result.returncode == 0 and not result.stderr
+        assert result.stdout == expected
+
+
+@pytest.mark.parametrize(
+    "argv", [("--config", "--help"), ("--help=value",), ("-h=value",), ("--he=value",), ("--", "--help")]
+)
+def test_invalid_selector_discovery(checkout: Path, argv: tuple[str, ...]) -> None:
+    """Reject missing values, malformed help and separated tokens without operational imports."""
+    result = invoke(checkout, *argv, script="extratrees.py")
     assert result.returncode == 2 and not result.stdout
     assert "error:" in result.stderr and "Traceback" not in result.stderr
