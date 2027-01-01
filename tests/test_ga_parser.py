@@ -200,3 +200,38 @@ def test_feature_search_overrides(feature_search: SimpleNamespace) -> None:
     assert scheduling["hybrid_cpu_budget"] == 6 and scheduling["performance_candidate"]
     assert not study["resource_monitor"]["enabled"] and study["resource_monitor"]["interval_seconds"] == 8
     assert study["export"]["results_dir"] == "study results" and study["export"]["results_filename"] == "study.csv"
+
+
+@pytest.mark.parametrize("version", ["hybrid", "v2"])
+def test_feature_search_migration_paths(feature_search: SimpleNamespace, version: str) -> None:
+    """Retain the requested source path during merging without opening any recovery snapshot."""
+    sys.argv[1:] = [f"--migrate-ga-{version}-from", "previous study", "--files-to-ignore", "a.csv", "b.csv"]
+    args = feature_search.parse_cli_args()
+    config = feature_search.initialize_config(args.config, args)
+    assert config["genetic_algorithm"]["multiprocessing"][f"migrate_{version}_from"] == "previous study"
+    assert config["dataset"]["files_to_ignore"] == ["a.csv", "b.csv"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--unknown"],
+        ["--runs=bad"],
+        ["--no-resume=yes"],
+        ["--results-dir=x"],
+        ["--auto-restart-on-oom", "--no-auto-restart-on-oom"],
+        ["--boot-recovery=bad"],
+    ],
+)
+def test_feature_search_rejections(
+    feature_search: SimpleNamespace, argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject malformed values, conflicting flags and incorrect export spelling before naming."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as result:
+        feature_search.parse_cli_args()
+    assert result.value.code == 2
+    out, err = capsys.readouterr()
+    assert not out and "error:" in err
+    feature_search.set_runtime_process_name.assert_not_called()
+    feature_search.send_exception_via_telegram.assert_not_called()
