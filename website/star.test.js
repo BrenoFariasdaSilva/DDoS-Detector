@@ -71,13 +71,17 @@ test('star authorization requires a deliberate local start and the matching tran
 
 /** Record synthetic provider traffic and verify that only a confirmed write can yield a success page. */
 async function complete() {
-  for (const outcome of ['en', 'pt-br', 'denied', 'forbidden', 'unexpected', 'offline']) {
+  for (const outcome of ['en', 'pt-br', 'exchangeRedirect', 'writeRedirect', 'denied', 'forbidden', 'unexpected', 'offline']) {
     const { state, challenge, cookie } = await authorize(outcome === 'pt-br' ? 'pt-br' : 'en');
     const requests = [];
 
     /** Record each request in order, then return an isolated token or write response, or simulate a failed exchange. */
     async function send(url, init) {
       requests.push(new Request(url, init));
+      if ((requests.length === 1 && outcome === 'exchangeRedirect')
+          || (requests.length === 2 && outcome === 'writeRedirect')) {
+        return Response.redirect('https://example.invalid/private', 307);
+      }
       if (outcome === 'offline') throw new Error('private transport detail');
       if (outcome === 'denied') return Response.json({ error: 'bad_verification_code' });
       if (requests.length === 1) return Response.json({ access_token: token, token_type: 'bearer' });
@@ -99,7 +103,13 @@ async function complete() {
       assert.ok(!visible.includes(value));
     }
 
-    assert.equal(requests.length, outcome === 'denied' || outcome === 'offline' ? 1 : 2);
+    const rejected = outcome === 'denied' || outcome === 'exchangeRedirect';
+    assert.equal(requests.length, rejected || outcome === 'offline' ? 1 : 2);
+    for (const sent of requests) assert.equal(sent.redirect, 'manual');
+    assert.ok(!visible.includes('example.invalid'));
+    if (rejected) assert.match(body, /Authorization failed/);
+    if (outcome === 'offline') assert.match(body, /before retrying/);
+    if (outcome === 'writeRedirect' || outcome === 'forbidden') assert.match(body, /did not confirm/);
     const [exchange, write] = requests;
     assert.equal(exchange.url, 'https://github.com/login/oauth/access_token');
     assert.equal(exchange.method, 'POST');
