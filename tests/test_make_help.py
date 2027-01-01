@@ -366,13 +366,17 @@ def test_root_expectations() -> None:
     assert pages == root_expectations(source.replace(b"\n", b"\r\n"))
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
-    assert {route.target for route, page in pages.items() if page.reviewed} == {"check-docstrings", "check-help"}
+    assert {route.target for route, page in pages.items() if page.reviewed} == {
+        "check-docstrings",
+        "check-help",
+        "main",
+    }
     bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
     for route, page in pages.items():
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal in {"check-docstrings", "check-help"})
+        assert page.reviewed == (goal in {"check-docstrings", "check-help", "main"})
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
