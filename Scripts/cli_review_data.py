@@ -28,7 +28,7 @@ REVIEWS = r"""
   },
   {
     "path": "website/functions/api/star.js",
-    "sha256": "64262ed0bfcdc59300d51c1d4677920d5955d2ced25e871fd29235a62826f30a",
+    "sha256": "4cb190804acf1728f0c2f60eaba6b1b7028df64672cf36ed0f5073901fe25e3e",
     "module": "Pages supplies HTTP requests and bindings to the star handler. No command arguments are read."
   },
   {
