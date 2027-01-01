@@ -95,7 +95,15 @@ class Promotion(NamedTuple):
     added: str
 
 
-PROMOTIONS: tuple[Promotion, ...] = ()
+PROMOTIONS: tuple[Promotion, ...] = (
+    # #1071 reviewed #1070 at e4d11579 against f0879d70. The --caching_enabled
+    # expression in pca.parse_cli_args moved to utils.pca_cli.cache_enabled.
+    Promotion(
+        "57b4f208ee4f2a8a953ec253bfc0c908e4b29f9a18d50905aa95889ba049ed67",
+        "d00c99f715a4a59b63de1bffbb6e6106c1beac73195a0678508ee03ca5668d57",
+        "5e9af05fc16a343cfccd05e23a771d60a931018cd92503519a5da53b969494be",
+    ),
+)
 
 
 def _promoted(base: Summary, candidate: Summary) -> set[Identity]:
