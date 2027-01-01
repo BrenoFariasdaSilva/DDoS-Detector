@@ -1479,6 +1479,420 @@ Example: make download_datasets
 Example: make download_datasets VENV=venv-data
 endef
 
+# Contract: Store literal help for hyperparameters_optimization. Read only through the Make value function.
+override define HELP_PAGE_hyperparameters_optimization
+Target: hyperparameters_optimization
+Purpose: Tune classifiers with resumable trials. Compare parameter combinations by mean weighted F1 over ten stratified folds on training data. Keep the outer test split out of selection.
+Invocation: make hyperparameters_optimization
+Unix: venv/bin/python3 -m utils.service_setup prepare-experiment before launch. Foreground uses the same interpreter with -m utils.service_setup run-experiment ./hyperparameters_optimization.py. Detached runs use -m utils.detached launch with a log path and ./hyperparameters_optimization.py.
+Windows: venv/Scripts/python.exe -m utils.service_setup run-experiment ./hyperparameters_optimization.py in the foreground only.
+Prerequisites: Run GNU Make at the repository root. experiment-dependencies creates a missing venv with python3 on Unix or python on Windows, upgrades pip on creation, installs requirements.txt and runs utils.table_images. Allow network access for installation.
+Presets: No injected options, subcommands or positional inputs. Use full flag names. Repeat --trial-workers-by-model MODEL=COUNT once per enabled classifier to limit managed trials. --adaptive-trials refills available slots during a batch. Use --no-adaptive-trials for fixed batches. CPU and memory limits can reduce grants. Parallel fits use one job each.
+Make variables: VENV selects the environment directory (venv). PYTHON_CMD overrides the bootstrap interpreter. PYTHON overrides the environment interpreter for installation and launch. Unix DETACH defaults to empty (foreground). Any nonempty value, including 0, requests background launch.
+Environment: OS selects the platform. Command-line ARGS overrides inherited ARGS (default empty). Unix may export a validated XDG_STATE_HOME for recovery and sets PYTHONUNBUFFERED=1 when detached.
+YAML: Linux service preparation reads repository config.yaml independently of --config. Provider selection checks telegram.enabled. In the chosen file telegram.enabled and telegram.verify_env default to true. Service setup failures can suppress delivery. Under hyperparameters_optimization, search_grids maps exact model names to parameter grids (default empty, use built-in grids). classifier_performance supplies model-specific settings over stacking defaults for KNN, Random Forest and Gradient Boosting. Search owns its scheduler.
+Precedence: Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.
+Inputs: Use labeled CSVs with numeric predictors. Process files separately. Under hyperparameters_optimization.dataset_processing, match_filenames_to_process defaults to all, ignore_files excludes Hyperparameter_Optimization_Results.csv by default and ignore_dirs defaults to Classifiers_Hyperparameters, Dataset_Description, Data_Separability and Feature_Analysis. Provide the selected feature artifacts and enough rows for stratified sampling.
+Outputs: Each CSV directory anchors relative export paths. The results table and selection receipts accompany trial caches and exported model pipelines. Unchanged studies resume validated trials. Stop the previous writer first. Changing the feature representation or grid can start a new study.
+Side effects: Creates the log directory, clears the terminal and may provision Linux services, send Telegram messages, play a sound and restart after confirmed OOM. Boot recovery requires an eligible Linux launch and matching source. Trials can consume substantial memory, CPU and disk. Detached launch success does not establish search completion.
+Logs: The application opens ./Logs/hyperparameters_optimization.log, clearing it on the initial attempt. Unix detached output also opens LOG_DIR/LOG_FILE for append (defaults ./Logs and hyperparameters_optimization.log). Use a distinct LOG_FILE name to separate these streams. These variables do not relocate the application log.
+Common errors: Check label selection, missing feature artifacts, class counts, unavailable classifiers, conflicting model aliases and output locks. Inspect logs before retrying. Keep active runs on their original code.
+Quoting: Keep Make assignments outside ARGS. Only pass trusted text through Make and the shell. Examples use POSIX quoting with double quotes around paths containing spaces.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / At most one of --auto-restart-on-oom, --no-auto-restart-on-oom
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone.
+  YAML: None
+  Precedence: Show usage and exit during argument parsing.
+--target-column TARGET_COLUMN  Override dataset.target_column for HPO
+  Optional / custom action TargetColumn / values per occurrence 1
+  Values: Nonempty column name
+  Default: Check the final column against label candidates and fall back to it if none match
+  Usage: Conflicting repetitions fail. Specify the target explicitly if detection is ambiguous.
+  YAML: dataset.target_column
+  Precedence: CLI then YAML then built-in default.
+--config CONFIG  Path to config.yaml file
+  Optional / store value / values per occurrence 1
+  Values: YAML file path
+  Default: config.yaml in the working directory
+  Usage: Last value wins. A missing file contributes no settings to the search configuration.
+  YAML: None
+  Precedence: Select the file before merging settings. An empty string selects the default.
+  Parser default: null
+  Converter: builtins.str
+--process-name PROCESS_NAME  Process title displayed by htop and similar tools
+  Optional / store value / values per occurrence 1
+  Values: Nonblank string without NUL
+  Default: Generated from script and arguments
+  Usage: Last value wins. Applied before loading settings and resolved again after merging.
+  YAML: process_name, runtime.process_name, execution.process_name or hyperparameters_optimization.process_name
+  Precedence: CLI then first configured value in that order then generated title.
+  Parser default: null
+  Converter: builtins.str
+--verbose  Enable verbose output (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Enabling verbose output forces low-memory CSV reads.
+  YAML: hyperparameters_optimization.execution.verbose
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-verbose  Disable verbose output (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Enabling verbose output forces low-memory CSV reads.
+  YAML: hyperparameters_optimization.execution.verbose
+  Precedence: CLI then YAML then built-in default.
+  Parser default: true
+  Constant: false
+--n-jobs N_JOBS, --n_jobs N_JOBS  Number of parallel jobs (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Nonzero integer
+  Default: -2
+  Usage: Last value wins. Positive counts are capped at available CPUs. -1 uses all and -2 reserves one. Each further decrement reserves another, leaving at least one. Managed search sets n_jobs to one.
+  YAML: hyperparameters_optimization.execution.n_jobs
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--skip-train-if-model-exists, --skip_train_if_model_exists  Skip training if model exists (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Reuse requires verified exports. Restart attempts also request reuse. Trial recovery is separate.
+  YAML: hyperparameters_optimization.execution.skip_train_if_model_exists
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-skip-train-if-model-exists, --no-skip_train_if_model_exists  Disable skip training if model exists (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Reuse requires verified exports. Restart attempts also request reuse. Trial recovery is separate.
+  YAML: hyperparameters_optimization.execution.skip_train_if_model_exists
+  Precedence: CLI then YAML then built-in default.
+  Parser default: true
+  Constant: false
+--low-memory, --low_memory  Enable low memory mode (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Controls pandas CSV parsing. Verbose mode forces true even after --no-low-memory.
+  YAML: hyperparameters_optimization.execution.low_memory
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-low-memory, --no-low_memory  Disable low memory mode (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Controls pandas CSV parsing. Verbose mode forces true even after --no-low-memory.
+  YAML: hyperparameters_optimization.execution.low_memory
+  Precedence: CLI then YAML then built-in default.
+  Parser default: true
+  Constant: false
+--results-dir RESULTS_DIR, --results_dir RESULTS_DIR  Results directory (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Nonblank directory path
+  Default: Hyperparameter_Optimization
+  Usage: Last value wins. Relative paths start at the input CSV directory.
+  YAML: hyperparameters_optimization.export.results_dir
+  Precedence: Nonempty CLI value then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--results-filename RESULTS_FILENAME, --results_filename RESULTS_FILENAME  Results CSV filename (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Filename ending in .csv
+  Default: Hyperparameter_Optimization_Results.csv
+  Usage: Last value wins. Use a filename within the results directory.
+  YAML: hyperparameters_optimization.export.results_filename
+  Precedence: Nonempty CLI value then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--model-export-base-dir MODEL_EXPORT_BASE_DIR, --model_export_base_dir MODEL_EXPORT_BASE_DIR  Model export base directory (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Directory path
+  Default: Hyperparameter_Optimization/Models
+  Usage: Last value wins. Relative paths start at the input CSV directory. Models go under HPO_v1.
+  YAML: hyperparameters_optimization.export.model_export_base_dir
+  Precedence: Nonempty CLI value then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--cache-prefix CACHE_PREFIX, --cache_prefix CACHE_PREFIX  Cache file prefix (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Directory name prefix string
+  Default: Cache_
+  Usage: Last value wins. Prefix HPO_v1 beside the results table. Changing the prefix selects a different cache.
+  YAML: hyperparameters_optimization.export.cache_prefix
+  Precedence: Nonempty CLI value then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.str
+--svm-max-iter SVM_MAX_ITER, --svm_max_iter SVM_MAX_ITER  Maximum SVC solver iterations (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Integer, -1 or a nonnegative iteration count
+  Default: -1
+  Usage: Last value wins. Use -1 for unlimited SVC iterations. Substituted LinearSVC uses 10000 for a negative setting.
+  YAML: hyperparameters_optimization.execution.svm_max_iter
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.int
+--sample-fraction SAMPLE_FRACTION, --sample_fraction SAMPLE_FRACTION  Subsample fraction for grid-search training data (overrides config)
+  Optional / store value / values per occurrence 1
+  Values: Float greater than zero and at most one
+  Default: null (full training split)
+  Usage: Last value wins. Fractions below one select a stratified training sample. Each class needs ten sampled rows for CV.
+  YAML: hyperparameters_optimization.execution.sample_fraction
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Converter: builtins.float
+--use-linear-svc-for-linear-kernel  Enable LinearSVC substitution for linear kernel (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Substitute LinearSVC only for linear SVM trials. Changing this setting can change results.
+  YAML: hyperparameters_optimization.execution.use_linear_svc_for_linear_kernel
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--no-use-linear-svc-for-linear-kernel  Disable LinearSVC substitution for linear kernel (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: false
+  Usage: Last switch wins. Substitute LinearSVC only for linear SVM trials. Changing this setting can change results.
+  YAML: hyperparameters_optimization.execution.use_linear_svc_for_linear_kernel
+  Precedence: CLI then YAML then built-in default.
+  Parser default: true
+  Constant: false
+--enable-parallel-for-non-n-jobs-classifiers, --enable_parallel_for_non_n_jobs_classifiers  Enable parallel execution for non-n_jobs classifiers (overrides config)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Allow parallel trials for SVM, Nearest Centroid, Gradient Boosting and MLP. Managed scheduling disables this path. ThunderSVM is excluded.
+  YAML: hyperparameters_optimization.execution.enable_parallel_for_non_n_jobs_classifiers
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+  Constant: true
+--disable-parallel-for-non-n-jobs-classifiers, --no-enable_parallel_for_non_n_jobs_classifiers  Disable parallel execution for non-n_jobs classifiers (overrides config)
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: true
+  Usage: Last switch wins. Allow parallel trials for SVM, Nearest Centroid, Gradient Boosting and MLP. Managed scheduling disables this path. ThunderSVM is excluded.
+  YAML: hyperparameters_optimization.execution.enable_parallel_for_non_n_jobs_classifiers
+  Precedence: CLI then YAML then built-in default.
+  Parser default: true
+  Constant: false
+--dataset-path DATASET_PATH, --dataset_path DATASET_PATH  Path to a dataset directory or single CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: Existing directory or CSV file path
+  Default: CICDDoS2019-Dataset under ./Datasets/CICDDoS2019/01-12/ and ./Datasets/CICDDoS2019/03-11/
+  Usage: Last value wins. Expand ~. A file selects its directory and basename. Ignore rules still apply. A directory preserves the configured filename filter.
+  YAML: hyperparameters_optimization.datasets and hyperparameters_optimization.dataset_processing.match_filenames_to_process
+  Precedence: Nonblank --csv then nonblank --dataset-path then YAML then built-in directories.
+  Parser default: null
+  Converter: builtins.str
+--csv CSV  Path to a single CSV file to process
+  Optional / store value / values per occurrence 1
+  Values: Existing CSV file path
+  Default: CICDDoS2019-Dataset under ./Datasets/CICDDoS2019/01-12/ and ./Datasets/CICDDoS2019/03-11/
+  Usage: Last value wins. Expand ~. A file selects its directory and basename. Ignore rules still apply.
+  YAML: hyperparameters_optimization.datasets and hyperparameters_optimization.dataset_processing.match_filenames_to_process
+  Precedence: Nonblank --csv then nonblank --dataset-path then YAML then built-in directories.
+  Parser default: null
+  Converter: builtins.str
+--feature-sets FEATURE_SETS  Comma-separated independent strategies: full,ga,rfe,pca,extra_trees,explicit; default full
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated strategies or YAML list. Also accept extratrees and explicit_features.
+  Default: full
+  Usage: Last list wins. Normalize case and hyphens to lowercase and underscores. Keep first occurrences. Set hyperparameters_optimization.artifact_paths for custom ga, rfe, pca or extra_trees CSVs. Only missing_feature_policy=error is supported.
+  YAML: hyperparameters_optimization.feature_sets
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+--explicit-features EXPLICIT_FEATURES  Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]
+  Optional / store value / values per occurrence 1
+  Values: Ordered JSON array or YAML list of nonblank strings
+  Default: Empty list
+  Usage: Last list wins. Include explicit in feature_sets to use it. That strategy requires at least one feature. Names must remain unique after sanitization.
+  YAML: hyperparameters_optimization.explicit_features
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+--models MODELS  Comma-separated enabled classifier names (overrides YAML)
+  Optional / store value / values per occurrence 1
+  Values: Comma-separated exact names or YAML list. In addition to the defaults, accept FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM, Extra Trees and Decision Tree.
+  Default: Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, MLP (Neural Net)
+  Usage: Last CLI list wins. Trim names, discard empty entries and duplicates and keep at least one model. Use --models "MLP (Neural Net)" with the scheduler alias --trial-workers-by-model mlp=2.
+  YAML: hyperparameters_optimization.enabled_models
+  Precedence: CLI then YAML then built-in default.
+  Parser default: null
+--boot-recovery {auto,enabled,disabled}  Boot recovery policy (auto follows effective OOM; disabled conflicts with enabled OOM)
+  Optional / store value / values per occurrence 1
+  Values: String, auto, enabled or disabled
+  Default: auto
+  Usage: Last value wins. Auto follows effective OOM recovery. Disabled conflicts with enabled OOM recovery. Boot recovery requires a supported Linux launch.
+  YAML: hyperparameters_optimization.boot_recovery.policy or execution.boot_recovery.policy
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Choices: "auto", "enabled", "disabled"
+  Parser default: null
+--auto-restart-on-oom  Enable automatic recovery after confirmed OOM
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Ordinary errors do not trigger retries.
+  YAML: hyperparameters_optimization.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Constant: true
+--no-auto-restart-on-oom  Disable automatic OOM recovery
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled for confirmed OOM. Primary-process supervision requires POSIX.
+  Usage: Repeatable. Disable automatic OOM retries.
+  YAML: hyperparameters_optimization.oom_recovery.enabled or execution.oom_recovery.enabled
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Constant: false
+--oom-max-restart-attempts OOM_MAX_RESTART_ATTEMPTS  Maximum automatic OOM restarts
+  Optional / store value / values per occurrence 1
+  Values: Integer >= 0
+  Default: 3
+  Usage: Last value wins. Count extra launches.
+  YAML: hyperparameters_optimization.oom_recovery.max_restart_attempts or execution.oom_recovery.max_restart_attempts
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.int
+--oom-restart-delay OOM_RESTART_DELAY  Initial restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 10 seconds
+  Usage: Last value wins. Zero skips the delay.
+  YAML: hyperparameters_optimization.oom_recovery.restart_delay_seconds or execution.oom_recovery.restart_delay_seconds
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-backoff-factor OOM_RESTART_BACKOFF_FACTOR  Multiplier for successive restart delays
+  Optional / store value / values per occurrence 1
+  Values: Finite multiplier >= 1
+  Default: 2
+  Usage: Last value wins.
+  YAML: hyperparameters_optimization.oom_recovery.backoff_factor or execution.oom_recovery.backoff_factor
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+--oom-restart-max-delay OOM_RESTART_MAX_DELAY  Maximum restart delay in seconds
+  Optional / store value / values per occurrence 1
+  Values: Finite number of seconds >= 0
+  Default: 300 seconds
+  Usage: Last value wins. Cap each wait.
+  YAML: hyperparameters_optimization.oom_recovery.max_restart_delay_seconds or execution.oom_recovery.max_restart_delay_seconds
+  Precedence: CLI overrides hyperparameters_optimization, then execution, then the built-in default.
+  Parser default: null
+  Converter: builtins.float
+top level / HPO classifier scheduling
+--classifier-workers CLASSIFIER_WORKERS  Maximum simultaneous classifiers (default 1, -1 automatic)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer or -1 for the usable CPU budget
+  Default: 1 in managed mode. Without scheduling settings the original sequential search remains active.
+  Usage: Any scheduling count or model mapping selects managed search. CPU and memory can reduce concurrency. Managed runs require deterministic random states where supported and reject accelerator settings, ThunderSVM, conflicting native thread overrides and XGBoost gblinear.
+  YAML: hyperparameters_optimization.execution.classifier_workers
+  Precedence: Last CLI occurrence wins over YAML and the built-in default. Invalid YAML settings still fail validation.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_count, 'classifier_workers')
+--classifier-cpu-budget CLASSIFIER_CPU_BUDGET  Total logical CPU slots (-1 all usable, -2 leave one free when possible)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer ceiling, -1 for all usable slots or -2 to leave one free when possible
+  Default: Use the effective n_jobs setting (built-in -2).
+  Usage: The system caps the request at usable capacity. With one available slot, -2 still allows one. Fixed thread counts above a positive configured CPU budget fail validation.
+  YAML: hyperparameters_optimization.execution.classifier_cpu_budget
+  Precedence: Last CLI occurrence wins over YAML and the built-in default. Invalid YAML settings still fail validation.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_count, 'classifier_cpu_budget')
+--classifier-threads CLASSIFIER_THREADS  Slots per classifier (-1 shared dynamically, the default with concurrency)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer slot request or -1 for dynamic sharing
+  Default: Dynamic for multiple or automatic workers and parallel trials. Otherwise use available jobs.
+  Usage: A model-specific request takes priority. Actual concurrency depends on model capabilities, available slots, the trial grid and memory. Each concurrent trial fits with one job.
+  YAML: hyperparameters_optimization.execution.classifier_threads
+  Precedence: Last CLI occurrence wins over YAML and the built-in default. Invalid YAML settings still fail validation.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_count, 'classifier_threads')
+--classifier-memory-budget-mb CLASSIFIER_MEMORY_BUDGET_MB  Estimated total memory ceiling in MiB (positive integer)
+  Optional / store value / values per occurrence 1
+  Values: Positive integer in MiB
+  Default: No explicit ceiling. The scheduler estimates available memory.
+  Usage: Shared input counts against the ceiling. Reserve at least 128 MiB or 15 percent of available memory, whichever is greater. Low-memory mode halves remaining free headroom. Estimates cannot prevent every OOM.
+  YAML: hyperparameters_optimization.execution.classifier_memory_budget_mb
+  Precedence: Last CLI occurrence wins over YAML and the built-in default. Invalid YAML settings still fail validation.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_count, 'classifier_memory_budget_mb')
+--adaptive-trials, --no-adaptive-trials  Enable rolling replenishment for managed CPU trial limits above one. Adapt memory estimates for Logistic Regression, Gradient Boosting and MLP. Default off. Last flag wins over hyperparameters_optimization.execution.adaptive_trials. Requires --trial-workers-by-model or equivalent YAML limits.
+  Optional / enable or disable / values per occurrence 0
+  Values: Boolean switch pair without a value. YAML accepts true or false.
+  Default: false
+  Usage: Enable only with a per-model trial limit above one. An adaptive OOM retry runs serially. Disabling adaptive trials alone leaves the original search active.
+  YAML: hyperparameters_optimization.execution.adaptive_trials
+  Precedence: Last CLI occurrence wins over YAML and the built-in default. Invalid YAML settings still fail validation.
+  Parser default: null
+--trial-workers-by-model MODEL=COUNT  Enable managed HPO and cap concurrent trials for one enabled CPU classifier. Repeat once per model, e.g. logistic_regression=4. Positive integers only. Overrides execution.trial_workers_by_model by name. Default one in managed mode. Subject to CPU and memory leases. Each parallel fit uses one job. Torch requires one trial.
+  Optional / append / values per occurrence 1
+  Values: MODEL=COUNT with a positive integer. YAML maps model names to integer counts.
+  Default: 1 trial per model in managed mode
+  Usage: Use one assignment per enabled model per layer. Quote names with spaces. Names and catalog module names ignore case, whitespace, underscores, hyphens and parentheses. Additional aliases include rf, support_vector_machine, k_nearest_neighbors, neural_net, xgb, lgbm and extra_trees_classifier. Unknown, ambiguous, disabled or duplicate models fail validation. Torch models require a single trial, one torch thread and zero data loader workers. Catalog names (enable separately with --models): Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, MLP (Neural Net), FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM, Extra Trees, Decision Tree. Use mlp for MLP (Neural Net).
+  YAML: hyperparameters_optimization.execution.trial_workers_by_model
+  Precedence: CLI overrides YAML by normalized model name. Other configured models retain their settings.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_override, 'trial_workers_by_model')
+--classifier-threads-by-model MODEL=COUNT  Override one classifier with a positive slot request or -1 for dynamic sharing (repeatable)
+  Optional / append / values per occurrence 1
+  Values: MODEL=COUNT with a positive integer or -1. YAML maps model names to integer slot requests.
+  Default: Use classifier_threads and its fallback for models without a request.
+  Usage: Use one assignment per enabled model per layer. Quote names with spaces. Names and catalog module names ignore case, whitespace, underscores, hyphens and parentheses. Additional aliases include rf, support_vector_machine, k_nearest_neighbors, neural_net, xgb, lgbm and extra_trees_classifier. Unknown, ambiguous, disabled or duplicate models fail validation. Example --classifier-threads-by-model=rf=2.
+  YAML: hyperparameters_optimization.execution.classifier_threads_by_model
+  Precedence: CLI overrides YAML by normalized model name. Other configured models retain their settings. Per-model settings override the global thread request.
+  Parser default: null
+  Converter: partial(utils.hpo_controls._parse_override, 'classifier_threads_by_model')
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record optional evidence.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip optional recording without disabling checkpoint checks.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Use strict when reading artifacts requires matching evidence.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make hyperparameters_optimization
+Example: make hyperparameters_optimization ARGS='--csv "data set/sample.csv" --models "Decision Tree"'
+Example: make hyperparameters_optimization ARGS='--config hpo.yaml --csv tiny.csv --classifier-workers 2 --trial-workers-by-model logistic_regression=4 --trial-workers-by-model mlp=2'
+Example: make hyperparameters_optimization DETACH=1 LOG_FILE=search-launch.log ARGS=--config=study.yaml
+endef
+
 # Contract: Store literal help for main. Read only through the Make value function.
 override define HELP_PAGE_main
 Target: main
@@ -1652,6 +2066,9 @@ $(info $(value HELP_PAGE_dataset_descriptor))
 endif
 ifeq ($(HELP_PAGE),download_datasets)
 $(info $(value HELP_PAGE_download_datasets))
+endif
+ifeq ($(HELP_PAGE),hyperparameters_optimization)
+$(info $(value HELP_PAGE_hyperparameters_optimization))
 endif
 ifeq ($(HELP_PAGE),main)
 $(info $(value HELP_PAGE_main))
