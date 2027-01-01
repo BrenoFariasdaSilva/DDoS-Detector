@@ -96,17 +96,21 @@ def test_rfe_contract(
     assert sha256(structure.encode()).hexdigest() == _STRUCTURE
 
 
-@pytest.mark.parametrize("value", ["1", "TRUE", "Yes", "Y", "0", "false", " true ", "unexpected", ""])
+@pytest.mark.parametrize("value", ["1", "TRUE", "Yes", "Y", "0", "false", " true ", "Y ", "unexpected", ""])
 def test_rfe_cache_switch(elimination: SimpleNamespace, value: str) -> None:
     """Check which untrimmed strings enable caching through the original RFE converter."""
-    sys.argv.append(f"--caching_enabled={value}")
-    assert elimination.parse_cli_args()["caching_enabled"] is (value in {"1", "TRUE", "Yes", "Y"})
+    sys.argv[1:] = ["--caching_enabled=yes", f"--caching_enabled={value}"]
+    original = elimination.parse_cli_args()["caching_enabled"]
+    assert original is (value in {"1", "TRUE", "Yes", "Y"})
+    assert build_cli_parser().parse_args(sys.argv[1:]).caching_enabled is original
 
 
 @pytest.mark.parametrize(
     "argv, code",
     [
         (["-h"], 0),
+        (["--help"], 0),
+        (["--caching_enabled"], 2),
         (["--config=missing.yaml", "--help"], 0),
         (["--dataset-path=sample.csv"], 2),
         (["--n_features_to_select=bad"], 2),
@@ -126,6 +130,10 @@ def test_rfe_streams(
         elimination.parse_cli_args()
     assert stopped.value.code == code
     out, err = capsys.readouterr()
+    with pytest.raises(SystemExit) as candidate:
+        build_cli_parser().parse_args(argv)
+    assert candidate.value.code == code
+    assert capsys.readouterr() == (out, err)
     if code:
         assert not out and "error:" in err
     else:
@@ -320,3 +328,102 @@ def _check_elimination_drift(parser: argparse.ArgumentParser, expected: str) -> 
             isolated.setattr(parser._option_string_actions[flag], field, value)
             with pytest.raises(ValueError, match="parser metadata differs"):
                 render_arguments(parser, expected, notes)
+
+
+def cache_enabled(value: str) -> bool:
+    """Enable RFE caching only for untrimmed 1, true, yes or y tokens, ignoring letter case."""
+    return str(value).lower() in ("1", "true", "yes", "y")
+
+
+def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Construct fresh RFE declarations without consuming arguments, applying a title or reading configuration."""
+    parser = argparse.ArgumentParser(prog=prog, description="Run RFE pipeline")
+    parser.add_argument("--config", type=str, default=None)
+    parser.add_argument(
+        "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+    )
+    parser.add_argument("--dataset_path", type=str, default=None)
+    parser.add_argument("--n_features_to_select", type=int, default=None)
+    parser.add_argument("--step", type=int, default=None)
+    parser.add_argument("--estimator", type=str, default=None)
+    parser.add_argument("--random_state", type=int, default=None)
+    parser.add_argument("--n_folds", type=int, default=None)
+    parser.add_argument("--n_jobs", type=int, default=None)
+    parser.add_argument("--cpu_processes", type=int, default=None)
+    parser.add_argument("--caching_enabled", type=cache_enabled, default=None)
+    parser.add_argument("--pickle_protocol", type=int, default=None)
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--skip_train_if_model_exists", action="store_true")
+    parser.add_argument(
+        "--results_dir",
+        type=str,
+        default=None,
+        help="Override results directory for RFE exports (overrides config.rfe.export.results_dir)",
+    )
+    parser.add_argument(
+        "--results_filename",
+        type=str,
+        default=None,
+        help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
+    )
+    parser.add_argument("--target-column", help="Classification target (overrides dataset.target_column)")
+    add_oom_recovery_arguments(parser)
+    return parser
+
+
+def test_elimination_factory(elimination: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match native RFE syntax and defaults with only the anonymous converter replaced for structural comparison."""
+    original = elimination.parse_cli_args()
+    reference = elimination.captured[0]
+    candidate = build_cli_parser()
+    assert candidate.formatter_class is reference.formatter_class
+    assert candidate.format_help() == reference.format_help()
+    assert candidate.parse_args([]) == reference.parse_args([])
+    assert vars(candidate.parse_args([])) == {**original, "process_name": None}
+    action = reference._option_string_actions["--caching_enabled"]
+    assert action.type.__name__ == "<lambda>"
+    assert candidate._option_string_actions["--caching_enabled"].type is cache_enabled
+    with monkeypatch.context() as isolated:
+        isolated.setattr(action, "type", cache_enabled)
+        assert snapshot(candidate) == snapshot(reference)
+
+
+def test_elimination_inputs(elimination: SimpleNamespace) -> None:
+    """Compare RFE namespaces and configuration handoff with repeats, explicit zeros and runtime options."""
+    argv = [
+        "--config=profile one.yaml",
+        "--process-name=first",
+        "--process-name=elimination one",
+        "--dataset_path=training data.csv",
+        "--target-column=Attack Type",
+        "--n_features_to_select=6",
+        "--n_features_to_select=2",
+        "--step=2",
+        "--estimator=random_forest",
+        "--random_state=0",
+        "--n_folds=3",
+        "--n_jobs=-1",
+        "--cpu_processes=2",
+        "--caching_enabled=false",
+        "--pickle_protocol=0",
+        "--verbose",
+        "--skip_train_if_model_exists",
+        "--results_dir=export folder",
+        "--results_filename=elimination.csv",
+        "--no-auto-restart-on-oom",
+        "--oom-restart-delay=0",
+        "--disable-provenance",
+        "--boot-recovery=auto",
+    ]
+    sys.argv[1:] = argv
+    original = elimination.parse_cli_args()
+    candidate = build_cli_parser().parse_args(argv)
+    assert candidate == elimination.captured[0].parse_args(argv)
+    elimination.set_runtime_process_name.assert_called_once_with(
+        candidate.process_name, script_path=elimination.__file__
+    )
+    inputs = vars(candidate)
+    assert inputs.pop("process_name") == "elimination one"
+    assert inputs == original
+    assert elimination.get_config(inputs) == elimination.get_config(original)
+    elimination.send_exception_via_telegram.assert_not_called()
