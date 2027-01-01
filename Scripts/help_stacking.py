@@ -1,6 +1,14 @@
 """Describe Stacking entry options without loading configuration, classifiers or runtime services."""
 
-from Scripts.help_arguments import Note
+import argparse
+from hashlib import sha256
+
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
+from Scripts.help_recovery import stacking_recovery_notes
+from Scripts.parser_metadata import snapshot
+
+METADATA_SHA256 = "7bfed9ebaa0f1cc0a13acab63605280dd9b1a6055eb9ab106be82763914d0952"
 
 _LAST = "Last value wins. "
 _ORDER = "Explicit CLI then YAML then built-in default."
@@ -986,3 +994,31 @@ def rule_notes() -> tuple[Note, ...]:
         ),
         *_metric_notes(),
     )
+
+
+def _reviewed_snapshot(metadata: str) -> str:
+    """Reject changes to the original Stacking declarations, including a replacement parser and snapshot pair."""
+    if sha256(metadata.encode()).hexdigest() != METADATA_SHA256:
+        raise ValueError("Stacking parser metadata differs from the reviewed snapshot")
+    return metadata
+
+
+def options(parser: argparse.ArgumentParser) -> Arguments:
+    """Bind the trusted offline stacking.py parser to all eight guidance groups without parsing arguments."""
+    metadata = _reviewed_snapshot(snapshot(parser))
+    notes = (
+        *entry_notes(),
+        *cache_notes(),
+        *stacking_recovery_notes(),
+        *data_notes(),
+        *method_notes(),
+        *selection_notes(),
+        *resource_notes(),
+        *rule_notes(),
+    )
+    return Arguments(parser, metadata, notes)
+
+
+def section(arguments: Arguments) -> str:
+    """Verify Stacking metadata and one note per action before rendering in native group order."""
+    return render_arguments(arguments.parser, _reviewed_snapshot(arguments.snapshot), arguments.notes)
