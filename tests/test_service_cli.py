@@ -38,7 +38,10 @@ def test_service_help(tmp_path: Path, entry: str, flag: str, command: list[str],
         """Include directory changes and bytecode alongside the exact copied sources."""
         return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in root.rglob("*")}
 
-    (root / "worker.py").write_text("open('ran', 'w').close()\n", encoding="utf-8")
+    (root / "worker.py").write_text(
+        '"""Leave a failure marker if help launches the worker."""\nopen(\'ran\', \'w\').close()\n',
+        encoding="utf-8",
+    )
     before = state()
     result = subprocess.run(
         [sys.executable, "-S", "-W", "error", *entry.split()[1:], *command, flag],
