@@ -242,3 +242,135 @@ def cache_notes() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _mode_notes() -> tuple[Note, ...]:
+    """Explain how the Stacking CLI recomputes the evaluation mode for each input path."""
+    mode = "stacking.combined_files_evaluation"
+    order = (
+        "--both wins in any position. Otherwise the last --combined-files or --separate-files wins,"
+        " then YAML true selects combined and false selects separate. CLI launch replaces execution.execution_mode"
+        " even after execution.classification_mode translation."
+    )
+    return (
+        Note(
+            ("--combined-files",),
+            _SWITCH,
+            "On",
+            "Repeatable. Pool the selected files within each directory using common numeric predictors."
+            " stacking-full supplies this switch before ARGS. This is the only mode supporting feature-set"
+            " workers with a selected run.",
+            mode,
+            order,
+        ),
+        Note(
+            ("--separate-files",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Evaluate each selected file independently. Can override stacking-full's combined preset."
+            " The mode switches leave stacking.combined_files_evaluation unchanged. Some HPO lookups still read it.",
+            mode,
+            order,
+        ),
+        Note(
+            ("--both",),
+            "Switch",
+            "Off",
+            "Repeatable. The regular pipeline evaluates separate files first, then combines them within the same"
+            " input path. Cache recovery lists combined references first.",
+            "CLI only",
+            order,
+        ),
+    )
+
+
+def data_notes() -> tuple[Note, ...]:
+    """Return Stacking input, target, mode and output guidance in parser order without opening datasets."""
+    formats = "Lowercase string, arff, csv (comma), parquet or txt (tab)"
+    format_usage = (
+        _LAST
+        + "stacking-full supplies csv before ARGS. The parser accepts arbitrary strings. Extension lookup"
+        " lowercases the value and falls back to .csv for unknown names. The loader rejects unsupported"
+        " values including uppercase spellings."
+    )
+    return (
+        Note(
+            ("--verbose",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Print extra diagnostics. Ordinary progress can still appear when off."
+            " stacking passes only ARGS. stacking-full enables verbosity with no inverse switch.",
+            "execution.verbose",
+            "The switch enables verbose output over YAML. Cache recovery forces verbosity off.",
+        ),
+        Note(
+            ("--csv",),
+            "File path string",
+            "Unset, discover matching files",
+            _LAST
+            + "Quote spaces. Resolve relative paths from the working directory. Normal processing bypasses"
+            " directory filters for this file and skips inputs whose absolute paths do not prefix the absolute"
+            " file path. This prefix check can also match sibling names. Cache recovery with a directory checks"
+            " that the resolved file exists inside it.",
+            "execution.csv_file",
+            "A nonempty CLI value overrides YAML. A single file supplied through the effective dataset path"
+            " replaces this selection. Keep the dataset format consistent with the file.",
+        ),
+        Note(
+            ("--dataset-path",),
+            "Existing directory or single .csv file for normal execution",
+            "Unset, use dataset.datasets",
+            _LAST
+            + "Quote spaces. Normal execution resolves from the working directory. A file selects its parent"
+            " directory and replaces --csv. A directory retains the CSV override or scans nonrecursively with"
+            " stacking.ignore_files and stacking.match_filenames_to_process. Cache statistics and model pruning"
+            " require this explicit CLI option.",
+            "execution.dataset_path or dataset.datasets",
+            "CLI then execution.dataset_path. Any non-null path replaces the dataset map for normal processing."
+            " An empty CLI path resolves to the working directory.",
+        ),
+        Note(
+            ("--target-column",),
+            "Nonblank case-sensitive source column name, YAML null for detection",
+            "Unset, use the final column if candidate detection is consistent or finds no match",
+            "Identical repeats allowed. Conflicting names fail parsing. Quote spaces. Use the exact name after"
+            " header whitespace is stripped. The supplied value is not trimmed. A missing target, duplicate names"
+            " or ambiguous automatic detection cause errors. The selected target moves last for positional readers."
+            " Combined data uses attack_type.",
+            "dataset.target_column, dataset.label_candidates for detection",
+            "CLI then YAML then automatic detection. Detection checks candidate names and attack_type except y, then"
+            " label or target substrings if needed, ignoring case. Explicit targets scope results and caches under"
+            " Target-v1- followed by the first 24 hexadecimal digits of the target name's SHA-256 digest.",
+        ),
+        *_mode_notes(),
+        Note(
+            ("--stacking-results-dir",),
+            "Nonblank relative directory within the dataset root",
+            "Stacking",
+            _LAST
+            + "Quote spaces. Use a dedicated subdirectory per output scope. The Stacking output helper creates"
+            " directories relative to the dataset directory or a file's parent. Avoid traversal and symlink"
+            " escapes because the resolved containment check follows directory creation.",
+            "stacking.results_dir",
+            "Nonempty CLI then YAML then default. Target-specific scoping applies after this override.",
+        ),
+        Note(
+            ("--dataset-file-format",),
+            formats,
+            "csv",
+            format_usage + " Select the directory scan extension and the reader even for an explicit file.",
+            "stacking.dataset_file_format",
+            _ORDER,
+        ),
+        Note(
+            ("--augmentation-file-format",),
+            formats,
+            "csv",
+            format_usage
+            + " Select the synthetic sample extension and reader independently of the original"
+            " format. By default look under Data_Augmentation/Samples beside each original for its filename"
+            " stem plus _data_augmented and the extension. This option alone does not enable augmentation.",
+            "stacking.augmentation_file_format",
+            _ORDER,
+        ),
+    )
