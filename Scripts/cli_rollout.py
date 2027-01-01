@@ -19,6 +19,11 @@ from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_review_data.py"
+_STACKING_WORKER = "stacking.py"
+_STACKING_ASSEMBLY = (
+    "9d3cbd9a56781802e5fad1a65d6a5a611e1e0eda417444905ee79a7277fc9913",
+    "4815ffa4cb8cae8a52f83cfc78177b6c77a53e9d1ce271026068913ab1508046",
+)
 _STACKING_PATH = "utils/stacking/cli_config.py"
 _STACKING_TRANSFER = (
     "e79bbd402b35a0058e8c51b364ba87da557df63f5f5862f60ef5aa35fb1889e5",
@@ -169,7 +174,7 @@ def _reviews(files: Mapping[str, bytes]) -> dict[str, Review]:
             or not (entries or pending.strip())
         ):
             raise ValueError(f"invalid source decision {path}")
-        if path == _STACKING_PATH and pending != pending.strip():
+        if path in (_STACKING_PATH, _STACKING_WORKER) and pending != pending.strip():
             raise ValueError("padded Stacking review")
         result[path] = Review(tuple(entries), pending.strip())
     return result
@@ -274,6 +279,26 @@ def _stacking_transfer(before: bytes, after: bytes) -> bool:
     return not helpers and ast.dump(original) == ast.dump(candidate)
 
 
+def _stacking_assembly(before: bytes, after: bytes) -> bool:
+    """Recognize only the reviewed parser extraction pending standalone delivery in #641.
+
+    Bind both complete files. Compare the 53 original declaration lines
+    byte for byte after removing one level of indentation. Preserve all bytes
+    outside the reviewed wrapper, including launch and cross-option checks.
+    """
+    if (sha256(before).hexdigest(), sha256(after).hexdigest()) != _STACKING_ASSEMBLY:
+        return False
+    original, candidate = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    return (
+        len(original) == len(candidate) == 12022
+        and original[:1396] == candidate[:1396]
+        and original[1458:] == candidate[1458:]
+        and original[1404:1457] == [b"    " + line for line in candidate[1398:1451]]
+        and candidate[1451] == b"    return parser\n"
+        and candidate[1457] == b"        parser = _build_cli_parser()\n"
+    )
+
+
 def compare_sources(
     base: Mapping[str, bytes], current: Mapping[str, bytes], verified: Mapping[str, Verified]
 ) -> Rollout:
@@ -323,12 +348,14 @@ def compare_sources(
                     review.pending
                     and not _descriptor_help_change(path, base.get(path, b""), current[path], review.entries)
                     and not (
-                        path == _STACKING_PATH
-                        and path in old
+                        path in old
                         and path in new
                         and path not in prior
                         and review == Review((), "Stacking help pending in #641")
-                        and _stacking_transfer(base[path], current[path])
+                        and (
+                            (path == _STACKING_PATH and _stacking_transfer(base[path], current[path]))
+                            or (path == _STACKING_WORKER and _stacking_assembly(base[path], current[path]))
+                        )
                     )
                 )
             ):

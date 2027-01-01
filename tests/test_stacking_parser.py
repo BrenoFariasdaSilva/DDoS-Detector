@@ -22,19 +22,19 @@ from utils.stacking import (
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SOURCE = "9d3cbd9a56781802e5fad1a65d6a5a611e1e0eda417444905ee79a7277fc9913"
+_SOURCE = "4815ffa4cb8cae8a52f83cfc78177b6c77a53e9d1ce271026068913ab1508046"
 _METADATA = "7bfed9ebaa0f1cc0a13acab63605280dd9b1a6055eb9ab106be82763914d0952"
 
 
 @pytest.fixture
 def pipeline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    """Load only the reviewed Stacking parser and four count adapters with guarded runtime boundaries."""
+    """Load the reviewed factory, parser and four count adapters with guarded runtime boundaries."""
     path = _ROOT / "stacking.py"
     data = path.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review Stacking parser and count validators before extracting definitions")
     functions = {node.lineno: node for node in ast.parse(data).body if isinstance(node, ast.FunctionDef)}
-    selected: list[ast.stmt] = [functions[line] for line in (1397, 1628, 1640, 1654, 1694)]
+    selected: list[ast.stmt] = [functions[line] for line in (1397, 1455, 1628, 1640, 1654, 1694)]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [path.name])
     captured: list[argparse.ArgumentParser] = []
@@ -407,3 +407,25 @@ def test_stacking_declaration_drift(pipeline: SimpleNamespace) -> None:
         help_stacking.section(replace(original, snapshot=snapshot(parser)))
     with pytest.raises(ValueError, match="metadata differs"):
         help_stacking.options(parser)
+
+
+def test_assembly_is_independent(pipeline: SimpleNamespace, tmp_path: Path) -> None:
+    """Build fresh declarations without interpreting invalid process arguments or invoking launch hooks."""
+    from Scripts import help_stacking
+
+    sys.argv.append("--unknown-stacking-option")
+    first = pipeline._build_cli_parser()
+    original = help_stacking.section(help_stacking.options(first))
+    first.set_defaults(rf_profile=True)
+    second = pipeline._build_cli_parser()
+    assert first is not second
+    assert help_stacking.section(help_stacking.options(second)) == original
+    assert second.parse_args([]).rf_profile is None
+    assert sys.argv == ["stacking.py", "--unknown-stacking-option"]
+    assert not list(tmp_path.iterdir())
+    for hook in (pipeline.maybe_stacking_boot_launch, pipeline.initialize_config, pipeline.initialize_logger):
+        hook.assert_not_called()
+    with pytest.raises(SystemExit) as error:
+        pipeline.parse_cli_args()
+    assert error.value.code == 2
+    pipeline.send_exception_via_telegram.assert_not_called()

@@ -134,6 +134,7 @@ def test_checkout_pilot() -> None:
         "Scripts/help_search.py",
         "Scripts/help_scheduling.py",
         _STACK,
+        "stacking.py",
         "utils/stacking/target_resolution.py",
         "utils/descriptor_cli.py",
         "Scripts/help_descriptor.py",
@@ -186,6 +187,7 @@ def test_checkout_pilot() -> None:
     assert [item.path for item in result.excluded] == assets
     assert all(item.reason and item.digest == sha256(sources[item.path]).hexdigest() for item in result.excluded)
     assert f"{_STACK} {_PENDING}" in result.pending
+    assert f"stacking.py {_PENDING}" in result.pending
     assert all(path not in message for path in assets for message in result.pending)
 
 
@@ -390,3 +392,45 @@ def test_stacking_structure() -> None:
         pair = (sha256(before).hexdigest(), sha256(changed).hexdigest())
         with patch("Scripts.cli_rollout._STACKING_TRANSFER", pair):
             assert not _stacking_transfer(before, changed)
+
+
+def test_stacking_assembly_scope() -> None:
+    """Rebuild the exact pre-extraction worker and reject other edits even with an updated registry."""
+    path = "stacking.py"
+    after = (Path(__file__).resolve().parents[1] / path).read_bytes().replace(b"\r\n", b"\n")
+    lines = after.splitlines(keepends=True)
+    header = b'''def parse_cli_args():
+    """
+    Parse command-line arguments for stacking pipeline.
+
+    :return: Namespace object containing parsed arguments
+    """
+
+    try:
+'''
+    declarations = b"".join(b"    " + line for line in lines[1398:1451])
+    before = b"".join(lines[:1396]) + header + declarations + b"\n" + b"".join(lines[1458:])
+    base = {**_BASE, path: before}
+    current = _stack_snapshot(after, path)
+    one = Verified(Coverage("one", 1, 1), frozenset({_TOOL}))
+    verified = {"one": one}
+    result = compare_sources(base, current, verified)
+    result.require_valid(final=False)
+    assert result.pending == (f"{path} {_PENDING}",)
+    assert result.entries == (one.coverage,)
+    with pytest.raises(ValueError, match="unknown argument"):
+        result.require_valid(final=True)
+    for old, new in (
+        ({**base, path: before + b"\n"}, current),
+        (base, _stack_snapshot(after + b"\n", path)),
+        (base, _stack_snapshot(after, path, pending="Other")),
+        (_stack_snapshot(before, path), current),
+    ):
+        assert compare_sources(old, new, verified).problems
+    for line in (61, 1403, 1451, 1457, 1458):
+        changed = lines.copy()
+        changed[line] += b"\n"
+        source = b"".join(changed)
+        pair = (sha256(before).hexdigest(), sha256(source).hexdigest())
+        with patch("Scripts.cli_rollout._STACKING_ASSEMBLY", pair):
+            assert compare_sources(base, _stack_snapshot(source, path), verified).problems

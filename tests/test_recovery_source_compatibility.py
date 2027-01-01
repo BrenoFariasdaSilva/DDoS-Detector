@@ -297,7 +297,28 @@ class CoordinatorAllocationEdits(ast.NodeTransformer):
         return self.generic_visit(node)
 
 
+def restore_stacking_parser(tree: ast.Module) -> None:
+    """Inline only the reviewed factory and restore the old docstring for the allocation AST check.
+
+    Mutate the test tree in place. Reject changes to either function before discarding any nodes.
+    """
+    factory, parse = tree.body[269:271]
+    assert isinstance(factory, ast.FunctionDef) and isinstance(parse, ast.FunctionDef)
+    assert _digest(factory) == "ad9fe1fd84add052a3cbe24a173681e681cde1efe24c486a59fd0d7cdb8a5689"
+    assert _digest(parse) == "0ee7fae881d12c269de2669a39f3540ea13d6f787ff991219fac7f6eee2cf8ad"
+    assert isinstance(parse.body[1], ast.Try)
+    parse.body[1].body[:1] = factory.body[1:-1]
+    original_doc = (
+        "\n    Parse command-line arguments for stacking pipeline.\n\n"
+        "    :return: Namespace object containing parsed arguments\n    "
+    )
+    parse.body[0] = ast.Expr(value=ast.Constant(original_doc))
+    del tree.body[269]
+
+
 def strip_coordinator_allocation_edits(name, tree):
+    if name == "stacking.py":
+        restore_stacking_parser(tree)
     tree = undo_reviewed_delivery_edits(name, tree)
     if name not in ALLOCATION_GUARDS:
         return tree
@@ -611,6 +632,20 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
         assert current == previous
     source.write_text("a,label\n10,0\n20,1\n")
     assert call(scopes[1]) != current
+
+
+@pytest.mark.parametrize("function", ["_build_cli_parser", "parse_cli_args"])
+def test_stacking_parser_reconstruction_rejects_unreviewed_edits(function):
+    """Reject an extra operation in either the factory return or its caller before reconstruction."""
+    tree = ast.parse((ROOT / "stacking.py").read_text(), type_comments=True)
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
+    if function == "_build_cli_parser":
+        node.body[-1] = ast.parse("return unexpected(parser)").body[0]
+    else:
+        assert isinstance(node.body[1], ast.Try)
+        node.body[1].body[0] = ast.parse("parser = unexpected(_build_cli_parser())").body[0]
+    with pytest.raises(AssertionError):
+        strip_coordinator_allocation_edits("stacking.py", tree)
 
 
 @pytest.mark.parametrize('name', ALLOCATION_GUARDS)
