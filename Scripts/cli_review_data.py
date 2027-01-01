@@ -45,21 +45,48 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "dataset_descriptor.py",
+    "sha256": "5d15d7ce4a934ddf391f2e7a5f6124732427fa05d0dbc784218f95dce7cc0203",
+    "entries": ["python dataset_descriptor.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/descriptor_cli.py",
+    "sha256": "2c3d99073d1a384f07a3cfa19b7c0516b8a124baf7c2ad0a4ac42b9e42cddb7a",
+    "entries": ["python dataset_descriptor.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_descriptor.py",
+    "sha256": "b621b1393f9d6477ba32acc4abb849d784afa227228baa2fc31192eabd512072",
+    "entries": ["python dataset_descriptor.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/oom_supervisor.py",
+    "sha256": "a323af0b223222c498cad31fa622f48d454de1512e23ac9d07de520bbd3946fd",
+    "entries": ["python dataset_descriptor.py"],
+    "pending": "Other supervised launchers await review."
+  },
+  {
     "path": "utils/boot_policy.py",
     "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
-    "entries": ["all", "main", "dataset_converter", "python dataset_converter.py", "python main.py"],
+    "entries": ["all", "main", "dataset_converter",
+                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
     "path": "utils/oom_policy.py",
     "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
-    "entries": ["all", "main", "dataset_converter", "python dataset_converter.py", "python main.py"],
+    "entries": ["all", "main", "dataset_converter",
+                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
     "path": "utils/provenance_options.py",
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
-    "entries": ["all", "main", "dataset_converter", "python dataset_converter.py", "python main.py"],
+    "entries": ["all", "main", "dataset_converter",
+                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

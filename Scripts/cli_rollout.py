@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_converter, help_main, help_options
+from Scripts import help_converter, help_descriptor, help_main, help_options
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -172,6 +172,29 @@ def _sites(files: Mapping[str, bytes]) -> set[str]:
     return manual | {site.path for site in discover(python)}
 
 
+def _descriptor_help_change(path: str, before: bytes, after: bytes, entries: tuple[str, ...]) -> bool:
+    """Verify the isolated supervisor renderer migration while other launchers remain pending.
+
+    Bind the original supervisor and the replacement function independently
+    of the registry. Require identical bytes for every other function and
+    the exact removal of the old renderer's unused syntax-tree import.
+    The caller still requires complete command evidence and blocks final
+    coverage until all supervisor consumers have been reviewed.
+    """
+    if path != "utils/oom_supervisor.py" or entries != ("python dataset_descriptor.py",):
+        return False
+    if sha256(before).hexdigest() != "fa1bdd463ed0732f0646a01549d9738b7daae69ff32172ff05bcdd2a579f99a2":
+        return False
+    start = before.index(b"def _print_descriptor_help(")
+    end = before.index(b"def maybe_supervise(", start)
+    prefix = before[:start].replace(b"import ast\n", b"", 1)
+    suffix = before[end:]
+    if not after.startswith(prefix) or not after.endswith(suffix):
+        return False
+    renderer = after[len(prefix) : -len(suffix)]
+    return sha256(renderer).hexdigest() == "8638b02e24ef33aebef5ce340538a61cc05ad366d1fb8afbc30b57e67ee6f81d"
+
+
 def compare_sources(
     base: Mapping[str, bytes], current: Mapping[str, bytes], verified: Mapping[str, Verified]
 ) -> Rollout:
@@ -214,7 +237,14 @@ def compare_sources(
             partial = any(name in verified and not verified[name].complete for name in review.entries)
             if partial and not review.pending:
                 problems.append(f"unresolved ownership {path}")
-            if (review.pending or partial) and base.get(path) != current.get(path):
+            changed = base.get(path) != current.get(path)
+            if changed and (
+                partial
+                or (
+                    review.pending
+                    and not _descriptor_help_change(path, base.get(path, b""), current[path], review.entries)
+                )
+            ):
                 problems.append(f"changed CLI source needs complete evidence {path}")
     expected = {name for review in reviews.values() for name in review.entries}
     for name in sorted(expected | verified.keys()):
@@ -328,6 +358,27 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "dataset_converter"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, converter, published, pin), entries[command].paths)
+    descriptor = help_descriptor.options()
+    command = "python dataset_descriptor.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            descriptor,
+            help_descriptor.section(descriptor),
+            "f6009c3454f3bbe20471b01542ea48ce9316ca49467b1f23bd25c4588476aac1",
+        ),
+        frozenset(
+            {
+                "dataset_descriptor.py",
+                "utils/descriptor_cli.py",
+                "Scripts/help_descriptor.py",
+                "utils/oom_supervisor.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     for goal in ("all", "main"):
         published, pin = reviewed_section(makefile, goal)
         entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)

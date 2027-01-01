@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import hashlib
 import json
 import os
@@ -158,48 +157,10 @@ def exit_if_memory_exhaustion(exc: BaseException) -> None:
 
 
 def _print_descriptor_help(script_path: str) -> None:
-    """Render native literal declarations without importing the workload.
+    """Render descriptor options on demand without importing the workload."""
+    from Scripts.help_descriptor import print_help
 
-    The descriptor ignores unknown help flags. Reading its declarations keeps
-    help inert without changing source bytes used by native artifact identities.
-    Dynamic declarations fail closed rather than falling through to training.
-    """
-    tree = ast.parse(Path(script_path).read_bytes())
-    declaration = next(
-        (node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'parse_cli_args'), None
-    )
-    if declaration is None:
-        raise ValueError('descriptor CLI declarations are unavailable; no workload was started')
-    parser = argparse.ArgumentParser(prog=Path(script_path).name, description='Dataset descriptor options')
-    builtins = {'int': int, 'float': float, 'str': str}
-    count = 0
-    for node in ast.walk(declaration):
-        if (
-            not isinstance(node, ast.Call)
-            or not isinstance(node.func, ast.Attribute)
-            or node.func.attr != 'add_argument'
-        ):
-            continue
-        try:
-            options = [ast.literal_eval(value) for value in node.args]
-            if not options or not all(isinstance(value, str) and value.startswith('-') for value in options):
-                raise ValueError('non-literal option')
-            keywords: dict[str, Any] = {}
-            for keyword in node.keywords:
-                if keyword.arg is None:
-                    raise ValueError('dynamic keyword expansion')
-                if keyword.arg == 'type' and isinstance(keyword.value, ast.Name):
-                    keywords[keyword.arg] = builtins[keyword.value.id]
-                else:
-                    keywords[keyword.arg] = ast.literal_eval(keyword.value)
-            parser.add_argument(*options, **keywords)
-            count += 1
-        except (ValueError, TypeError, KeyError) as error:
-            raise ValueError('descriptor help requires literal CLI declarations; no workload was started') from error
-    if not count:
-        raise ValueError('descriptor CLI inventory is empty; no workload was started')
-    add_oom_recovery_arguments(parser)
-    parser.print_help()
+    print_help(Path(script_path).name)
 
 
 def maybe_supervise(
