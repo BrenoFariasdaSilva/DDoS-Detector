@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_converter, help_descriptor, help_main, help_options
+from Scripts import help_converter, help_descriptor, help_main, help_options, help_search
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_publication_flags import publication_actions
@@ -359,6 +359,29 @@ def check_checkout(root: Path, base: str) -> Rollout:
     goal = "dataset_converter"
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, converter, published, pin), entries[command].paths)
+    search = help_search.options()
+    command = "python hyperparameters_optimization.py"
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            search,
+            help_search.section(search),
+            "ef92938ce70dfd41d09cf1bd5098649a5e53e2bd7f7a728f2b357db786359809",
+        ),
+        frozenset(
+            {
+                "hyperparameters_optimization.py",
+                "utils/hpo_cli.py",
+                "utils/hpo_controls.py",
+                "Scripts/help_search.py",
+                "Scripts/help_scheduling.py",
+                "utils/stacking/target_resolution.py",
+                "utils/boot_policy.py",
+                "utils/oom_policy.py",
+                "utils/provenance_options.py",
+            }
+        ),
+    )
     descriptor = help_descriptor.options()
     command = "python dataset_descriptor.py"
     entries[command] = Verified(

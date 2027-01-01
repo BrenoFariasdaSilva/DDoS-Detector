@@ -77,7 +77,9 @@ def build_cli_parser():
 
 
 if __name__ == "__main__" and any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
-    build_cli_parser().parse_args()
+    from Scripts.help_search import show_help
+
+    show_help()
     raise SystemExit(0)
 
 if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
