@@ -68,6 +68,42 @@ REVIEWS = r"""
     "pending": ""
   },
   {
+    "path": "hyperparameters_optimization.py",
+    "sha256": "7d07a05d4035343d7b90fdab54b8c7025c112d58593e824be7fef581e941b4aa",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/hpo_cli.py",
+    "sha256": "205ecd94a50cc16609e6fb24efd611fab19999fae104ac47ae161262c2758849",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/hpo_controls.py",
+    "sha256": "e80c77b0ecead2de3d06f44175664fa115ee4522bd7483ce2342b240e1430370",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_search.py",
+    "sha256": "0aedbc881abad1611e0aea219e8980d518509dd817a97e114c1c628f59383fb3",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_scheduling.py",
+    "sha256": "d17539e90d50dadc13da13cf8b131fd4602e8d01d804192ab4a7301bc4e89b34",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
+    "path": "utils/stacking/target_resolution.py",
+    "sha256": "4c8cbc1621242379ec398e8ded8a34cc42b7f67f78548989a6868dc703c9e282",
+    "entries": ["python hyperparameters_optimization.py"],
+    "pending": ""
+  },
+  {
     "path": "utils/oom_supervisor.py",
     "sha256": "a323af0b223222c498cad31fa622f48d454de1512e23ac9d07de520bbd3946fd",
     "entries": ["dataset-descriptor", "dataset_descriptor", "python dataset_descriptor.py"],
@@ -77,21 +113,24 @@ REVIEWS = r"""
     "path": "utils/boot_policy.py",
     "sha256": "80eaab9a03f8e6aead172ee0da0831ff945c076ffbb83a2d325a9eb81cb9e925",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
-                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
+                "python dataset_converter.py", "python dataset_descriptor.py",
+                "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other boot policy consumers await review."
   },
   {
     "path": "utils/oom_policy.py",
     "sha256": "293d543577db748b721a8897e6654906daad9f11a060bdfe9fdc94e1132ac003",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
-                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
+                "python dataset_converter.py", "python dataset_descriptor.py",
+                "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other restart policy consumers await review."
   },
   {
     "path": "utils/provenance_options.py",
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
-                "python dataset_converter.py", "python dataset_descriptor.py", "python main.py"],
+                "python dataset_converter.py", "python dataset_descriptor.py",
+                "python hyperparameters_optimization.py", "python main.py"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

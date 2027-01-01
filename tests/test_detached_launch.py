@@ -285,6 +285,9 @@ def _options(script):
     sources = [ROOT / script]
     if script == "stacking.py":
         sources.append(ROOT / "utils/stacking/cli_config.py")
+    elif script == "hyperparameters_optimization.py":
+        assert "from utils.hpo_cli import build_cli_parser as parser" in sources[0].read_text()
+        sources.append(ROOT / "utils/hpo_cli.py")
     calls = [node for path in sources for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.Call)]
     assert any(isinstance(call.func, ast.Name) and call.func.id == "add_oom_recovery_arguments" for call in calls)
     return {

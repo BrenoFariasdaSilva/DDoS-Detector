@@ -1,39 +1,45 @@
 """Pin the search parser and scheduling rules without importing the optimizer."""
 
 import argparse
-import ast
 from hashlib import sha256
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
 import pytest
 
+from Scripts import help_search
 from Scripts.help_pages import Arguments
+from Scripts.help_search import section
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import hpo_cli
 
-_SOURCE = "6a6c7c9c232b30e255125a432f8afe111c5bccbf3df8f3c29a246aebbd8a3df9"
 _METADATA = "98c55be05e70669092f9a5e186edab41e037057667f55f179e0e863f590bdd0d"
+
+
+def build_cli_parser() -> argparse.ArgumentParser:
+    """Check that the worker's implicit invocation name preserves the pinned parser contract."""
+    parser = hpo_cli.build_cli_parser()
+    assert parser.prog == "hyperparameters_optimization.py"
+    assert sha256(snapshot(parser).encode()).hexdigest() == _METADATA
+    return parser
+
+
+def options(prog: str) -> Arguments:
+    """Require discovery to match the production declarations and use the requested program name."""
+    arguments = help_search.options(prog)
+    assert arguments.parser.prog == prog
+    assert arguments.snapshot == snapshot(hpo_cli.build_cli_parser(prog))
+    return arguments
 
 
 @pytest.fixture
 def search_parser(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
-    """Load only the reviewed builder and supply its three offline dependencies."""
-    path = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
-    data = path.read_bytes().replace(b"\r\n", b"\n")
-    if sha256(data).hexdigest() != _SOURCE:
-        pytest.fail("review optimizer declarations before extracting the builder")
-    (factory,) = [n for n in ast.parse(data).body if isinstance(n, ast.FunctionDef) and n.name == "build_cli_parser"]
-    monkeypatch.setattr(sys, "argv", [path.name])
-    scope: dict[str, Any] = {
-        "argparse": argparse,
-        "hpo_controls": hpo_controls,
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
-    }
-    exec(compile(ast.Module(body=[factory], type_ignores=[]), str(path), "exec"), scope)
-    return scope["build_cli_parser"]()
+    """Use the original invocation name and compare discovery with the pre-migration snapshot."""
+    monkeypatch.setattr(sys, "argv", ["hyperparameters_optimization.py"])
+    return options(sys.argv[0]).parser
 
 
 def test_search_contract(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
@@ -173,131 +179,12 @@ def test_changed_search_action(search_parser: argparse.ArgumentParser) -> None:
         render_arguments(search_parser, expected, search_notes())
 
 
-def build_cli_parser(prog: str | None = None) -> argparse.ArgumentParser:
-    """Build the search CLI without importing the optimizer or resolving runtime settings.
-
-    Leave prog unset to use argparse's invocation name. Preserve the worker's
-    registration order, suppressed target and tri-state switches for YAML merging.
-    """
-    from utils.stacking.target_resolution import TargetColumn
-
-    parser = argparse.ArgumentParser(prog=prog, description="Hyperparameters optimization runner")
-    parser.add_argument(
-        "--target-column", action=TargetColumn, default=argparse.SUPPRESS, help="Override dataset.target_column for HPO"
-    )
-    parser.add_argument("--config", type=str, help="Path to config.yaml file")
-    parser.add_argument("--process-name", type=str, help="Process title displayed by htop and similar tools")
-    parser.add_argument("--verbose", action="store_true", default=None, help="Enable verbose output (overrides config)")
-    parser.add_argument(
-        "--no-verbose", dest="verbose", action="store_false", help="Disable verbose output (overrides config)"
-    )
-    parser.add_argument("--n-jobs", "--n_jobs", type=int, help="Number of parallel jobs (overrides config)")
-    parser.add_argument(
-        "--skip-train-if-model-exists",
-        "--skip_train_if_model_exists",
-        action="store_true",
-        default=None,
-        help="Skip training if model exists (overrides config)",
-    )
-    parser.add_argument(
-        "--no-skip-train-if-model-exists",
-        "--no-skip_train_if_model_exists",
-        dest="skip_train_if_model_exists",
-        action="store_false",
-        help="Disable skip training if model exists (overrides config)",
-    )
-    parser.add_argument(
-        "--low-memory",
-        "--low_memory",
-        action="store_true",
-        default=None,
-        help="Enable low memory mode (overrides config)",
-    )
-    parser.add_argument(
-        "--no-low-memory",
-        "--no-low_memory",
-        dest="low_memory",
-        action="store_false",
-        help="Disable low memory mode (overrides config)",
-    )
-    parser.add_argument("--results-dir", "--results_dir", type=str, help="Results directory (overrides config)")
-    parser.add_argument(
-        "--results-filename", "--results_filename", type=str, help="Results CSV filename (overrides config)"
-    )
-    parser.add_argument(
-        "--model-export-base-dir",
-        "--model_export_base_dir",
-        type=str,
-        help="Model export base directory (overrides config)",
-    )
-    parser.add_argument("--cache-prefix", "--cache_prefix", type=str, help="Cache file prefix (overrides config)")
-    parser.add_argument(
-        "--svm-max-iter", "--svm_max_iter", type=int, help="Maximum SVC solver iterations (overrides config)"
-    )
-    parser.add_argument(
-        "--sample-fraction",
-        "--sample_fraction",
-        type=float,
-        help="Subsample fraction for grid-search training data (overrides config)",
-    )
-    parser.add_argument(
-        "--use-linear-svc-for-linear-kernel",
-        action="store_true",
-        default=None,
-        help="Enable LinearSVC substitution for linear kernel (overrides config)",
-    )
-    parser.add_argument(
-        "--no-use-linear-svc-for-linear-kernel",
-        dest="use_linear_svc_for_linear_kernel",
-        action="store_false",
-        help="Disable LinearSVC substitution for linear kernel (overrides config)",
-    )
-    parser.add_argument(
-        "--enable-parallel-for-non-n-jobs-classifiers",
-        "--enable_parallel_for_non_n_jobs_classifiers",
-        action="store_true",
-        default=None,
-        help="Enable parallel execution for non-n_jobs classifiers (overrides config)",
-    )
-    parser.add_argument(
-        "--disable-parallel-for-non-n-jobs-classifiers",
-        "--no-enable_parallel_for_non_n_jobs_classifiers",
-        dest="enable_parallel_for_non_n_jobs_classifiers",
-        action="store_false",
-        help="Disable parallel execution for non-n_jobs classifiers (overrides config)",
-    )
-    parser.add_argument(
-        "--dataset-path", "--dataset_path", type=str, help="Path to a dataset directory or single CSV file to process"
-    )
-    parser.add_argument("--csv", type=str, help="Path to a single CSV file to process")
-    parser.add_argument(
-        "--feature-sets",
-        help="Comma-separated independent strategies: full,ga,rfe,pca,extra_trees,explicit; default full",
-    )
-    parser.add_argument(
-        "--explicit-features",
-        help='Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]',
-    )
-    parser.add_argument("--models", help="Comma-separated enabled classifier names (overrides YAML)")
-    hpo_controls.add_arguments(parser)
-    add_oom_recovery_arguments(parser)
-    return parser
-
-
 def test_offline_search_factory(search_parser: argparse.ArgumentParser) -> None:
-    """Compare native text, ordered metadata and effective defaults with the pinned worker builder."""
+    """Compare native text, ordered metadata and effective defaults between implicit and explicit program names."""
     candidate = build_cli_parser()
     assert snapshot(candidate) == snapshot(search_parser)
     assert candidate.format_help() == search_parser.format_help()
     assert candidate.parse_args([]) == search_parser.parse_args([])
-
-
-def options(prog: str) -> Arguments:
-    """Pair a fresh search parser with the offline notes for discovery."""
-    from Scripts.help_search import search_notes
-
-    cli = build_cli_parser(prog)
-    return Arguments(cli, snapshot(cli), search_notes())
 
 
 def test_offline_search_guidance(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
@@ -334,7 +221,11 @@ def test_offline_search_overrides(search_parser: argparse.ArgumentParser) -> Non
         "--disable-provenance",
         "--oom-restart-delay=0",
     ]
-    assert build_cli_parser().parse_args(argv) == search_parser.parse_args(argv)
+    parsed = build_cli_parser().parse_args(argv)
+    assert parsed == search_parser.parse_args(argv)
+    assert (parsed.target_column, parsed.sample_fraction, parsed.svm_max_iter) == ("Attack Type", 0.25, 0)
+    assert parsed.low_memory is False and parsed.skip_train_if_model_exists is False
+    assert parsed.enable_parallel_for_non_n_jobs_classifiers is False and parsed.oom_restart_delay == 0
 
 
 @pytest.mark.parametrize(
@@ -362,3 +253,39 @@ def test_offline_search_streams(
         return out, err
 
     assert capture(build_cli_parser()) == capture(search_parser)
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_search_help_output(flag: str, tmp_path: Path) -> None:
+    """Expose the verified section once on stdout without loading the requested configuration."""
+    script = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
+    config = tmp_path / "broken.yaml"
+    config.write_text("[invalid", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-BS", str(script), "--config", config.name, flag],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    assert result.stderr == ""
+    usage, details = result.stdout.split("\nArgument details\n")
+    assert "usage:" in usage and "--target-column" in usage
+    assert details == section(options(script.name)) + "\n"
+    assert list(tmp_path.iterdir()) == [config] and config.read_bytes() == b"[invalid"
+
+
+def test_search_help_error(tmp_path: Path) -> None:
+    """Preserve a missing value error before help and leave the working directory untouched."""
+    script = Path(__file__).resolve().parents[1] / "hyperparameters_optimization.py"
+    result = subprocess.run(
+        [sys.executable, "-BS", str(script), "--config", "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 2 and not result.stdout
+    assert "--config" in result.stderr and "Argument details" not in result.stderr
+    assert not list(tmp_path.iterdir())
