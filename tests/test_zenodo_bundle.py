@@ -43,6 +43,33 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bundle.discover(self.root, None)
 
+    def test_ablation_is_reserved_only_at_dataset_root(self):
+        """Skip cross-dataset outputs while preserving similar names and nested files."""
+        results = self.root / "ablation"
+        results.mkdir()
+        (results / "summary.txt").write_text("cross-dataset")
+        nested = self.dataset / "ablation" / "summary.txt"
+        nested.parent.mkdir()
+        nested.write_text("within dataset")
+        (self.root / "ablation-study").mkdir()
+
+        folder = self.pack(content="full")
+        index = json.loads((folder / f"DDoS-Detector-{folder.name}.json").read_text())
+        self.assertEqual(index["selected"], [self.name, "ablation-study"])
+        dest = self.base / "restore"
+        bundle.restore(folder, dest)
+        self.assertFalse((dest / "ablation").exists())
+        self.assertEqual((dest / nested.relative_to(self.root)).read_text(), "within dataset")
+        with self.assertRaisesRegex(ValueError, "exactly one discovered"):
+            bundle.discover(self.root, "ablation", report=False)
+
+    def test_only_ablation_is_empty(self):
+        """Reject a results-only tree before creating any bundle output."""
+        self.dataset.rename(self.root / "ablation")
+        with self.assertRaisesRegex(ValueError, "No eligible datasets"):
+            self.pack()
+        self.assertFalse(self.out.exists())
+
     def test_roundtrip_and_repeat(self):
         (self.root / "A").mkdir()
         checkpoint = self.dataset / "03-11/Data_Augmentation/Checkpoints/model.pt"

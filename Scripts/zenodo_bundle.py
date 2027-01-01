@@ -144,12 +144,22 @@ def system_metadata(path, mode):
 
 
 def discover(root, dataset, *, report=True):
+    """Return sorted dataset names or the single requested name in a list.
+
+    Inspect only immediate directories under root. Reserve ablation for
+    cross-dataset results. With report enabled, log discovery and selection.
+    Raise ValueError for an invalid root, empty discovery or an unknown name.
+    """
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Datasets must be an ordinary directory")
     names = sorted(
         p.name
         for p in root.iterdir()
-        if not p.is_symlink() and p.is_dir() and not p.name.startswith(".") and not metadata_directory(p.name)
+        if p.name != "ablation"
+        and not p.name.startswith(".")
+        and not metadata_directory(p.name)
+        and not p.is_symlink()
+        and p.is_dir()
     )
     if report:
         log(f"\nDatasets ({len(names)} discovered)", BackgroundColors.BOLD + BackgroundColors.CYAN)

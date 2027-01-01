@@ -18,6 +18,10 @@ make zenodo-bundle-all MODE=results-only
 make zenodo-bundle-all MODE=full
 ```
 
+Both modes skip `Datasets/ablation/` because it holds cross-dataset results.
+You cannot select it with `DATASET=ablation`. A directory named `ablation`
+inside a dataset follows the usual content rules.
+
 ## Choose the content
 
 Both targets default to `MODE=results-only` and reject unknown modes. Add
