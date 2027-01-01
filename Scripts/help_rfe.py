@@ -1,7 +1,12 @@
 """Describe RFE selection, export and recovery settings without importing the training worker."""
 
-from Scripts.help_arguments import Note
+from typing import NoReturn
+
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
+from Scripts.parser_metadata import snapshot
+from utils.rfe_cli import build_cli_parser
 
 _LAST = "Last value wins. "
 _ORDER = "Explicit CLI then YAML then built-in default."
@@ -205,3 +210,27 @@ def elimination_notes() -> tuple[Note, ...]:
         ),
         *recovery_notes("rfe"),
     )
+
+
+def options(prog: str | None = "rfe.py") -> Arguments:
+    """Capture the RFE parser and elimination notes using the invoked program name when prog is None."""
+    parser = build_cli_parser(prog)
+    return Arguments(parser, snapshot(parser), elimination_notes())
+
+
+def section(arguments: Arguments) -> str:
+    """Check the captured RFE declarations before rendering their argument details."""
+    return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+
+
+def show_help(argv: list[str]) -> NoReturn:
+    """Exit before RFE startup with native parser diagnostics or help followed by elimination details."""
+    arguments = options(None)
+    try:
+        arguments.parser.parse_args(argv)
+    except SystemExit as stopped:
+        if stopped.code == 0:
+            print("\nArgument details")
+            print(section(arguments))
+        raise
+    arguments.parser.error("request help with -h or --help")

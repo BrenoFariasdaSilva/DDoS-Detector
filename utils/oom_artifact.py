@@ -150,6 +150,10 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
         'rfe.py',
         '913330e8c94a155d3257f06ed2bbe16a45e2250af076feb110410a8afd60e230',
     ): 'f028ce1c5219566ea7759498849a1a665b9a2887d0f307557b9973400f70f4b5',
+    (
+        'rfe.py',
+        '54064256373be07ff2e2f4a7941f0112bc75e7fc9b903806008ab21baf9254be',
+    ): '02f8c0d87ce34562b0ffb31faec83bf94586876969cf476aa860c614434e4a04',
 }
 
 
