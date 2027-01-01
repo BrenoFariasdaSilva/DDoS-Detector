@@ -1,4 +1,4 @@
-"""Characterize the fixed converter CLI before extracting an import-safe builder."""
+"""Characterize the fixed converter CLI through the shared builder."""
 
 import argparse
 import ast
@@ -11,12 +11,11 @@ from unittest.mock import Mock
 import pytest
 
 from Scripts.parser_metadata import snapshot
-from utils.oom_policy import add_oom_recovery_arguments
+from utils import converter_cli as _converter_cli
 
-# Exact pre-extraction source at 40e89922. Replace the adapter with the
-# shared builder during integration. Never execute a changed source slice.
-_SOURCE = "9ea4f5bcf58ae71d6927e20aad05b97bfd2fda66ae95ee1d8b35af6e164a64be"
-_METADATA = "afc98620ee5b350b28354502c48cdd639adcb055cfa0cca0fbf8b9293e0f046e"
+# Pin the worker before compiling its parser binding and configuration slices.
+_SOURCE = "44d0e6895c9d03bc0493a1de12b611dd18f33a977a80425b34fab71ed28b27f4"
+_METADATA = "eb1a83829c5a902053de2bb4a6383f14185a30cda951c86e7a48eab3e629f4f4"
 
 
 @pytest.fixture
@@ -30,20 +29,21 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     parse = functions["parse_cli_arguments"].body[1]
     main = functions["main"].body[1]
     assert isinstance(parse, ast.Try) and isinstance(main, ast.Try)
-    assert ast.unparse(parse.body[13]) == "cli_args = parser.parse_args()"
+    assert ast.unparse(parse.body[1]) == "parser = _converter_cli.parser()"
+    assert ast.unparse(parse.body[2]) == "cli_args = parser.parse_args()"
     monkeypatch.setattr(sys, "argv", [path.name])
     scope: dict[str, Any] = {
         "__file__": str(path),
         "argparse": argparse,
         "Optional": Optional,
-        "add_oom_recovery_arguments": add_oom_recovery_arguments,
+        "_converter_cli": _converter_cli,
         "initialize_defaults": Mock(),
         "set_runtime_process_name": Mock(),
     }
-    declarations = [*parse.body[1:13], functions["resolve_low_memory"]]
+    declarations = [parse.body[1], functions["resolve_low_memory"]]
     exec(compile(ast.Module(body=declarations, type_ignores=[]), str(path), "exec"), scope)
     scope["bootstrap"] = compile(ast.Module(body=main.body[2:6], type_ignores=[]), str(path), "exec")
-    scope["overrides"] = compile(ast.Module(body=[parse.body[14], main.body[16]], type_ignores=[]), str(path), "exec")
+    scope["overrides"] = compile(ast.Module(body=[parse.body[3], main.body[16]], type_ignores=[]), str(path), "exec")
     return scope
 
 

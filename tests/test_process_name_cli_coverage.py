@@ -65,6 +65,12 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 )
                 path = repository_root / "utils/baseline_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
+            elif script_name == "dataset_converter.py":
+                self.assertIn("from utils import converter_cli as _converter_cli", source)
+                self.assertIn("parser = _converter_cli.parser()", source)
+                self.assertIn("cli_args.process_name", source)
+                path = repository_root / "utils/converter_cli.py"
+                declarations = ast.parse(path.read_bytes(), filename=str(path))
             process_option_found = any(
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)

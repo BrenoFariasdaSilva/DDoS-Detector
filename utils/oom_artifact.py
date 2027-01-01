@@ -106,6 +106,10 @@ _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
         '9ea4f5bcf58ae71d6927e20aad05b97bfd2fda66ae95ee1d8b35af6e164a64be',
     ): '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
     (
+        'dataset_converter.py',
+        '44d0e6895c9d03bc0493a1de12b611dd18f33a977a80425b34fab71ed28b27f4',
+    ): '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
+    (
         'dataset_descriptor.py',
         'ad4973a6e18fb6ede58c0a9dda3bd5519c7585e838204805ab08a4fb04636507',
     ): 'f380d26e6b16b43db1f44d4578e0781c307cfd17a28fe604875ca61d5d1a1f4d',

@@ -235,26 +235,16 @@ def restore_baseline_parser(tree: ast.Module) -> None:
     """
     body = tree.body
     assert _digest(body[1]) == "9257fa78cf24d7f147e825472a2af94d84acc9896a10ba9155730d6dabee1412"
-    raw = (ROOT / "utils/baseline_cli.py").read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0"
-    _, argparse_import, recovery_import, factory = ast.parse(raw).body
-    assert isinstance(factory, ast.FunctionDef)
-    _, constructor, *registrations, _ = factory.body
-    assert isinstance(constructor, ast.Assign) and isinstance(constructor.value, ast.Call)
-    program = constructor.value.keywords.pop(0)
-    assert program.arg == "prog"
-    for stmt in (constructor, *registrations):
-        for symbol in ast.walk(stmt):
-            if isinstance(symbol, ast.Name) and symbol.id == "cli":
-                symbol.id = "parser"
-
+    argparse_import, recovery_import, declarations = original_declarations(
+        "baseline_cli", "93d19fb20a20e6c86385454595259e3a9e599a76ba19c6c0ad6808d1a2734ea0"
+    )
     (configure,) = [n for n in body if isinstance(n, ast.FunctionDef) and n.name == "configure_baseline"]
     call = configure.body[2]
     assert ast.unparse(call) == "args = _baseline_cli.parser().parse_args(argv)"
     assert isinstance(call, ast.Assign) and isinstance(call.value, ast.Call)
     assert isinstance(call.value.func, ast.Attribute)
     call.value.func.value = ast.Name(id="parser", ctx=ast.Load())
-    configure.body[2:2] = [constructor, *registrations]
+    configure.body[2:2] = declarations
 
     assert ast.unparse(body[11]) == "from utils import baseline_cli as _baseline_cli"
     assert ast.unparse(body[54]) == "argparse = _baseline_cli.argparse"
@@ -268,6 +258,8 @@ def restore_baseline_parser(tree: ast.Module) -> None:
 def undo_reviewed_delivery_edits(name, tree):
     if name == 'main.py':
         restore_baseline_parser(tree)
+    elif name == 'dataset_converter.py':
+        restore_converter_parser(tree)
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
@@ -654,3 +646,58 @@ def test_additional_code_inside_a_reviewed_notification_node_is_rejected(name):
 def test_legacy_cache_refactor_is_not_aliased_to_pre_refactor_source(name):
     path = ROOT / name
     assert oom_artifact.scientific_source_sha256(path) == oom_artifact.file_sha256(path)
+
+
+def original_declarations(module: str, digest: str) -> tuple:
+    """Reverse only the pinned display-name and local binding edits in a shared parser."""
+    raw = (ROOT / f"utils/{module}.py").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == digest
+    _, argparse_import, recovery_import, factory = ast.parse(raw).body
+    assert isinstance(factory, ast.FunctionDef)
+    _, constructor, *registrations, _ = factory.body
+    assert isinstance(constructor, ast.Assign) and isinstance(constructor.value, ast.Call)
+    program = constructor.value.keywords.pop(0)
+    assert program.arg == "prog"
+    for stmt in (constructor, *registrations):
+        for symbol in ast.walk(stmt):
+            if isinstance(symbol, ast.Name) and symbol.id == "cli":
+                symbol.id = "parser"
+    return argparse_import, recovery_import, [constructor, *registrations]
+
+
+def restore_converter_parser(tree: ast.Module) -> None:
+    """Reconstruct the exact historical converter declarations before checking the full tree."""
+    body = tree.body
+    assert _digest(body[1]) == "c6473b712a14d97e514354ed0f2f3ac71dbf3300f25481a08e9d4c02de987f5f"
+    _, recovery_import, declarations = original_declarations(
+        "converter_cli", "24cf60bd081898b28b117664b78d988c815f4d6b4c778ea7ddbc4e7cd8e9dae5"
+    )
+    original = {
+        "-i": "Input path (file or directory). If not provided, uses ./Input",
+        "-o": "Output directory. If not provided, uses ./Converted",
+        "-f": (
+            "Comma-separated output formats to produce (arff,csv,parquet,txt). "
+            "If not provided, all formats are produced"
+        ),
+        "--input-file-formats": (
+            "Comma-separated input formats to discover (arff,csv,parquet,txt). If not provided, uses config"
+        ),
+        "--output-file-formats": (
+            "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, uses config"
+        ),
+    }
+    for stmt in declarations[1:]:
+        call = stmt.value
+        flag = ast.literal_eval(call.args[0]) if isinstance(call.args[0], ast.Constant) else None
+        if flag in original:
+            (help_text,) = [kw for kw in call.keywords if kw.arg == "help"]
+            help_text.value = ast.Constant(original.pop(flag))
+    assert not original
+    (parse,) = [n for n in body if isinstance(n, ast.FunctionDef) and n.name == "parse_cli_arguments"]
+    assert ast.unparse(parse.body[1].body[1]) == "parser = _converter_cli.parser()"
+    parse.body[1].body[1:2] = declarations
+    assert ast.unparse(body[32]) == "from utils import converter_cli as _converter_cli"
+    assert ast.unparse(body[43]) == "add_oom_recovery_arguments = _converter_cli.add_oom_recovery_arguments"
+    del body[43]
+    body[32] = recovery_import
+    del body[1]
