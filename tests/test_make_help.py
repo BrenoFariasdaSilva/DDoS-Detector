@@ -374,6 +374,14 @@ def test_root_expectations() -> None:
     reviewed = {
         "all",
         "check-docstrings",
+        "check-build",
+        "check-dependencies",
+        "check-format",
+        "check-lint",
+        "check-syntax",
+        "check-types",
+        "fix-style",
+        "generate_requirements",
         "check-help",
         "dataset-descriptor",
         "dataset_converter",
@@ -1154,3 +1162,92 @@ def test_setup_recipes(checkout: Path, system: str, target: str) -> None:
     assert ("-m utils.table_images" in commands) == runtime
     assert ("-m utils.service_setup" in commands) == (target == "services-setup")
     assert ("./sentinel services-setup" in commands) == (target == "dependencies")
+
+
+_QUALITY_PLANS = {
+    "check-syntax": ("compile(Path(p).read_bytes()",),
+    "check-lint": ("'ruff' , 'check'", "'flake8'"),
+    "check-format": ("'black' , '--check'",),
+    "check-types": ("'mypy' , '--explicit-package-bases'",),
+    "check-dependencies": ("-m pip check",),
+    "fix-style": ("'black'", "'ruff'", "'--fix'", "'--fixable'", "W291,W292,W293"),
+    "generate_requirements": ("freeze > requirements.txt",),
+}
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize("target", ["check-build", *_QUALITY_PLANS])
+def test_quality_plans(checkout: Path, system: str, target: str) -> None:
+    """Check fixed quality invocations and serial ordering without compiling, fixing or overwriting files."""
+    make = shutil.which("make")
+    assert make
+    (checkout / "my tools").mkdir()
+    (checkout / "requirements.txt").write_bytes(b"preserve\n")
+    _install_probe(checkout)
+    before = _state(checkout)
+    plan = subprocess.run(
+        [make, "-s", target, f"OS={system}", "SHELL=./probe", "VENV=my tools", "ARGS=--unused"],
+        cwd=checkout,
+        env={"HOME": str(checkout), "PATH": str(checkout)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert plan.returncode == 0 and not plan.stderr and _state(checkout) == before
+    commands = plan.stdout
+    assert "--unused" not in commands and "-m venv" not in commands
+    freeze = target == "generate_requirements"
+    if system == "Windows":
+        executable = "Scripts/pip.exe" if freeze else "Scripts/python.exe"
+    else:
+        executable = "bin/pip" if freeze else "bin/python3"
+    assert f'"my tools/{executable}"' in commands
+    goals = [key for key in _QUALITY_PLANS if key.startswith("check-")] if target == "check-build" else [target]
+    for goal in goals:
+        for token in _QUALITY_PLANS[goal]:
+            assert token in commands
+            commands = commands.partition(token)[2]
+    assert ("'ls-files'" in plan.stdout) == (target not in {"check-dependencies", "generate_requirements"})
+    assert ("--fix" in plan.stdout) == (target == "fix-style")
+    assert (" > requirements.txt" in plan.stdout) == freeze
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+@pytest.mark.parametrize(
+    ("target", "terms"),
+    [
+        (
+            "check-build",
+            ("check-syntax", "check-lint", "check-format", "check-types", "check-dependencies", "Parallel"),
+        ),
+        ("check-syntax", ("compile", "bytes", "warnings")),
+        ("check-lint", ("ruff check", "flake8", ".flake8", "pyproject.toml")),
+        ("check-format", ("black --check", "120", "pyproject.toml")),
+        ("check-types", ("mypy --explicit-package-bases", "MYPYPATH")),
+        ("check-dependencies", ("pip check", "installed", "No repair")),
+        ("fix-style", ("black", "--fix --fixable W291,W292,W293", "partial edits")),
+        ("generate_requirements", ("PIP", "freeze > requirements.txt", "truncates", "private URLs")),
+    ],
+)
+def test_quality_help(checkout: Path, system: str, target: str, terms: tuple[str, ...]) -> None:
+    """Verify tool-specific guidance and protect existing requirements from help and invalid mixed requests."""
+    requirements = checkout / "requirements.txt"
+    requirements.write_bytes(b"keep this file")
+    menu = invoke(checkout, "help", f"OS={system}")
+    assert menu.returncode == 0 and f"make {target}  " in menu.stdout
+    result = invoke(checkout, target, "help", f"OS={system}", "PIP=./sentinel", "PYTHON=./sentinel")
+    assert result.returncode == 0 and not result.stderr
+    for term in (
+        *terms,
+        "VENV",
+        "PYTHON_CMD",
+        "No YAML",
+        "No script arguments are accepted.",
+        f"Example: make {target}",
+    ):
+        assert term in result.stdout
+    if target not in {"check-dependencies", "generate_requirements"}:
+        assert "git ls-files -z" in result.stdout
+    assert invoke(checkout, target, "ARGS=--help --fix").returncode == 2
+    assert invoke(checkout, target, "help", "clean").returncode == 2
+    assert requirements.read_bytes() == b"keep this file"

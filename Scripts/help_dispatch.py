@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from Scripts import help_quality
 from Scripts.help_bot_page import bot
 from Scripts.help_bundle import combined, individual
 from Scripts.help_conversion import conversion
@@ -24,6 +25,14 @@ from Scripts.help_wgangp_page import wgangp
 OPERATIONS = {
     "all": default_evaluation,
     "check-docstrings": documentation_check,
+    "check-build": help_quality.check_build,
+    "check-dependencies": help_quality.check_dependencies,
+    "check-format": help_quality.check_format,
+    "check-lint": help_quality.check_lint,
+    "check-syntax": help_quality.check_syntax,
+    "check-types": help_quality.check_types,
+    "fix-style": help_quality.fix_style,
+    "generate_requirements": help_quality.generate_requirements,
     "check-help": coverage_check,
     "dataset-descriptor": description_alias,
     "dataset_converter": conversion,
