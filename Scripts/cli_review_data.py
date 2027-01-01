@@ -5,19 +5,19 @@ REVIEWS = r"""
   {
     "path": "utils/stacking/run_selection.py",
     "sha256": "5e032b1f1761dc77231443424f86ee8e5a3e5db148c73b93724a536cc38a0fdd",
-    "entries": ["python stacking.py"],
+    "entries": ["python stacking.py", "stacking", "stacking-full"],
     "pending": ""
   },
   {
     "path": "stacking.py",
     "sha256": "b9f639daf3dc461e04f3d8b78e1e4855579532c7cb45b4c6cda8aaddfcc79ad6",
-    "entries": ["python stacking.py"],
+    "entries": ["python stacking.py", "stacking", "stacking-full"],
     "pending": ""
   },
   {
     "path": "utils/stacking/cli_config.py",
     "sha256": "6e258d39ea3d1f521401de8e382ffe8c80e7f0861124379d60b61893d51a2e6e",
-    "entries": ["python stacking.py"],
+    "entries": ["python stacking.py", "stacking", "stacking-full"],
     "pending": ""
   },
   {
@@ -59,7 +59,7 @@ REVIEWS = r"""
   {
     "path": "Scripts/help_stacking.py",
     "sha256": "39f336efa2d0910f8eb70e0e2cf61628425f89124d0d196e9ddb0f9a4192ba41",
-    "entries": ["python stacking.py"],
+    "entries": ["python stacking.py", "stacking", "stacking-full"],
     "pending": ""
   },
   {
@@ -160,7 +160,8 @@ REVIEWS = r"""
   {
     "path": "utils/stacking/target_resolution.py",
     "sha256": "4c8cbc1621242379ec398e8ded8a34cc42b7f67f78548989a6868dc703c9e282",
-    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py", "python stacking.py"],
+    "entries": ["hyperparameters_optimization", "python hyperparameters_optimization.py",
+                "python stacking.py", "stacking", "stacking-full"],
     "pending": ""
   },
   {
@@ -249,7 +250,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "rfe"],
+                "python stacking.py", "rfe", "stacking", "stacking-full"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -260,7 +261,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "rfe"],
+                "python stacking.py", "rfe", "stacking", "stacking-full"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -271,7 +272,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "rfe"],
+                "python stacking.py", "rfe", "stacking", "stacking-full"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

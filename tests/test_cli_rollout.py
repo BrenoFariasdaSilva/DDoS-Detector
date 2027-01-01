@@ -182,6 +182,8 @@ def test_checkout_pilot() -> None:
         Coverage("python rfe.py", 29, 30),
         Coverage("python stacking.py", 86, 88),
         Coverage("rfe", 29, 30),
+        Coverage("stacking", 86, 88),
+        Coverage("stacking-full", 86, 88),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
         Coverage("zenodo-publish", 11, 12),
