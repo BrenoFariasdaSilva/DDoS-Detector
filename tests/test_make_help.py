@@ -379,6 +379,7 @@ def test_root_expectations() -> None:
         "dataset_converter",
         "dataset_descriptor",
         "download_datasets",
+        "extratrees",
         "genetic_algorithm",
         "hyperparameters_optimization",
         "main",
@@ -767,3 +768,44 @@ def test_feature_search_help(checkout: Path, system: str) -> None:
     ):
         assert phrase in result.stdout
     assert invoke(checkout, target, "ARGS=--help --runs 2").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_selection_help(checkout: Path, system: str) -> None:
+    """Check the complete selector page, aliases and retry limits with operational shell calls blocked."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_extratrees import options
+
+    target = "extratrees"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make extratrees  Rank numeric features" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    coverage = verify_actions(target, options(), section, pin)
+    assert (coverage.actions, coverage.spellings, coverage.problem) == (27, 30, "")
+    for spelling in ("--dataset_path", "--results_dir", "--disable-cv"):
+        assert verify_actions(target, options(), section.replace(spelling, ""), pin).problem
+    result = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", f"HELP_PAGE_{target}=bad")
+    assert result.returncode == 0 and not result.stderr and result.stdout.count(section) == 1
+    for phrase in (
+        "run-experiment ./extratrees.py",
+        "prepare-experiment",
+        "utils.extratrees_cli.build_cli_parser",
+        "extra_trees.execution and extra_trees.dataset",
+        "extra_trees.oom_recovery.enabled",
+        "Training-v1",
+        ".selection.json",
+        ".oom-complete.json",
+        "paths.logs_dir/extratrees.log",
+        "logging.clean",
+        "Example: make extratrees DETACH=1",
+    ):
+        assert phrase in result.stdout
+    assert invoke(checkout, target, "ARGS=--help --combined-files").returncode == 2
+    assert invoke(checkout, target, "help", "experiment-dependencies").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_selection_recipe_parity(checkout: Path, system: str) -> None:
+    """Keep the default selector launch equivalent to explicit foreground execution with quoted arguments."""
+    _compare_plans(checkout, system, "extratrees", (["extratrees"], ["extratrees", "DETACH="]))
