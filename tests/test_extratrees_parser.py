@@ -111,3 +111,106 @@ def test_selector_rejection(selector: SimpleNamespace, argv: list[str], capsys: 
     out, err = capsys.readouterr()
     assert not out and "error:" in err
     selector.set_runtime_process_name.assert_not_called()
+
+
+def test_selector_profile(selector: SimpleNamespace) -> None:
+    """Prefer local YAML over the example and keep scoped false values when switches are omitted."""
+    args = selector.parse_cli_args()
+    with Path("config.yaml.example").open("w", encoding="utf-8") as stream:
+        yaml.safe_dump({"execution": {"dataset_path": "example.csv"}}, stream)
+    assert selector.get_config(args)["execution"]["dataset_path"] == "example.csv"
+    profile = {
+        "execution": {"dataset_path": "local.csv", "verbose": True, "combined_files": True},
+        "dataset": {"random_state": 17},
+        "extra_trees": {"execution": {"verbose": False}, "dataset": {"random_state": 0}},
+    }
+    with Path("config.yaml").open("w", encoding="utf-8") as stream:
+        yaml.safe_dump(profile, stream)
+    config = selector.get_config(args)
+    assert config["execution"] == {
+        "dataset_path": "local.csv",
+        "combined_files": True,
+        "low_memory": False,
+        "verbose": False,
+    }
+    assert config["dataset"] == {"test_size": 0.2, "random_state": 0}
+
+
+def test_selector_overrides(selector: SimpleNamespace) -> None:
+    """Apply explicit options over scoped YAML while keeping recovery and naming outside selector overrides."""
+    profile = {
+        "extra_trees": {
+            "execution": {"dataset_path": "old.csv", "combined_files": False},
+            "dataset": {"random_state": 8},
+            "model": {"random_state": 9, "criterion": "entropy"},
+        }
+    }
+    with Path("profile one.yaml").open("w", encoding="utf-8") as stream:
+        yaml.safe_dump(profile, stream)
+    sys.argv.extend(
+        [
+            "--config=profile one.yaml",
+            "--target-column=Attack Type",
+            "--process-name=selector one",
+            "--dataset-path=first",
+            "--dataset_path=all files",
+            "--combined-files",
+            "--verbose",
+            "--n-features-to-select=7",
+            "--n-estimators=50",
+            "--random-state=0",
+            "--n-jobs=-2",
+            "--cv-folds=3",
+            "--disable-cv",
+            "--results_dir=first",
+            "--results-dir=export folder",
+            "--results-filename=scores.csv",
+            "--results-csv-columns=selected, ,feature_name, extra_trees_importance,importance_rank,",
+            "--no-auto-restart-on-oom",
+            "--oom-restart-delay=0",
+        ]
+    )
+    args = selector.parse_cli_args()
+    selector.set_runtime_process_name.assert_called_once_with("selector one", script_path="extratrees.py")
+    assert args.auto_restart_on_oom is False and args.oom_restart_delay == 0
+    overrides = selector.build_cli_overrides(args)
+    assert overrides == {
+        "execution": {"dataset_path": "all files", "combined_files": True, "verbose": True},
+        "dataset": {"random_state": 0},
+        "extra_trees": {
+            "selection": {"n_features_to_select": 7},
+            "model": {"n_estimators": 50, "random_state": 0, "n_jobs": -2},
+            "cross_validation": {"n_folds": 3, "enabled": False},
+            "export": {
+                "results_dir": "export folder",
+                "results_filename": "scores.csv",
+                "results_csv_columns": ["selected", "feature_name", "extra_trees_importance", "importance_rank"],
+            },
+        },
+    }
+    config = selector.get_config(args)
+    selector.selection_training.configure.assert_called_once_with(config, "Attack Type")
+    assert config["dataset"]["random_state"] == 0
+    assert config["execution"] == {**overrides["execution"], "low_memory": False}
+    for key, values in overrides["extra_trees"].items():
+        assert config["extra_trees"][key] == (
+            {**values, "criterion": "entropy", "max_features": "sqrt"} if key == "model" else values
+        )
+
+
+@pytest.mark.parametrize(
+    "option, message",
+    [
+        ("--n-jobs=0", "n_jobs must be a non-zero integer"),
+        ("--n-estimators=0", "n_estimators must be an integer greater than or equal to 1"),
+        ("--cv-folds=0", "n_folds must be an integer greater than or equal to 1"),
+        ("--results-csv-columns=", "results_csv_columns must be a non-empty list"),
+    ],
+)
+def test_selector_invalid_override(selector: SimpleNamespace, option: str, message: str) -> None:
+    """Retain explicit zero or empty headers until configuration validation rejects them."""
+    sys.argv.append(option)
+    args = selector.parse_cli_args()
+    assert selector.build_cli_overrides(args)
+    with pytest.raises(ValueError, match=message):
+        selector.get_config(args)
