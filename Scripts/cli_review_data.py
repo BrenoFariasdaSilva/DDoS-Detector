@@ -6,6 +6,7 @@ REVIEWS = r"""
     "path": "Scripts/comments_standardizer.py",
     "sha256": "b45e46dc7bb8b0e7aff8897769e1ce770af1c3b73acdcb3530acc718f2915a35",
     "entries": [
+      "comments_standardizer",
       "python -B Scripts/comments_standardizer.py",
       "python -B -m Scripts.comments_standardizer"
     ],
@@ -15,6 +16,7 @@ REVIEWS = r"""
     "path": "Scripts/configuration_sections_standardizer.py",
     "sha256": "f3b155155ea2f806d358b795909ece152f23f36a4ebc25aaaadefc1e2e8043fa",
     "entries": [
+      "configuration_sections_standardizer",
       "python -B Scripts/configuration_sections_standardizer.py",
       "python -B -m Scripts.configuration_sections_standardizer"
     ],
@@ -24,6 +26,7 @@ REVIEWS = r"""
     "path": "Scripts/function_order_validator.py",
     "sha256": "cfe911764531bca282e1929e35578ce8206d4b77c47a76d46c0bbd96e40c5e43",
     "entries": [
+      "function_order_validator",
       "python -B Scripts/function_order_validator.py",
       "python -B -m Scripts.function_order_validator"
     ],
@@ -33,6 +36,7 @@ REVIEWS = r"""
     "path": "Scripts/function_size_reporter.py",
     "sha256": "321579fbf08b965cb8090b7c343088d1f66cb04d19d712cacff78de6e5a8ee16",
     "entries": [
+      "function_size_reporter",
       "python -B Scripts/function_size_reporter.py",
       "python -B -m Scripts.function_size_reporter"
     ],
@@ -42,6 +46,7 @@ REVIEWS = r"""
     "path": "Scripts/functions_committer.py",
     "sha256": "39028f44ecb9ebf894965f5de66de48c3261eb97486dab3ec27351387863b139",
     "entries": [
+      "functions_committer",
       "python -B Scripts/functions_committer.py",
       "python -B -m Scripts.functions_committer"
     ],
@@ -56,10 +61,15 @@ REVIEWS = r"""
       "python -B -m Scripts.function_order_validator",
       "python -B -m Scripts.function_size_reporter",
       "python -B -m Scripts.functions_committer",
+      "comments_standardizer",
       "python -B Scripts/comments_standardizer.py",
+      "configuration_sections_standardizer",
       "python -B Scripts/configuration_sections_standardizer.py",
+      "function_order_validator",
       "python -B Scripts/function_order_validator.py",
+      "function_size_reporter",
       "python -B Scripts/function_size_reporter.py",
+      "functions_committer",
       "python -B Scripts/functions_committer.py"
     ],
     "pending": ""
@@ -73,10 +83,15 @@ REVIEWS = r"""
       "python -B -m Scripts.function_order_validator",
       "python -B -m Scripts.function_size_reporter",
       "python -B -m Scripts.functions_committer",
+      "comments_standardizer",
       "python -B Scripts/comments_standardizer.py",
+      "configuration_sections_standardizer",
       "python -B Scripts/configuration_sections_standardizer.py",
+      "function_order_validator",
       "python -B Scripts/function_order_validator.py",
+      "function_size_reporter",
       "python -B Scripts/function_size_reporter.py",
+      "functions_committer",
       "python -B Scripts/functions_committer.py"
     ],
     "pending": ""

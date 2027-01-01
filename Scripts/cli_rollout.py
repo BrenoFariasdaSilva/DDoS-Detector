@@ -521,6 +521,8 @@ def check_checkout(root: Path, base: str) -> Rollout:
                 verify_actions(label, arguments, rendered, approved),
                 frozenset({path, "Scripts/maintenance_help.py", "Scripts/help_maintenance.py"}),
             )
+        published, pin = reviewed_section(makefile, name)
+        entries[name] = Verified(verify_actions(name, arguments, published, pin), entries[f"python -B {path}"].paths)
     bot = help_bot.options()
     command = "python telegram_bot.py"
     entries[command] = Verified(
