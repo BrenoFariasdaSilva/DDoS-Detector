@@ -250,4 +250,7 @@ def test_cache_guidance() -> None:
     for option in ("--cache-statistics-only", "--prune-completed-models"):
         assert "explicit --dataset-path" in pages[option]
         assert "--experiment-run-workers 1=0" in pages[option]
+    stats = pages["--cache-statistics-only"]
+    assert "shared interprocess lock requires an existing sibling lock file" in stats
+    assert "only the local thread lock applies" in stats
     assert "permanently deletes" in pages["--prune-completed-models"]

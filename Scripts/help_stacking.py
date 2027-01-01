@@ -198,7 +198,9 @@ def cache_notes() -> tuple[Note, ...]:
             "Switch",
             "Off",
             "Repeatable. Excludes --prune-completed-models. Use an existing dataset path."
-            " Read all cache families and runs under shared locks. Write CSV and PNG reports under Statistics"
+            " Read all cache families and runs. A shared interprocess lock requires an existing sibling lock file."
+            " Without it only the local thread lock applies. Avoid concurrent writers. Write CSV and PNG reports"
+            " under Statistics"
             " with an exclusive Manifest.csv lock. Exit before training.",
             "None. stacking.cache_statistics.enabled controls automatic refresh only (boolean, default true).",
             maintenance,
