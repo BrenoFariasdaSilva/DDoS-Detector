@@ -155,18 +155,18 @@ def selector_notes() -> tuple[Note, ...]:
 
 
 def options(prog: str | None = "extratrees.py") -> Arguments:
-    """Bind a fresh parser to its reviewed notes, using the invoked name when prog is None."""
+    """Pair the Extra Trees parser with selection and recovery notes. Use the invoked name for None."""
     parser = build_cli_parser(prog)
     return Arguments(parser, snapshot(parser), selector_notes())
 
 
 def section(arguments: Arguments) -> str:
-    """Share one deterministic option listing across standalone help and coverage checks."""
+    """Render selector settings in parser order and reject disagreement with the captured arguments."""
     return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
 
 
 def show_help(argv: list[str]) -> NoReturn:
-    """Preserve native help and errors, appending reviewed details only on successful help."""
+    """Exit before selector setup, adding option details only when argparse exits successfully."""
     arguments = options(None)
     try:
         arguments.parser.parse_args(argv)

@@ -135,7 +135,7 @@ REVIEWS = r"""
   },
   {
     "path": "Scripts/help_extratrees.py",
-    "sha256": "135a4df59532dcd4fe3b20809c6e53c3dbffa0347af041e3ce98804ef1d67197",
+    "sha256": "3331dbceb33af68bbf7af4a5a33421313fd44d60afa49e7c4d6e2e838fcd4f43",
     "entries": ["python extratrees.py"],
     "pending": ""
   },
