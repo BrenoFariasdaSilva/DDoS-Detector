@@ -30,7 +30,7 @@ pca.py	2894	26	data	-	Platform audio player and sound path form a playback invoc
 rfe.py	2936	8	data	-	Ordinary call to run_rfe_fallback or run_rfe_cv selected by class counts.	890aacfa64190341ee1556d621d1f3247aaa76f587f15ec5934429caeb819475
 rfe.py	3009	26	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	020a8a79f7dca8de92d4283b68f5e73be94981938ebec22fb60cf7261f1fc612
 stacking.py	11564	26	data	-	Configured audio player and file path are playback arguments. Runtime overrides are external inputs.	88e1f0e6e17334adb0aec01a231a6010f0a7196cca160e180d932bd0c6ba6908
-telegram_bot.py	1315	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	e2dee7c8b45a6ec7bcd14c8a560ba57ea041c4ec3e4e6ae6d2fb41aa1b13be0f
+telegram_bot.py	1330	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	fdc632028579610fe1c7c49b5a42000771e406a8a74a5c4b1ba83ff2f72b4733
 utils/boot_context.py	274	32	source	utils/boot_context.py:268:8	The enrolled interpreter reports installed distributions from code.	72085b57bb127a9cbbdd706c7f6d5b0a703378b1f45f26a2114037d73f894034
 utils/boot_context.py	781	32	source	utils/boot_context.py:768:11	The runtime check launches the CUDA availability probe assigned to code.	44461e17501655fff2b4ab8f7d4f581204da8ea757dcb3aec980a88e540265f3
 utils/ga_execution.py	347	27	data	-	The caller supplies a fitness callback for a mask. No browser script is evaluated.	410afe804e1af3b0b701d5944b5739a261adb3431defae2b5271f8fc3181b585
