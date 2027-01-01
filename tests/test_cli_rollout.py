@@ -135,6 +135,7 @@ def test_checkout_pilot() -> None:
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
         Coverage("dataset_converter", 22, 27),
+        Coverage("dataset_descriptor", 43, 44),
         Coverage("download_datasets", 0, 0),
         Coverage("main", 15, 16),
         Coverage("python -B -m Scripts.check_help", 3, 4),

@@ -371,22 +371,22 @@ def test_root_expectations() -> None:
     assert pages == root_expectations(source.replace(b"\n", b"\r\n"))
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
-    assert {route.target for route, page in pages.items() if page.reviewed} == {
+    reviewed = {
         "all",
         "check-docstrings",
         "check-help",
         "dataset_converter",
+        "dataset_descriptor",
         "download_datasets",
         "main",
     }
+    assert {route.target for route, page in pages.items() if page.reviewed} == reviewed
     bodies = {goal: _expected_body(goal) for goal in {route.target or "help" for route in pages}}
     for route, page in pages.items():
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (
-            goal in {"all", "check-docstrings", "check-help", "dataset_converter", "download_datasets", "main"}
-        )
+        assert page.reviewed == (goal in reviewed)
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
@@ -624,3 +624,42 @@ def test_converter_help(checkout: Path, system: str) -> None:
     ):
         assert token in page.stdout
     assert invoke(checkout, target, "ARGS=--help --verbose").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_descriptor_help(checkout: Path, system: str) -> None:
+    """Verify report settings and reject stale arguments without starting the descriptor."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_descriptor import options
+    from Scripts.help_documentation import reviewed_section
+
+    target = "dataset_descriptor"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make dataset_descriptor  Summarize CSV datasets" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    assert not verify_actions(target, options(), section, pin).problem
+    assert verify_actions(target, options(), section.replace("--tsne-jobs", ""), pin).problem
+    page = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", "HELP_PAGE_dataset_descriptor=invalid")
+    assert page.returncode == 0 and not page.stderr and section in page.stdout
+    for token in (
+        "prepare-experiment",
+        "experiment-dependencies",
+        "run-experiment ./dataset_descriptor.py",
+        "utils.detached launch",
+        "dataset_descriptor.datasets",
+        "dataset_descriptor.oom_recovery.enabled",
+        "paths.logs_dir/dataset_descriptor.log",
+        "LOG_DIR/LOG_FILE",
+        "execution.cross_dataset_validate",
+        "discards unknown arguments",
+        "--version, -V, --dry-run and --dry_run",
+        "paths.ignore_files",
+        "dataset_descriptor.ignore_files",
+        "execution.ignore_files",
+        "explicit CSV inputs",
+        "TSNE_sampling_summary.csv",
+        "Data_Separability",
+        "Example: make dataset_descriptor ARGS=",
+    ):
+        assert token in page.stdout
+    assert invoke(checkout, target, "ARGS=--help --tsne-jobs=2").returncode == 2

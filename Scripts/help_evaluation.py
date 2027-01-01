@@ -18,6 +18,7 @@ def experiment(
     errors: str,
     examples: tuple[str, ...],
     arguments: Arguments,
+    log_directory: str = "./Logs",
 ) -> Operation:
     """Describe RUN_AND_LOG recipes whose script and application log share the target name."""
     return Operation(
@@ -50,9 +51,9 @@ def experiment(
         outputs=outputs,
         effects=effects,
         logs=(
-            f"The application opens ./Logs/{target}.log, clearing it on the initial attempt. Unix detached output also"
-            f" opens LOG_DIR/LOG_FILE for append (defaults ./Logs and {target}.log). Use a distinct LOG_FILE name to"
-            " separate these streams. These variables do not relocate the application log."
+            f"The application opens {log_directory}/{target}.log, clearing it on the initial attempt. Unix detached"
+            f" output also opens LOG_DIR/LOG_FILE for append (defaults ./Logs and {target}.log). Use a distinct"
+            " LOG_FILE name to separate these streams. These variables do not relocate the application log."
         ),
         errors=errors,
         quoting=(
