@@ -1,5 +1,7 @@
 """Describe the baseline Make launcher without importing the experiment."""
 
+from dataclasses import replace
+
 from Scripts.help_main import options
 from Scripts.help_pages import Operation
 
@@ -34,7 +36,8 @@ def evaluation() -> Operation:
             "Linux service preparation reads repository config.yaml independently of --config. "
             "Linux provider selection also checks telegram.enabled there. In the selected evaluation file, "
             "telegram.enabled controls notifications and telegram.verify_env controls environment verification "
-            "(both boolean, default true). Service setup failure can suppress delivery."
+            "(both boolean, default true). Service setup failure can suppress delivery. "
+            "The models section does not select baseline classifiers."
         ),
         precedence="Command-line Make assignments override recipe defaults. See each option for CLI and YAML priority.",
         inputs=(
@@ -69,4 +72,16 @@ def evaluation() -> Operation:
             "make main DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2",
         ),
         arguments=options(),
+    )
+
+
+def default_evaluation() -> Operation:
+    """Expose the default goal with main's launcher, options and operational requirements."""
+    main = evaluation()
+    return replace(
+        main,
+        target="all",
+        purpose="Default goal for bare make. Delegate to main without additional flags. " + main.purpose,
+        prerequisites="The all goal requires main and has no recipe of its own. " + main.prerequisites,
+        examples=tuple(example.replace("make main", "make all", 1) for example in main.examples),
     )

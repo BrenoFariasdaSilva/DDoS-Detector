@@ -294,7 +294,8 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
-    published, pin = reviewed_section(makefile, "main")
-    launch = Verified(verify_actions("main", baseline, published, pin), evaluation.paths)
-    entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation, "main": launch}
+    entries = {check: verified, entry: development, target: wrapper, help_main.ENTRY: evaluation}
+    for goal in ("all", "main"):
+        published, pin = reviewed_section(makefile, goal)
+        entries[goal] = Verified(verify_actions(goal, baseline, published, pin), evaluation.paths)
     return compare_sources(previous, current, entries)

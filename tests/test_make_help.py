@@ -310,6 +310,16 @@ def test_detect_make_write(checkout: Path) -> None:
     assert (checkout / "written").read_bytes() == b"unexpected\n"
 
 
+def _install_probe(checkout: Path) -> None:
+    """Install a stub shell that prints its command without executing it."""
+    probe = checkout / "probe"
+    probe.write_bytes(b"""#!/bin/sh
+printf '%s\\n' "$2"
+exit 0
+""")
+    probe.chmod(0o700)
+
+
 @pytest.mark.parametrize(
     ("target", "operation"),
     [
@@ -321,12 +331,7 @@ def test_normal_recipe_stub(checkout: Path, target: str, operation: str) -> None
     """Confirm ordinary forwarding with a stub shell that only prints the requested command."""
     make = shutil.which("make")
     assert make
-    probe = checkout / "probe"
-    probe.write_bytes(b"""#!/bin/sh
-printf '%s\\n' "$2"
-exit 0
-""")
-    probe.chmod(0o700)
+    _install_probe(checkout)
     before = _state(checkout)
     result = subprocess.run(
         [
@@ -367,6 +372,7 @@ def test_root_expectations() -> None:
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
     assert {route.target for route, page in pages.items() if page.reviewed} == {
+        "all",
         "check-docstrings",
         "check-help",
         "main",
@@ -376,7 +382,7 @@ def test_root_expectations() -> None:
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal in {"check-docstrings", "check-help", "main"})
+        assert page.reviewed == (goal in {"all", "check-docstrings", "check-help", "main"})
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
@@ -480,3 +486,74 @@ def test_main_help(checkout: Path) -> None:
     missing = section.replace("--target-column", "")
     assert verify_actions("main", options(), missing, pin).problem
     assert invoke(checkout, "main", "ARGS=--help --unknown").returncode == 2
+
+
+def test_default_evaluation() -> None:
+    """Require the documented default to delegate without adding a recipe or changing options."""
+    from Scripts.help_evaluation import default_evaluation, evaluation
+    from Scripts.help_pages import render_page
+
+    source = MAKEFILE.read_text(encoding="utf-8")
+    assert "\nall: main\n\n" in source
+    assert "\nmain: experiment-dependencies\n" in source
+    page = render_page("all", default_evaluation())
+    baseline = render_page("main", evaluation())
+    assert "Default goal for bare make" in page
+    assert "models section does not select baseline classifiers" in page
+    assert "Example: make all ARGS=" in page
+    assert page.split("\nPresets:")[1] == baseline.split("\nPresets:")[1].replace(
+        "Example: make main", "Example: make all"
+    )
+
+
+def test_all_help(checkout: Path) -> None:
+    """Check independent alias approval and catch an omitted option despite shared sources."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from Scripts.help_main import options
+
+    assert "make all   Run the default baseline" in invoke(checkout, "help").stdout
+    page = invoke(checkout, "help", "all", "HELP_PAGE_all=invalid")
+    assert page.returncode == 0 and not page.stderr
+    source = MAKEFILE.read_text(encoding="utf-8")
+    published, pin = reviewed_section(source, "all")
+    baseline, other = reviewed_section(source, "main")
+    assert published == baseline and published in page.stdout
+    assert not verify_actions("all", options(), published, pin).problem
+    assert verify_actions("all", options(), published, other).problem
+    assert verify_actions("all", options(), published.replace("--config", ""), pin).problem
+    assert invoke(checkout, "all", "ARGS=--help --unknown").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_default_recipe_parity(checkout: Path, system: str) -> None:
+    """Compare ordinary launch plans with an inert shell and no installed commands."""
+    make = shutil.which("make")
+    assert make
+    _install_probe(checkout)
+    before = _state(checkout)
+    plans = []
+    for goals in ([], ["all"], ["main"]):
+        result = subprocess.run(
+            [
+                make,
+                "-n",
+                f"OS={system}",
+                "SHELL=./probe",
+                "MAKE=./sentinel",
+                "PYTHON=./sentinel",
+                'ARGS=--config "local run.yaml"',
+                *goals,
+            ],
+            cwd=checkout,
+            env={"HOME": str(checkout), "PATH": str(checkout)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0 and not result.stderr
+        assert 'run-experiment ./main.py --config "local run.yaml"' in " ".join(result.stdout.split())
+        assert ("prepare-experiment" in result.stdout) == (system == "Linux")
+        assert _state(checkout) == before
+        plans.append(result.stdout)
+    assert len(set(plans)) == 1

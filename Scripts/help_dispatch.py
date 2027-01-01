@@ -4,12 +4,17 @@ from collections.abc import Iterable
 
 from Scripts.help_coverage import coverage_check
 from Scripts.help_documentation import documentation_check
-from Scripts.help_evaluation import evaluation
+from Scripts.help_evaluation import default_evaluation, evaluation
 from Scripts.help_literals import encode_pages, page_reference
 from Scripts.help_pages import Operation, render_page
 
 # Admit a factory only after reviewing the public text and argument evidence.
-OPERATIONS = {"check-docstrings": documentation_check, "check-help": coverage_check, "main": evaluation}
+OPERATIONS = {
+    "all": default_evaluation,
+    "check-docstrings": documentation_check,
+    "check-help": coverage_check,
+    "main": evaluation,
+}
 
 _BEGIN = b"# Begin generated operation help\n"
 _END = b"# End generated operation help\n"

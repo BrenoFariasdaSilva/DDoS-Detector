@@ -124,6 +124,7 @@ def test_checkout_pilot() -> None:
         result = check_checkout(root, "base")
     result.require_valid(final=False)
     assert result.entries == (
+        Coverage("all", 15, 16),
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
         Coverage("main", 15, 16),
