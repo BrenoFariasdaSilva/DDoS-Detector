@@ -62,3 +62,95 @@ def _inputs() -> tuple[Note, ...]:
             _ORDER,
         ),
     )
+
+
+def _search() -> tuple[Note, ...]:
+    """Give recommended search ranges and explain both forms of early stopping."""
+    positive = "Positive integer"
+    probability = "Floating-point probability from 0 to 1 inclusive"
+    return (
+        Note(("--runs",), positive, "5", _LAST + "Repeat for each population size.", "execution.runs", _ORDER),
+        Note(("--n-generations",), positive, "200", _LAST + "Upper limit per run.", _GA + "n_generations", _ORDER),
+        Note(
+            ("--min-pop",),
+            positive,
+            "20",
+            _LAST + "Start the inclusive sweep at or below --max-pop.",
+            _GA + "min_pop",
+            _ORDER,
+        ),
+        Note(
+            ("--max-pop",),
+            positive,
+            "20",
+            _LAST + "End the inclusive sweep at or above --min-pop.",
+            _GA + "max_pop",
+            _ORDER,
+        ),
+        Note(("--cxpb",), probability, "0.5", _LAST + "Apply to pairs.", _GA + "cxpb", _ORDER),
+        Note(("--mutpb",), probability, "0.01", _LAST + "Apply to offspring.", _GA + "mutpb", _ORDER),
+        Note(
+            ("--cv-folds",),
+            "Integer >= 2",
+            "10",
+            _LAST + "Use a holdout when the smallest training class has fewer examples than folds.",
+            _GA + "cross_validation.n_folds",
+            _ORDER,
+        ),
+        Note(
+            ("--early-stop-acc",),
+            "Floating-point accuracy from 0 to 1",
+            "0.75",
+            _LAST + "Assign worst fitness if an early fold falls below this threshold.",
+            _GA + "early_stop.acc_threshold",
+            _ORDER,
+        ),
+        Note(
+            ("--early-stop-folds",),
+            "Integer >= 0",
+            "3",
+            _LAST + "Check the first N validation folds. Zero skips the accuracy test.",
+            _GA + "early_stop.folds",
+            _ORDER,
+        ),
+        Note(
+            ("--early-stop-gens",),
+            positive,
+            "10",
+            _LAST + "Stop after N generations without best F1 improvement.",
+            _GA + "early_stop.generations",
+            _ORDER,
+        ),
+    )
+
+
+def _execution() -> tuple[Note, ...]:
+    """Describe execution switches including the supervisor's separate eligibility test."""
+    return (
+        Note(("--verbose",), _SWITCH, "Off", "Repeatable. Include diagnostic output.", "execution.verbose", _ORDER),
+        Note(
+            ("--skip-train",),
+            _SWITCH,
+            "Off",
+            "Repeatable. Try evaluating exported artifacts. Training can still run when no model loads.",
+            "execution.skip_train_if_model_exists",
+            _ORDER,
+        ),
+        Note(
+            ("--no-resume",),
+            _SWITCH,
+            "Resume enabled",
+            "Repeatable. Disables progress reuse and OOM supervision. The supervisor requires execution.resume_progress"
+            " to be absent or boolean true.",
+            "execution.resume_progress",
+            _ORDER,
+        ),
+        Note(
+            ("--no-sound",),
+            _SWITCH,
+            "Sound enabled",
+            "Repeatable. Silence the completion sound.",
+            "execution.play_sound",
+            _ORDER,
+        ),
+    )
