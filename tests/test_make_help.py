@@ -375,6 +375,7 @@ def test_root_expectations() -> None:
         "all",
         "check-docstrings",
         "check-help",
+        "dataset_converter",
         "download_datasets",
         "main",
     }
@@ -383,7 +384,9 @@ def test_root_expectations() -> None:
         goal = route.target or "help"
         assert page.text.startswith(f"make {goal}\n")
         assert page.text.endswith(bodies[goal])
-        assert page.reviewed == (goal in {"all", "check-docstrings", "check-help", "download_datasets", "main"})
+        assert page.reviewed == (
+            goal in {"all", "check-docstrings", "check-help", "dataset_converter", "download_datasets", "main"}
+        )
     for goal in {route.target for route in pages}:
         assert len({page.text for route, page in pages.items() if route.target == goal}) == 1
 
@@ -586,3 +589,38 @@ def test_download_help(checkout: Path, system: str) -> None:
     ):
         assert token in page.stdout
     assert invoke(checkout, "download_datasets", "ARGS=--help --url").returncode == 2
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_converter_help(checkout: Path, system: str) -> None:
+    """Require complete converter help before dependencies, setup or detached launch."""
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_converter import options
+    from Scripts.help_documentation import reviewed_section
+
+    target = "dataset_converter"
+    menu = invoke(checkout, "help")
+    assert menu.returncode == 0 and "make dataset_converter  Convert local datasets" in menu.stdout
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
+    assert not verify_actions(target, options(), section, pin).problem
+    assert verify_actions(target, options(), section.replace("--input-file-formats", ""), pin).problem
+    page = invoke(checkout, target, "ARGS=--help", f"OS={system}", "DETACH=1", "HELP_PAGE_dataset_converter=invalid")
+    assert page.returncode == 0 and not page.stderr and section in page.stdout
+    for token in (
+        "prepare-experiment",
+        "experiment-dependencies",
+        "run-experiment ./dataset_converter.py",
+        "utils.detached launch",
+        "dataset_converter.datasets",
+        "dataset_converter.oom_recovery.enabled",
+        "telegram.verify_env",
+        "./Logs/dataset_converter.log",
+        "ignore_dirs",
+        "ignore_files",
+        "top-level retry ignores both lists",
+        ".conversion_meta.json",
+        "local completion sound",
+        "Example: make dataset_converter ARGS=",
+    ):
+        assert token in page.stdout
+    assert invoke(checkout, target, "ARGS=--help --verbose").returncode == 2

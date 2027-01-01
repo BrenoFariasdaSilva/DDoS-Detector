@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from Scripts.help_conversion import conversion
 from Scripts.help_coverage import coverage_check
 from Scripts.help_documentation import documentation_check
 from Scripts.help_download import dataset_download
@@ -14,6 +15,7 @@ OPERATIONS = {
     "all": default_evaluation,
     "check-docstrings": documentation_check,
     "check-help": coverage_check,
+    "dataset_converter": conversion,
     "download_datasets": dataset_download,
     "main": evaluation,
 }

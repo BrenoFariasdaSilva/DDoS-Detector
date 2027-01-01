@@ -101,6 +101,7 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        "dataset_converter": "d738903e64ff31a3ef9d019903386eec8c0597aa199ad2f1542a1e19e9222999",
         # No parser. Require the exact reviewed Bash source and the no-arguments statement.
         "download_datasets": "d9ef5fde68e0abb2394a0b2671ed39c707d8dc1bcc75a002e422082fba8d5f3d",
         "all": "17ef8b33c9d35a5e4b3d5985764fcc78d5a6c11099514eaa1d900df0c5df0ba8",
