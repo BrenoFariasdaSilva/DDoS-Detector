@@ -1,6 +1,8 @@
 """Describe search configuration without opening datasets or importing estimators."""
 
 from Scripts.help_arguments import Note
+from Scripts.help_recovery import recovery_notes
+from Scripts.help_scheduling import scheduling_notes
 
 _ROOT = "hyperparameters_optimization."
 _ORDER = "CLI then YAML then built-in default."
@@ -162,3 +164,57 @@ def _switches() -> tuple[Note, ...]:
                 )
             )
     return tuple(notes)
+
+
+def _exports() -> tuple[Note, ...]:
+    """Describe relative locations for the versioned cache, models and results table."""
+    fields = (
+        (
+            "results-dir",
+            "Nonblank directory path",
+            "Hyperparameter_Optimization",
+            "Relative paths start at the input CSV directory.",
+        ),
+        (
+            "results-filename",
+            "Filename ending in .csv",
+            "Hyperparameter_Optimization_Results.csv",
+            "Use a filename within the results directory.",
+        ),
+        (
+            "model-export-base-dir",
+            "Directory path",
+            "Hyperparameter_Optimization/Models",
+            "Relative paths start at the input CSV directory. Models go under HPO_v1.",
+        ),
+        (
+            "cache-prefix",
+            "Directory name prefix string",
+            "Cache_",
+            "Prefix HPO_v1 beside the results table. Changing the prefix selects a different cache.",
+        ),
+    )
+    return tuple(
+        Note(
+            ("--" + flag,),
+            values,
+            default,
+            "Last value wins. " + behavior,
+            _ROOT + "export." + flag.replace("-", "_"),
+            "Nonempty CLI value then YAML then built-in default.",
+        )
+        for flag, values, default, behavior in fields
+    )
+
+
+def search_notes() -> tuple[Note, ...]:
+    """Cover every search action once, sharing scheduling, recovery and provenance semantics."""
+    return (
+        *_inputs(),
+        *_selection(),
+        *_execution(),
+        *_switches(),
+        *_exports(),
+        *scheduling_notes(),
+        *recovery_notes("hyperparameters_optimization"),
+    )
