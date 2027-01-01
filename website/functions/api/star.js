@@ -88,7 +88,7 @@ async function star(env, send, code, verifier) {
     headers: { ...common, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: env.STAR_CLIENT_ID, client_secret: env.STAR_CLIENT_SECRET.trim(),
-      // This user-only app has no repository installation. The PUT target is fixed below.
+      // Exchange the visitor's authorization separately from the owner's app installation.
       redirect_uri: callback, code, code_verifier: verifier,
     }).toString(),
   });

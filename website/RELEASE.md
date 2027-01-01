@@ -24,8 +24,13 @@ its GitHub Pages workflow.
 
 ### Production star authorization
 
-Register a GitHub App with account Starring read/write, no webhooks and no
-other optional permissions. Use user authorization without an account installation. Set
+Register a GitHub App with [account Starring read/write and repository
+Metadata read-only](https://docs.github.com/en/rest/activity/starring#star-a-repository-for-the-authenticated-user).
+Disable webhooks and leave other optional permissions off. Install the app
+on the project owner's account using **Only select repositories** and select
+only `BrenoFariasdaSilva/DDoS-Detector`. Verify the saved selection and both
+permissions. Visitors authorize the app individually. They do not install it.
+Set
 `https://ddos-detector.pages.dev/api/star` as the only callback. In Pages
 production only set `STAR_CLIENT_ID` and encrypt `STAR_CLIENT_SECRET`.
 Use the user authorization flow without an installation repository ID.
@@ -43,6 +48,10 @@ Only `/api/star` invokes a Pages Function. Check the [shared Free quota](https:/
 before rollout. Allow two calls per authorization plus retries. Never enable
 paid overages. Test the production POST redirect, rejected invalid callbacks
 and preview isolation. Use a consenting test account for a live write.
+In signed-in Safari click the header button on each locale, authorize if
+prompted and verify the confirmation page. Check the account's starred
+status independently on GitHub. An existing star will not increase the
+total. Never remove a visitor's star to test a counter.
 
 ## Rehearse the exact build
 
