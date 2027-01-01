@@ -197,6 +197,7 @@ def test_checkout_pilot() -> None:
         Coverage("stacking", 86, 88),
         Coverage("stacking-full", 86, 88),
         Coverage("telegram_bot", 2, 3),
+        Coverage("wgangp", 75, 91),
         Coverage("zenodo-bundle-all", 9, 13),
         Coverage("zenodo-bundle-dataset", 9, 13),
         Coverage("zenodo-publish", 11, 12),

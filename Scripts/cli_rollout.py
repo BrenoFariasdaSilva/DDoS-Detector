@@ -585,6 +585,9 @@ def check_checkout(root: Path, base: str) -> Rollout:
             }
         ),
     )
+    goal = "wgangp"
+    published, pin = reviewed_section(makefile, goal)
+    entries[goal] = Verified(verify_actions(goal, generator, published, pin), entries[command].paths)
     projection = help_pca.options()
     command = "python pca.py"
     entries[command] = Verified(

@@ -5,19 +5,19 @@ REVIEWS = r"""
   {
     "path": "wgangp.py",
     "sha256": "364f0d48875dd326f47550ff3a673a3f710dee4c1b7f682006434ecd789e1e25",
-    "entries": ["python wgangp.py"],
+    "entries": ["python wgangp.py", "wgangp"],
     "pending": ""
   },
   {
     "path": "utils/wgangp_cli.py",
     "sha256": "b2db2d315478bf7bc56e1dd68d8813eb0d7c814175775a5d9b0c94a22a666ebd",
-    "entries": ["python wgangp.py"],
+    "entries": ["python wgangp.py", "wgangp"],
     "pending": ""
   },
   {
     "path": "Scripts/help_wgangp.py",
     "sha256": "4dad9fdc16235f87b9e320f80dd2c179a0bdd7e6b9babc6c589037613e813d4f",
-    "entries": ["python wgangp.py"],
+    "entries": ["python wgangp.py", "wgangp"],
     "pending": ""
   },
   {
@@ -304,7 +304,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full"],
+                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full", "wgangp"],
     "pending": "Other boot policy consumers await review."
   },
   {
@@ -315,7 +315,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full"],
+                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full", "wgangp"],
     "pending": "Other restart policy consumers await review."
   },
   {
@@ -326,7 +326,7 @@ REVIEWS = r"""
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",
                 "python genetic_algorithm.py", "python main.py", "python pca.py", "python rfe.py",
-                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full"],
+                "python stacking.py", "python wgangp.py", "rfe", "stacking", "stacking-full", "wgangp"],
     "pending": "Other producers and artifact consumers await review."
   },
   {

@@ -101,6 +101,7 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        "wgangp": "e8da39fb7c3264de4758b8743570d75d4343e4161bde843e73e6adea09545f91",
         "telegram_bot": "4a338a0f2a95148564b43294c1ebd96913993c79ef1eda262df179fd822535e1",
         "stacking": "6d9848716a1e632601ed90af7341fe05d5a9ad0cc2e4a4c7b9f266c0878b7856",
         "stacking-full": "3874418f6a7845bef7726b0f634e365b3c08a6d8c3e6d586519d0bc0c63af015",
