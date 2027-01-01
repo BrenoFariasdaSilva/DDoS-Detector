@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from Scripts.help_pages import Arguments
+from Scripts.help_search import options
 from Scripts.parser_metadata import snapshot
 from utils import hpo_controls
 from utils.hpo_cli import build_cli_parser
@@ -182,14 +182,6 @@ def test_offline_search_factory(search_parser: argparse.ArgumentParser) -> None:
     assert candidate.parse_args([]) == search_parser.parse_args([])
 
 
-def options(prog: str) -> Arguments:
-    """Pair a fresh search parser with the offline notes for discovery."""
-    from Scripts.help_search import search_notes
-
-    cli = build_cli_parser(prog)
-    return Arguments(cli, snapshot(cli), search_notes())
-
-
 def test_offline_search_guidance(search_parser: argparse.ArgumentParser, capsys: pytest.CaptureFixture[str]) -> None:
     """Render every option without printing or reusing mutable parser state."""
     from Scripts.help_arguments import render_arguments
@@ -224,7 +216,11 @@ def test_offline_search_overrides(search_parser: argparse.ArgumentParser) -> Non
         "--disable-provenance",
         "--oom-restart-delay=0",
     ]
-    assert build_cli_parser().parse_args(argv) == search_parser.parse_args(argv)
+    parsed = build_cli_parser().parse_args(argv)
+    assert parsed == search_parser.parse_args(argv)
+    assert (parsed.target_column, parsed.sample_fraction, parsed.svm_max_iter) == ("Attack Type", 0.25, 0)
+    assert parsed.low_memory is False and parsed.skip_train_if_model_exists is False
+    assert parsed.enable_parallel_for_non_n_jobs_classifiers is False and parsed.oom_restart_delay == 0
 
 
 @pytest.mark.parametrize(

@@ -1,8 +1,11 @@
 """Describe search configuration without opening datasets or importing estimators."""
 
-from Scripts.help_arguments import Note
+from Scripts.help_arguments import Note, render_arguments
+from Scripts.help_pages import Arguments
 from Scripts.help_recovery import recovery_notes
 from Scripts.help_scheduling import scheduling_notes
+from Scripts.parser_metadata import snapshot
+from utils.hpo_cli import build_cli_parser
 
 _ROOT = "hyperparameters_optimization."
 _ORDER = "CLI then YAML then built-in default."
@@ -218,3 +221,26 @@ def search_notes() -> tuple[Note, ...]:
         *scheduling_notes(),
         *recovery_notes("hyperparameters_optimization"),
     )
+
+
+def options(prog: str = "hyperparameters_optimization.py") -> Arguments:
+    """Pair a fresh search parser with the offline notes for discovery."""
+    cli = build_cli_parser(prog)
+    return Arguments(cli, snapshot(cli), search_notes())
+
+
+def section(arguments: Arguments) -> str:
+    """Render the reviewed details for both native and Make discovery."""
+    return render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+
+
+def show_help() -> None:
+    """Append details only when argparse has printed native help and exited successfully."""
+    arguments = options()
+    try:
+        arguments.parser.parse_args()
+    except SystemExit as result:
+        if result.code == 0:
+            print("\nArgument details")
+            print(section(arguments))
+        raise
