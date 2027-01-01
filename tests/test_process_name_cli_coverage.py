@@ -77,11 +77,11 @@ class ProcessNameCliCoverageTests(unittest.TestCase):
                 self.assertIn("args.process_name", source)
                 path = repository_root / "utils/descriptor_cli.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
-            elif script_name in {"genetic_algorithm.py", "extratrees.py"}:
-                module = "ga_cli" if script_name == "genetic_algorithm.py" else "extratrees_cli"
+            elif script_name in {"genetic_algorithm.py", "extratrees.py", "pca.py"}:
+                module = "ga_cli" if script_name == "genetic_algorithm.py" else f"{Path(script_name).stem}_cli"
                 self.assertIn(f"from utils.{module} import build_cli_parser", source)
                 self.assertIn("parser: argparse.ArgumentParser = build_cli_parser()", source)
-                self.assertIn("cli_args.process_name", source)
+                self.assertIn("args.process_name" if script_name == "pca.py" else "cli_args.process_name", source)
                 path = repository_root / "utils" / f"{module}.py"
                 declarations = ast.parse(path.read_bytes(), filename=str(path))
             elif script_name == "hyperparameters_optimization.py":
