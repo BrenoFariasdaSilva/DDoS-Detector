@@ -5,7 +5,7 @@ REVIEWS = r"""
   {
     "path": "Scripts/parser_metadata.py",
     "sha256": "ef69b1260ae5440d0ebee21e92f84a83412de95f94bef5f2d27b0cfd4b755ad1",
-    "module": "ArgumentParser references annotate records and helpers. This module inspects supplied parsers and reads no command line."
+    "module": "ArgumentParser appears only in annotations. This helper inspects parsers and reads no CLI input."
   },
   {
     "path": "download_datasets.sh",
