@@ -18,6 +18,16 @@ def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "offline checkout"
     for name in (
         "main.py",
+        "hyperparameters_optimization.py",
+        "Scripts/help_search.py",
+        "Scripts/help_scheduling.py",
+        "utils/hpo_cli.py",
+        "utils/hpo_controls.py",
+        "utils/stacking/__init__.py",
+        "utils/stacking/target_resolution.py",
+        "utils/label_detection.py",
+        "classifiers/__init__.py",
+        "classifiers/catalog.py",
         "dataset_converter.py",
         "Scripts/help_converter.py",
         "utils/converter_cli.py",
@@ -122,3 +132,26 @@ def test_invalid_descriptor_help(checkout: Path, flag: str) -> None:
     result = invoke(checkout, flag, script="dataset_descriptor.py")
     assert result.returncode == 2 and not result.stdout
     assert "help takes no value" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help", "--h", "--he", "--hel", "-hh"])
+def test_search_discovery(checkout: Path, flag: str) -> None:
+    """Print native search usage and all reviewed settings before runtime imports or file writes."""
+    from Scripts import help_search
+
+    args = help_search.options()
+    expected = args.parser.format_help() + "\nArgument details\n" + help_search.section(args) + "\n"
+    for prefix in ((), ("--config", "config.yaml", "--models", "Decision Tree")):
+        result = invoke(checkout, *prefix, flag, script="hyperparameters_optimization.py")
+        assert result.returncode == 0 and not result.stderr
+        assert result.stdout == expected
+
+
+@pytest.mark.parametrize(
+    "argv", [("--config", "--help"), ("--help=value",), ("-h=value",), ("--he=value",), ("--", "--help")]
+)
+def test_invalid_search_discovery(checkout: Path, argv: tuple[str, ...]) -> None:
+    """Reject malformed requests before any search, supervisor, naming or logging setup."""
+    result = invoke(checkout, *argv, script="hyperparameters_optimization.py")
+    assert result.returncode == 2 and not result.stdout
+    assert "error:" in result.stderr and "Traceback" not in result.stderr
