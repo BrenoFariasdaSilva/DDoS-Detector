@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -11,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from Scripts.help_arguments import Note, _argument
 from Scripts.parser_metadata import snapshot
 from utils.oom_policy import add_oom_recovery_arguments
 
@@ -20,13 +22,14 @@ _METADATA = "844dc85e4b23f74acdbadcf81d1e0fc3b15395b3a290665b78e017dcf76690df"
 
 @pytest.fixture
 def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    """Extract only the pinned WGAN-GP objective tuple and parser, binding real shared recovery declarations."""
+    """Bind native parsing and core overrides to temporary argv and a scratch directory restored by monkeypatch."""
     path = Path(__file__).resolve().parents[1] / "wgangp.py"
     data = path.read_bytes().replace(b"\r\n", b"\n")
     if sha256(data).hexdigest() != _SOURCE:
         pytest.fail("review WGAN-GP objective names and parser source before extracting definitions")
-    selected = [node for node in ast.parse(data).body if node.lineno in (2052, 3826)]
-    objectives, parser = selected
+    selected = [node for node in ast.parse(data).body if node.lineno in (2052, 3826, 4060)]
+    objectives, parser, core = selected
+    assert isinstance(core, ast.FunctionDef) and core.name == "apply_core_cli_overrides"
     assert isinstance(objectives, ast.Assign) and isinstance(objectives.value, ast.Tuple)
     assert isinstance(parser, ast.FunctionDef) and parser.name == "parse_args"
     monkeypatch.chdir(tmp_path)
@@ -41,6 +44,7 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
     forbidden = Mock(side_effect=AssertionError("unexpected WGAN-GP startup or notification"))
     scope: dict[str, Any] = {
         "__name__": "wgangp",
+        "Dict": dict,
         "OPTIONAL_GENERATOR_OBJECTIVES": ast.literal_eval(objectives.value),
         "argparse": SimpleNamespace(ArgumentParser=record, BooleanOptionalAction=argparse.BooleanOptionalAction),
         "add_oom_recovery_arguments": add_oom_recovery_arguments,
@@ -53,7 +57,7 @@ def generator(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespac
         "main": forbidden,
         "captured": captured,
     }
-    exec(compile(ast.Module(body=[parser], type_ignores=[]), path.name, "exec"), scope)
+    exec(compile(ast.Module(body=[parser, core], type_ignores=[]), path.name, "exec"), scope)
     return SimpleNamespace(**scope)
 
 
@@ -135,3 +139,118 @@ def test_wgangp_rejections(generator: SimpleNamespace, argv: list[str], capsys: 
         generator.parse_args()
     assert rejected.value.code == 2
     assert "wgangp.py: error:" in capsys.readouterr().err
+
+
+def _render_notes(parser: argparse.ArgumentParser, flags: tuple[str, ...], notes: tuple[Note, ...]) -> dict[str, str]:
+    """Match a staged family to native order and reject missing precedence before rendering each action."""
+    actions = [action for action in parser._actions if action.option_strings[0] in flags]
+    assert tuple(action.option_strings[0] for action in actions) == flags
+    assert tuple(note.key for note in notes) == tuple((flag,) for flag in flags)
+    formatter = argparse.HelpFormatter(parser.prog, width=100)
+    pages = {}
+    for flag, action, note in zip(flags, actions, notes, strict=True):
+        with pytest.raises(ValueError, match="missing argument detail"):
+            _argument(formatter, action, replace(note, precedence=""))
+        pages[flag] = "\n".join(_argument(formatter, action, note))
+    return pages
+
+
+def test_input_guidance(generator: SimpleNamespace) -> None:
+    """Require all launch notes in native order with real configuration keys and independently reviewed content."""
+    from Scripts.help_wgangp_inputs import input_notes
+
+    generator.parse_args()
+    parser = generator.captured[0]
+    flags = (
+        "-h",
+        "--config",
+        "--process-name",
+        "--verbose",
+        "--no_sound",
+        "--mode",
+        "--csv_path",
+        "--label_col",
+        "--feature_cols",
+        "--out_dir",
+        "--logs_dir",
+    )
+    notes = input_notes()
+    pages = _render_notes(parser, flags, notes)
+    for flag, key in zip(
+        flags,
+        (
+            "--help",
+            "config.yaml.example",
+            "wgangp.process_name",
+            "execution.verbose",
+            "sound.enabled",
+            "wgangp.mode",
+            "wgangp.csv_path",
+            "wgangp.label_col",
+            "wgangp.feature_cols",
+            "paths.out_dir",
+            "paths.logs_dir",
+        ),
+        strict=True,
+    ):
+        assert key in pages[flag]
+    for index in range(len(notes)):
+        with pytest.raises(AssertionError):
+            _render_notes(parser, flags, notes[:index] + notes[index + 1 :])
+    digest = sha256("\n".join(pages.values()).encode()).hexdigest()
+    assert digest == "6735decc65f76d30e2c5a9922513ce8ef7a22f57e3539d73cd9f73ba880bcdde"
+
+
+def test_input_overrides(generator: SimpleNamespace) -> None:
+    """Verify omitted flags leave YAML intact and later CLI fields replace earlier preset values."""
+    from utils.process_name import resolve_runtime_process_name
+
+    overrides: dict[str, Any] = {}
+    generator.apply_core_cli_overrides(generator.parse_args(), overrides)
+    assert not overrides
+    sys.argv[1:] = [
+        "--mode",
+        "both",
+        "--csv_path",
+        "preset.csv",
+        "--mode",
+        "gen",
+        "--csv_path",
+        "my data/input.csv",
+        "--feature_cols",
+        "old",
+        "--feature_cols",
+        "packet size",
+        "rate",
+        "--label_col",
+        "Class",
+        "--process-name",
+        " trial A ",
+        "--verbose",
+        "--no_sound",
+        "--logs_dir",
+        "run logs",
+        "--out_dir",
+        "models",
+        "--config",
+        "trial settings.yaml",
+    ]
+    args = generator.parse_args()
+    generator.apply_core_cli_overrides(args, overrides)
+    assert args.config == "trial settings.yaml"
+    assert overrides == {
+        "wgangp": {
+            "mode": "gen",
+            "csv_path": "my data/input.csv",
+            "feature_cols": ["packet size", "rate"],
+            "label_col": "Class",
+        },
+        "execution": {"verbose": True},
+        "sound": {"enabled": False},
+        "paths": {"out_dir": "models", "logs_dir": "run logs"},
+    }
+    settings = {"runtime": {"process_name": "second"}, "wgangp": {"process_name": "fourth"}}
+    assert resolve_runtime_process_name(args.process_name, "wgangp.py", config=settings) == "trial A"
+    assert resolve_runtime_process_name(None, "wgangp.py", config=settings) == "second"
+    with pytest.raises(ValueError):
+        resolve_runtime_process_name(" ", "wgangp.py", config=settings)
