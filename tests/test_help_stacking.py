@@ -276,3 +276,40 @@ def test_ensemble_search_gate(parser: argparse.ArgumentParser, settings: dict[st
     assert runtime.run_automl_stacking_search.call_count == int(trials > 0)
     runtime.build_automl_stacking_model.assert_not_called()
     runtime.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize("trials, study", [(-1, True), (0, True), (1, False), (1, True)])
+def test_pipeline_search_gate(
+    trials: int, study: bool, settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop the active pipeline at model construction and verify both studies receive training data only."""
+    from unittest.mock import Mock, sentinel
+
+    from utils.stacking import automl_pipeline
+
+    settings["automl"]["stacking_trials"] = trials
+    settings["stacking"]["methods"]["stacking"] = False
+    monkeypatch.setattr(automl_pipeline, "_automl_columns", Mock(return_value=("label", ["feature"])))
+    monkeypatch.setattr(automl_pipeline, "_artifact_directory", Mock(return_value=sentinel.directory))
+    runtime = Mock()
+    runtime.prepare_automl_training_data.return_value = (
+        sentinel.train,
+        sentinel.holdout,
+        sentinel.labels,
+        sentinel.answers,
+        sentinel.scaler,
+    )
+    runtime.run_automl_model_search.return_value = ("sample", {}, sentinel.study if study else None)
+    runtime.run_automl_stacking_search.return_value = (None, None)
+    runtime.create_model_from_params.side_effect = RuntimeError("stop before model construction")
+    with pytest.raises(RuntimeError, match="stop before model construction"):
+        automl_pipeline.run_automl_pipeline("input", None, [], "fixture", settings, _runtime=runtime)
+    runtime.run_automl_model_search.assert_called_once_with(sentinel.train, sentinel.labels, "input", settings)
+    if trials > 0 and study:
+        runtime.run_automl_stacking_search.assert_called_once_with(
+            sentinel.train, sentinel.labels, sentinel.study, "input", config=settings
+        )
+    else:
+        runtime.run_automl_stacking_search.assert_not_called()
+    runtime.evaluate_automl_model_on_test.assert_not_called()
+    runtime.export_automl_pipeline_artifacts.assert_not_called()
