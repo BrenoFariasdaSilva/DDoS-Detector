@@ -133,3 +133,113 @@ def test_stacking_presets(pipeline: SimpleNamespace) -> None:
     assert changed.enable_stacking is changed.enable_automl is True
     assert changed.enable_augmentation is changed.test_augmentation is False
     assert changed.combined_files_flag is changed.enable_memory_watcher is False
+
+
+def test_stacking_runtime_inputs(pipeline: SimpleNamespace) -> None:
+    """Preserve spaced paths, exact holdout consent, worker assignments and independent recovery controls."""
+    sys.argv.extend(
+        [
+            "--config=profiles/stacking one.yaml",
+            "--process-name=stacking one",
+            "--dataset-path",
+            "data set/input.csv",
+            "--gb-profile-dir=profile output",
+            "--gb-detailed-profile",
+            "--gb-training-workers=4",
+            "--gb-prediction-block-rows=0",
+            "--rf-prediction-workers=8",
+            "--no-rf-profile",
+            "--allow-generator-holdout",
+            "--experiment-run-workers=6=1,2=1,1=0",
+            "--no-auto-restart-on-oom",
+            "--oom-restart-delay=0",
+            "--boot-recovery=disabled",
+            "--disable-provenance",
+            "--disable-model-recovery",
+            "--rerun-cached-experiments=+2",
+            "--max-cached-experiments=8",
+        ]
+    )
+    args = pipeline.parse_cli_args()
+    assert args.config == "profiles/stacking one.yaml" and args.process_name == "stacking one"
+    assert args.dataset_path == "data set/input.csv" and args.gb_profile_dir == "profile output"
+    assert args.gb_detailed_profile is args.allow_generator_holdout is True
+    assert (args.gb_training_workers, args.gb_prediction_block_rows, args.rf_prediction_workers) == (4, 0, 8)
+    assert args.experiment_run_workers == {6: 1, 2: 1, 1: 0}
+    assert args.rf_profile is args.auto_restart_on_oom is args.provenance_enabled is args.enable_model_recovery is False
+    assert args.oom_restart_delay == 0 and args.boot_recovery == "disabled"
+    assert (args.rerun_cached_experiments, args.max_cached_experiments) == (2, 8)
+
+
+@pytest.mark.parametrize("metric", ["f1", "accuracy", "metrics"])
+def test_stacking_pending_sort(pipeline: SimpleNamespace, metric: str) -> None:
+    """Map each dynamically registered metric to its own pending-sort value before configuration validation."""
+    sys.argv.extend([f"--sort-pending-by-{metric}", "--cache-recovery-only", "--cache-recovery-format=json"])
+    args = pipeline.parse_cli_args()
+    assert args.pending_metric_sort == metric and args.sort_pending_by_elapsed_time is None
+    assert args.cache_recovery_only is True and args.cache_recovery_format == "json"
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--allow-generator-hold"], "Spell --allow-generator-holdout in full to acknowledge generator exposure"),
+        (["--cache-statistics-only"], "--cache-statistics-only requires an explicit --dataset-path"),
+        (
+            ["--prune-completed-models=preview"],
+            "--prune-completed-models requires an explicit --dataset-path (one CSV or one combined dataset directory)",
+        ),
+        (["--max-cached-experiments=3"], "--max-cached-experiments requires --rerun-cached-experiments"),
+        (["--max-cached-experiments=0"], "--max-cached-experiments must be a positive integer"),
+        (["--rerun-cached-experiments=2.5"], "--rerun-cached-experiments must be a positive integer"),
+        (["--gb-training-workers=5"], "invalid validate_gradient_training_workers value"),
+        (["--gb-prediction-block-rows=-1"], "invalid validate_gradient_prediction_rows value"),
+        (["--rf-prediction-workers=9"], "invalid validate_rf_prediction_workers value"),
+        (["--rf-profile", "--no-rf-profile"], "not allowed with argument --rf-profile"),
+        (["--experiment-run-workers=01=1"], "expects RUN=0 or RUN=1"),
+        (["--experiment-run-workers=1=1,1=0"], "Duplicate --experiment-run-workers entry for Run 1"),
+        (["--experiment-run-workers=1=1", "--experiment-run-workers=2=1"], "supply one comma-separated map"),
+        (
+            ["--sort-pending-by-accuracy", "--sort-pending-by-f1"],
+            "not allowed with argument --sort-pending-by-accuracy",
+        ),
+        (["--no-auto-restart-on-oom", "--auto-restart-on-oom"], "not allowed with argument --no-auto-restart-on-oom"),
+    ],
+)
+def test_stacking_parse_errors(
+    pipeline: SimpleNamespace, argv: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Require native Stacking errors and post-parse conflicts to exit on stderr without a notification."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as stopped:
+        pipeline.parse_cli_args()
+    assert stopped.value.code == 2
+    out, err = capsys.readouterr()
+    assert not out and err.startswith("usage: stacking.py ")
+    assert "stacking.py: error:" in err and message in err.splitlines()[-1]
+    pipeline.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize("argv", [["-h"], ["--help"], ["--cache-statistics-only", "--help"]])
+def test_stacking_native_help(
+    pipeline: SimpleNamespace, argv: list[str], capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Capture the full native help stream before Stacking cross-option checks and runtime initialization."""
+    sys.argv[1:] = argv
+    with pytest.raises(SystemExit) as stopped:
+        pipeline.parse_cli_args()
+    assert stopped.value.code == 0
+    assert capsys.readouterr() == (pipeline.captured[0].format_help(), "")
+    assert not list(tmp_path.iterdir())
+    pipeline.send_exception_via_telegram.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["--cache-statistics-only", "--prune-completed-models=preview"])
+def test_stacking_maintenance_path(pipeline: SimpleNamespace, mode: str, tmp_path: Path) -> None:
+    """Accept an explicit maintenance path at parse time without probing its existence or opening the cache."""
+    sys.argv.extend([mode, "--dataset-path", "missing data/sample.csv"])
+    args = pipeline.parse_cli_args()
+    assert args.dataset_path == "missing data/sample.csv"
+    assert args.cache_statistics_only is (mode == "--cache-statistics-only")
+    assert args.prune_completed_models == (None if args.cache_statistics_only else "preview")
+    assert not list(tmp_path.iterdir())
