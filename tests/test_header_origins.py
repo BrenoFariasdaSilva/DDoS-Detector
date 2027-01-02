@@ -154,3 +154,12 @@ def test_edited_copy(repo: Path) -> None:
     assert _trace(repo, _commit(repo, {"source": content, **copy}, left))["candidate"] is None
     assert _trace(repo, _commit(repo, files, left))["candidate"] is None
     assert _trace(repo, _commit(repo, files, left, right))["candidate"] == Origin(right, "First", "2023-04-01")
+
+
+@pytest.mark.parametrize("reused", ["aba", "zzz"])
+def test_competing_destinations(repo: Path, reused: str) -> None:
+    """Count a reintroduced path among competing move destinations in either lexical order."""
+    first = _commit(repo, {"old": b"source", reused: b"original"})
+    deleted = _commit(repo, {"old": b"source"}, first)
+    tip = _commit(repo, {"aba": b"source", "zzz": b"source"}, deleted)
+    assert _trace(repo, tip) == {"aba": None, "zzz": None}

@@ -134,8 +134,9 @@ def _advance(commit: _Commit, parents: list[_State]) -> _State:
                 sources.setdefault(oid, set()).add(path)
     for path, oid in commit.changes.items():
         state[path] = oid, None
-    added = Counter(oid for path, (oid, _) in state.items() if path not in inherited)
-    removed = {name for names in sources.values() for name in names if not state.get(name, (b"", None))[0]}
+    live = {path for names in sources.values() for path in names}
+    added = Counter(oid for path, (oid, _) in state.items() if path not in live)
+    removed = {name for name in live if not state.get(name, (b"", None))[0]}
     for path in inherited:
         state.setdefault(path, (b"", None))
     for path, (oid, _) in state.items():
