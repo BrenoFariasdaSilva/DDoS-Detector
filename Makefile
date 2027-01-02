@@ -17,6 +17,8 @@ endif
 ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
 # Contract: Only unambiguous long prefixes of --help are accepted for WGAN-GP.
 override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
+endif
+ifneq ($(filter wgangp reproduction-package reproduction-verify benchmark-pipeline,$(MAKECMDGOALS)),)
 # Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
 override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
 else ifneq ($(filter clean comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer imports_placement imports_scanner readme_committer standalone_comments_cleaner unused_functions_finder,$(MAKECMDGOALS)),)
@@ -148,7 +150,8 @@ $(info make ablation-cross-dataset  Analyze shared designs independently of comb
 $(info make ablation-snapshots / ablation-storage / ablation-verify  Inspect existing reports)
 $(info make ablation-resources  Display the latest resource summary)
 $(info make ablation-resource-history  Display retained execution measurements)
-$(info make reproduction-package / reproduction-verify  Build or check the private reviewer ZIP)
+$(info make reproduction-package  Create and read back a private reviewer ZIP)
+$(info make reproduction-verify  Check a private reviewer ZIP and optionally extract it)
 $(info make benchmark-pipeline   Verify CPU timings, cache reuse, resume, exports and worker scaling)
 $(info make demo-dashboard-test  Verify demo results and real browser downloads)
 $(info make demo-recovery        Compare a managed CPU restart and intentional cancellation)
