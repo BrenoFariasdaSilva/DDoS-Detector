@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_benchmark, help_dashboard_demo, help_demo_recovery
+from Scripts import help_benchmark, help_dashboard_demo, help_demo, help_demo_recovery
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts import help_maintenance, help_reproduction, help_service, help_table_images, help_wgangp, reproduction
@@ -560,16 +560,24 @@ def check_checkout(root: Path, base: str) -> Rollout:
             entries[goal] = Verified(
                 verify_actions(goal, arguments, published, pin), entries[f"python -B {path}"].paths
             )
-    recovery = help_demo_recovery.options()
-    rendered = render_arguments(recovery.parser, recovery.snapshot, recovery.notes)
-    for label, approved in (
-        ("python -B demo_recovery.py", "03fe317fe3efe2dc4960fe5d0332f077da0fc1768f7ddf3f94284b5663776c7e"),
-        ("python -B -m demo_recovery", "9f03ba29bc03cd5d5576aa2c75472d4d43b5111844372b3586ee01a78d57fc7c"),
+    for name, arguments, script_pin, module_pin in (
+        (
+            "demo",
+            help_demo.options(),
+            "90e39de5b42a12fd8409011648083bda0665e5c392482cd0ef8935dc9778e272",
+            "89bb976748c2ff3617b1303290a4201067253059f8b60bb1f002c17780f9b06f",
+        ),
+        (
+            "demo_recovery",
+            help_demo_recovery.options(),
+            "03fe317fe3efe2dc4960fe5d0332f077da0fc1768f7ddf3f94284b5663776c7e",
+            "9f03ba29bc03cd5d5576aa2c75472d4d43b5111844372b3586ee01a78d57fc7c",
+        ),
     ):
-        entries[label] = Verified(
-            verify_actions(label, recovery, rendered, approved),
-            frozenset({"demo_recovery.py", "Scripts/help_demo_recovery.py", "utils/provenance_options.py"}),
-        )
+        rendered = render_arguments(arguments.parser, arguments.snapshot, arguments.notes)
+        demo_paths = frozenset({f"{name}.py", f"Scripts/help_{name}.py", "utils/provenance_options.py"})
+        for label, approved in ((f"python -B {name}.py", script_pin), (f"python -B -m {name}", module_pin)):
+            entries[label] = Verified(verify_actions(label, arguments, rendered, approved), demo_paths)
     dashboard = help_dashboard_demo.options()
     rendered = render_arguments(dashboard.parser, dashboard.snapshot, dashboard.notes)
     for label, approved in (
