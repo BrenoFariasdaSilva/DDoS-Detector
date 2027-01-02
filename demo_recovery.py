@@ -11,18 +11,62 @@ import sys
 import tempfile
 import time
 
-import yaml
+if __name__ == "__main__":
+    try:
+        argv = [*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]
+    except ValueError as error:
+        sys.exit(f"Recovery demonstration failed: {error}")
+    inspection = any(word.startswith(("-h", "--help")) for word in argv)
+    previous_bytecode = sys.dont_write_bytecode
+    if inspection:
+        sys.dont_write_bytecode = True
 
-from utils import provenance_options, provenance_store as store
-from utils.demo_profile import ProfileLoader
-from utils.demo_recovery import SCENARIOS, checkpoint, receipt
+try:
+    from utils import provenance_options
+finally:
+    if __name__ == "__main__":
+        sys.dont_write_bytecode = previous_bytecode
 
 ROOT = Path(__file__).resolve().parent
+_GUIDE = """Use -h or --help alone. No positional arguments. Use full names and quote paths with spaces.
+Shell-style words from ARGS follow direct options. Repeat --config, --recovery-output,
+--first-profile and --worker-seconds only with equal parsed values. CLI overrides YAML,
+then built-in defaults apply.
+
+--config reads UTF-8 YAML instead of config.yaml in the working directory. A missing
+default file or null profile uses defaults. Quote spaces. A literal ~ stays unexpanded.
+Duplicate keys and unknown fields in demo_recovery or provenance fail.
+--recovery-output sets demo_recovery.output (default ~/.local/state/ddos-detector/recovery-demo).
+Use a nonblank path outside the checkout. Avoid / and .. components. This path expands ~.
+--first-profile sets demo_recovery.first_profile, tiny by default. Run tiny then small
+or choose small to reverse them. --worker-seconds sets demo_recovery.worker_seconds,
+an integer from 5 to 120 seconds (default 60) per worker. Its hard timer adds two seconds.
+Each scenario has a coordinator limit of twice that extended budget plus 15 seconds.
+
+Use --enable-provenance or --disable-provenance for provenance.enabled (boolean, default true).
+The switches conflict. Repeating the same switch is allowed. Last directory and policy win.
+--provenance-dir sets provenance.directory (null or omitted uses ~/.local/state/ddos-detector/provenance).
+Keep enabled recording and recovery paths separate without nesting. --provenance-policy
+selects provenance.policy (compatibility by default or strict). Both settings are validated
+even when recording is disabled. The policy is not sent to workers.
+
+Use the POSIX demo environment with PyYAML and CPU dependencies. Each run creates a private
+exercise-* directory with control, simulated allocation failure and restart, and cancellation
+scenarios. Checkpoints and receipts are verified even without optional manifests.
+SIGINT or SIGTERM requests a cooperative stop. Partial files may remain. Check permissions,
+deadlines and disk space. Success writes verified.json and prints JSON.
+Example: python -B -m demo_recovery --first-profile small --worker-seconds 90"""
 
 
-def options(argv: list[str]) -> tuple[Path, str, int, provenance_options.Settings]:
-    """Resolve only recovery controls. Worker invocations use the resolved values."""
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Declare recovery controls with an optional stable program name for offline help checks."""
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=__doc__,
+        allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_GUIDE,
+    )
     parser.add_argument("--config", action="append", help="Choose a YAML profile instead of config.yaml")
     parser.add_argument("--recovery-output", action="append", help="Private parent outside the checkout")
     parser.add_argument(
@@ -32,7 +76,17 @@ def options(argv: list[str]) -> tuple[Path, str, int, provenance_options.Setting
         "--worker-seconds", action="append", type=int, help="Cooperative deadline per worker (5–120, default 60)"
     )
     provenance_options.add_arguments(parser)
+    return parser
+
+
+def options(argv: list[str]) -> tuple[Path, str, int, provenance_options.Settings]:
+    """Resolve only recovery controls. Worker invocations use the resolved values."""
+    parser = build_parser()
     args = parser.parse_args(argv)
+    import yaml
+
+    from utils.demo_profile import ProfileLoader
+
     for values in (args.config, args.recovery_output, args.first_profile, args.worker_seconds):
         if values and len(set(values)) != 1:
             parser.error("Conflicting repeated arguments")
@@ -112,6 +166,7 @@ def scenario(folder: Path, first: str, seconds: int, settings: provenance_option
     cancelled = 0
 
     def request_stop(signum, _frame):
+        """Record the parent signal and notify the private coordinator through its stop marker."""
         nonlocal cancelled
         cancelled = signum
         (folder / "stop").touch(exist_ok=True)
@@ -163,6 +218,9 @@ def scenario(folder: Path, first: str, seconds: int, settings: provenance_option
 
 def verify(work: Path, first: str, outcomes: dict, enabled: bool) -> dict:
     """Compare original checkpoint bytes and fit counts, excluding operational metadata."""
+    from utils import provenance_store as store
+    from utils.demo_recovery import SCENARIOS, checkpoint, receipt
+
     second = "small" if first == "tiny" else "tiny"
     expected = {
         "control": [(0, first, 1), (0, second, 1)],
@@ -248,6 +306,9 @@ def verify(work: Path, first: str, outcomes: dict, enabled: bool) -> dict:
 def run(argv: list[str]) -> dict:
     """Allocate one private exercise. Leave prior runs and recovery directories untouched."""
     root, first, seconds, settings = options(argv)
+    from utils import provenance_store as store
+    from utils.demo_recovery import SCENARIOS
+
     with store._directory(root, create=True) as fd:
         work = Path(tempfile.mkdtemp(prefix="exercise-", dir=root))
         owner = work.lstat()
@@ -264,7 +325,12 @@ def run(argv: list[str]) -> dict:
 
 
 if __name__ == "__main__":
+    if inspection:
+        build_parser("demo_recovery.py").parse_args(argv)
+        sys.exit("Request recovery help separately.")
+    import yaml
+
     try:
-        print(json.dumps(run([*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]), sort_keys=True))
+        print(json.dumps(run(argv), sort_keys=True))
     except (OSError, ValueError, RuntimeError, yaml.YAMLError) as error:
         sys.exit(f"Recovery demonstration failed: {error}")
