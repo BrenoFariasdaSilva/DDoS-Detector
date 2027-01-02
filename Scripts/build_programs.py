@@ -26,6 +26,7 @@ def workflow_sites(step: WorkflowProgram, revision: str) -> list[ExampleSite]:
 # Keep earlier selections for historical comparisons. Literal help can also
 # mention LOG_DIR, CHECK_PYTHON and TRACKED_PYTHON without executing recipes.
 _BUILD_INPUTS = {
+    "1759e9544c6c3b75ae960949bcd5ffd2eb59c4e1a9878775f05f3d8fd0a782be",
     "84329ca15cf16ea237c9dde69227c567a4ef5d406c9a0c2b2ded276f09740d73",
     "94a317b7b7c0b58580662254f319ca248ed496c4b4622592b0e087d440fac2b1",
     "95d1921c28ccdbb39aa8e179850a9c063ac1aeda9ab233db5cf5039b22afc9ad",
