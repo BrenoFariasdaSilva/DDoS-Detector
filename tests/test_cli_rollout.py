@@ -107,6 +107,7 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += ["Scripts/reproduction.py", "Scripts/help_reproduction.py"]
     paths += [
         "Scripts/imports_placement.py",
         "Scripts/imports_scanner.py",
@@ -216,6 +217,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m Scripts.imports_placement", 1, 2),
         Coverage("python -B -m Scripts.imports_scanner", 1, 2),
         Coverage("python -B -m Scripts.readme_sections_committer", 1, 2),
+        Coverage("python -B -m Scripts.reproduction", 9, 10),
         Coverage("python -B -m Scripts.standalone_comments_cleaner", 1, 2),
         Coverage("python -B -m Scripts.unused_functions_finder", 1, 2),
         Coverage("python -B -m utils.service_setup", 10, 14),

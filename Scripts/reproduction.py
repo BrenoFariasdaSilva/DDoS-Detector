@@ -9,11 +9,8 @@ import shlex
 import sys
 from typing import Never
 
-import yaml
-
-from utils import provenance_options, reviewer
-from utils.demo_profile import ProfileLoader
-from utils.provenance import Attempt
+from Scripts.help_reproduction import ENTRY, standalone
+from utils import provenance_options
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = "~/.local/state/ddos-detector/reviewer-v1.zip"
@@ -24,9 +21,26 @@ VERIFY = "reproduction-verify"
 class Parser(argparse.ArgumentParser):
     """Keep untrusted values out of diagnostics."""
 
+    def format_help(self) -> str:
+        """Render reviewed notes for the current native declarations before any worker starts."""
+        return standalone(self) + "\n"
+
     def error(self, message: str) -> Never:
         """Discard argument text, including unknown flags."""
         super().error("Invalid reviewer arguments. See --help.")
+
+
+def build_parser(prog: str | None = None) -> Parser:
+    """Create a fresh parser with an optional stable invocation for offline verification."""
+    parser = Parser(prog=prog, description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=(CREATE, VERIFY))
+    parser.add_argument("--config", action="append", help="Select a YAML profile instead of config.yaml")
+    parser.add_argument("--reproduction-archive", action="append", help=f"Reviewer ZIP (default {DEFAULT})")
+    parser.add_argument(
+        "--reproduction-extract", action="append", help="New directory for verified files (default none)"
+    )
+    provenance_options.add_arguments(parser)
+    return parser
 
 
 def location(value: object) -> Path:
@@ -46,15 +60,12 @@ def location(value: object) -> Path:
 
 def options(argv: list[str]) -> tuple[str, Path, Path | None, provenance_options.Settings]:
     """Use explicit CLI selections over the chosen YAML profile and built-ins."""
-    parser = Parser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=(CREATE, VERIFY))
-    parser.add_argument("--config", action="append", help="Select a YAML profile instead of config.yaml")
-    parser.add_argument("--reproduction-archive", action="append", help=f"Reviewer ZIP (default {DEFAULT})")
-    parser.add_argument(
-        "--reproduction-extract", action="append", help="New directory for verified files (default none)"
-    )
-    provenance_options.add_arguments(parser)
+    parser = build_parser()
     args = parser.parse_args(argv)
+    import yaml
+
+    from utils.demo_profile import ProfileLoader
+
     for values in (args.config, args.reproduction_archive, args.reproduction_extract):
         if values and len(set(values)) > 1:
             parser.error("Conflicting options")
@@ -91,6 +102,9 @@ def options(argv: list[str]) -> tuple[str, Path, Path | None, provenance_options
 def run(argv: list[str]) -> dict:
     """Accept only byte-exact metadata and content, including nested members and checksums."""
     action, archive, folder, settings = options(argv)
+    from utils import reviewer
+    from utils.provenance import Attempt
+
     attempt = Attempt(settings.directory, action, Path(__file__), argv, {}) if settings.enabled else None
     try:
         files = reviewer.payload(ROOT)
@@ -126,6 +140,16 @@ def run(argv: list[str]) -> dict:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(run([*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]), sort_keys=True))
+        argv = [*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]
+    except ValueError:
+        sys.exit("Check argument quoting. See --help.")
+    if any(word.startswith(("-h", "--help")) for word in argv):
+        build_parser(ENTRY).parse_args(argv)
+    import yaml
+
+    from utils import reviewer
+
+    try:
+        print(json.dumps(run(argv), sort_keys=True))
     except (ValueError, OSError, RuntimeError, yaml.YAMLError):
         sys.exit("Check configuration, source pins and new destinations. " + reviewer.BLOCKED)

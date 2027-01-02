@@ -3,6 +3,18 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/reproduction.py",
+    "sha256": "b06840c8422a38cd170fff84d7810b2c85dda4eeafacd2c24f34297f5635223a",
+    "entries": ["python -B -m Scripts.reproduction"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_reproduction.py",
+    "sha256": "7f5e2a95aed7e6ff004d00d5706708a9cf110538476b6bc98de2d0d76da9fd36",
+    "entries": ["python -B -m Scripts.reproduction"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/imports_placement.py",
     "sha256": "8d85c2887fb2b061e06a46864b4c65e197aef0c38c869ed0af0da87d73bd99d4",
     "entries": [
@@ -525,7 +537,8 @@ REVIEWS = r"""
   {
     "path": "utils/provenance_options.py",
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
-    "entries": ["all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
+    "entries": ["python -B -m Scripts.reproduction",
+                "all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
                 "extratrees", "genetic_algorithm", "pca", "python extratrees.py",

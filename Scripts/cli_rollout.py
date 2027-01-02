@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
-from Scripts import help_maintenance, help_service, help_table_images, help_wgangp
+from Scripts import help_maintenance, help_reproduction, help_service, help_table_images, help_wgangp, reproduction
 from Scripts.cli_action_coverage import Coverage, verify_actions
 from Scripts.cli_discovery import discover
 from Scripts.cli_registration import registration_groups
@@ -846,4 +846,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, publisher, published, pin), entries[command].paths)
     entries["download_datasets"] = _download(makefile, current)
+    command = help_reproduction.ENTRY
+    parser = reproduction.build_parser(command)
+    section = parser.format_help().rstrip("\n").partition("\nArgument details\n")[2]
+    entries[command] = Verified(
+        verify_actions(
+            command,
+            help_reproduction.options(parser),
+            section,
+            "fc080c9e78eb788cc944f4e7ebfc193d5794c5f2dfdf7ef96d5d6f6c4072be1d",
+        ),
+        frozenset({"Scripts/reproduction.py", "Scripts/help_reproduction.py", "utils/provenance_options.py"}),
+    )
     return compare_sources(previous, current, entries)
