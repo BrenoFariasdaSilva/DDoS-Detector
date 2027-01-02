@@ -145,3 +145,10 @@ def test_license_frame() -> None:
     """Ignore license separators without treating the preamble as an extra header."""
     preamble = "# =====\n# Copyright and license\n# =====\n"
     assert not inspect_header((preamble + _COMMENT + _SUMMARY).encode(), _NAME).issues
+
+
+def test_incomplete_module() -> None:
+    """Reject an unfinished block at the end of a module with an otherwise complete header."""
+    source = (_DOC + "if True:\n").encode()
+    issue = inspect_header(source, _NAME).issues[0]
+    assert issue.offset == len(source) and "incomplete" in issue.message

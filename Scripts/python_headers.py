@@ -33,6 +33,7 @@ Dependencies:
 
 import ast
 import codecs
+import codeop
 import io
 import re
 import tokenize
@@ -159,8 +160,10 @@ def inspect_header(source: bytes, filename: str) -> Header:
         return Header("", (), (Diagnostic(0, str(error)),))
     lines = text.split("\n")
     try:
+        # Check completeness and compiler rules such as future import placement. Discard the code object.
+        if codeop.compile_command(text, filename, "exec") is None:
+            return Header("", (), (Diagnostic(len(source), "incomplete Python syntax at end of file"),))
         tree = ast.parse(text, filename)
-        compile(tree, filename, "exec", dont_inherit=True)
     except SyntaxError as error:
         row = min(max(error.lineno or 1, 1), len(lines)) - 1
         prefix = lines[row][: max((error.offset or 1) - 1, 0)]
