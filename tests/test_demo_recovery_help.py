@@ -35,7 +35,7 @@ def minimal_demo(tmp_path: Path, script: str) -> Path:
 
 @pytest.mark.parametrize("script", ["demo", "demo_recovery"])
 @pytest.mark.parametrize("module", [True, False])
-def test_demo_inspection(minimal_demo: Path, script: str, module: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recovery_inspection(minimal_demo: Path, script: str, module: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     """Inspect the same declarations from CLI or ARGS, leaving the isolated checkout untouched."""
     launch = ["-B", "-m", script] if module else [script + ".py"]
     monkeypatch.setenv("COLUMNS", "80")
@@ -61,7 +61,7 @@ def test_demo_inspection(minimal_demo: Path, script: str, module: bool, monkeypa
 
 
 @pytest.mark.parametrize("flag", ["--resume", "--worker-seconds"])
-def test_missing_demo_note(flag: str) -> None:
+def test_missing_recovery_note(flag: str) -> None:
     """Reject an omitted replay or worker deadline description even with every native option still present."""
     args = help_demo.options() if flag == "--resume" else help_demo_recovery.options()
     notes = tuple(note for note in args.notes if note.key != (flag,))
