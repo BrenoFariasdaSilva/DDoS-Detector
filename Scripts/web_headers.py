@@ -109,3 +109,67 @@ def _body(lines: list[str], offsets: list[int], start: int, end: int, markup: bo
         body.append(last)
         positions.append(offsets[end])
     return body, positions
+
+
+def _scan(lines: list[str], offsets: list[int], kind: str, name: str) -> Header:
+    """Collect whole leading comments only, keeping code fences, quoted strings and nested markup opaque."""
+    index = _preamble(lines, kind)
+    if index < 0:
+        return _failure(offsets[0], "unclosed front matter")
+    markup = kind in {".md", ".html"}
+    blocks: list[tuple[list[str], list[int]]] = []
+    doctype = False
+    while index < len(lines):
+        line = lines[index].strip(" \t")
+        if not line:
+            index += 1
+            continue
+        if kind == ".html" and line.lower().startswith("<!doctype"):
+            if doctype or blocks or not _DOCTYPE.fullmatch(line):
+                return _failure(offsets[index], "place one HTML doctype before the header")
+            doctype = True
+        elif kind == ".js" and _DIRECTIVE.fullmatch(line):
+            pass
+        elif (kind == ".css" and line.lower().startswith("@charset")) or (kind == ".js" and line.startswith("#!")):
+            return _failure(offsets[index], "invalid or misplaced first-line directive")
+        elif kind == ".js" and line.startswith("//"):
+            body, positions = [], []
+            while index < len(lines) and lines[index].lstrip(" \t").startswith("//"):
+                content = lines[index].partition("//")[2].removeprefix(" ")
+                body.append(content)
+                positions.append(offsets[index] + len(lines[index]) - len(content))
+                index += 1
+            blocks.append((body, positions))
+            continue
+        elif line.startswith("-->" if markup else "*/"):
+            return _failure(offsets[index], "unexpected closing comment delimiter")
+        elif line.startswith("<!--" if markup else "/*"):
+            if kind == ".md" and (lines[index].startswith("    ") or "\t" in lines[index].split("<", 1)[0]):
+                break
+            end = _end(lines, index, markup)
+            if end < 0:
+                return _failure(offsets[index], "malformed leading comment")
+            if end > index:
+                blocks.append(_body(lines, offsets, index, end, markup))
+            index = end
+        else:
+            break
+        index += 1
+    return inspect_blocks(blocks, name)
+
+
+def inspect_header(source: bytes, path: str) -> Header:
+    """Inspect UTF-8 bytes under a repository-relative path, returning findings instead of parsing host content."""
+    if not supports(path):
+        return _failure(0, "unsupported or protected web source")
+    if b"\x00" in source:
+        return _failure(source.index(b"\x00"), "NUL byte in web source")
+    try:
+        text = source.decode("utf-8").removeprefix("\ufeff")
+    except UnicodeDecodeError as error:
+        return _failure(error.start, "invalid UTF-8 web source")
+    file = PurePosixPath(path)
+    if file.suffix == ".js" and (separator := re.search(rb"\xe2\x80[\xa8\xa9]", source)):
+        return _failure(separator.start(), "unsupported JavaScript line separator")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return _scan(lines, line_offsets(source), file.suffix, file.name)
