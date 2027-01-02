@@ -36,12 +36,41 @@ _FILES = {
             " a successful push. Do not retry automatically after a failure."
         ),
     ),
+    "imports_placement": (
+        "Provide readable UTF-8 Python sources and write access to Scripts and the parent-level Logs directory.",
+        "Check Scripts/imports_placement_report.json for import locations. Review lazy imports before moving any.",
+    ),
+    "imports_scanner": (
+        "Provide readable UTF-8 Python files. The scan omits sibling trees such as utils and tests.",
+        "Read the file count, paths and sorted module list in console output or the log. No JSON report.",
+    ),
+    "readme_committer": (
+        (
+            "Back up README.md. Configured runs require write access, Git on PATH, an authorized branch,"
+            " configured identity and push access. Check heading matches, including lines inside code fences."
+        ),
+        (
+            "Empty markers can yield a validation message and a successful exit without commits."
+            " After a configured run inspect the document, index, history and remote before retrying."
+        ),
+    ),
+    "standalone_comments_cleaner": (
+        (
+            "Check FILES in Scripts/standalone_comments_cleaner.py for the exact writable targets."
+            " The list covers 11 root files and 8 paths under Scripts. It does not use the Git index."
+        ),
+        "Review each file in place, including untracked edits. No backup or automatic rollback is created.",
+    ),
+    "unused_functions_finder": (
+        "Provide readable UTF-8 Python sources and write access to Scripts. Custom environments can enter the scan.",
+        "Check the latest run before using Scripts/unused_functions_report.json. Findings alone do not fail Make.",
+    ),
 }
 
 
-def _logs(target: str) -> str:
+def _logs(stem: str) -> str:
     """Separate the script logger from the launcher stream and identify default path collisions."""
-    outside = target == "comments_standardizer"
+    outside = stem in {"comments_standardizer", "imports_placement"}
     directory = "../Logs" if outside else "./Logs"
     overlap = (
         "The default script log is outside the repository."
@@ -49,8 +78,8 @@ def _logs(target: str) -> str:
         else "The defaults collide. Startup may erase prior output and mirrored lines can appear twice."
     )
     return (
-        f"The worker normally truncates {directory}/{target}.log on startup and mirrors output there."
-        f" Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/{target}.log."
+        f"The worker normally truncates {directory}/{stem}.log on startup and mirrors output there."
+        f" Unix detachment appends stdout and stderr to LOG_DIR/LOG_FILE, default ./Logs/{stem}.log."
         f" {overlap} Choose a distinct LOG_FILE. Make log settings do not relocate the worker log."
     )
 
@@ -58,15 +87,22 @@ def _logs(target: str) -> str:
 def operation(target: str) -> Operation:
     """Bind a reviewed maintenance target to its parser and fixed Make launcher, rejecting unknown names."""
     inputs, outputs = _FILES[target]
-    arguments = options(target)
-    script = f"./Scripts/{target}.py"
+    stem = "readme_sections_committer" if target == "readme_committer" else target
+    arguments = options(stem)
+    script = f"./Scripts/{stem}.py"
     yaml = (
         "The worker rewrites repository config.yaml as data. Its contents do not select the operation."
         if target == "configuration_sections_standardizer"
         else "The worker has no YAML settings."
     )
     examples: tuple[str, ...] = (f"make {target} help", f"make {target} DETACH=")
-    if target in {"function_order_validator", "function_size_reporter"}:
+    if target in {
+        "function_order_validator",
+        "function_size_reporter",
+        "imports_placement",
+        "imports_scanner",
+        "unused_functions_finder",
+    }:
         examples += (f'make {target} DETACH=1 LOG_DIR="launch logs" LOG_FILE=report-launch.log',)
     return Operation(
         target=target,
@@ -119,7 +155,7 @@ def operation(target: str) -> Operation:
             " Make creates LOG_DIR and clears the terminal. The script can change its process title and play"
             " a local sound on completion outside Windows. Only the help example skips setup and execution."
         ),
-        logs=_logs(target),
+        logs=_logs(stem),
         errors=(
             "Check setup errors, terminal support, file permissions and script output. A successful detached"
             " launch does not establish task success. Avoid competing runs and preserve backups."

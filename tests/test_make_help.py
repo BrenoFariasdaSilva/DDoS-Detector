@@ -379,6 +379,11 @@ def test_root_expectations() -> None:
         "function_order_validator",
         "function_size_reporter",
         "functions_committer",
+        "imports_placement",
+        "imports_scanner",
+        "readme_committer",
+        "standalone_comments_cleaner",
+        "unused_functions_finder",
         "check-build",
         "check-dependencies",
         "check-format",
@@ -1267,6 +1272,11 @@ def test_quality_help(checkout: Path, system: str, target: str, terms: tuple[str
         ("function_order_validator", "functions_order_report.json"),
         ("function_size_reporter", "function_size_report-general.json"),
         ("functions_committer", "git push"),
+        ("imports_placement", "../Logs/imports_placement.log"),
+        ("imports_scanner", "Skip relative imports"),
+        ("readme_committer", "git push"),
+        ("standalone_comments_cleaner", "19 paths in FILES"),
+        ("unused_functions_finder", "unused_functions_report.json"),
     ],
 )
 def test_maintenance_pages(checkout: Path, system: str, target: str, risk: str) -> None:
@@ -1275,12 +1285,13 @@ def test_maintenance_pages(checkout: Path, system: str, target: str, risk: str) 
     from Scripts.help_documentation import reviewed_section
     from Scripts.help_maintenance import options
 
+    script = "readme_sections_committer" if target == "readme_committer" else target
     assert f"make {target}  " in invoke(checkout, "help").stdout
     result = invoke(checkout, target, "ARGS=-h", f"OS={system}", "DETACH=1", "CLEAR_CMD=./sentinel")
     assert result.returncode == 0 and not result.stderr
     for term in (
         risk,
-        f"./Scripts/{target}.py",
+        f"./Scripts/{script}.py",
         "dependencies",
         "services-setup",
         "DETACH",
@@ -1295,15 +1306,18 @@ def test_maintenance_pages(checkout: Path, system: str, target: str, risk: str) 
         assert term in result.stdout
     published, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), target)
     assert published in result.stdout
-    assert not verify_actions(target, options(target), published, pin).problem
-    assert verify_actions(target, options(target), published.replace("--help", ""), pin).problem
+    assert not verify_actions(target, options(script), published, pin).problem
+    assert verify_actions(target, options(script), published.replace("--help", ""), pin).problem
     for invalid in ("--he", "--hel", "-h=bad", "--help=yes", "--help extra", "'--help=x'", "--h"):
         assert invoke(checkout, target, f"ARGS={invalid}").returncode == 2
     assert invoke(checkout, target, "help", "clean").returncode == 2
-    _maintenance_plan(checkout, system, target)
+    if target == "readme_committer":
+        assert "./Logs/readme_sections_committer.log" in result.stdout
+        assert "START_SECTION" in result.stdout and "END_SECTION" in result.stdout
+    _maintenance_plan(checkout, system, target, script)
 
 
-def _maintenance_plan(checkout: Path, system: str, target: str) -> None:
+def _maintenance_plan(checkout: Path, system: str, target: str, script: str) -> None:
     """Record the original foreground recipe with literal help-like data in a shell that cannot run it."""
     make = shutil.which("make")
     assert make
@@ -1320,4 +1334,4 @@ def _maintenance_plan(checkout: Path, system: str, target: str) -> None:
     )
     assert plan.returncode == 0 and not plan.stderr and _state(checkout) == before
     assert "./sentinel services-setup" in plan.stdout and "prepare-experiment" not in plan.stdout
-    assert f"run-experiment ./Scripts/{target}.py {value}" in " ".join(plan.stdout.split())
+    assert f"run-experiment ./Scripts/{script}.py {value}" in " ".join(plan.stdout.split())

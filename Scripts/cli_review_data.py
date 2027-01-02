@@ -6,6 +6,7 @@ REVIEWS = r"""
     "path": "Scripts/imports_placement.py",
     "sha256": "8d85c2887fb2b061e06a46864b4c65e197aef0c38c869ed0af0da87d73bd99d4",
     "entries": [
+      "imports_placement",
       "python -B Scripts/imports_placement.py",
       "python -B -m Scripts.imports_placement"
     ],
@@ -15,6 +16,7 @@ REVIEWS = r"""
     "path": "Scripts/imports_scanner.py",
     "sha256": "3c60f98b4ae92f6ceabf04c7b546c54aca06c3f78deb03ddeba036d473e152f5",
     "entries": [
+      "imports_scanner",
       "python -B Scripts/imports_scanner.py",
       "python -B -m Scripts.imports_scanner"
     ],
@@ -24,6 +26,7 @@ REVIEWS = r"""
     "path": "Scripts/readme_sections_committer.py",
     "sha256": "57570337199df5ba485051d3681ec58a90bdf67fd9fc4ba8c3cfa6a0606bdb8a",
     "entries": [
+      "readme_committer",
       "python -B Scripts/readme_sections_committer.py",
       "python -B -m Scripts.readme_sections_committer"
     ],
@@ -33,6 +36,7 @@ REVIEWS = r"""
     "path": "Scripts/standalone_comments_cleaner.py",
     "sha256": "111641367e6ecf99bbea3a06a5371f69368496af9b2b9a85224ec5fd7583ee63",
     "entries": [
+      "standalone_comments_cleaner",
       "python -B Scripts/standalone_comments_cleaner.py",
       "python -B -m Scripts.standalone_comments_cleaner"
     ],
@@ -42,6 +46,7 @@ REVIEWS = r"""
     "path": "Scripts/unused_functions_finder.py",
     "sha256": "71ca9975a6faeae70d03023de8fa567da824976915ad311bf0b4c259c6476c96",
     "entries": [
+      "unused_functions_finder",
       "python -B Scripts/unused_functions_finder.py",
       "python -B -m Scripts.unused_functions_finder"
     ],
@@ -106,10 +111,15 @@ REVIEWS = r"""
       "python -B -m Scripts.readme_sections_committer",
       "python -B -m Scripts.standalone_comments_cleaner",
       "python -B -m Scripts.unused_functions_finder",
+      "imports_placement",
       "python -B Scripts/imports_placement.py",
+      "imports_scanner",
       "python -B Scripts/imports_scanner.py",
+      "readme_committer",
       "python -B Scripts/readme_sections_committer.py",
+      "standalone_comments_cleaner",
       "python -B Scripts/standalone_comments_cleaner.py",
+      "unused_functions_finder",
       "python -B Scripts/unused_functions_finder.py",
       "python -B -m Scripts.comments_standardizer",
       "python -B -m Scripts.configuration_sections_standardizer",
@@ -138,10 +148,15 @@ REVIEWS = r"""
       "python -B -m Scripts.readme_sections_committer",
       "python -B -m Scripts.standalone_comments_cleaner",
       "python -B -m Scripts.unused_functions_finder",
+      "imports_placement",
       "python -B Scripts/imports_placement.py",
+      "imports_scanner",
       "python -B Scripts/imports_scanner.py",
+      "readme_committer",
       "python -B Scripts/readme_sections_committer.py",
+      "standalone_comments_cleaner",
       "python -B Scripts/standalone_comments_cleaner.py",
+      "unused_functions_finder",
       "python -B Scripts/unused_functions_finder.py",
       "python -B -m Scripts.comments_standardizer",
       "python -B -m Scripts.configuration_sections_standardizer",
