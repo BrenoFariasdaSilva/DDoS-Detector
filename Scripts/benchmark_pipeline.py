@@ -15,15 +15,28 @@ import sys
 import tempfile
 import time
 
-import psutil
-import yaml
+from utils.benchmark_options import Plan, build_parser, options
 
-from utils import provenance_store as store
-from utils.benchmark_options import Plan, options
-from utils.benchmark_measure import measure
-from utils.demo_recovery import checkpoint
-from utils.provenance import Attempt
-from utils.wgangp_benchmark_resources import available_cpu_budget
+if __name__ == "__main__":
+    try:
+        argv = [*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]
+    except ValueError as exc:
+        sys.exit(f"Benchmark failed: {exc}")
+
+if __name__ == "__main__" and any(word.startswith(("-h", "--help")) for word in argv):
+    from Scripts.help_benchmark import ENTRY
+
+    build_parser(ENTRY).parse_args(argv)
+    sys.exit("Request benchmark help separately.")
+else:
+    import psutil
+    import yaml
+
+    from utils import provenance_store as store
+    from utils.benchmark_measure import measure
+    from utils.demo_recovery import checkpoint
+    from utils.provenance import Attempt
+    from utils.wgangp_benchmark_resources import available_cpu_budget
 
 
 def save(path: Path, data: dict) -> None:
@@ -309,6 +322,6 @@ def run(argv: list[str]) -> dict:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(run([*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))])))
+        print(json.dumps(run(argv)))
     except (ValueError, OSError, RuntimeError, yaml.YAMLError) as exc:
         sys.exit(f"Benchmark failed: {exc}")
