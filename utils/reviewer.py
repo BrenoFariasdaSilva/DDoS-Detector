@@ -12,8 +12,8 @@ from zipfile import ZipFile, ZipInfo
 
 from utils import provenance_store as store
 
-REVISION = "ff33157b64c7b985a2621a43f7063c8f29effbfd"
-INVENTORY = "8bc868f51abb2a7e1a19f599a0284fb5cd6141c7f0caddfa8165b0a7755fe335"
+REVISION = "9dc021ed9bd4051a94ea69a87b2664ea224146be"
+INVENTORY = "bb73113f412545b49313c75a563606ec8e847681b1dd11d77e87e490250ba2e6"
 GUIDE = "4cfc97c1c6133ee0bde1ac922404b821ae7d7b85407b5cc926b0b8f0a04b66ba"
 CSV = "Stacking/Cache_Results/Cache-Probe_Results_Run_1.csv"
 BLOCKED = "Review required. Unexpected content or unsafe metadata. Do not distribute."
