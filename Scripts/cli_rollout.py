@@ -27,6 +27,11 @@ _MAINTENANCE_TARGETS = {
     "function_order_validator": "function_order_validator",
     "function_size_reporter": "function_size_reporter",
     "functions_committer": "functions_committer",
+    "imports_placement": "imports_placement",
+    "imports_scanner": "imports_scanner",
+    "readme_sections_committer": "readme_committer",
+    "standalone_comments_cleaner": "standalone_comments_cleaner",
+    "unused_functions_finder": "unused_functions_finder",
 }
 _MAINTENANCE = {
     "imports_placement": (
