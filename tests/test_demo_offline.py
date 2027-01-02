@@ -2,6 +2,9 @@
 
 import io
 import json
+from pathlib import Path
+import subprocess
+import sys
 import tarfile
 
 import pytest
@@ -105,6 +108,31 @@ def test_deterministic_context():
         assert "config.yaml" not in archive.getnames()
         assert container.DOCKERFILE in archive.getnames()
         assert not any(name.startswith((".", "Datasets/", "Logs/", "Bundle/")) for name in archive.getnames())
+
+
+def test_dashboard_help_in_context(tmp_path: Path) -> None:
+    """Require the allowlisted dashboard launcher to display offline help with only its packaged helper."""
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(container.context(container.ROOT))) as archive:
+        for name in ("demo_dashboard_check.py", "demo_dashboard_help.py"):
+            member = archive.getmember("Scripts/" + name)
+            assert member.isfile()
+            stream = archive.extractfile(member)
+            assert stream is not None
+            with stream, (scripts / name).open("xb") as target:
+                target.write(stream.read())
+    result = subprocess.run(
+        [sys.executable, "-B", "-S", "-W", "error", "-m", "Scripts.demo_dashboard_check", "--help"],
+        cwd=tmp_path,
+        env={"PATH": "", "HOME": str(tmp_path), "PYTHONUTF8": "1"},
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == 0 and not result.stderr, result.stderr
+    assert "usage: demo_dashboard_check.py" in result.stdout
+    assert "No operational flags" in result.stdout
 
 
 @pytest.mark.parametrize("path", [".env", "config.yaml", "utils/../private.py", "Scripts/demo_link.py", "utils/*.py"])

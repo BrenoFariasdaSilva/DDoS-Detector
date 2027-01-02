@@ -120,6 +120,7 @@
 !Makefile
 !Scripts/demo_assets.py
 !Scripts/demo_dashboard_check.py
+!Scripts/demo_dashboard_help.py
 !Scripts/demo_setup.py
 !Scripts/demo_verify.py
 !ablation.py
