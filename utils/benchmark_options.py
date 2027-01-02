@@ -6,12 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-import yaml
-
-from Scripts.demo_assets import directory
-from Scripts.demo_setup import settings
 from utils import provenance_options
-from utils.demo_profile import ProfileLoader
 from utils.wgangp_benchmark_resources import available_cpu_budget
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,9 +56,19 @@ def integers(text: str) -> list[int]:
     return list(map(int, text.split(",")))
 
 
-def options(argv: list[str]) -> Plan:
-    """Use CLI over a single selected YAML profile over portable defaults."""
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+class BenchmarkParser(argparse.ArgumentParser):
+    """Keep native option handling and supply the reviewed long form for the help action."""
+
+    def format_help(self) -> str:
+        """Render the actual declarations without reading a profile or probing the machine."""
+        from Scripts.help_benchmark import standalone
+
+        return standalone(self) + "\n"
+
+
+def build_parser(prog: str | None = None) -> BenchmarkParser:
+    """Declare all grids and bounds without querying resources, reading profiles or loading workers."""
+    parser = BenchmarkParser(prog=prog, description=__doc__, allow_abbrev=False)
     parser.add_argument("--config", type=Path, action="append", help="YAML file instead of config.yaml")
     parser.add_argument("--demo-assets", action="append", help="Prepared offline installation assets")
     parser.add_argument(
@@ -93,9 +98,20 @@ def options(argv: list[str]) -> Plan:
             help=f"{unit} ({low}–{high}, default {default})",
         )
     provenance_options.add_arguments(parser)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def options(argv: list[str]) -> Plan:
+    """Use CLI over a single selected YAML profile over portable defaults."""
+    args = build_parser().parse_args(argv)
+    import yaml
+
+    from Scripts.demo_assets import directory
+    from Scripts.demo_setup import settings
+    from utils.demo_profile import ProfileLoader
 
     def one(key, default):
+        """Return the first explicit value, reject conflicting repeats and otherwise use the fallback."""
         values = getattr(args, key)
         if values and any(v != values[0] for v in values):
             raise ValueError(f"Conflicting {key} arguments")
@@ -113,6 +129,7 @@ def options(argv: list[str]) -> Plan:
         raise ValueError("Unknown benchmark settings")
 
     def resolve(key, default):
+        """Prefer explicit arguments over benchmark YAML, retaining zero and empty values for validation."""
         return one(key, fields.get(key, default))
 
     profile = resolve("profile", "local")
