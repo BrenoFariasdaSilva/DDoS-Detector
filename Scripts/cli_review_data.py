@@ -5,31 +5,31 @@ REVIEWS = r"""
   {
     "path": "Scripts/benchmark_pipeline.py",
     "sha256": "382b9bf813438af881e062e2ab72634c915d6d50841159e825a26ece00bf0d2d",
-    "entries": ["python -B -m Scripts.benchmark_pipeline"],
+    "entries": ["python -B -m Scripts.benchmark_pipeline", "benchmark-pipeline"],
     "pending": ""
   },
   {
     "path": "utils/benchmark_options.py",
     "sha256": "31942142fdd83527ea0c6c53c588e745b10bbd27203c2eb0eaffd73fcc514bb4",
-    "entries": ["python -B -m Scripts.benchmark_pipeline"],
+    "entries": ["python -B -m Scripts.benchmark_pipeline", "benchmark-pipeline"],
     "pending": ""
   },
   {
     "path": "Scripts/help_benchmark.py",
     "sha256": "fe460b4bdb479dc03567a29b2f62bd1022ace65e3035428a9fc7611561b20aa2",
-    "entries": ["python -B -m Scripts.benchmark_pipeline"],
+    "entries": ["python -B -m Scripts.benchmark_pipeline", "benchmark-pipeline"],
     "pending": ""
   },
   {
     "path": "Scripts/reproduction.py",
     "sha256": "b06840c8422a38cd170fff84d7810b2c85dda4eeafacd2c24f34297f5635223a",
-    "entries": ["python -B -m Scripts.reproduction"],
+    "entries": ["python -B -m Scripts.reproduction", "reproduction-package", "reproduction-verify"],
     "pending": ""
   },
   {
     "path": "Scripts/help_reproduction.py",
     "sha256": "7f5e2a95aed7e6ff004d00d5706708a9cf110538476b6bc98de2d0d76da9fd36",
-    "entries": ["python -B -m Scripts.reproduction"],
+    "entries": ["python -B -m Scripts.reproduction", "reproduction-package", "reproduction-verify"],
     "pending": ""
   },
   {
@@ -556,6 +556,7 @@ REVIEWS = r"""
     "path": "utils/provenance_options.py",
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["python -B -m Scripts.reproduction", "python -B -m Scripts.benchmark_pipeline",
+                "benchmark-pipeline", "reproduction-package", "reproduction-verify",
                 "all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
