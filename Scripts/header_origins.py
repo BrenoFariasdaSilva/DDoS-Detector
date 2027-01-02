@@ -54,6 +54,7 @@ class _Commit(NamedTuple):
     origin: Origin
     parents: list[str]
     changes: dict[str, bytes]
+    tentative: set[str]
 
 
 def _history(root: Path, revision: str) -> list[_Commit]:
@@ -72,7 +73,9 @@ def _history(root: Path, revision: str) -> list[_Commit]:
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
-        "--no-renames",
+        "--find-copies=50%",
+        "--find-copies-harder",
+        "-l0",
         "--topo-order",
         "--reverse",
         "--diff-merges=first-parent",
@@ -92,13 +95,20 @@ def _history(root: Path, revision: str) -> list[_Commit]:
         if "@" in author or "\ufffd" in author or not author.isprintable():
             author = ""
         changes = {}
+        tentative = set()
         while len(fields) >= 2 and fields[0].startswith((b"\n:", b":")):
             _, mode, _, oid, status = fields.popleft().split()
             name = fields.popleft().decode()
-            if status not in (b"A", b"M", b"D", b"T"):
+            if status.startswith((b"R", b"C")):
+                if status.startswith(b"R"):
+                    changes[name] = b""
+                name = fields.popleft().decode()
+                if status != b"R100":
+                    tentative.add(name)
+            elif status not in (b"A", b"M", b"D", b"T"):
                 raise ValueError("unexpected Git change")
             changes[name] = oid if mode in (b"100644", b"100755") else b""
-        commits.append(_Commit(Origin(sha, author, created), parents.split(), changes))
+        commits.append(_Commit(Origin(sha, author, created), parents.split(), changes, tentative))
     if list(fields) != [b""] or not commits or commits[-1].origin.commit != revision:
         raise ValueError("incomplete Git attribution history")
     return commits
@@ -112,7 +122,7 @@ def _advance(commit: _Commit, parents: list[_State]) -> _State:
     """Rebuild one tree and reconcile inherited credits without trusting diff similarity.
 
     Only a unique removed source and one new destination qualify as an exact move.
-    Copies, concurrent origins, reused paths and possible edited moves require review.
+    Similarity can withhold a new credit but cannot establish one or displace an inherited one.
     """
     state = parents[0].copy() if parents else {}
     inherited: dict[str, set[Origin | None]] = {}
@@ -136,6 +146,8 @@ def _advance(commit: _Commit, parents: list[_State]) -> _State:
         if choices:
             if len(choices) == 1:
                 origin = next(iter(choices))
+        elif path in commit.tentative:
+            continue
         elif oid in sources:
             names = sources[oid]
             if len(names) == 1 and names <= removed and added[oid] == 1:

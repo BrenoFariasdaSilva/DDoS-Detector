@@ -141,3 +141,16 @@ def test_attribution_policy() -> None:
     assert attribution(origin, text.replace("01", "02")) == "credit mismatch"
     assert attribution(origin, text, prior="Author: Someone Else") == "changed credit"
     assert attribution(origin, text, prior="Created: 1999-12-31") == "changed credit"
+
+
+def test_edited_copy(repo: Path) -> None:
+    """Withhold similar new copies without overriding a merge parent's independent creation evidence."""
+    content = b"original line\n" * 100
+    root = _commit(repo, {})
+    left = _commit(repo, {"source": content}, root)
+    copy = {"candidate": content + b"edited\n"}
+    right = _commit(repo, copy, root)
+    files = {"source": content + b"continued\n", **copy}
+    assert _trace(repo, _commit(repo, {"source": content, **copy}, left))["candidate"] is None
+    assert _trace(repo, _commit(repo, files, left))["candidate"] is None
+    assert _trace(repo, _commit(repo, files, left, right))["candidate"] == Origin(right, "First", "2023-04-01")
