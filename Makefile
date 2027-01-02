@@ -19,7 +19,7 @@ ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
 override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
 # Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
 override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
-else ifneq ($(filter comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer,$(MAKECMDGOALS)),)
+else ifneq ($(filter comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer imports_placement imports_scanner readme_committer standalone_comments_cleaner unused_functions_finder,$(MAKECMDGOALS)),)
 # Contract: Reject maintenance help prefixes and malformed assignments before dependencies.
 override help_candidate = $(filter -h -h=% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
 else
@@ -134,6 +134,11 @@ $(info make configuration_sections_standardizer  Rewrite config.yaml and its exa
 $(info make function_order_validator  Report duplicate definitions and call order)
 $(info make function_size_reporter  Report function sizes)
 $(info make functions_committer  Rewrite source, create commits and push)
+$(info make imports_placement  Report nested imports)
+$(info make imports_scanner  List imported module names)
+$(info make readme_committer  Rewrite README sections and push commits when configured)
+$(info make standalone_comments_cleaner  Rewrite files to remove standalone comments)
+$(info make unused_functions_finder  Report potentially unused functions)
 $(info Provenance and analysis)
 $(info make provenance-verify ARGS="--config config.yaml"  Verify local manifests without training)
 $(info make ablation ARGS="--config config.yaml"  Analyze saved results across datasets)
