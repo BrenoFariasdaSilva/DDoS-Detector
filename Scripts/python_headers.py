@@ -119,3 +119,68 @@ def _comments(lines: list[str], offsets: list[int], start: int, filename: str) -
             if len(result) == 2:
                 return result
     return result
+
+
+def _docstring(text: str, expr: ast.Expr, doc: str, offsets: list[int], filename: str) -> list[Header]:
+    """Accept literal header lines, optionally following one summary and a blank line in the module docstring."""
+    lines = doc.split("\n")
+    frames = _frames(lines)
+    if not frames:
+        return []
+    node = expr.value
+    raw = ast.get_source_segment(text, node) or ""
+    origin = offsets[node.lineno - 1] + node.col_offset
+    opening = re.match(r"""[rRuU]?('''|\"\"\")""", raw)
+    if not opening or raw != opening[0] + doc + opening[1]:
+        return [Header("", (), (Diagnostic(origin, "expected one literal header without escapes or concatenation"),))]
+    positions = offsets[node.lineno - 1 : node.end_lineno]
+    positions[0] = origin + len(opening[0])
+    result: list[Header] = []
+    for index in frames:
+        if not result and index and lines[:index] != [""] and not (index == 2 and lines[0].strip() and not lines[1]):
+            return [Header("", (), (Diagnostic(origin, "expected one summary and a blank line before the header"),))]
+        end = len(lines) - int(not lines[-1])
+        result.append(_check(lines[index:end], positions[index:end], filename))
+    return result
+
+
+def inspect_header(source: bytes, filename: str) -> Header:
+    """Inspect one Python source and basename without evaluating expressions or importing its dependencies.
+
+    Return an empty location for missing or ambiguous headers and invalid source. A comment
+    header can retain its location even when the independent module docstring is missing.
+    Validate semantic claims and the quality of docstrings separately.
+    """
+    try:
+        text, codec, offsets = _positions(source)
+    except UnicodeDecodeError as error:
+        return Header("", (), (Diagnostic(error.start, "invalid Python source bytes"),))
+    except (SyntaxError, LookupError, ValueError) as error:
+        return Header("", (), (Diagnostic(0, str(error)),))
+    lines = text.split("\n")
+    try:
+        tree = ast.parse(text, filename)
+        compile(tree, filename, "exec", dont_inherit=True)
+    except SyntaxError as error:
+        row = min(max(error.lineno or 1, 1), len(lines)) - 1
+        prefix = lines[row][: max((error.offset or 1) - 1, 0)]
+        position = offsets[row] + len(prefix.encode(codec))
+        return Header("", (), (Diagnostic(position, f"invalid Python syntax: {error.msg}"),))
+    candidates = _comments(lines, offsets, 0, filename)
+    doc = ast.get_docstring(tree, clean=False)
+    if doc is not None:
+        first = tree.body[0]
+        assert isinstance(first, ast.Expr) and first.end_lineno
+        candidates.extend(_docstring(text, first, doc, offsets, filename))
+        if len(tree.body) == 1 or tree.body[1].lineno > first.end_lineno:
+            candidates.extend(_comments(lines, offsets, first.end_lineno, filename))
+    if not candidates:
+        return Header("", (), (Diagnostic(0, "missing Python file header"),))
+    if len(candidates) > 1:
+        duplicate = candidates[1]
+        position = duplicate.offsets[0] if duplicate.offsets else duplicate.issues[0].offset
+        return Header("", (), (Diagnostic(position, "duplicate Python file header"),))
+    header = candidates[0]
+    if not doc or not doc.strip():
+        return header._replace(issues=(*header.issues, Diagnostic(0, "missing module docstring")))
+    return header
