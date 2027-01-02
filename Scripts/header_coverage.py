@@ -42,6 +42,8 @@ from Scripts.header_inventory import Inventory, _changes
 from Scripts.header_origins import Origin, attribution
 from Scripts.python_headers import Diagnostic, Header
 
+_LEGACY = re.compile(rb"(?im)(?:^|\r)(?:\xef\xbb\xbf)?[ \t#%/*'\"<!-]*(?:[ru]['\"]+)?(Author|Created)[ \t]*:")
+
 
 class Result(NamedTuple):
     """Separate physical changes, indirect record changes and candidate evidence for one path.
@@ -97,6 +99,8 @@ def _read(path: str, data: bytes, record: header_mappings.Record | None) -> tupl
     elif not protected:
         return "unsupported", header
     if protected:
+        if protected in {"source-identity", "paired-output"} and _LEGACY.search(data):
+            return "conflict", header
         if header.text or any(not issue.message.startswith("missing ") for issue in header.issues):
             return "conflict", header
         if record:
@@ -116,8 +120,7 @@ def _prior(path: str, data: bytes, record: header_mappings.Record | None) -> str
     if status == "malformed" and header.text and re.search(r"(?im)^(Author|Created)\s*:", header.text):
         return header.text
     if status in {"missing", "unmapped"}:
-        legacy = rb"(?im)^[ \t#%/*'\"<!-]*(Author|Created)[ \t]*:"
-        if status == "unmapped" or not re.search(legacy, data):
+        if status == "unmapped" or not _LEGACY.search(data):
             return ""
     return None
 
