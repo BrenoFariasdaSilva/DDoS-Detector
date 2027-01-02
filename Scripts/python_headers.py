@@ -73,7 +73,13 @@ def _positions(source: bytes) -> tuple[str, str, list[int]]:
     # Validate before detect_encoding strips the signature and loses the original byte origin.
     if source.startswith(codecs.BOM_UTF8):
         source.decode("utf-8")
-    encoding, _ = tokenize.detect_encoding(io.BytesIO(source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).readline)
+    try:
+        normalized = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(normalized).readline)
+    except SyntaxError as error:
+        if isinstance(error.__context__, UnicodeDecodeError):
+            source.decode("utf-8")  # Recover the absolute byte offset hidden by the tokenizer.
+        raise
     codec = codecs.lookup(encoding).name
     if codec not in {"ascii", "utf-8", "utf-8-sig", "iso8859-1", "cp1252"}:
         raise ValueError(f"unsupported Python source encoding {encoding}")
@@ -152,6 +158,8 @@ def inspect_header(source: bytes, filename: str) -> Header:
     header can retain its location even when the independent module docstring is missing.
     Validate semantic claims and the quality of docstrings separately.
     """
+    if b"\x00" in source:
+        return Header("", (), (Diagnostic(source.index(b"\x00"), "NUL byte in Python source"),))
     try:
         text, codec, offsets = _positions(source)
     except UnicodeDecodeError as error:

@@ -152,3 +152,11 @@ def test_incomplete_module() -> None:
     source = (_DOC + "if True:\n").encode()
     issue = inspect_header(source, _NAME).issues[0]
     assert issue.offset == len(source) and "incomplete" in issue.message
+
+
+@pytest.mark.parametrize("prefix", [b"", b"#!/usr/bin/python\n", b"#!/usr/bin/python\r\n", b"\xef\xbb\xbf"])
+@pytest.mark.parametrize("invalid", [b"# abc\xff", b"x=0\x00"])
+def test_invalid_source_byte(prefix: bytes, invalid: bytes) -> None:
+    """Locate malformed preamble bytes and NULs before signature stripping or newline normalization."""
+    source = prefix + invalid + b"\r\n"
+    assert inspect_header(source, _NAME).issues[0].offset == len(prefix + invalid) - 1
