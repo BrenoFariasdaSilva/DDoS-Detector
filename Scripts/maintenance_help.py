@@ -49,12 +49,53 @@ DESCRIPTIONS = {
         " No rollback protects against incomplete files or partial history. Verify authorization, backups,"
         " branch, clean index, hooks and push destination before any run."
     ),
+    "imports_placement": (
+        "Report import and from-import statements inside functions, async functions and classes."
+        + _SCAN.replace("ROOT_DIR", "PROJECT_ROOT")
+        + " Record line numbers and the nearest enclosing definition. Unreadable files and syntax errors"
+        " contribute no findings. Overwrite Scripts/imports_placement_report.json even for an empty report."
+        " The scan leaves import statements in place."
+    ),
+    "imports_scanner": (
+        "Print scanned files and unique top-level module names from absolute Python imports in any scope."
+        " Include .py files directly under the repository root and recursively under Scripts, even if untracked."
+        " Skip relative imports. Unreadable files and parse errors contribute no names. Results include standard"
+        " library and local modules. No dependency manifest is written or package installed by this script."
+    ),
+    "readme_sections_committer": (
+        "Warning! Configured runs can rewrite README.md, create Git commits and run git push."
+        " FILE_PATH defaults to ./README.md relative to the working directory. START_SECTION and END_SECTION"
+        " default to empty, so marker validation stops before rewriting or Git. Use exact level-two heading names"
+        " without leading hashes, in document order. The first matches bound an inclusive range. The script removes"
+        " that range, then restores it top to bottom with two newlines as SECTION_SEPARATOR. It runs git add"
+        " and git commit for each level-three subsection or whole unsplit section with COMMIT_PREFIX"
+        " 'DOCS: Adding the' and waits three seconds after each level-two section. Unrelated staged changes"
+        " can enter commits. Verify authorization, backups, branch, clean index, hooks and upstream first."
+        " Failure can leave partial edits or history without rollback."
+    ),
+    "standalone_comments_cleaner": (
+        "Rewrite the 19 paths in FILES relative to the working directory, including main.py and selected"
+        " Scripts files. Skip missing files. COMMENT_PATTERN removes full comment lines except selected"
+        " case-sensitive header prefixes such as Logger Setup. This text regex can also remove shebangs,"
+        " encoding directives and lines in multiline strings. Existing files are rewritten as UTF-8 even"
+        " without matches. Back up first. Check the success count and diffs because per-file failures can"
+        " leave partial edits without a failing exit."
+    ),
+    "unused_functions_finder": (
+        "Report potentially unused synchronous definitions except __init__."
+        + _SCAN
+        + " Compare names across all scanned files with simple calls and named first arguments to"
+        " atexit.register and executor.submit. Attribute calls, dynamic dispatch and duplicate names can"
+        " mislead the analysis. Read and parse errors can stop it. Findings overwrite"
+        " Scripts/unused_functions_report.json. No findings leave an older report untouched."
+        " Review candidates manually. The script deletes no definitions."
+    ),
 }
 
 
 def build_parser(name: str, prog: str) -> argparse.ArgumentParser:
     """Build the help-only parser for a known script stem and display name, raising KeyError for unknown stems."""
-    log_dir = "../Logs" if name == "comments_standardizer" else "./Logs"
+    log_dir = "../Logs" if name in {"comments_standardizer", "imports_placement"} else "./Logs"
     return argparse.ArgumentParser(
         prog=prog,
         allow_abbrev=False,

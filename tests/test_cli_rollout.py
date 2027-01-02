@@ -108,6 +108,13 @@ def test_checkout_pilot() -> None:
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
     paths += [
+        "Scripts/imports_placement.py",
+        "Scripts/imports_scanner.py",
+        "Scripts/readme_sections_committer.py",
+        "Scripts/standalone_comments_cleaner.py",
+        "Scripts/unused_functions_finder.py",
+    ]
+    paths += [
         "Scripts/comments_standardizer.py",
         "Scripts/configuration_sections_standardizer.py",
         "Scripts/function_order_validator.py",
@@ -204,6 +211,11 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m Scripts.function_order_validator", 1, 2),
         Coverage("python -B -m Scripts.function_size_reporter", 1, 2),
         Coverage("python -B -m Scripts.functions_committer", 1, 2),
+        Coverage("python -B -m Scripts.imports_placement", 1, 2),
+        Coverage("python -B -m Scripts.imports_scanner", 1, 2),
+        Coverage("python -B -m Scripts.readme_sections_committer", 1, 2),
+        Coverage("python -B -m Scripts.standalone_comments_cleaner", 1, 2),
+        Coverage("python -B -m Scripts.unused_functions_finder", 1, 2),
         Coverage("python -B -m utils.service_setup", 10, 14),
         Coverage("python -B -m utils.stacking.memory_telemetry", 6, 7),
         Coverage("python -B -m utils.table_images", 4, 5),
@@ -212,6 +224,11 @@ def test_checkout_pilot() -> None:
         Coverage("python -B Scripts/function_order_validator.py", 1, 2),
         Coverage("python -B Scripts/function_size_reporter.py", 1, 2),
         Coverage("python -B Scripts/functions_committer.py", 1, 2),
+        Coverage("python -B Scripts/imports_placement.py", 1, 2),
+        Coverage("python -B Scripts/imports_scanner.py", 1, 2),
+        Coverage("python -B Scripts/readme_sections_committer.py", 1, 2),
+        Coverage("python -B Scripts/standalone_comments_cleaner.py", 1, 2),
+        Coverage("python -B Scripts/unused_functions_finder.py", 1, 2),
         Coverage("python -B utils/service_setup.py", 10, 14),
         Coverage("python -B utils/table_images.py", 4, 5),
         Coverage("python -m Scripts.zenodo_bundle", 9, 13),

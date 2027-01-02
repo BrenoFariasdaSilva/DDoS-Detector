@@ -20,6 +20,11 @@ from Scripts.help_maintenance import options
         ("function_order_validator", "functions_order_report.json"),
         ("function_size_reporter", "function_size_report-general.json"),
         ("functions_committer", "git push"),
+        ("imports_placement", "../Logs/imports_placement.log"),
+        ("imports_scanner", "Skip relative imports"),
+        ("readme_sections_committer", "git push"),
+        ("standalone_comments_cleaner", "19 paths in FILES"),
+        ("unused_functions_finder", "unused_functions_report.json"),
     ],
 )
 @pytest.mark.parametrize("module", [True, False])

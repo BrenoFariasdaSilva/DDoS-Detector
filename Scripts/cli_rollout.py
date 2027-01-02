@@ -21,7 +21,34 @@ from Scripts.python_declarations import revision_sources
 from Scripts.source_inventory import tracked_paths
 
 REGISTRY = "Scripts/cli_review_data.py"
+_MAINTENANCE_TARGETS = {
+    "comments_standardizer": "comments_standardizer",
+    "configuration_sections_standardizer": "configuration_sections_standardizer",
+    "function_order_validator": "function_order_validator",
+    "function_size_reporter": "function_size_reporter",
+    "functions_committer": "functions_committer",
+}
 _MAINTENANCE = {
+    "imports_placement": (
+        "c4ab6a053565b988b4332abd0258b41f90c485383c372db60031f811ddb2594e",
+        "40dd8f89359db5c103e39b7d9003d8322f5ed91381b09f2dd833117e86149f55",
+    ),
+    "imports_scanner": (
+        "227edb6dd54ce2811ccf9a3a7f5419e5cf562d0f7a40959a35c39b053bdaf195",
+        "4e143a49a70201fdbde535f7000e172ca586e6a10ad491f2cbeffbc7988804aa",
+    ),
+    "readme_sections_committer": (
+        "169e91ca492d1e43b07f8b4f6d9fdd845e43fa9962859fd9bb34eb0c2909592b",
+        "2e083687a97efaf25279eaa434234703d97ec1a67b010033799e2987353a86e0",
+    ),
+    "standalone_comments_cleaner": (
+        "268e8e526146264e02803cf3455c696b7ac2f5e2a36f8a0aeda53c3438f16f1d",
+        "889ec5b1b5a65ce661b5d7d652b3c4b2cf94909f631c6bf00d74c3bdda6d8fd8",
+    ),
+    "unused_functions_finder": (
+        "53486f136727938c7afe6394c902f523d02c85ab82163945fbd11a6e8f8f6ad9",
+        "c79c15e037593078a6628fdad080738fcb195ae0396eece65f20726b525dab16",
+    ),
     "comments_standardizer": (
         "113c431d2eab4794399ead3f3e596a7a8c4e86daf1bd89a67efd656e4cd470b5",
         "95fbb691aa9c1d7fb216066c4e702b88218f4add9c60848332583ccfe186aecf",
@@ -521,8 +548,11 @@ def check_checkout(root: Path, base: str) -> Rollout:
                 verify_actions(label, arguments, rendered, approved),
                 frozenset({path, "Scripts/maintenance_help.py", "Scripts/help_maintenance.py"}),
             )
-        published, pin = reviewed_section(makefile, name)
-        entries[name] = Verified(verify_actions(name, arguments, published, pin), entries[f"python -B {path}"].paths)
+        if goal := _MAINTENANCE_TARGETS.get(name):
+            published, pin = reviewed_section(makefile, goal)
+            entries[goal] = Verified(
+                verify_actions(goal, arguments, published, pin), entries[f"python -B {path}"].paths
+            )
     bot = help_bot.options()
     command = "python telegram_bot.py"
     entries[command] = Verified(
