@@ -1,3 +1,34 @@
+# ================================================================================
+# Reviewed Embedded Input Decisions (embedded_decisions.tsv)
+# ================================================================================
+# Author      : Breno Farias
+# Created     : 2026-12-31
+# Description :
+#     Records the reviewed disposition of each listed Python input candidate.
+#
+# Core capabilities:
+#     - Distinguishes inert data from references to parsed source locations.
+#     - Binds reasons and positions to the reviewed host and source bytes.
+#
+# Usage:
+#     - Supply this UTF-8 table as evidence to Scripts.embedded_inventory.
+#
+# Outputs:
+#     - Reading the table produces no files. The reader returns verified decisions.
+#
+# Notes & conventions:
+#     - Use one-based lines and zero-based UTF-8 byte columns.
+#     - Review host and origin changes before updating fingerprints.
+#
+# Execution Modes:
+#     - No standalone command. Each row selects data or source mode.
+#
+# TODOs:
+#     - No outstanding decisions are listed as tasks in this table.
+#
+# Dependencies:
+#     - Verification needs Scripts.embedded_decisions and the referenced file bytes.
+
 # Host	Line	Byte column	Mode	Origin	Reason	SHA-256
 Dashboards/environment.py	44	28	source	Dashboards/environment.py:8:20	The environment interpreter receives REQUIREMENT_PROBE as its command.	b0de8b0cd0f5e23c679dd8d4897a0018825d9ba7b49053a26e68ce604fd47292
 Scripts/benchmark_pipeline.py	163	20	source	Scripts/benchmark_pipeline.py:153:12	The fingerprint worker runs the version probe assigned to code.	d783baacf8ad5e663342a043e731b006aa98b0a7b34f6530cd7ab07730566671
@@ -157,6 +188,7 @@ tests/test_make_inventory.py	70	68	data	-	Expected extracted literal in an asser
 tests/test_make_inventory.py	136	24	data	-	Unsupported Make flags for a diagnostic test.	9051a6ca9cde8306ca61384d2da3c4fb34dcabaa2c6ed7d61739bc98391b418b
 tests/test_markdown_inventory.py	68	35	data	-	Unsupported nested fence prefix for a diagnostic test.	5bd429ed94ba8882b6c85e02c4602c3de4b5c43307bd201de9495ef5ac564357
 tests/test_python_declarations.py	101	38	data	-	Invalid checkout bytes verify that only revision blobs are parsed.	a7a6ea2962bb6317ba9f7cc8c75fa0f2d63084919163983f07e869e08e180ab4
+tests/test_python_headers.py	97	9	data	-	The nested class prefix builds a static fixture that tests rejection of a class docstring as a module header.	3a2586ec2e3990dfaa6e10a5cba32f0e15ddcfa560ac66002978bf563c41a121
 tests/test_quality_targets.py	214	28	data	-	Formatting input for fix-style, checked by reading back the formatted assignment.	aedd55bb3f0510e218f7868c341093863b425641d2f9cc15505db9d406372b61
 tests/test_shell_inventory.py	58	13	data	-	Here documents for shell and Python input detection.	fdcd3810fa5cdf0c3aab1f1f893b52647446e19c2604b43b761548ea18ab46be
 tests/test_shell_inventory.py	68	27	data	-	Expected literal text in the heredoc assertion.	668b2b483b1f6066dbd99d2c771bb38d5f2dbefb9960fceaac72016fb5f773f4
