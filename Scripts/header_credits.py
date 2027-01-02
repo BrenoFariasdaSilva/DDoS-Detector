@@ -36,6 +36,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 import re
 from typing import NamedTuple
+import unicodedata
 
 from Scripts.file_header import validate_header
 from Scripts.header_origins import Origin, attribution
@@ -81,7 +82,10 @@ def _records(partition: str, data: bytes) -> Iterator[Record]:
     prefix, *blocks = text.split("\n\n- Partition: ")
     if header.issues or prefix != f"<!--\n{header.text}\n-->\n\n# Historical credit evidence":
         raise ValueError(f"{partition}: invalid credit partition")
-    if re.search(r"[@＠\r\ufffd]|%40|&#(?:0*64|[xX]0*40);|&commat;", text):
+    # Inspect a separate copy. Reject encoded octets and character references
+    # before downstream URL or HTML decoding can reveal an address.
+    normalized = unicodedata.normalize("NFKC", text)
+    if re.search(r"[@\r\ufffd]|%[0-9a-fA-F]{2}|&(?:#|amp|AMP|[a-zA-Z][a-zA-Z0-9]*;)", normalized):
         raise ValueError(f"{partition}: unsafe credit text")
     line = prefix.count("\n") + 3
     for block in blocks:

@@ -104,6 +104,12 @@ def test_credit_scope(reason: str) -> None:
         (_RATIONALE, "Verified 1 2 3 4 5"),
         (_RATIONALE, "Check historical record from private@example.invalid"),
         (_RATIONALE, "Check historical record from private%40example.invalid"),
+        (_RATIONALE, "Check the earliest public record from private&#64example.invalid"),
+        (_RATIONALE, "Check the earliest public record from private﹫example.invalid"),
+        (_RATIONALE, "Check historical record from private&#x40;example.invalid"),
+        (_RATIONALE, "Check historical record from private&amp;commat;example.invalid"),
+        (_RATIONALE, "Check historical record from private%2540example.invalid"),
+        (_RATIONALE, "Check historical record from private&AMP#64example.invalid"),
         ("- Path:", "- Wrong:"),
     ],
 )
@@ -163,3 +169,11 @@ def test_literal_target(target: str) -> None:
     files[_PART] = files[_PART].replace(_TARGET.encode(), target.encode())
     with pytest.raises(ValueError, match="invalid target"):
         read_credits(files, {target: claim})
+
+
+def test_original_spelling() -> None:
+    """Inspect compatibility characters for privacy without rewriting legitimate historical evidence."""
+    files, claim = _sample()
+    rationale = "The ﬁrst release names the original publisher and author."
+    files[_PART] = files[_PART].replace(_RATIONALE.encode(), rationale.encode())
+    assert read_credits(files, {_TARGET: claim})[_TARGET].rationale == rationale
