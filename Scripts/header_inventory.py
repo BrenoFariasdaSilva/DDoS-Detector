@@ -128,3 +128,72 @@ def _blobs(root: Path, objects: set[str]) -> dict[str, bytes]:
     if cursor != len(data):
         raise ValueError("unexpected trailing Git batch output")
     return output
+
+
+def _changes(before: Snapshot, after: Snapshot) -> tuple[Change, ...]:
+    """Compare every path before labeling unambiguous exact moves or copies.
+
+    Edited moves and ambiguous matches remain additions and deletions. A retained
+    source can yield multiple copies. A removed source needs a single destination.
+    Same-path changes include mode-only edits.
+    """
+    old, new = before.entries, after.entries
+    origins: dict[str, list[str]] = defaultdict(list)
+    for name, entry in old.items():
+        origins[entry.oid].append(name)
+    added = new.keys() - old.keys()
+    counts = Counter(new[name].oid for name in added)
+    removed = old.keys() - new.keys()
+    result = []
+    for name in sorted(new):
+        if name in old:
+            if new[name] != old[name]:
+                result.append(Change("edited", name, name))
+            continue
+        oid = new[name].oid
+        sources = origins[oid]
+        if len(sources) == 1:
+            source = sources[0]
+            if source in new:
+                result.append(Change("copied", source, name))
+                continue
+            if counts[oid] == 1:
+                result.append(Change("renamed", source, name))
+                removed.remove(source)
+                continue
+        result.append(Change("added", None, name))
+    result.extend(Change("deleted", name, None) for name in sorted(removed))
+    return tuple(result)
+
+
+def inventory(root: Path, base: str, revision: str) -> Inventory:
+    """Read two complete local snapshots and their changes from full SHA-1 commit IDs.
+
+    Resolve the unique merge base against the requested candidate. Reject incomplete or
+    ambiguous history, redirected Git directories, unsafe entries and unreadable objects
+    with ValueError. Missing Git or filesystem access may raise OSError.
+    """
+    redirects = (
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_SHALLOW_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    )
+    if not revision or any(key in os.environ for key in redirects):
+        raise ValueError("expected explicit local history without Git redirection")
+    top = _git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n")
+    if not Path(os.fsdecode(top)).samefile(root):
+        raise ValueError("expected the repository root")
+    common = merge_base(root, base, revision)
+    left, right = _tree(root, common), _tree(root, revision)
+    contents = _blobs(root, {oid for tree in (left, right) for _, oid in tree.values()})
+
+    def snapshot(commit: str, tree: dict[str, tuple[str, str]]) -> Snapshot:
+        """Attach the verified shared payload of each object to every path that references it."""
+        return Snapshot(commit, {name: Blob(mode, oid, contents[oid]) for name, (mode, oid) in tree.items()})
+
+    previous = snapshot(common, left)
+    candidate = snapshot(revision.lower(), right)
+    return Inventory(previous, candidate, _changes(previous, candidate))
