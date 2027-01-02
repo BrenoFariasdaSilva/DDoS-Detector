@@ -19,7 +19,7 @@ ifneq ($(filter wgangp,$(MAKECMDGOALS)),)
 override HELP_FLAGS += --he --hel '--he' '--hel' "--he" "--hel"
 # Contract: Route ambiguous --h and malformed help to validation. Preserve --historical-training-time-s.
 override help_candidate = $(filter -h% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
-else ifneq ($(filter comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer imports_placement imports_scanner readme_committer standalone_comments_cleaner unused_functions_finder,$(MAKECMDGOALS)),)
+else ifneq ($(filter clean comments_standardizer configuration_sections_standardizer function_order_validator function_size_reporter functions_committer imports_placement imports_scanner readme_committer standalone_comments_cleaner unused_functions_finder,$(MAKECMDGOALS)),)
 # Contract: Reject maintenance help prefixes and malformed assignments before dependencies.
 override help_candidate = $(filter -h -h=% --h --he --hel --help --h=% --he=% --hel=% --help=%,$(subst ",,$(subst ',,$(1))))
 else
@@ -107,6 +107,7 @@ $(info Keep Make assignments outside ARGS. Do not combine operational options wi
 $(info Public commands: $(sort $(PUBLIC_COMMANDS)))
 $(info make all   Run the default baseline evaluation through main)
 $(info Environment and services)
+$(info make clean  Delete the selected environment and Python caches)
 $(info make dependencies  Install experiment requirements and then configure services)
 $(info make experiment-dependencies  Install runtime packages and prepare table images)
 $(info make services-setup  Configure eligible Linux user services)
@@ -626,6 +627,31 @@ Arguments
 No script arguments are accepted.
 Example: make check-types
 Example: make check-types VENV="quality tools"
+endef
+
+# Contract: Store literal help for clean. Read only through the Make value function.
+override define HELP_PAGE_clean
+Target: clean
+Purpose: Warning! Delete the selected environment and Python caches without confirmation or rollback.
+Invocation: make clean
+Unix: Run rm -rf -- on the quoted VENV path, then find . -type f -name '*.pyc' -delete and find . -type d -name '__pycache__' -delete. The last step can remove only empty directories.
+Windows: The same commands run first. On all systems each failure tries its fallback via || in the same shell. In order these are rmdir /S /Q on the quoted VENV path, del /S /Q *.pyc and rmdir /S /Q __pycache__. These require compatible command processing. Native Windows find searches text. The final fallback recursively removes only the top-level __pycache__ tree, including other contents.
+Prerequisites: GNU Make at the repository root. No prerequisites or Python setup. The target is .PHONY even if a file named clean exists. Check that no experiment or service depends on the affected paths.
+Presets: Fixed deletion sequence. No positional inputs, subcommands, exclusion list or script parser.
+Make variables: VENV is a single path, default venv. A relative path starts at the working directory. Changing VENV does not restrict either cache scan. ARGS is not forwarded.
+Environment: OS does not select a cleanup branch. The recipe shell and PATH determine which tools run. The primary commands need rm and find with -delete support.
+YAML: No YAML settings. No configuration file selects or protects paths.
+Precedence: Command-line VENV overrides the Makefile default, which normally replaces inherited VENV.
+Inputs: Verify the working directory and resolved VENV first. There is no virtual environment or checkout boundary check. Absolute paths and parent references can delete files outside the checkout.
+Outputs: No report. Inspect remaining files after any failure. A successful fallback can mask an earlier error.
+Side effects: Deletes the VENV path and its contents, even unrelated files. Recursive cache searches start at . and include ignored, untracked and tracked files. Back up anything valuable before execution. The examples below inspect help only and do not validate the selected path.
+Logs: Foreground console only. No task log or detached execution. DETACH has no effect.
+Common errors: Check permissions, locked files and nonempty caches. Fallbacks redirect stderr with 2>nul, which can create or truncate a file named nul on POSIX. POSIX rmdir treats /S and /Q as paths. A failed fallback normally stops Make after any earlier deletions.
+Quoting: Quote trusted assignments with spaces outside ARGS. Avoid shell metacharacters and Make expressions.
+Arguments
+No script arguments are accepted.
+Example: make clean help
+Example: make clean VENV="local tools" ARGS="--help"
 endef
 
 # Contract: Store literal help for comments_standardizer. Read only through the Make value function.
@@ -6627,6 +6653,9 @@ $(info $(value HELP_PAGE_check-syntax))
 endif
 ifeq ($(HELP_PAGE),check-types)
 $(info $(value HELP_PAGE_check-types))
+endif
+ifeq ($(HELP_PAGE),clean)
+$(info $(value HELP_PAGE_clean))
 endif
 ifeq ($(HELP_PAGE),comments_standardizer)
 $(info $(value HELP_PAGE_comments_standardizer))

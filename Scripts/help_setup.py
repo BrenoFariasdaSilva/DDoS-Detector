@@ -151,3 +151,57 @@ def dev_dependencies() -> Operation:
         " runtime install. Run experiment-dependencies first for a complete development environment.",
         "-c requirements.txt -r requirements-dev.txt",
     )
+
+
+def clean() -> Operation:
+    """Describe the three deletion commands and shell-dependent fallbacks without inspecting any paths."""
+    return Operation(
+        target="clean",
+        purpose="Warning! Delete the selected environment and Python caches without confirmation or rollback.",
+        unix=(
+            "Run rm -rf -- on the quoted VENV path, then find . -type f -name '*.pyc' -delete"
+            " and find . -type d -name '__pycache__' -delete. The last step can remove only empty directories."
+        ),
+        windows=(
+            "The same commands run first. On all systems each failure tries its fallback via || in the same shell."
+            " In order these are rmdir /S /Q on the quoted VENV path, del /S /Q *.pyc and rmdir /S /Q __pycache__."
+            " These require compatible command processing. Native Windows find searches text."
+            " The final fallback recursively removes only the top-level __pycache__ tree, including other contents."
+        ),
+        prerequisites=(
+            "GNU Make at the repository root. No prerequisites or Python setup. The target is .PHONY even if"
+            " a file named clean exists. Check that no experiment or service depends on the affected paths."
+        ),
+        presets="Fixed deletion sequence. No positional inputs, subcommands, exclusion list or script parser.",
+        make=(
+            "VENV is a single path, default venv. A relative path starts at the working directory."
+            " Changing VENV does not restrict either cache scan. ARGS is not forwarded."
+        ),
+        environment=(
+            "OS does not select a cleanup branch. The recipe shell and PATH determine which tools run."
+            " The primary commands need rm and find with -delete support."
+        ),
+        yaml="No YAML settings. No configuration file selects or protects paths.",
+        precedence="Command-line VENV overrides the Makefile default, which normally replaces inherited VENV.",
+        inputs=(
+            "Verify the working directory and resolved VENV first. There is no virtual environment or checkout"
+            " boundary check. Absolute paths and parent references can delete files outside the checkout."
+        ),
+        logs="Foreground console only. No task log or detached execution. DETACH has no effect.",
+        outputs=(
+            "No report. Inspect remaining files after any failure. A successful fallback can mask an earlier error."
+        ),
+        effects=(
+            "Deletes the VENV path and its contents, even unrelated files. Recursive cache searches start at ."
+            " and include ignored, untracked and tracked files. Back up anything valuable before execution."
+            " The examples below inspect help only and do not validate the selected path."
+        ),
+        errors=(
+            "Check permissions, locked files and nonempty caches. Fallbacks redirect stderr with 2>nul, which can"
+            " create or truncate a file named nul on POSIX. POSIX rmdir treats /S and /Q as paths."
+            " A failed fallback normally stops Make after any earlier deletions."
+        ),
+        quoting="Quote trusted assignments with spaces outside ARGS. Avoid shell metacharacters and Make expressions.",
+        examples=("make clean help", 'make clean VENV="local tools" ARGS="--help"'),
+        arguments=NoArguments.VERIFIED,
+    )

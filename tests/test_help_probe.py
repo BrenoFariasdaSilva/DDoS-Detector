@@ -12,6 +12,7 @@ from Scripts.help_documentation import documentation_check
 from Scripts.help_evidence import Outcome, Route, reconcile_routes, routes
 from Scripts.help_pages import render_page
 from Scripts.help_probe import Expected, observe
+from Scripts.help_setup import clean
 from Scripts.make_rules import tracked_rules
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +51,7 @@ def test_legacy_response() -> None:
     """Separate correct routing from semantic verification and detect wrong bodies."""
     header = (
         'make clean\nUse make help TARGET=clean or make clean ARGS="--help" without operational options.\n'
-        'Ordinary invocation: make clean\n'
+        f'Ordinary invocation: make clean\n{render_page("clean", clean())}\n'
     )
     prefix = Route("Makefile", "clean", "prefix")
     suffix = Route("Makefile", "clean", "suffix")

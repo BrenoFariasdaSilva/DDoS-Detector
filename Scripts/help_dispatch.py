@@ -18,7 +18,7 @@ from Scripts.help_optimization import optimization
 from Scripts.help_pages import Operation, render_page
 from Scripts.help_publication import publication
 from Scripts.help_selection import elimination, projection, selection
-from Scripts.help_setup import dependencies, dev_dependencies, experiment_dependencies, services_setup
+from Scripts.help_setup import clean, dependencies, dev_dependencies, experiment_dependencies, services_setup
 from Scripts.help_stacking_pages import stacking, stacking_full
 from Scripts.help_wgangp_page import wgangp
 
@@ -37,6 +37,7 @@ OPERATIONS: dict[str, Callable[[], Operation]] = {
     "standalone_comments_cleaner": partial(help_maintenance_pages.operation, "standalone_comments_cleaner"),
     "unused_functions_finder": partial(help_maintenance_pages.operation, "unused_functions_finder"),
     "all": default_evaluation,
+    "clean": clean,
     "check-docstrings": documentation_check,
     "check-build": help_quality.check_build,
     "check-dependencies": help_quality.check_dependencies,
