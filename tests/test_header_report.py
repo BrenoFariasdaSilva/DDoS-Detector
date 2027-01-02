@@ -31,6 +31,7 @@ Dependencies:
     - Uses Git, pytest, Python and the committed header report.
 """
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -134,3 +135,59 @@ def test_changed_paths(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert report["changed"]["structure"] == {"missing": 2, "unsupported": 1}
     assert report["deletions"] == 0
     assert any(item["path"].startswith("sha256:") for item in report["gaps"])
+
+
+def test_mapping_regression(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Enforce mapping removals on unchanged targets and separate stale evidence from history errors."""
+    asset = b"opaque"
+    record = f"\n~~~text\nPath: {_ASSET}\nReason: media\nSHA-256: {sha256(asset).hexdigest()}\n{_header(_ASSET)}\n~~~\n"
+    files = {_ASSET: asset, MANIFEST: _ROOTS[MANIFEST] + record.encode()}
+    base = _commit(repo, files)
+    assert _result(capsys, check(repo, base, base, strict=True), 0)["full"]["covered_mapped"] == 1
+    removed = _commit(repo, {_ASSET: asset}, base)
+    report = _result(capsys, check(repo, base, removed), 1)
+    assert report["affected"]["total"] == 2 and report["indirect"]["structure"] == {"unmapped": 1}
+    stale = _commit(repo, {MANIFEST: files[MANIFEST]}, base)
+    assert _result(capsys, check(repo, base, stale), 3)["error"] == "evidence"
+    assert _result(capsys, check(repo, "0" * 40, stale), 2)["error"] == "history"
+
+
+def test_imports(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Prevent local Git credit for the Wine archive member even with a matching mapped author."""
+    wine = "examples/wine/wine.data"
+    data = b"fixture"
+    record = f"\n~~~text\nPath: {wine}\nReason: fixture\nSHA-256: {sha256(data).hexdigest()}\n{_header(wine)}\n~~~\n"
+    base = _commit(repo, {})
+    tip = _commit(repo, {wine: data, MANIFEST: _ROOTS[MANIFEST] + record.encode()}, base)
+    report = _result(capsys, check(repo, base, tip, imported={INDEX}), 1)
+    assert report["full"]["provenance"]["imported"] == report["full"]["unresolved"] == 2
+    assert report["changed"]["mapped"] == 1 and report["changed"]["covered_mapped"] == 0
+
+
+def test_credit_continuity(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Keep a declared import unresolved if only its previous evidence record disappears."""
+    path = "upstream.md"
+    data = _markdown(path)
+    block = (
+        f"\n- Partition: {INDEX}\n- Path: {path}\n- Source SHA-256: {sha256(data).hexdigest()}\n"
+        f"- Header SHA-256: {sha256(_header(path).encode()).hexdigest()}\n- Reason: imported\n"
+        "- Author: Breno Farias\n- Created: 2027-01-02\n"
+        f"- URL: https://github.com/example/repo/commit/{'1' * 40}\n"
+        "- Rationale: The release attributes the original work and date.\n"
+    )
+    base = _commit(repo, {path: data, INDEX: _ROOTS[INDEX] + block.encode()})
+    tip = _commit(repo, {path: data}, base)
+    assert _result(capsys, check(repo, base, base, strict=True), 0)["full"]["provenance"]["evidence"] == 1
+    result = _result(capsys, check(repo, base, tip), 1)
+    assert result["indirect"]["provenance"] == {"imported": 1}
+    assert result["changed"]["covered"] == 1 and result["affected"]["total"] == 2
+
+
+def test_invalid_arguments(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Distinguish malformed policy settings from unusable history inputs without leaking arguments."""
+    tip = _commit(repo, {})
+    invalid: Any = 1
+    assert _result(capsys, check(repo, invalid, tip), 2)["error"] == "history"
+    assert _result(capsys, check(repo, tip, invalid), 2)["error"] == "history"
+    assert _result(capsys, check(repo, tip, tip, strict=invalid), 3)["error"] == "evidence"
+    assert _result(capsys, check(repo, tip, tip, imported={"private"}), 3)["error"] == "evidence"
