@@ -7,7 +7,7 @@ Scripts/configuration_sections_standardizer.py	994	22	data	-	Platform audio play
 Scripts/container_inventory.py	83	23	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	32177bba149ecd2b5246a8ac9b6ec78aac964c57a8369570a6526fc5ecff996c
 Scripts/container_inventory.py	150	17	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	a6a3079afa40758cf8c75d76be17ea27524201f616234078707ab0b4586aee46
 Scripts/container_inventory.py	151	35	data	-	Shell interpreter option in the Dockerfile grammar. No command payload appears in this tuple.	a730a54bf8db0fe56c5457f2ce355cec489a6b28db19fb3934c7c13f5082208b
-Scripts/demo_dashboard_check.py	63	12	data	-	Make assignment that forwards a quoted configuration path to the dashboard check.	04f8dacf3cc526660fb1149728d6ffdc3b108c0a65d52b3855ea381482682d32
+Scripts/demo_dashboard_check.py	80	12	data	-	Make assignment that forwards a quoted configuration path to the dashboard check.	a1702ad2fe733cd83abeb9392f86b33aa2e9654498fff03679609b0ffc226ebb
 Scripts/function_order_validator.py	661	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	6b62af9e00671fe69292b6dcce46a19f349dbb1a616987a68da9bc67737c71e9
 Scripts/function_size_reporter.py	1007	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	f54ea60c3aac3a2f388187fbb85b9e2cd92b12be4b9ddbb7a333ec825d2f9169
 Scripts/functions_committer.py	613	22	data	-	Platform audio player and sound path form a playback invocation with no inline definitions.	b7177cec89ccbaac77b5299652575c24c9423e9e4b5a5a293e12fe0d068aa5bb
