@@ -166,13 +166,8 @@ def _changes(before: Snapshot, after: Snapshot) -> tuple[Change, ...]:
     return tuple(result)
 
 
-def inventory(root: Path, base: str, revision: str) -> Inventory:
-    """Read two complete local snapshots and their changes from full SHA-1 commit IDs.
-
-    Resolve the unique merge base against the requested candidate. Reject incomplete or
-    ambiguous history, redirected Git directories, unsafe entries and unreadable objects
-    with ValueError. Missing Git or filesystem access may raise OSError.
-    """
+def check_root(root: Path, revision: str) -> None:
+    """Require an explicit revision and a repository root unaffected by Git environment redirection."""
     redirects = (
         "GIT_DIR",
         "GIT_COMMON_DIR",
@@ -186,6 +181,16 @@ def inventory(root: Path, base: str, revision: str) -> Inventory:
     top = _git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n")
     if not Path(os.fsdecode(top)).samefile(root):
         raise ValueError("expected the repository root")
+
+
+def inventory(root: Path, base: str, revision: str) -> Inventory:
+    """Read two complete local snapshots and their changes from full SHA-1 commit IDs.
+
+    Resolve the unique merge base against the requested candidate. Reject incomplete or
+    ambiguous history, redirected Git directories, unsafe entries and unreadable objects
+    with ValueError. Missing Git or filesystem access may raise OSError.
+    """
+    check_root(root, revision)
     common = merge_base(root, base, revision)
     left, right = _tree(root, common), _tree(root, revision)
     contents = _blobs(root, {oid for tree in (left, right) for _, oid in tree.values()})
