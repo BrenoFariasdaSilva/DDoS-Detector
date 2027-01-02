@@ -51,7 +51,7 @@ _REVIEWED = {
 }
 _YAML = (".yaml", ".yml", ".yaml.example", ".yml.example", ".cff")
 _SHELL = (".sh", ".bash")
-_DIRECTIVE = re.compile(r"^\s*#\s*(syntax|escape|check)\s*=\s*(.*)$", re.IGNORECASE)
+_DIRECTIVE = re.compile(r"^#[ \t]*(syntax|escape|check)[ \t]*=[ \t]*(.*)$", re.IGNORECASE)
 
 
 def _docker(name: str) -> bool:
@@ -78,14 +78,15 @@ def _directives(lines: list[str], offsets: list[int], name: str) -> Diagnostic |
     """Flag displaced shebangs or inactive Docker parser directives before the first instruction."""
     seen: set[str] = set()
     for index, line in enumerate(lines):
-        if line.strip() and not line.lstrip().startswith("#"):
+        content = line.lstrip(" \t")
+        if content and not content.startswith("#"):
             break
-        if name.endswith(_SHELL) and line.lstrip().startswith("#!"):
-            if index or not line.startswith("#!") or not line[2:].strip():
+        if name.endswith(_SHELL) and content.startswith("#!"):
+            if index or not line.startswith("#!") or not line[2:].strip(" \t"):
                 return Diagnostic(offsets[index], "expected a shell interpreter on the first line")
-        if _docker(name) and (match := _DIRECTIVE.match(line)):
+        if _docker(name) and (match := _DIRECTIVE.match(content)):
             key = match[1].lower()
-            if index != len(seen) or key in seen or not match[2].strip():
+            if index != len(seen) or key in seen or not match[2].strip(" \t"):
                 return Diagnostic(offsets[index], f"expected one leading Docker {key} directive before comments")
             seen.add(key)
     return None

@@ -147,3 +147,17 @@ def test_original_offsets() -> None:
     for suffix in (b"\0", b"\xff", b"\r"):
         assert inspect_header(data + suffix, "ci.yml").issues[0].offset == len(data)
     assert "duplicate" in inspect_header(data + _block("ci.yml"), "ci.yml").issues[0].message
+
+
+@pytest.mark.parametrize("word", ["\u00a0", "\v", "\f"])
+def test_shell_word_before_header(word: str) -> None:
+    """Reject nonblank shell words even when Unicode classifies the entire line as whitespace."""
+    source = f"#!/bin/sh\n{word}\n".encode() + _block("run.sh")
+    assert "missing" in inspect_header(source, "run.sh").issues[0].message
+
+
+def test_preamble_blanks() -> None:
+    """Skip horizontal shell blanks while retaining form feed as legal Python whitespace."""
+    assert not inspect_header(b"#!/bin/sh\n \t \n" + _block("run.sh"), "run.sh").issues
+    source = b"\f\n" + _block("run.py") + b'"""Document a test module."""\n'
+    assert not python_header(source, "run.py").issues

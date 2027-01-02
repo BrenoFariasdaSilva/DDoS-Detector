@@ -112,11 +112,13 @@ def _frames(lines: list[str]) -> list[int]:
     return starts
 
 
-def _comments(lines: list[str], offsets: list[int], start: int, filename: str) -> list[Header]:
-    """Read consecutive hash-comment lines and preambles up to the next non-comment statement."""
+def _comments(
+    lines: list[str], offsets: list[int], start: int, filename: str, *, blanks: str = " \t\f"
+) -> list[Header]:
+    """Read leading comments, skipping lines made of host blanks including form feed for Python only."""
     result: list[Header] = []
     while start < len(lines):
-        if not lines[start].strip():
+        if not lines[start].strip(blanks):
             start += 1
             continue
         if not lines[start].startswith("#"):
@@ -149,7 +151,7 @@ def inspect_comments(lines: list[str], offsets: list[int], filename: str) -> Hea
     """Inspect leading hash comments in decoded lines paired with original byte offsets after any preamble."""
     if len(lines) != len(offsets):
         raise ValueError("expected one byte offset per physical line")
-    return _unique(_comments(lines, offsets, 0, filename), "hash-comment")
+    return _unique(_comments(lines, offsets, 0, filename, blanks=" \t"), "hash-comment")
 
 
 def _docstring(text: str, expr: ast.Expr, doc: str, offsets: list[int], filename: str) -> list[Header]:
