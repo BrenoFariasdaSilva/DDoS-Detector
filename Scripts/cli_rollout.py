@@ -848,18 +848,20 @@ def check_checkout(root: Path, base: str) -> Rollout:
     published, pin = reviewed_section(makefile, goal)
     entries[goal] = Verified(verify_actions(goal, publisher, published, pin), entries[command].paths)
     entries["download_datasets"] = _download(makefile, current)
-    for command, arguments, approved, paths in (
+    for command, arguments, approved, paths, targets in (
         (
             help_reproduction.ENTRY,
             help_reproduction.options(reproduction.build_parser(help_reproduction.ENTRY)),
             "fc080c9e78eb788cc944f4e7ebfc193d5794c5f2dfdf7ef96d5d6f6c4072be1d",
             {"Scripts/reproduction.py", "Scripts/help_reproduction.py"},
+            (reproduction.CREATE, reproduction.VERIFY),
         ),
         (
             help_benchmark.ENTRY,
             help_benchmark.options(benchmark_options.build_parser(help_benchmark.ENTRY)),
             "36c7de23fa8db7d4a0d6ef4154be64416121aef139ddf75ce5ec1fc9aef71573",
             {"Scripts/benchmark_pipeline.py", "utils/benchmark_options.py", "Scripts/help_benchmark.py"},
+            ("benchmark-pipeline",),
         ),
     ):
         section = arguments.parser.format_help().rstrip("\n").partition("\nArgument details\n")[2]
@@ -867,4 +869,7 @@ def check_checkout(root: Path, base: str) -> Rollout:
             verify_actions(command, arguments, section, approved),
             frozenset(paths | {"utils/provenance_options.py"}),
         )
+        for goal in targets:
+            published, pin = reviewed_section(makefile, goal)
+            entries[goal] = Verified(verify_actions(goal, arguments, published, pin), entries[command].paths)
     return compare_sources(previous, current, entries)

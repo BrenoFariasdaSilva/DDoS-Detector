@@ -190,6 +190,7 @@ def test_checkout_pilot() -> None:
     result.require_valid(final=False)
     assert result.entries == (
         Coverage("all", 15, 16),
+        Coverage("benchmark-pipeline", 16, 17),
         Coverage("check-docstrings", 9, 11),
         Coverage("check-help", 3, 4),
         Coverage("comments_standardizer", 1, 2),
@@ -251,6 +252,8 @@ def test_checkout_pilot() -> None:
         Coverage("python telegram_bot.py", 2, 3),
         Coverage("python wgangp.py", 75, 91),
         Coverage("readme_committer", 1, 2),
+        Coverage("reproduction-package", 9, 10),
+        Coverage("reproduction-verify", 9, 10),
         Coverage("rfe", 29, 30),
         Coverage("stacking", 86, 88),
         Coverage("stacking-full", 86, 88),

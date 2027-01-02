@@ -117,6 +117,9 @@ def reviewed_section(makefile: str, target: str = "check-docstrings") -> tuple[s
     Verify the complete dispatcher separately before accepting the publication.
     """
     approvals = {
+        "benchmark-pipeline": "86354b1b9d1924388f2bccb2bdedb0ec6aa398b780b01127475fa0a667b0d859",
+        "reproduction-package": "34d3ecba2c2fc2818ee05ab747009e5ad62ce28dbc0a589a1f6b9a92263e9814",
+        "reproduction-verify": "bded3e79906f05dbe6d34de9ade0406c226c73221c964bc9a1be9a66052e9ec0",
         "imports_placement": "fa5710b3875880d95396ebe52e94eab2cf2a0b346490fa156a4b77de96bb3c9a",
         "imports_scanner": "a3e9f6415175531cd023d5f047caa4479881e3f672ef6dd64401b723c06a639b",
         "readme_committer": "88507b13ed169d5919a2daac65cfc06ddf1b9032e62b994ce519d56f2815a2f6",
