@@ -179,8 +179,8 @@ def test_check_invocation(checkout: Path) -> None:
     _check_forwarding(checkout, "check-docstrings", "Scripts.check_docstrings")
 
 
-def _check_forwarding(checkout: Path, target: str, module: str) -> None:
-    """Observe ordinary interpreter arguments without loading either verification engine."""
+def _check_forwarding(checkout: Path, target: str, module: str, variable: str = "PYTHON") -> None:
+    """Check literal argument transport through the selected interpreter variable without launching a worker."""
     make = shutil.which("make")
     assert make
     probe = checkout / "python"
@@ -188,7 +188,7 @@ def _check_forwarding(checkout: Path, target: str, module: str) -> None:
     probe.chmod(0o700)
     options = '--config "profiles/checks one.yaml" --mappings $(shell touch marker)'
     result = subprocess.run(
-        [make, target, "PYTHON=./python", f"ARGS={options}"],
+        [make, target, f"{variable}=./python", f"ARGS={options}"],
         cwd=checkout,
         env={"HOME": str(checkout), "PATH": os.defpath},
         capture_output=True,
@@ -372,6 +372,9 @@ def test_root_expectations() -> None:
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
     reviewed = {
+        "benchmark-pipeline",
+        "reproduction-package",
+        "reproduction-verify",
         "clean",
         "all",
         "check-docstrings",
@@ -1361,3 +1364,41 @@ def test_cleanup_help(checkout: Path) -> None:
         "find . -type f -name '*.pyc' -delete || del /S /Q *.pyc 2>nul",
         "find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul",
     ]
+
+
+@pytest.mark.parametrize(
+    "goal,terms",
+    [
+        ("reproduction-package", ("Scripts/reviewer.sha256", "private temporary file", "No upload occurs")),
+        ("reproduction-verify", ("Check reproduction.extract", "No upload occurs", "results.zip")),
+        ("benchmark-pipeline", ("requirements-demo.lock", "browser smoke test", "summary.json")),
+    ],
+)
+def test_reproduction_pages(checkout: Path, goal: str, terms: tuple[str, ...]) -> None:
+    """Match each fixed action or benchmark launcher to its native options and literal argument transport."""
+    from Scripts import help_benchmark, help_reproduction, reproduction
+    from Scripts.cli_action_coverage import verify_actions
+    from Scripts.help_documentation import reviewed_section
+    from utils import benchmark_options
+
+    if goal == "benchmark-pipeline":
+        arguments = help_benchmark.options(benchmark_options.build_parser(help_benchmark.ENTRY))
+        command = "Scripts.benchmark_pipeline"
+        option = "--benchmark-repetitions"
+    else:
+        arguments = help_reproduction.options(reproduction.build_parser(help_reproduction.ENTRY))
+        command = f"Scripts.reproduction {goal}"
+        option = "--reproduction-archive"
+    section, pin = reviewed_section(MAKEFILE.read_text(encoding="utf-8"), goal)
+    assert not verify_actions(goal, arguments, section, pin).problem
+    assert verify_actions(goal, arguments, section.replace(option, ""), pin).problem
+    assert f"make {goal}  " in invoke(checkout, "help").stdout
+    for system in ("Linux", "Windows_NT"):
+        page = invoke(checkout, goal, "ARGS=--help", f"OS={system}", "PYTHON_CMD=./sentinel")
+        assert page.returncode == 0 and not page.stderr
+        for term in (*terms, section, command, "POSIX shlex.split", "Windows: Unsupported", "PYTHON_CMD"):
+            assert term in page.stdout
+    for flag in ("--help=yes", "-hh", "--hel", "--config bad --help"):
+        assert invoke(checkout, goal, f"ARGS={flag}").returncode == 2
+    assert invoke(checkout, goal, "help", "clean").returncode == 2
+    _check_forwarding(checkout, goal, command, "PYTHON_CMD")
