@@ -345,6 +345,169 @@ Example: make all ARGS='--config "profiles/local run.yaml" --target-column Label
 Example: make all DETACH=1 LOG_FILE=baseline-launch.log ARGS=--oom-max-restart-attempts=2
 endef
 
+# Contract: Store literal help for benchmark-pipeline. Read only through the Make value function.
+override define HELP_PAGE_benchmark-pipeline
+Target: benchmark-pipeline
+Purpose: Verify CPU timings, cache reuse, resume, exports and worker scaling on isolated fixtures.
+Invocation: make benchmark-pipeline
+Unix: python3 -B -W error -m Scripts.benchmark_pipeline
+Windows: Unsupported
+Prerequisites: No Make prerequisites. Run from the repository root with POSIX directory descriptors, the Unix resource module and project dependencies including psutil, PyYAML and scikit-learn. Installation and complete require CPython 3.12 on Linux x86_64 or macOS arm64.
+Presets: No injected action or profile. The default local profile includes both pipeline and scaling.
+Make variables: PYTHON_CMD selects one executable, default python3 on Unix. The unsupported Windows recipe tries python. Set it outside ARGS. Neither VENV nor PYTHON selects this interpreter. Runs in the foreground with bytecode writes disabled and warnings treated as errors. DETACH has no effect. Make freezes and exports literal ARGS without inserting them into the recipe.
+Environment: PATH locates a bare executable. HOME affects ~ expansion. Command-line ARGS replaces inherited ARGS, default empty. Python appends the POSIX shlex.split words after the recipe arguments. Measured children use isolated HOME and TMPDIR, hide CUDA devices, disable notifications and limit common numerical thread pools to one thread.
+YAML: Repository config.yaml or --config. Use a mapping. Unknown benchmark, demo_setup or provenance fields and duplicate keys fail. Reproduction settings do not apply.
+Precedence: CLI options in ARGS override the selected YAML file, then built-in defaults apply. Use full names. Ask for -h or --help alone in command-line ARGS for offline Make help. Setup validates demo_setup even with overrides. Installation forces offline mode and a temporary parent regardless of demo_setup.offline and demo_setup.parent.
+Inputs: All profiles validate the grids and limits. Installation and complete need prepared local assets matching requirements-demo.lock and the browser pin. Preparing them separately requires downloads.
+Outputs: Find the private run directory on stderr and success JSON on stdout. Keep environment.json, round profiles, timings, artifacts and summary.json private. Failures may leave partial evidence.
+Side effects: Runs foreground workers and samples CPU, memory and storage. Installation and complete install packages from local wheels and launch a browser smoke test in each round. The temporary environment is removed after the round.
+Logs: Each measured case captures .stdout and .stderr files under its round directory.
+Common errors: Check CPU budget, remaining disk, case logs, sample quality and stage time limits. Non-comparable results block aggregation. Use comma-separated grids without spaces or negative values.
+Quoting: In a POSIX shell, single-quote the ARGS assignment value and double-quote paths with spaces inside. Separate options with spaces. Omit a standalone -- separator. Unbalanced quotes fail.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone or with options.
+  YAML: None
+  Precedence: Exit before plan validation.
+--config CONFIG  YAML file instead of config.yaml
+  Optional / append / values per occurrence 1
+  Values: Readable UTF-8 YAML file path
+  Default: Repository config.yaml if present, otherwise built-in defaults
+  Usage: Quote spaces. Explicit files must exist. Relative paths use the working directory. A literal ~ stays unexpanded. Repeated paths must agree.
+  YAML: No selector key. Use benchmark, demo_setup and provenance mappings.
+  Precedence: The explicit file replaces the default file. CLI values override its settings.
+  Parser default: null
+  Converter: pathlib.Path
+--demo-assets DEMO_ASSETS  Prepared offline installation assets
+  Optional / append / values per occurrence 1
+  Values: Printable nonblank directory path, ~ expands
+  Default: ~/.local/share/ddos-detector/assets-{sys.platform}-{platform.machine()}
+  Usage: Only installation and complete accept this flag. Prepare local wheels and pinned chromium.zip separately with make demo-assets on the same platform. Quote spaces. Use separate, non-nested directories outside the checkout for output, assets and enabled provenance. Avoid filesystem roots, links and .. components.
+  YAML: demo_setup.assets
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing. Other profiles ignore the configured asset path.
+  Parser default: null
+--benchmark-profile {local,pipeline,scaling,installation,complete}  Stages (local by default)
+  Optional / append / values per occurrence 1
+  Values: String, local, pipeline, scaling, installation or complete
+  Default: local
+  Usage: Pipeline checks fresh, cached and interrupted/resumed demo runs, export and synthetic analysis. Scaling compares synthetic forest runs against one worker. Local runs both. Installation measures offline bootstrap and checks the interpreter. Complete bootstraps first and uses the new environment for both workloads.
+  YAML: benchmark.profile
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Choices: "local", "pipeline", "scaling", "installation", "complete"
+  Parser default: null
+--benchmark-output OUTPUT  Private parent outside checkout
+  Optional / append / values per occurrence 1
+  Values: Printable nonblank parent directory path, ~ expands
+  Default: ~/.local/state/ddos-detector/benchmarks
+  Usage: Create parents and a private benchmark-* directory. Failures can leave partial evidence. Quote spaces. Use separate, non-nested directories outside the checkout for output, assets and enabled provenance. Avoid filesystem roots, links and .. components.
+  YAML: benchmark.output
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+--benchmark-sizes SIZES  Rows per scaling run (128–50000, default 512,2048)
+  Optional / append / values per occurrence 1
+  Values: CLI comma-separated digits without spaces or signs, YAML integer list. Use 1–6 distinct values from 128 to 50000
+  Default: 512,2048
+  Usage: Synthetic rows per scaling case before a stratified 25% test split. Preserve list order.
+  YAML: benchmark.sizes
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: utils.benchmark_options.integers
+--benchmark-workers WORKERS  CPU workers per run (1–8, include 1, default 1)
+  Optional / append / values per occurrence 1
+  Values: CLI comma-separated digits without spaces or signs, YAML integer list. Use 1–6 distinct values from 1 to 8 including 1
+  Default: 1
+  Usage: Establish a serial reference before rotating order. Respect the CPU budget including affinity and cgroup limits where available.
+  YAML: benchmark.workers
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: utils.benchmark_options.integers
+--benchmark-warmups WARMUPS  discarded rounds (0–3, default 0)
+  Optional / append / values per occurrence 1
+  Values: Integer 0–3 inclusive
+  Default: 0
+  Usage: Check and save preliminary rounds but exclude them from summary statistics.
+  YAML: benchmark.warmups
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: builtins.int
+--benchmark-repetitions REPETITIONS  measured rounds (1–10, default 3)
+  Optional / append / values per occurrence 1
+  Values: Integer 1–10 inclusive
+  Default: 3
+  Usage: Aggregate measured rounds only after verifying comparable results.
+  YAML: benchmark.repetitions
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: builtins.int
+--benchmark-seconds SECONDS  wall seconds, checked at stage boundaries (1–7200, default 900)
+  Optional / append / values per occurrence 1
+  Values: Integer 1–7200 inclusive
+  Default: 900
+  Usage: Share wall seconds across warmups and measured rounds. Check at stage boundaries. A running stage may overrun.
+  YAML: benchmark.seconds
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: builtins.int
+--benchmark-sample-ms SAMPLE_MS  RSS sample interval in milliseconds (10–1000, default 50)
+  Optional / append / values per occurrence 1
+  Values: Integer 10–1000 inclusive
+  Default: 50
+  Usage: Wait this many milliseconds between process tree RSS samples. Missing samples can fail a case. Sparse or partial sampling can suppress peak summaries.
+  YAML: benchmark.sample_ms
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: builtins.int
+--benchmark-trees TREES  forest estimator budget (1–128, default 16)
+  Optional / append / values per occurrence 1
+  Values: Integer 1–128 inclusive
+  Default: 16
+  Usage: Set the random forest estimator count for scaling only.
+  YAML: benchmark.trees
+  Precedence: CLI overrides YAML, then the default. Repeated CLI values must agree after parsing.
+  Parser default: null
+  Converter: builtins.int
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Record coordinator and per-round worker provenance. Conflicts with --disable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Retain mandatory timings, artifacts and comparisons. Conflicts with --enable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled. Quote spaces. Use separate, non-nested directories outside the checkout for output, assets and enabled provenance. Avoid filesystem roots, links and .. components.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins even with recording disabled. Only scaling and installation allow strict. Synthetic analysis lacks the original manifests needed for strict replay.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make benchmark-pipeline help
+Example: make benchmark-pipeline ARGS='--benchmark-profile pipeline --benchmark-repetitions 1'
+Example: make benchmark-pipeline ARGS='--benchmark-profile scaling --benchmark-output "~/bench runs"'
+endef
+
 # Contract: Store literal help for check-build. Read only through the Make value function.
 override define HELP_PAGE_check-build
 Target: check-build
@@ -3651,6 +3814,204 @@ Example: make readme_committer help
 Example: make readme_committer DETACH=
 endef
 
+# Contract: Store literal help for reproduction-package. Read only through the Make value function.
+override define HELP_PAGE_reproduction-package
+Target: reproduction-package
+Purpose: Create and read back a private reviewer ZIP from approved checkout files.
+Invocation: make reproduction-package
+Unix: python3 -B -W error -m Scripts.reproduction reproduction-package
+Windows: Unsupported
+Prerequisites: No Make prerequisites or automatic installs. Use the repository root, Python with PyYAML and POSIX directory descriptors and no-follow opens. Packaging also requires hard links.
+Presets: Make supplies reproduction-package as the required action. No extra flags. Do not repeat the action.
+Make variables: PYTHON_CMD selects one executable, default python3 on Unix. The unsupported Windows recipe tries python. Set it outside ARGS. Neither VENV nor PYTHON selects this interpreter. Runs in the foreground with bytecode writes disabled and warnings treated as errors. DETACH has no effect. Make freezes and exports literal ARGS without inserting them into the recipe.
+Environment: PATH locates a bare executable. HOME affects ~ expansion. Command-line ARGS replaces inherited ARGS, default empty. Python appends the POSIX shlex.split words after the recipe arguments.
+YAML: Repository config.yaml or --config. Use a mapping or null. Only reproduction may start with that prefix. Unknown reproduction or provenance fields and duplicate keys fail. Benchmark settings do not apply. The bundled config.yaml uses a fixed demo profile.
+Precedence: CLI options in ARGS override the selected YAML file, then built-in defaults apply. Use full names. Ask for -h or --help alone in command-line ARGS for offline Make help.
+Inputs: Both actions read Scripts/reviewer.sha256, Scripts/reviewer.md and the pinned files. Choose an unused ZIP path.
+Outputs: Success prints JSON with the pinned source commit, SHA-256, member count and extraction status. The archive includes SOURCE.json, SHA256SUMS and a nested results.zip.
+Side effects: Publish locally by linking a private temporary file without replacing an existing archive. Both actions record provenance by default. No upload occurs. Review manually before distribution.
+Logs: JSON on stdout, diagnostics on stderr. No Make log or background launcher.
+Common errors: Check quoting, permissions, source pins and separate paths. Treat any byte or metadata mismatch as a failed verification. Do not distribute failed or partial output.
+Quoting: In a POSIX shell, single-quote the ARGS assignment value and double-quote paths with spaces inside. Separate options with spaces. Omit a standalone -- separator. Unbalanced quotes fail.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / positional arguments
+{reproduction-package,reproduction-verify}  Create or verify the fixed local reviewer package.
+  Required / store value / values per occurrence 1
+  Values: One exact action name
+  Default: Required
+  Usage: Supply once. reproduction-package writes a new ZIP and reads it back. reproduction-verify checks an existing ZIP and can extract verified content. Both rebuild expected bytes from pinned checkout files and compare the entire archive.
+  YAML: None
+  Precedence: Make supplies its target name. Do not add another action in ARGS.
+  Choices: "reproduction-package", "reproduction-verify"
+  Parser default: null
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone or with an action.
+  YAML: None
+  Precedence: Exit before artifact access.
+--config CONFIG  Select a YAML profile instead of config.yaml
+  Optional / append / values per occurrence 1
+  Values: Readable UTF-8 YAML file path
+  Default: Repository config.yaml if present, otherwise built-in defaults
+  Usage: Repeat only with identical text. Quote paths containing spaces. An explicit file must exist. Relative paths use the working directory. The loader does not expand a literal ~ here. Empty or null YAML uses defaults.
+  YAML: No selector key. Use reproduction and provenance mappings.
+  Precedence: The explicit file replaces the default profile. CLI options override the selected settings.
+  Parser default: null
+--reproduction-archive REPRODUCTION_ARCHIVE  Reviewer ZIP (default ~/.local/state/ddos-detector/reviewer-v1.zip)
+  Optional / append / values per occurrence 1
+  Values: File path ending in lowercase .zip
+  Default: ~/.local/state/ddos-detector/reviewer-v1.zip
+  Usage: Repeat only with identical text. Quote paths containing spaces. The worker expands ~. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Packaging creates parents and refuses overwrite. Verification requires a regular file with one link. The read limit is 8 MiB.
+  YAML: reproduction.archive
+  Precedence: CLI then YAML then built-in path.
+  Parser default: null
+--reproduction-extract REPRODUCTION_EXTRACT  New directory for verified files (default none)
+  Optional / append / values per occurrence 1
+  Values: New directory path, YAML null disables extraction
+  Default: No extraction
+  Usage: Repeat only with identical text. Quote paths containing spaces. The worker expands ~. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Only reproduction-verify accepts this flag. After an exact match, create parents and a new directory, write trusted members and audit the tree. The nested results.zip stays packed. Failure can leave partial output.
+  YAML: reproduction.extract
+  Precedence: Verification uses CLI then YAML then default. Packaging ignores the YAML extraction path.
+  Parser default: null
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Both actions write local attempt records, including on verification. A failed operation can leave evidence. Conflicts with --disable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip attempt records only. Archive and source checks still apply. Conflicts with --enable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Disabling recording skips provenance writes.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Validated even when recording is off. Both policies require identical archive bytes. This command does not use the policy to select or relax checks.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make reproduction-package help
+Example: make reproduction-package ARGS='--reproduction-archive "~/review files/package.zip"'
+endef
+
+# Contract: Store literal help for reproduction-verify. Read only through the Make value function.
+override define HELP_PAGE_reproduction-verify
+Target: reproduction-verify
+Purpose: Require an exact match to the approved reviewer ZIP before any optional extraction.
+Invocation: make reproduction-verify
+Unix: python3 -B -W error -m Scripts.reproduction reproduction-verify
+Windows: Unsupported
+Prerequisites: No Make prerequisites or automatic installs. Use the repository root, Python with PyYAML and POSIX directory descriptors and no-follow opens. Packaging also requires hard links.
+Presets: Make supplies reproduction-verify as the required action. No extra flags. Do not repeat the action.
+Make variables: PYTHON_CMD selects one executable, default python3 on Unix. The unsupported Windows recipe tries python. Set it outside ARGS. Neither VENV nor PYTHON selects this interpreter. Runs in the foreground with bytecode writes disabled and warnings treated as errors. DETACH has no effect. Make freezes and exports literal ARGS without inserting them into the recipe.
+Environment: PATH locates a bare executable. HOME affects ~ expansion. Command-line ARGS replaces inherited ARGS, default empty. Python appends the POSIX shlex.split words after the recipe arguments.
+YAML: Repository config.yaml or --config. Use a mapping or null. Only reproduction may start with that prefix. Unknown reproduction or provenance fields and duplicate keys fail. Benchmark settings do not apply. The bundled config.yaml uses a fixed demo profile.
+Precedence: CLI options in ARGS override the selected YAML file, then built-in defaults apply. Use full names. Ask for -h or --help alone in command-line ARGS for offline Make help.
+Inputs: Both actions read Scripts/reviewer.sha256, Scripts/reviewer.md and the pinned files. Supply the existing ZIP or use the default path.
+Outputs: Success prints JSON with the pinned source commit, SHA-256, member count and extraction status. The archive includes SOURCE.json, SHA256SUMS and a nested results.zip.
+Side effects: The archive stays unchanged. Check reproduction.extract before running as YAML can request writes. Both actions record provenance by default. No upload occurs. Review manually before distribution.
+Logs: JSON on stdout, diagnostics on stderr. No Make log or background launcher.
+Common errors: Check quoting, permissions, source pins and separate paths. Treat any byte or metadata mismatch as a failed verification. Do not distribute failed or partial output.
+Quoting: In a POSIX shell, single-quote the ARGS assignment value and double-quote paths with spaces inside. Separate options with spaces. Omit a standalone -- separator. Unbalanced quotes fail.
+Arguments
+top level / At most one of --enable-provenance, --disable-provenance
+top level / positional arguments
+{reproduction-package,reproduction-verify}  Create or verify the fixed local reviewer package.
+  Required / store value / values per occurrence 1
+  Values: One exact action name
+  Default: Required
+  Usage: Supply once. reproduction-package writes a new ZIP and reads it back. reproduction-verify checks an existing ZIP and can extract verified content. Both rebuild expected bytes from pinned checkout files and compare the entire archive.
+  YAML: None
+  Precedence: Make supplies its target name. Do not add another action in ARGS.
+  Choices: "reproduction-package", "reproduction-verify"
+  Parser default: null
+top level / options
+-h, --help  show this help message and exit
+  Optional / show help and exit / values per occurrence 0
+  Values: Switch
+  Default: Off
+  Usage: Use alone or with an action.
+  YAML: None
+  Precedence: Exit before artifact access.
+--config CONFIG  Select a YAML profile instead of config.yaml
+  Optional / append / values per occurrence 1
+  Values: Readable UTF-8 YAML file path
+  Default: Repository config.yaml if present, otherwise built-in defaults
+  Usage: Repeat only with identical text. Quote paths containing spaces. An explicit file must exist. Relative paths use the working directory. The loader does not expand a literal ~ here. Empty or null YAML uses defaults.
+  YAML: No selector key. Use reproduction and provenance mappings.
+  Precedence: The explicit file replaces the default profile. CLI options override the selected settings.
+  Parser default: null
+--reproduction-archive REPRODUCTION_ARCHIVE  Reviewer ZIP (default ~/.local/state/ddos-detector/reviewer-v1.zip)
+  Optional / append / values per occurrence 1
+  Values: File path ending in lowercase .zip
+  Default: ~/.local/state/ddos-detector/reviewer-v1.zip
+  Usage: Repeat only with identical text. Quote paths containing spaces. The worker expands ~. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Packaging creates parents and refuses overwrite. Verification requires a regular file with one link. The read limit is 8 MiB.
+  YAML: reproduction.archive
+  Precedence: CLI then YAML then built-in path.
+  Parser default: null
+--reproduction-extract REPRODUCTION_EXTRACT  New directory for verified files (default none)
+  Optional / append / values per occurrence 1
+  Values: New directory path, YAML null disables extraction
+  Default: No extraction
+  Usage: Repeat only with identical text. Quote paths containing spaces. The worker expands ~. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Only reproduction-verify accepts this flag. After an exact match, create parents and a new directory, write trusted members and audit the tree. The nested results.zip stays packed. Failure can leave partial output.
+  YAML: reproduction.extract
+  Precedence: Verification uses CLI then YAML then default. Packaging ignores the YAML extraction path.
+  Parser default: null
+top level / provenance
+--enable-provenance  Record provenance (default)
+  Optional / enable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Enabled
+  Usage: Repeatable. Both actions write local attempt records, including on verification. A failed operation can leave evidence. Conflicts with --disable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: true
+--disable-provenance  Skip optional provenance recording
+  Optional / disable / values per occurrence 0
+  Values: Switch, YAML boolean
+  Default: Recording enabled
+  Usage: Repeatable. Skip attempt records only. Archive and source checks still apply. Conflicts with --enable-provenance.
+  YAML: provenance.enabled
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Constant: false
+--provenance-dir PROVENANCE_DIR  Directory for local provenance records
+  Optional / store value / values per occurrence 1
+  Values: Nonblank path without NUL. YAML null selects the default.
+  Default: ~/.local/state/ddos-detector/provenance
+  Usage: Last value wins. Quote spaces. The settings resolver expands ~ when recording is enabled. Use printable nonblank paths outside the checkout, never its ancestors. Avoid links and .. components. Keep the archive, extraction directory and enabled provenance directory separate without nesting. Disabling recording skips provenance writes.
+  YAML: provenance.directory
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+--provenance-policy {compatibility,strict}  Artifact consumer policy (default compatibility)
+  Optional / store value / values per occurrence 1
+  Values: String, compatibility or strict
+  Default: compatibility
+  Usage: Last value wins. Validated even when recording is off. Both policies require identical archive bytes. This command does not use the policy to select or relax checks.
+  YAML: provenance.policy
+  Precedence: CLI overrides provenance YAML, then the built-in default.
+  Choices: "compatibility", "strict"
+Example: make reproduction-verify help
+Example: make reproduction-verify ARGS='--reproduction-archive "~/review files/package.zip" --reproduction-extract "~/review files/unpacked"'
+endef
+
 # Contract: Store literal help for rfe. Read only through the Make value function.
 override define HELP_PAGE_rfe
 Target: rfe
@@ -6633,6 +6994,9 @@ endef
 ifeq ($(HELP_PAGE),all)
 $(info $(value HELP_PAGE_all))
 endif
+ifeq ($(HELP_PAGE),benchmark-pipeline)
+$(info $(value HELP_PAGE_benchmark-pipeline))
+endif
 ifeq ($(HELP_PAGE),check-build)
 $(info $(value HELP_PAGE_check-build))
 endif
@@ -6725,6 +7089,12 @@ $(info $(value HELP_PAGE_pca))
 endif
 ifeq ($(HELP_PAGE),readme_committer)
 $(info $(value HELP_PAGE_readme_committer))
+endif
+ifeq ($(HELP_PAGE),reproduction-package)
+$(info $(value HELP_PAGE_reproduction-package))
+endif
+ifeq ($(HELP_PAGE),reproduction-verify)
+$(info $(value HELP_PAGE_reproduction-verify))
 endif
 ifeq ($(HELP_PAGE),rfe)
 $(info $(value HELP_PAGE_rfe))
