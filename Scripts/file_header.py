@@ -42,7 +42,7 @@ _FIELDS = (*_INLINE, "Description", *_BULLETS)
 def _content(text: str) -> bool:
     """Require visible words or numbers and reject bare placeholders without scoring the prose."""
     words = "".join(char for char in text.casefold() if char.isalnum())
-    if not text.isprintable() or text != text.strip() or text.casefold().rstrip(".") == "n/a":
+    if not text.isprintable() or text != text.strip() or (words == "na" and "/" in text):
         return False
     return bool(words) and words not in {"none", "notapplicable", "todo", "tbd", "placeholder"}
 
@@ -80,7 +80,9 @@ def _body(field: str, lines: list[str], start: int) -> list[str]:
         else:
             prefix = "    - "
         text = line.removeprefix(prefix)
-        if not line.startswith(prefix) or not _content(text):
+        if prefix == "        " and text.startswith(("- ", "* ", "+ ", "• ")):
+            errors.append(f"line {number}: start {field} bullets with '    - ' instead of continuation indentation")
+        elif not line.startswith(prefix) or not _content(text):
             errors.append(f"line {number}: expected {prefix!r} followed by substantive {field} text")
     return errors
 

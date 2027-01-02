@@ -148,3 +148,24 @@ def test_missing_fields() -> None:
     assert validate_header("", "x.py")
     issues = validate_header(f"{_RULE}\nExample header (x.py)\n{_RULE}", "x.py")
     assert sum(issue.startswith("missing ") for issue in issues) == 10
+
+
+@pytest.mark.parametrize("placeholder", ["(N/A)", "N / A", "N/A!"])
+def test_unexplained_placeholder(placeholder: str) -> None:
+    """Reject decorated N/A when it is the only content for an inapplicable field."""
+    text = _VALID.replace("None. This is prose.", placeholder)
+    assert any("Execution Modes text" in issue for issue in validate_header(text, "guide.md"))
+
+
+@pytest.mark.parametrize("marker", ["-", "*", "+", "•"])
+def test_misplaced_bullet(marker: str) -> None:
+    """Keep list markers at the item indentation even when following a valid first item."""
+    text = _VALID.replace("each field.", f"each field.\n        {marker} Specifies defaults.")
+    assert any("Core capabilities" in issue for issue in validate_header(text, "guide.md"))
+
+
+def test_short_name_and_prose() -> None:
+    """Preserve a short name, an explained exception and a wrapped option spelling."""
+    text = _VALID.replace("Test Author", "Na").replace("None.", "N/A!")
+    text = text.replace("each field.", "each field and the\n        --help option.")
+    assert validate_header(text, "guide.md") == ()
