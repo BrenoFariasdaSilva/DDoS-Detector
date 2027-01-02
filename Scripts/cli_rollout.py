@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_benchmark, help_dashboard_demo
+from Scripts import help_benchmark, help_dashboard_demo, help_demo_recovery
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts import help_maintenance, help_reproduction, help_service, help_table_images, help_wgangp, reproduction
@@ -560,6 +560,16 @@ def check_checkout(root: Path, base: str) -> Rollout:
             entries[goal] = Verified(
                 verify_actions(goal, arguments, published, pin), entries[f"python -B {path}"].paths
             )
+    recovery = help_demo_recovery.options()
+    rendered = render_arguments(recovery.parser, recovery.snapshot, recovery.notes)
+    for label, approved in (
+        ("python -B demo_recovery.py", "03fe317fe3efe2dc4960fe5d0332f077da0fc1768f7ddf3f94284b5663776c7e"),
+        ("python -B -m demo_recovery", "9f03ba29bc03cd5d5576aa2c75472d4d43b5111844372b3586ee01a78d57fc7c"),
+    ):
+        entries[label] = Verified(
+            verify_actions(label, recovery, rendered, approved),
+            frozenset({"demo_recovery.py", "Scripts/help_demo_recovery.py", "utils/provenance_options.py"}),
+        )
     dashboard = help_dashboard_demo.options()
     rendered = render_arguments(dashboard.parser, dashboard.snapshot, dashboard.notes)
     for label, approved in (

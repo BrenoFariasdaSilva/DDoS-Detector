@@ -3,6 +3,18 @@
 REVIEWS = r"""
 [
   {
+    "path": "demo_recovery.py",
+    "sha256": "bc4e17a4057f814740445ae7a751f586ee9533c602bf8e8201fb6d12188a716b",
+    "entries": ["python -B demo_recovery.py", "python -B -m demo_recovery"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_demo_recovery.py",
+    "sha256": "29575097c033be83fb8ece75f53dbde309f4bb9e36ecb099307a003a327aa209",
+    "entries": ["python -B demo_recovery.py", "python -B -m demo_recovery"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/demo_dashboard_check.py",
     "sha256": "02af24fc45f7303541198a24f56b1382e866aac0b1d64c4f155576263945af89",
     "entries": ["python -B Scripts/demo_dashboard_check.py", "python -B -m Scripts.demo_dashboard_check"],
@@ -575,6 +587,7 @@ REVIEWS = r"""
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["python -B -m Scripts.reproduction", "python -B -m Scripts.benchmark_pipeline",
                 "benchmark-pipeline", "reproduction-package", "reproduction-verify",
+                "python -B demo_recovery.py", "python -B -m demo_recovery",
                 "all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
                 "hyperparameters_optimization", "python hyperparameters_optimization.py",
