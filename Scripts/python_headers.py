@@ -14,6 +14,7 @@ Core capabilities:
 
 Usage:
     - Call inspect_header with file bytes and the exact repository basename.
+    - Other readers use inspect_comments for prevalidated hash-comment formats.
 
 Outputs:
     - Returns header text, source offsets and diagnostics without file writes.
@@ -68,6 +69,13 @@ def _check(lines: list[str], offsets: list[int], filename: str) -> Header:
     return Header(text, tuple(offsets), tuple(issues))
 
 
+def line_offsets(source: bytes) -> list[int]:
+    """Index LF, CRLF or CR lines by original byte position, skipping an initial UTF-8 signature."""
+    offsets = [len(codecs.BOM_UTF8) if source.startswith(codecs.BOM_UTF8) else 0]
+    offsets.extend(match.end() for match in re.finditer(rb"\r\n?|\n", source))
+    return offsets
+
+
 def _positions(source: bytes) -> tuple[str, str, list[int]]:
     """Decode common Python source encodings and index physical lines before normalizing newlines."""
     # Validate before detect_encoding strips the signature and loses the original byte origin.
@@ -84,9 +92,7 @@ def _positions(source: bytes) -> tuple[str, str, list[int]]:
     if codec not in {"ascii", "utf-8", "utf-8-sig", "iso8859-1", "cp1252"}:
         raise ValueError(f"unsupported Python source encoding {encoding}")
     text = source.decode(codec)
-    offsets = [len(codecs.BOM_UTF8) if source.startswith(codecs.BOM_UTF8) else 0]
-    offsets.extend(match.end() for match in re.finditer(rb"\r\n?|\n", source))
-    return text.replace("\r\n", "\n").replace("\r", "\n"), codec.removesuffix("-sig"), offsets
+    return text.replace("\r\n", "\n").replace("\r", "\n"), codec.removesuffix("-sig"), line_offsets(source)
 
 
 def _frames(lines: list[str]) -> list[int]:
@@ -107,7 +113,7 @@ def _frames(lines: list[str]) -> list[int]:
 
 
 def _comments(lines: list[str], offsets: list[int], start: int, filename: str) -> list[Header]:
-    """Read consecutive full-line comments and preambles only up to the next Python statement."""
+    """Read consecutive hash-comment lines and preambles up to the next non-comment statement."""
     result: list[Header] = []
     while start < len(lines):
         if not lines[start].strip():
@@ -126,6 +132,24 @@ def _comments(lines: list[str], offsets: list[int], start: int, filename: str) -
             if len(result) == 2:
                 return result
     return result
+
+
+def _unique(candidates: list[Header], kind: str) -> Header:
+    """Require a single native header and identify the second candidate when evidence conflicts."""
+    if not candidates:
+        return Header("", (), (Diagnostic(0, f"missing {kind} file header"),))
+    if len(candidates) > 1:
+        duplicate = candidates[1]
+        position = duplicate.offsets[0] if duplicate.offsets else duplicate.issues[0].offset
+        return Header("", (), (Diagnostic(position, f"duplicate {kind} file header"),))
+    return candidates[0]
+
+
+def inspect_comments(lines: list[str], offsets: list[int], filename: str) -> Header:
+    """Inspect leading hash comments in decoded lines paired with original byte offsets after any preamble."""
+    if len(lines) != len(offsets):
+        raise ValueError("expected one byte offset per physical line")
+    return _unique(_comments(lines, offsets, 0, filename), "hash-comment")
 
 
 def _docstring(text: str, expr: ast.Expr, doc: str, offsets: list[int], filename: str) -> list[Header]:
@@ -185,13 +209,7 @@ def inspect_header(source: bytes, filename: str) -> Header:
         candidates.extend(_docstring(text, first, doc, offsets, filename))
         if len(tree.body) == 1 or tree.body[1].lineno > first.end_lineno:
             candidates.extend(_comments(lines, offsets, first.end_lineno, filename))
-    if not candidates:
-        return Header("", (), (Diagnostic(0, "missing Python file header"),))
-    if len(candidates) > 1:
-        duplicate = candidates[1]
-        position = duplicate.offsets[0] if duplicate.offsets else duplicate.issues[0].offset
-        return Header("", (), (Diagnostic(position, "duplicate Python file header"),))
-    header = candidates[0]
-    if not doc or not doc.strip():
+    header = _unique(candidates, "Python")
+    if header.text and (not doc or not doc.strip()):
         return header._replace(issues=(*header.issues, Diagnostic(0, "missing module docstring")))
     return header
