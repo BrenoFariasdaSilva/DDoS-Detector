@@ -139,3 +139,27 @@ def test_ambiguous_frames(name: str) -> None:
 def test_unsupported_sources(path: str) -> None:
     """Reject unsafe paths even when their bytes would satisfy structural checks."""
     assert not supports(path) and inspect_header(_block(Path(path).name).encode(), path).issues
+
+
+@pytest.mark.parametrize("marker", ["---", "+++"])
+@pytest.mark.parametrize("fence", ["```", "~~~~"])
+@pytest.mark.parametrize("indent", ["", " ", "  ", "   "])
+def test_front_matter_fence(marker: str, fence: str, indent: str) -> None:
+    """A Markdown fence can enclose both the apparent metadata terminator and a header example."""
+    prefix = f"{marker}\n{indent}{fence}html\n{marker}\n"
+    source = prefix + _block("guide.md") + fence + "\n"
+    assert inspect_header(source.encode(), "guide.md").issues
+
+
+@pytest.mark.parametrize("content", ['title: "```html"', 'title: "~~~"', "notes: |\n    ```html\n    ```"])
+def test_metadata_scalar(content: str) -> None:
+    """Quoted fence text and deeply indented literal content cannot open top-level code fences."""
+    source = f"---\n{content}\n---\n" + _block("guide.md")
+    assert not inspect_header(source.encode(), "guide.md").issues
+
+
+@pytest.mark.parametrize("comment", ["<!--hello<!--->", "<!--hello<!-->"])
+def test_overlapping_comment_delimiters(comment: str) -> None:
+    """Reject an embedded opener even when its final hyphens also belong to the first closing delimiter."""
+    source = comment + "\n" + _block("index.html")
+    assert inspect_header(source.encode(), "index.html").issues

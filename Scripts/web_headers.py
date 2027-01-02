@@ -63,11 +63,16 @@ def _failure(offset: int, message: str) -> Header:
 
 
 def _preamble(lines: list[str], kind: str) -> int:
-    """Return the first line after initial directives or minus one for an unclosed front matter block."""
+    """Return the first line after initial directives or minus one for ambiguous or unclosed front matter."""
     first = lines[0]
     if kind == ".md" and first in {"---", "+++"}:
         closing = {"---", "..."} if first == "---" else {"+++"}
-        return next((i + 1 for i, line in enumerate(lines) if i and line in closing), -1)
+        for index in range(1, len(lines)):
+            if lines[index] in closing:
+                return index + 1
+            if re.match(r" {0,3}(?:`{3}|~{3})", lines[index]):
+                return -1
+        return -1
     if kind == ".css" and re.fullmatch(r'@charset "utf-8";', first, re.IGNORECASE):
         return 1
     if kind == ".js" and first.startswith("#!") and first[2:].strip(" \t"):
@@ -85,7 +90,7 @@ def _end(lines: list[str], start: int, markup: bool) -> int:
             if markup and line.startswith((">", "->")):
                 return -1
         body, end, tail = line.partition(closing)
-        if opening in body or (markup and "--!>" in body):
+        if opening in line or (markup and "--!>" in body):
             return -1
         if end:
             return index if not tail.strip(" \t") else -1
@@ -115,7 +120,7 @@ def _scan(lines: list[str], offsets: list[int], kind: str, name: str) -> Header:
     """Collect whole leading comments only, keeping code fences, quoted strings and nested markup opaque."""
     index = _preamble(lines, kind)
     if index < 0:
-        return _failure(offsets[0], "unclosed front matter")
+        return _failure(offsets[0], "unclosed or ambiguous front matter")
     markup = kind in {".md", ".html"}
     blocks: list[tuple[list[str], list[int]]] = []
     doctype = False
