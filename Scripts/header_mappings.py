@@ -103,3 +103,53 @@ def reason_for(path: str) -> str | None:
         return "media" if classify(path) in {"media", "SVG"} else None
     except ValueError:
         return None
+
+
+def _entries(partition: str, data: bytes) -> list[tuple[str, Record]]:
+    """Read only exact text fences after a checked inline header, rejecting stray or hidden content."""
+    header = inspect_header(data, partition)
+    if header.issues:
+        raise ValueError(f"{partition}: invalid manifest header {header.issues}")
+    expected = f"<!--\n{header.text}\n-->\n\n# File header mappings"
+    prefix, *blocks = data.decode().replace("\r\n", "\n").removesuffix("\n").split(_OPEN)
+    if prefix != expected or re.search(rb"\r(?!\n)", data):
+        raise ValueError(f"{partition}: invalid partition structure")
+    entries = []
+    # The first header rule follows three metadata lines inside the fence.
+    line = prefix.count("\n") + _OPEN.count("\n") + 1 + 3
+    for block in blocks:
+        match = _RECORD.fullmatch(block)
+        if not match:
+            raise ValueError(f"{partition}:{line}: malformed record")
+        path, reason, digest, text = match.groups()
+        if text != text.strip("\n") or re.search(r"^[ \t]*~~~", text, re.MULTILINE):
+            raise ValueError(f"{partition}:{line}: invalid header boundaries")
+        entries.append((path, Record(partition, line, reason, digest, text)))
+        line += block.count("\n") + _OPEN.count("\n")
+    return entries
+
+
+def read_mappings(files: Mapping[str, bytes]) -> dict[str, Record]:
+    """Validate present records in sorted partition order, raising ValueError on the first invalid record.
+
+    Require the root partition even when empty. Distinct paths may share a digest.
+    Coverage reporting must compare the result with every eligible inventory path.
+    """
+    if MANIFEST not in files:
+        raise ValueError(f"missing {MANIFEST}")
+    result: dict[str, Record] = {}
+    for partition in sorted(name for name in files if name.startswith("docs/headers/")):
+        if not _PARTITION.fullmatch(partition):
+            raise ValueError(f"invalid partition path {partition!r}")
+        for path, record in _entries(partition, files[partition]):
+            where = f"{partition}:{record.line}: {path!r}"
+            if path in result:
+                raise ValueError(f"{where}: duplicate mapping")
+            if reason_for(path) != record.reason:
+                raise ValueError(f"{where}: unsupported mapping path or reason")
+            if path not in files or sha256(files[path]).hexdigest() != record.digest:
+                raise ValueError(f"{where}: missing target or stale digest")
+            if issues := validate_header(record.text, PurePosixPath(path).name):
+                raise ValueError(f"{where}: {issues}")
+            result[path] = record
+    return result
