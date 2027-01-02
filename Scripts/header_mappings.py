@@ -99,6 +99,8 @@ def reason_for(path: str) -> str | None:
     for reason, names in _REASONS.items():
         if path in names:
             return reason
+    if any(part.casefold() == "third-party" for part in file.parts[:-1]):
+        return None
     try:
         return "media" if classify(path) in {"media", "SVG"} else None
     except ValueError:

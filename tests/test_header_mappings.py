@@ -100,7 +100,16 @@ def test_raw_descriptor_identity(module: str) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["docs/../escape.png", "/docs/file.png", "docs//x.png", "docs/./x.png", "docs/a\\x.png", "docs/vendor/x.png"],
+    [
+        "docs/../escape.png",
+        "/docs/file.png",
+        "docs//x.png",
+        "docs/./x.png",
+        "docs/a\\x.png",
+        "docs/vendor/x.png",
+        "docs/tHird-party/p.png",
+        "docs/third_party/p.png",
+    ],
 )
 def test_unsafe_paths(path: str) -> None:
     """Reject noncanonical or foreign media paths even when present in the supplied mapping."""
