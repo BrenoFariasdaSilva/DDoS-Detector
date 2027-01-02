@@ -1,3 +1,35 @@
+<!--
+================================================================================
+Repository Workflow and Engineering Instructions (AGENTS.md)
+================================================================================
+Author      : Breno Farias
+Created     : 2026-12-19
+Description :
+    Guides contributors through changes to DDoS-Detector.
+
+Core capabilities:
+    - Defines task isolation, implementation, review and cleanup responsibilities.
+    - Specifies documentation, command help and scientific integrity checks.
+
+Usage:
+    - Read before starting a task and consult again before merge and cleanup.
+
+Outputs:
+    - This guide produces no files. Contributors record evidence in GitHub.
+
+Notes & conventions:
+    - Explicit task limits take precedence over standing authorization.
+
+Execution Modes:
+    - None. This is a Markdown guide.
+
+TODOs:
+    - No pending tasks are recorded in this guide.
+
+Dependencies:
+    - Reading requires no tools. The change workflow uses Git and GitHub CLI.
+-->
+
 # Repository instructions
 
 The repository owner gives standing authorization for the full workflow below on every requested repository change. Do not ask for routine commit, push, PR, merge or cleanup confirmation. Follow explicit task-specific limits, including requests for read-only work or an open PR without merging. Ask for clarification before making uncertain changes.
@@ -56,6 +88,18 @@ Apply all five principles when designing, implementing and reviewing every chang
 In every PR, account for each principle. Cite the affected code and the checks that support each applicable decision. Briefly explain any that do not apply. A single explanation may cover several principles when the reason is the same, such as a prose-only edit.
 
 The independent reviewer must check all five against the final diff, callers and validation evidence. Resolve confirmed violations before merging, then repeat the affected checks and obtain a fresh independent review of the final commit.
+
+## Required header for every file
+
+Every tracked file must have a complete header. Add it when creating a file and verify or repair it whenever editing, moving or renaming one. Include tests, fixtures, tools, configuration, workflows, documentation and assets. Use [stacking.py](stacking.py) for structure and indentation. Verify each claim against the file and its callers.
+
+- Frame a descriptive title ending in the exact filename in parentheses with two lines of 80 equals signs. Keep the following fields in order, with the spelling and alignment shown above.
+- **Author** and **Created** identify the original author and creation date in `YYYY-MM-DD` form. Check original records and follow renames with `git log --follow --diff-filter=A --format='%H %an %as' -- "path to file"`. Verify imported history separately. Preserve attribution across edits. Report unresolved provenance as a gap and never guess or substitute the current editor or modification date.
+- **Description** explains the purpose. **Core capabilities** lists concrete responsibilities. **Usage** gives a valid invocation or explains how consumers use the file. **Outputs** covers results, destinations and side effects.
+- **Notes & conventions** records assumptions and compatibility constraints. **Execution Modes** lists supported modes, selection and defaults. **TODOs** names only verified outstanding work. **Dependencies** distinguishes required and optional tools, libraries and inputs. Retain every field and explain any that do not apply. Remove stale claims as behavior changes.
+- Use native comments or documentation after required preambles. Preserve shebangs, encoding declarations, licenses, directives and front matter. In Python keep a single first-statement module docstring with a meaningful summary. Use adjacent comments for the header if changing `__doc__` would alter help or other behavior. A header never replaces required source contracts.
+- Preserve exact bytes for unsafe formats, including strict machine-readable files, generated or vendored content, binaries and data. Map each such path and its content digest to the full header and reason in a tracked, comment-capable manifest. Give the manifest its own inline header. Recheck mappings after changes. Never edit generated output by hand or bypass source identity, checkpoint or reviewer pin checks.
+- Before merge, require automated checks against the Git inventory for 100% coverage of added, changed and renamed files. Reject missing, incomplete, duplicate or stale records and remove mappings for deleted paths. Report covered and total files separately for the diff and repository, including inline and mapped counts. Track legacy gaps until repository coverage reaches 100%. Require independent review of accuracy, provenance and relevant parser, help and scientific compatibility evidence. These instructions alone do not establish measured coverage.
 
 ## Documentation and safe command help for every change
 
