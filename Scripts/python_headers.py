@@ -215,3 +215,22 @@ def inspect_header(source: bytes, filename: str) -> Header:
     if header.text and (not doc or not doc.strip()):
         return header._replace(issues=(*header.issues, Diagnostic(0, "missing module docstring")))
     return header
+
+
+def inspect_blocks(blocks: list[tuple[list[str], list[int]]], filename: str) -> Header:
+    """Check native comment bodies paired with physical byte offsets, ignoring unframed license blocks.
+
+    Require each header to occupy its own block. Never join unrelated comments or
+    accept a later candidate to replace a broken first frame.
+    """
+    candidates: list[Header] = []
+    for lines, offsets in blocks:
+        if len(lines) != len(offsets):
+            raise ValueError("expected one byte offset per comment line")
+        frames = _frames(lines)
+        if not frames:
+            continue
+        if candidates or len(frames) > 1:
+            return Header("", (), (Diagnostic(offsets[frames[-1]], "duplicate comment file header"),))
+        candidates.append(_check(lines, offsets, filename))
+    return _unique(candidates, "comment")
