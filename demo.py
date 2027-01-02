@@ -77,10 +77,18 @@ def __getattr__(name: str) -> Any:
         from utils.demo_profile import ProfileLoader
 
         return ProfileLoader
-    if name in {"store", "yaml", "fcntl"}:
-        from importlib import import_module
+    if name == "store":
+        from utils import provenance_store
 
-        return import_module("utils.provenance_store" if name == "store" else name)
+        return provenance_store
+    if name == "yaml":
+        import yaml
+
+        return yaml
+    if name == "fcntl":
+        import fcntl
+
+        return fcntl
     raise AttributeError(name)
 
 
