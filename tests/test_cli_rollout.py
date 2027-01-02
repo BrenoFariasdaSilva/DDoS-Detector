@@ -107,6 +107,7 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += ["demo.py", "Scripts/help_demo.py"]
     paths += ["demo_recovery.py", "Scripts/help_demo_recovery.py"]
     paths += ["Scripts/demo_dashboard_check.py", "Scripts/demo_dashboard_help.py", "Scripts/help_dashboard_demo.py"]
     paths += ["Scripts/benchmark_pipeline.py", "utils/benchmark_options.py", "Scripts/help_benchmark.py"]
@@ -226,6 +227,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m Scripts.reproduction", 9, 10),
         Coverage("python -B -m Scripts.standalone_comments_cleaner", 1, 2),
         Coverage("python -B -m Scripts.unused_functions_finder", 1, 2),
+        Coverage("python -B -m demo", 10, 11),
         Coverage("python -B -m demo_recovery", 9, 10),
         Coverage("python -B -m utils.service_setup", 10, 14),
         Coverage("python -B -m utils.stacking.memory_telemetry", 6, 7),
@@ -241,6 +243,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B Scripts/readme_sections_committer.py", 1, 2),
         Coverage("python -B Scripts/standalone_comments_cleaner.py", 1, 2),
         Coverage("python -B Scripts/unused_functions_finder.py", 1, 2),
+        Coverage("python -B demo.py", 10, 11),
         Coverage("python -B demo_recovery.py", 9, 10),
         Coverage("python -B utils/service_setup.py", 10, 14),
         Coverage("python -B utils/table_images.py", 4, 5),

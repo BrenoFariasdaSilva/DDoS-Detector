@@ -3,6 +3,18 @@
 REVIEWS = r"""
 [
   {
+    "path": "demo.py",
+    "sha256": "685c9c780da797165675690f72fc6ebcc1399e5b0cbde5d794833ac0ea64bc32",
+    "entries": ["python -B demo.py", "python -B -m demo"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_demo.py",
+    "sha256": "e1e059eaf98d9011f9e091881321473e0c07c631ea2c095d274870389633c988",
+    "entries": ["python -B demo.py", "python -B -m demo"],
+    "pending": ""
+  },
+  {
     "path": "demo_recovery.py",
     "sha256": "bc4e17a4057f814740445ae7a751f586ee9533c602bf8e8201fb6d12188a716b",
     "entries": ["python -B demo_recovery.py", "python -B -m demo_recovery"],
@@ -587,6 +599,7 @@ REVIEWS = r"""
     "sha256": "efabf8f01905da461862862ac3ad3c18305c2406c601cca81b1e749a2b09d877",
     "entries": ["python -B -m Scripts.reproduction", "python -B -m Scripts.benchmark_pipeline",
                 "benchmark-pipeline", "reproduction-package", "reproduction-verify",
+                "python -B demo.py", "python -B -m demo",
                 "python -B demo_recovery.py", "python -B -m demo_recovery",
                 "all", "main", "dataset_converter", "dataset-descriptor", "dataset_descriptor",
                 "python dataset_converter.py", "python dataset_descriptor.py",
