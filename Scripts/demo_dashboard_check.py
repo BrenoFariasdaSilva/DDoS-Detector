@@ -1,5 +1,22 @@
 """Exercise the actual dashboard on disposable demo outputs, without production inputs."""
 
+if __name__ == "__main__":
+    import sys
+    from typing import TYPE_CHECKING
+
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        if TYPE_CHECKING or __package__:
+            from Scripts.demo_dashboard_help import inspect_args
+        else:
+            from demo_dashboard_help import inspect_args
+
+        inspect_args(sys.argv[1:])
+    finally:
+        sys.dont_write_bytecode = previous
+
+
 import csv
 import io
 import json
