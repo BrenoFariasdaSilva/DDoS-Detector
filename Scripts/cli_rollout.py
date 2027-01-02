@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from Scripts import help_benchmark
+from Scripts import help_benchmark, help_dashboard_demo
 from Scripts import help_bot, help_extratrees, help_memory, help_pca, help_publication, help_rfe, help_stacking
 from Scripts import help_bundle, help_converter, help_descriptor, help_ga, help_main, help_options, help_search
 from Scripts import help_maintenance, help_reproduction, help_service, help_table_images, help_wgangp, reproduction
@@ -560,6 +560,24 @@ def check_checkout(root: Path, base: str) -> Rollout:
             entries[goal] = Verified(
                 verify_actions(goal, arguments, published, pin), entries[f"python -B {path}"].paths
             )
+    dashboard = help_dashboard_demo.options()
+    rendered = render_arguments(dashboard.parser, dashboard.snapshot, dashboard.notes)
+    for label, approved in (
+        (
+            "python -B Scripts/demo_dashboard_check.py",
+            "d6736f736635606d4f7ae813cb148a1b7bf27ee38db751c498cace0b4e95198d",
+        ),
+        (
+            "python -B -m Scripts.demo_dashboard_check",
+            "c193b086b3012a4dd934dc4ce94761bb8f780d61f5871482adf02cd11453bd3b",
+        ),
+    ):
+        entries[label] = Verified(
+            verify_actions(label, dashboard, rendered, approved),
+            frozenset(
+                {"Scripts/demo_dashboard_check.py", "Scripts/demo_dashboard_help.py", "Scripts/help_dashboard_demo.py"}
+            ),
+        )
     bot = help_bot.options()
     command = "python telegram_bot.py"
     entries[command] = Verified(

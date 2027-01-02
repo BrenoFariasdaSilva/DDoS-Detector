@@ -107,6 +107,7 @@ def test_checkout_pilot() -> None:
     ]
     paths += ["Scripts/check_help.py", "Scripts/help_options.py", "Scripts/help_verification.py"]
     paths.append("Scripts/make_check_help.py")
+    paths += ["Scripts/demo_dashboard_check.py", "Scripts/demo_dashboard_help.py", "Scripts/help_dashboard_demo.py"]
     paths += ["Scripts/benchmark_pipeline.py", "utils/benchmark_options.py", "Scripts/help_benchmark.py"]
     paths += ["Scripts/reproduction.py", "Scripts/help_reproduction.py"]
     paths += [
@@ -213,6 +214,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m Scripts.check_help", 3, 4),
         Coverage("python -B -m Scripts.comments_standardizer", 1, 2),
         Coverage("python -B -m Scripts.configuration_sections_standardizer", 1, 2),
+        Coverage("python -B -m Scripts.demo_dashboard_check", 1, 2),
         Coverage("python -B -m Scripts.documentation_report", 9, 11),
         Coverage("python -B -m Scripts.function_order_validator", 1, 2),
         Coverage("python -B -m Scripts.function_size_reporter", 1, 2),
@@ -228,6 +230,7 @@ def test_checkout_pilot() -> None:
         Coverage("python -B -m utils.table_images", 4, 5),
         Coverage("python -B Scripts/comments_standardizer.py", 1, 2),
         Coverage("python -B Scripts/configuration_sections_standardizer.py", 1, 2),
+        Coverage("python -B Scripts/demo_dashboard_check.py", 1, 2),
         Coverage("python -B Scripts/function_order_validator.py", 1, 2),
         Coverage("python -B Scripts/function_size_reporter.py", 1, 2),
         Coverage("python -B Scripts/functions_committer.py", 1, 2),

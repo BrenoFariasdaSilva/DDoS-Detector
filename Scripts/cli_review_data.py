@@ -3,6 +3,24 @@
 REVIEWS = r"""
 [
   {
+    "path": "Scripts/demo_dashboard_check.py",
+    "sha256": "02af24fc45f7303541198a24f56b1382e866aac0b1d64c4f155576263945af89",
+    "entries": ["python -B Scripts/demo_dashboard_check.py", "python -B -m Scripts.demo_dashboard_check"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/demo_dashboard_help.py",
+    "sha256": "be51e33c135866fe61fc549affee6ff6368c1867d94f45e59a5eccd0398cca03",
+    "entries": ["python -B Scripts/demo_dashboard_check.py", "python -B -m Scripts.demo_dashboard_check"],
+    "pending": ""
+  },
+  {
+    "path": "Scripts/help_dashboard_demo.py",
+    "sha256": "00ba1842a43419527fa25ac119f50927015cc23f3180c4acd2ba550614821bbe",
+    "entries": ["python -B Scripts/demo_dashboard_check.py", "python -B -m Scripts.demo_dashboard_check"],
+    "pending": ""
+  },
+  {
     "path": "Scripts/benchmark_pipeline.py",
     "sha256": "382b9bf813438af881e062e2ab72634c915d6d50841159e825a26ece00bf0d2d",
     "entries": ["python -B -m Scripts.benchmark_pipeline", "benchmark-pipeline"],
