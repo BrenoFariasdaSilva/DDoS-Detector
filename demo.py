@@ -1,29 +1,104 @@
 """Run or replay the isolated CPU classification control from Make."""
 
+from __future__ import annotations
+
 import argparse
-import fcntl
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import shlex
 import sys
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-import yaml
+if __name__ == "__main__":
+    try:
+        argv = [*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]
+    except ValueError as error:
+        sys.exit(f"Demo failed: {error}")
+    inspection = any(word.startswith(("-h", "--help")) for word in argv)
+    previous_bytecode = sys.dont_write_bytecode
+    if inspection:
+        sys.dont_write_bytecode = True
 
-from utils import provenance_options, provenance_store as store
-from utils.demo_control import Control, PROFILES, SEED, verify_cache
-from utils.demo_profile import ProfileLoader
-from utils.provenance import Attempt, _ordered
+try:
+    from utils import provenance_options
+finally:
+    if __name__ == "__main__":
+        sys.dont_write_bytecode = previous_bytecode
+
+if TYPE_CHECKING:
+    from utils.demo_control import Control
+    from utils.provenance import Attempt
+
+_GUIDE = """Use -h or --help alone for offline inspection. No positional arguments.
+Shell-style words from ARGS follow direct arguments. Quote paths containing spaces.
+CLI overrides the selected YAML, then defaults apply. Repeat --config, --demo-profile
+or --demo-output only with equal parsed values.
+
+--config selects UTF-8 YAML instead of config.yaml in the working directory.
+A missing default file or null document uses defaults. The path does not expand ~.
+Duplicate keys and unknown fields in demo or provenance fail.
+--demo-profile sets demo.profile (default tiny). Wine needs the bundled Wine data
+and adapter, both excluded from the reviewer package.
+--demo-output sets demo.output (default ~/.local/state/ddos-detector/demo).
+Use a nonblank private path outside the checkout. Avoid /, links and .. components.
+--fresh sets demo.fresh true and creates a unique parent. --resume sets it false
+(default) and uses v1-<profile> directly below the output path, even after a fresh run.
+These switches conflict. The same switch may repeat.
+
+--enable-provenance and --disable-provenance set provenance.enabled (boolean, default
+true). They conflict. The same switch may repeat. Last directory and policy win.
+--provenance-dir sets provenance.directory (null or omitted uses
+~/.local/state/ddos-detector/provenance). Output and enabled recording paths expand ~
+and must not overlap. --provenance-policy sets provenance.policy (compatibility by
+default or strict). Both settings are validated even when recording is disabled.
+
+Use the POSIX demo environment with PyYAML and CPU libraries. A busy profile lock
+fails immediately. The run records a fixture, fits if predictions are missing and
+replays verified predictions otherwise. Expect CSV caches, a JSON report, optional
+provenance and JSON on stdout. Preserve conflicting results and rerun with --fresh.
+Example: python -B -m demo --demo-profile small --demo-output "~/private runs" --fresh
+Choose an output path outside the checkout."""
 
 
-def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settings]:
-    """Read only the selected YAML, resolving explicit values before profile defaults."""
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def __getattr__(name: str) -> Any:
+    """Expose legacy runtime imports such as demo.Control only on demand. Reject unknown names."""
+    if name in {"Control", "PROFILES", "SEED", "verify_cache"}:
+        from utils import demo_control
+
+        return getattr(demo_control, name)
+    if name in {"Attempt", "_ordered"}:
+        from utils import provenance
+
+        return getattr(provenance, name)
+    if name == "ProfileLoader":
+        from utils.demo_profile import ProfileLoader
+
+        return ProfileLoader
+    if name in {"store", "yaml", "fcntl"}:
+        from importlib import import_module
+
+        return import_module("utils.provenance_store" if name == "store" else name)
+    raise AttributeError(name)
+
+
+def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """Declare CPU demo options with an optional stable program name for offline inspection."""
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=__doc__,
+        allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_GUIDE,
+    )
     parser.add_argument("--config", type=Path, action="append", help="Select YAML instead of config.yaml")
     parser.add_argument(
-        "--demo-profile", choices=PROFILES, action="append", help="tiny (64 rows), small (128) or wine (178)"
+        "--demo-profile",
+        choices=("wine", "tiny", "small"),
+        action="append",
+        help="tiny (64 rows), small (128) or wine (178)",
     )
     parser.add_argument("--demo-output", action="append", help="Private parent directory outside the checkout")
     fresh = parser.add_mutually_exclusive_group()
@@ -32,7 +107,18 @@ def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settin
         "--resume", action="store_false", dest="fresh", default=None, help="Reuse verified work (default)"
     )
     provenance_options.add_arguments(parser)
+    return parser
+
+
+def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settings]:
+    """Read only the selected YAML, resolving explicit values before profile defaults."""
+    parser = build_parser()
     args = parser.parse_args(argv)
+    import yaml
+
+    from utils.demo_control import PROFILES
+    from utils.demo_profile import ProfileLoader
+
     for values in (args.config, args.demo_profile, args.demo_output):
         if values and len(set(values)) > 1:
             parser.error("Conflicting repeated demo arguments")
@@ -67,6 +153,8 @@ def options(argv: list[str]) -> tuple[str, Path, bool, provenance_options.Settin
 
 def read(directory: int, name: str) -> bytes | None:
     """Read bounded ordinary files only, through the locked directory."""
+    from utils import provenance_store as store
+
     try:
         return b"".join(store._stream(directory, name, bounded=True))
     except FileNotFoundError:
@@ -100,6 +188,9 @@ def observe(attempt: Attempt, path: Path, role: str, data: bytes) -> None:
 
 def experiment(control: Control, folder: Path, directory: int, attempt: Attempt | None) -> dict:
     """Use predictions as the recovery boundary, validating all exports before returning."""
+    from utils.demo_control import SEED, verify_cache
+    from utils.provenance import _ordered
+
     fixture = control.fixture()
     predictions = read(directory, "predictions.json")
     outputs = ("cache.csv", "cache.bak.csv", "report.json")
@@ -158,6 +249,12 @@ def experiment(control: Control, folder: Path, directory: int, attempt: Attempt 
 def run(argv: list[str]) -> dict:
     """Serialize each profile separately and record only this invocation's evidence."""
     profile, root, fresh, settings = options(argv)
+    import fcntl
+
+    from utils import provenance_store as store
+    from utils.demo_control import Control, SEED
+    from utils.provenance import Attempt
+
     if fresh:
         root = root / uuid4().hex
     folder = root / f"v1-{profile}"
@@ -182,7 +279,12 @@ def run(argv: list[str]) -> dict:
 
 
 if __name__ == "__main__":
+    if inspection:
+        build_parser("demo.py").parse_args(argv)
+        sys.exit("Request demo help separately.")
+    import yaml
+
     try:
-        print(json.dumps(run([*sys.argv[1:], *shlex.split(os.environ.get("ARGS", ""))]), sort_keys=True))
+        print(json.dumps(run(argv), sort_keys=True))
     except (OSError, ValueError, yaml.YAMLError) as exc:
         sys.exit(f"Demo failed: {exc}")
