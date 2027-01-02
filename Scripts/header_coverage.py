@@ -31,11 +31,15 @@ Dependencies:
     - Requires the repository inventory, extraction, mapping and credit readers.
 """
 
+from collections.abc import Mapping, Set
 from pathlib import PurePosixPath
 import re
 from typing import NamedTuple
 
-from Scripts import hash_headers, header_mappings, python_headers, web_headers
+from Scripts import hash_headers, header_credits, header_mappings, python_headers, web_headers
+from Scripts.header_credits import Claim
+from Scripts.header_inventory import Inventory, _changes
+from Scripts.header_origins import Origin, attribution
 from Scripts.python_headers import Diagnostic, Header
 
 
@@ -116,3 +120,61 @@ def _prior(path: str, data: bytes, record: header_mappings.Record | None) -> str
         if status == "unmapped" or not re.search(legacy, data):
             return ""
     return None
+
+
+def coverage(inventory: Inventory, origins: Mapping[str, Origin | None], imported: Set[str]) -> dict[str, Result]:
+    """Match the complete candidate to its checked origins and known imports in literal path order.
+
+    Raise ValueError for inconsistent inputs or invalid partitions. Physical changes
+    include copies and mode edits. Indirect changes compare target records including
+    their location. Treat an unpaired addition alongside a lost credit as unresolved
+    because an edited move cannot be distinguished from separate deletion and creation.
+    """
+    if inventory.changes != _changes(inventory.base, inventory.candidate):
+        raise ValueError("inconsistent committed changes")
+    old, files = inventory.base.files, inventory.candidate.files
+    if origins.keys() != files.keys() or not imported <= files.keys():
+        raise ValueError("expected complete candidate origins and tracked import paths")
+    maps = header_mappings.read_mappings(files)
+    previous = header_mappings.read_mappings(old) if any(p.startswith("docs/headers/") for p in old) else {}
+    prior_credits = {
+        item.path: item
+        for path in old
+        if path.startswith("docs/header-credits/")
+        for item in header_credits._records(path, old[path])
+    }
+    changes = {change.after: change for change in inventory.changes if change.after}
+    lost = any(
+        _prior(c.before, old[c.before], previous.get(c.before)) != ""
+        for c in inventory.changes
+        if c.kind == "deleted" and c.before
+    )
+    results = {}
+    claims = {}
+    for path in sorted(files):
+        mapping = maps.get(path)
+        status, header = _read(path, files[path], mapping)
+        change = changes.get(path)
+        indirect = mapping != previous.get(path)
+        provenance = "unchecked"
+        if status in {"inline", "mapped"}:
+            source = path if path in old else None
+            if change and change.kind == "renamed":
+                source = change.before
+            prior = _prior(source, old[source], previous.get(source)) if source else ""
+            if prior is None or (lost and change and change.kind == "added"):
+                provenance = "unresolved prior"
+            else:
+                claims[path] = Claim(header, origins[path], prior, path in imported)
+                provenance = attribution(origins[path], header.text, prior=prior, imported=path in imported) or "git"
+        offset = header.issues[0].offset if header.issues else next(iter(header.offsets), None)
+        results[path] = Result(
+            status, provenance, bool(change), indirect, offset, mapping.partition if mapping else None
+        )
+    credits = header_credits.read_credits(files, claims)
+    for path, result in results.items():
+        results[path] = result._replace(
+            indirect=result.indirect or credits.get(path) != prior_credits.get(path),
+            provenance="evidence" if path in credits else result.provenance,
+        )
+    return results
