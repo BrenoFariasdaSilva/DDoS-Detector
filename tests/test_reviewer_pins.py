@@ -128,20 +128,35 @@ def _verify_rebuild(root: Path, revision: str, inventory: str, expected: str) ->
 
 def test_current_reviewer_snapshot() -> None:
     """Require byte equality with the reviewed source tree and the approved ZIP."""
-    revision = "ff33157b64c7b985a2621a43f7063c8f29effbfd"
-    inventory = "8bc868f51abb2a7e1a19f599a0284fb5cd6141c7f0caddfa8165b0a7755fe335"
-    expected = "5e24584bb8492bcc896f4fdfa2bb6960151f5bc5965b5f1eafdc23f19ed3e759"
+    revision = "9dc021ed9bd4051a94ea69a87b2664ea224146be"
+    inventory = "bb73113f412545b49313c75a563606ec8e847681b1dd11d77e87e490250ba2e6"
+    expected = "8152ad031ed295c2d1ad1404745fa3f690f2abd3b732da38c00d312eb9ec4c6f"
     _verify_sources(reproduction.ROOT, revision, inventory)
     _verify_rebuild(reproduction.ROOT, revision, inventory, expected)
 
 
-def test_previous_reviewer_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Rebuild a previous package using its frozen pins and its own source revision."""
-    release = "35e615903c9f0c36d768819b8e1f91b0efee3ad4"
-    revision = "b44a3b016e32c4afc7c5af027978abef45dc3091"
-    inventory = "a356e335db43a8e54a50407d01f9e9833ca5c3e10cec5df16313e11ad988df6f"
+@pytest.mark.parametrize(
+    ("release", "revision", "inventory", "expected"),
+    [
+        (
+            "9a4925b06a6899a0ca3d6453dbb4f519f6a8dcb1",
+            "ff33157b64c7b985a2621a43f7063c8f29effbfd",
+            "8bc868f51abb2a7e1a19f599a0284fb5cd6141c7f0caddfa8165b0a7755fe335",
+            "5e24584bb8492bcc896f4fdfa2bb6960151f5bc5965b5f1eafdc23f19ed3e759",
+        ),
+        (
+            "35e615903c9f0c36d768819b8e1f91b0efee3ad4",
+            "b44a3b016e32c4afc7c5af027978abef45dc3091",
+            "a356e335db43a8e54a50407d01f9e9833ca5c3e10cec5df16313e11ad988df6f",
+            "f0d6dc110447f1f0fd848d4b83ce25309ae8db36b57b3d1c5af29b2a64fa2abb",
+        ),
+    ],
+)
+def test_previous_reviewer_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, release: str, revision: str, inventory: str, expected: str
+) -> None:
+    """Rebuild each historical package from its frozen pins and verify rejection by the current builder."""
     guide = "4cfc97c1c6133ee0bde1ac922404b821ae7d7b85407b5cc926b0b8f0a04b66ba"
-    expected = "f0d6dc110447f1f0fd848d4b83ce25309ae8db36b57b3d1c5af29b2a64fa2abb"
     (tmp_path / "Scripts").mkdir()
     for name in ("Scripts/reviewer.sha256", "Scripts/reviewer.md"):
         (tmp_path / name).write_bytes(_blob(release, name))
