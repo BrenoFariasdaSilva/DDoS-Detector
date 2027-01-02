@@ -372,6 +372,7 @@ def test_root_expectations() -> None:
     rules = tracked_rules(MAKEFILE.parent)
     assert set(pages) == {route for route in routes(rules) if route.path == "Makefile"}
     reviewed = {
+        "clean",
         "all",
         "check-docstrings",
         "comments_standardizer",
@@ -1335,3 +1336,28 @@ def _maintenance_plan(checkout: Path, system: str, target: str, script: str) -> 
     assert plan.returncode == 0 and not plan.stderr and _state(checkout) == before
     assert "./sentinel services-setup" in plan.stdout and "prepare-experiment" not in plan.stdout
     assert f"run-experiment ./Scripts/{script}.py {value}" in " ".join(plan.stdout.split())
+
+
+def test_cleanup_help(checkout: Path) -> None:
+    """Protect a spaced environment and nested caches even for malformed help requests."""
+    environment = checkout / "my env"
+    cache = environment / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "example.pyc").write_bytes(b"preserve")
+    assert "make clean  Delete" in invoke(checkout, "help").stdout
+    for system in ("Windows_NT", "Linux"):
+        args = ("clean", f"OS={system}", "VENV=my env")
+        result = invoke(checkout, *args, "ARGS=--help")
+        assert result.returncode == 0 and not result.stderr
+        for term in ("VENV", "venv", "rm", "rmdir", "find", "*.pyc", "__pycache__", "nul", "ARGS"):
+            assert term in result.stdout
+        assert "my env" not in result.stdout
+        for flag in ("--help=yes", "-h=1", "--hel", "--help --force"):
+            assert invoke(checkout, *args, f"ARGS={flag}").returncode == 2
+    plan = invoke(checkout, "-n", "clean", "OS=Windows_NT", "VENV=my env")
+    assert plan.returncode == 0 and not plan.stderr
+    assert plan.stdout.splitlines() == [
+        'rm -rf -- "my env" || rmdir /S /Q "my env" 2>nul',
+        "find . -type f -name '*.pyc' -delete || del /S /Q *.pyc 2>nul",
+        "find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul",
+    ]
