@@ -87,3 +87,79 @@ def test_credit_scope(reason: str) -> None:
     record = matches[_TARGET]
     assert record.reason == reason and record.evidence == _SOURCE
     assert files[_PART].splitlines()[record.line - 1] == f"- Partition: {_PART}".encode()
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (_TARGET, "record.md"),
+        ("- Created: 2027", "- Created: 2026"),
+        ("- Author: Original Author", "- Author: Original"),
+        ("- Reason: ambiguous", "- Reason: unavailable"),
+        ("- Header SHA-256: ", "- Header SHA-256: 1"),
+        (_SOURCE, _SOURCE[:-1]),
+        (_SOURCE, _SOURCE.replace("github.com", "github.com.invalid")),
+        (_SOURCE, "https://github.com/example/repo/commit/" + "0" * 40),
+        (_RATIONALE, "Verified"),
+        (_RATIONALE, "Verified 1 2 3 4 5"),
+        (_RATIONALE, "Check historical record from private@example.invalid"),
+        (_RATIONALE, "Check historical record from private%40example.invalid"),
+        ("- Path:", "- Wrong:"),
+    ],
+)
+def test_invalid_evidence(old: str, new: str) -> None:
+    """Reject malformed or mismatched fields without echoing information supplied in the record."""
+    files, claim = _sample()
+    assert old.encode() in files[_PART]
+    files[_PART] = files[_PART].replace(old.encode(), new.encode())
+    with pytest.raises(ValueError) as error:
+        read_credits(files, {_TARGET: claim})
+    assert "private" not in str(error.value)
+
+
+def test_changed_snapshot() -> None:
+    """Reject deleted inputs, duplicate or relocated records and changes outside a valid header."""
+    files, claim = _sample()
+    for path in (INDEX, _TARGET):
+        with pytest.raises(ValueError):
+            read_credits({key: data for key, data in files.items() if key != path}, {_TARGET: claim})
+    with pytest.raises(ValueError, match="missing"):
+        read_credits(files, {})
+    new = "docs/header-credits/later.md"
+    files[new] = files[_PART].replace(b"(early.md)", b"(later.md)")
+    with pytest.raises(ValueError, match="relocated"):
+        read_credits(files, {_TARGET: claim})
+    files[new] = files[new].replace(_PART.encode(), new.encode())
+    with pytest.raises(ValueError, match="duplicate"):
+        read_credits(files, {_TARGET: claim})
+    del files[new]
+    files[_TARGET] += b"extra body"
+    with pytest.raises(ValueError, match="stale"):
+        read_credits(files, {_TARGET: claim})
+
+
+def test_credit_ineligible() -> None:
+    """Prevent a record from repairing malformed extraction, prior credit changes or an exact match."""
+    files, claim = _sample("credit mismatch")
+    for invalid in (
+        claim._replace(header=Header("", (), ())),
+        claim._replace(header=Header("malformed", (), ())),
+        claim._replace(header=claim.header._replace(issues=(Diagnostic(0, "duplicate"),))),
+        claim._replace(origin=_GIT._replace(author="Original Author")),
+        claim._replace(prior="Author: Earlier Author"),
+        claim._replace(prior="Created: 2001-02-03"),
+    ):
+        with pytest.raises(ValueError):
+            read_credits(files, {_TARGET: invalid})
+
+
+@pytest.mark.parametrize(
+    "target", ["C:/docs/record.md", "d:record.md", "../record.md", "/record.md", "docs//record.md"]
+)
+def test_literal_target(target: str) -> None:
+    """Reject noncanonical paths even when matching input maps contain their exact keys."""
+    files, claim = _sample()
+    files[target] = files.pop(_TARGET)
+    files[_PART] = files[_PART].replace(_TARGET.encode(), target.encode())
+    with pytest.raises(ValueError, match="invalid target"):
+        read_credits(files, {target: claim})
