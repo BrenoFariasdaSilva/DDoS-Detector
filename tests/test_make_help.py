@@ -1343,7 +1343,7 @@ def test_cleanup_help(checkout: Path) -> None:
     environment = checkout / "my env"
     cache = environment / "__pycache__"
     cache.mkdir(parents=True)
-    (cache / "example.pyc").write_bytes(b"preserve")
+    (cache / "example.pyc").touch()
     assert "make clean  Delete" in invoke(checkout, "help").stdout
     for system in ("Windows_NT", "Linux"):
         args = ("clean", f"OS={system}", "VENV=my env")
