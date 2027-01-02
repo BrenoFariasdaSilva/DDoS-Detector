@@ -85,3 +85,73 @@ def test_partitioned_records() -> None:
     for path, record in result.items():
         assert record.text.splitlines()[1].endswith(f"({Path(path).name})")
         assert files[record.partition].splitlines()[record.line - 1] == b"=" * 80
+
+
+@pytest.mark.parametrize("module", "checkpoint statistics sampling groups neighbors retry inputs".split())
+def test_raw_descriptor_identity(module: str) -> None:
+    """Even comment-only changes invalidate a mapping for a module hashed by t-SNE recovery."""
+    path = f"utils/descriptor_{module}.py"
+    files = {path: b"pass\n", MANIFEST: _partition((path, "source-identity", b"pass\n"))}
+    assert path in read_mappings(files)
+    files[path] += b"# new comment\n"
+    with pytest.raises(ValueError, match="stale"):
+        read_mappings(files)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["docs/../escape.png", "/docs/file.png", "docs//x.png", "docs/./x.png", "docs/a\\x.png", "docs/vendor/x.png"],
+)
+def test_unsafe_paths(path: str) -> None:
+    """Reject noncanonical or foreign media paths even when present in the supplied mapping."""
+    with pytest.raises(ValueError, match="unsupported"):
+        read_mappings({path: b"", MANIFEST: _partition((path, "media", b""))})
+
+
+@pytest.mark.parametrize("path", ["main.py", "utils/descriptor_summary.py", "README.md", "main.bib", "Makefile"])
+def test_inline_protection(path: str) -> None:
+    """A valid digest cannot extend the source identity exception to unrelated paths."""
+    assert reason_for(path) is None
+    with pytest.raises(ValueError, match="unsupported"):
+        read_mappings({path: b"", MANIFEST: _partition((path, "source-identity", b""))})
+
+
+def test_duplicate_and_deleted_targets() -> None:
+    """Reject missing artifacts and repeated records both within and across manifest files."""
+    row = ("LICENSE", "legal", b"notice")
+    with pytest.raises(ValueError, match="missing target"):
+        read_mappings({MANIFEST: _partition(row)})
+    for other in ({MANIFEST: _partition(row, row)}, {_PART: _partition(row, name=_PART)}):
+        with pytest.raises(ValueError, match="duplicate"):
+            read_mappings({row[0]: row[2], MANIFEST: _partition(row), **other})
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(b"legal", b"invented"), (b"(NOTICE)", b"(OTHER)"), (b"SHA-256: ", b"SHA-256: 0"), (b"~~~text", b"~~~js")],
+)
+def test_corrupt_record(old: bytes, new: bytes) -> None:
+    """Reject unapproved reasons, wrong filenames, malformed hashes and executable fence labels."""
+    data = _partition(("NOTICE", "legal", b"fixture"))
+    assert old in data
+    with pytest.raises(ValueError):
+        read_mappings({"NOTICE": b"fixture", MANIFEST: data.replace(old, new)})
+
+
+def test_manifest_boundaries() -> None:
+    """Require the root partition, its valid inline header and a closed set of manifest paths and content."""
+    with pytest.raises(ValueError, match="missing"):
+        read_mappings({})
+    with pytest.raises(ValueError, match="partition path"):
+        read_mappings({MANIFEST: _partition(), "docs/headers/../other.md": _partition()})
+    for data in (_partition().replace(b"Usage:", b"Use:"), _partition() + b"unparsed record\n"):
+        with pytest.raises(ValueError):
+            read_mappings({MANIFEST: data})
+
+
+@pytest.mark.parametrize("extra", [b"\r    - Extra text.", b"\r~~~"])
+def test_bare_carriage_return(extra: bytes) -> None:
+    """Reject hidden lines and closing fences even within the last line of an otherwise valid header."""
+    data = _partition(("NOTICE", "legal", b"fixture")).replace(b"\n~~~\n", extra + b"\n~~~\n")
+    with pytest.raises(ValueError, match="partition structure"):
+        read_mappings({"NOTICE": b"fixture", MANIFEST: data})
